@@ -1,0 +1,305 @@
+[
+  {
+    "provider_id": "openrouter_free",
+    "kind": "open_ai_compatible",
+    "class": "free_cloud",
+    "display_name": "OpenRouter (Free)",
+    "base_url": "https://openrouter.ai/api",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "models": [
+      {
+        "model_id": "google/gemini-2.5-flash-lite",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": true,
+        "tags": ["free", "google", "openrouter"],
+        "limits": {
+          "context_window": 1048576,
+          "max_output_tokens": 65536
+        },
+        "metadata": {
+          "source": "openrouter_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "qwen/qwen3-235b-a22b-instruct",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "qwen", "openrouter"],
+        "limits": {
+          "context_window": 131072,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "openrouter_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "deepseek/deepseek-chat-v3-0324",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "deepseek", "openrouter"],
+        "limits": {
+          "context_window": 131072,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "openrouter_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      }
+    ],
+    "limits": {
+      "requests_per_minute": 20,
+      "requests_per_day": 50,
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "max_parallel": 1
+    },
+    "privacy_tags": [],
+    "enabled": true,
+    "user_configurable": true,
+    "metadata": {
+      "source": "docs",
+      "verified_at": null,
+      "user_override_recommended": false,
+      "note": "Unfunded: 50 req/day, 20 RPM. $10+ credits: 1000 free-model req/day. Provider-level context_window set to max model value.",
+      "model_notes": "Model-level context_windows are authoritative. Provider limit should not shrink model context."
+    }
+  },
+  {
+    "provider_id": "groq_free",
+    "kind": "open_ai_compatible",
+    "class": "free_cloud",
+    "display_name": "Groq (Free)",
+    "base_url": "https://api.groq.com/openai",
+    "api_key_env": "GROQ_API_KEY",
+    "models": [
+      {
+        "model_id": "llama-3.1-8b-instant",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": true,
+        "tags": ["free", "llama", "groq", "fast"],
+        "limits": {
+          "context_window": 131072,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "community_docs",
+          "verified_at": null,
+          "user_override_recommended": true,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "llama-3.3-70b-versatile",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": true,
+        "tags": ["free", "llama", "groq"],
+        "limits": {
+          "context_window": 131072,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "community_docs",
+          "verified_at": null,
+          "user_override_recommended": true,
+          "must_verify_model_exists": true
+        }
+      }
+    ],
+    "limits": {
+      "requests_per_minute": 30,
+      "requests_per_day": 14400,
+      "tokens_per_minute": 6000,
+      "context_window": 131072,
+      "max_output_tokens": 8192,
+      "max_parallel": 1
+    },
+    "privacy_tags": [],
+    "enabled": true,
+    "user_configurable": true,
+    "metadata": {
+      "source": "community_docs_or_user_verified_required",
+      "verified_at": null,
+      "user_override_recommended": true,
+      "note": "Free: 30 RPM, 6000 TPM, 14400 RPD. Limits sourced from community, verify with actual usage."
+    }
+  },
+  {
+    "provider_id": "cerebras_free",
+    "kind": "open_ai_compatible",
+    "class": "free_cloud",
+    "display_name": "Cerebras (Free)",
+    "base_url": "https://api.cerebras.ai",
+    "api_key_env": "CEREBRAS_API_KEY",
+    "models": [
+      {
+        "model_id": "gpt-oss-120b",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "large", "cerebras"],
+        "limits": {
+          "context_window": 128000,
+          "max_output_tokens": 4096
+        },
+        "metadata": {
+          "source": "cerebras_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "llama3.1-8b",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "llama", "cerebras", "fast"],
+        "limits": {
+          "context_window": 128000,
+          "max_output_tokens": 4096
+        },
+        "metadata": {
+          "source": "cerebras_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "qwen-3-235b",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "qwen", "cerebras", "large"],
+        "limits": {
+          "context_window": 128000,
+          "max_output_tokens": 4096
+        },
+        "metadata": {
+          "source": "cerebras_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      }
+    ],
+    "limits": {
+      "requests_per_minute": 30,
+      "requests_per_hour": 900,
+      "requests_per_day": 14400,
+      "tokens_per_minute": 64000,
+      "tokens_per_day": 1000000,
+      "context_window": 128000,
+      "max_output_tokens": 4096,
+      "max_parallel": 1
+    },
+    "privacy_tags": [],
+    "enabled": true,
+    "user_configurable": true,
+    "metadata": {
+      "source": "docs",
+      "verified_at": null,
+      "user_override_recommended": false,
+      "note": "Token-bucket. Free: 30 RPM, 900 RPH, 14400 RPD, 60-64K TPM, 1M TPD."
+    }
+  },
+  {
+    "provider_id": "ollama_local",
+    "kind": "local_ollama",
+    "class": "local",
+    "display_name": "Ollama (Local)",
+    "base_url": "http://127.0.0.1:11434",
+    "api_key_env": null,
+    "models": [
+      {
+        "model_id": "llama3.2",
+        "kind": "local_ollama",
+        "class": "local",
+        "supports_tools": false,
+        "tags": ["local", "llama", "privacy"],
+        "limits": {
+          "context_window": 131072,
+          "max_output_tokens": 4096,
+          "max_parallel": 1
+        },
+        "metadata": {
+          "source": "ollama_model_info",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true,
+          "supports_tools_per_model": true,
+          "note": "No quota. context_window depends on loaded model."
+        }
+      },
+      {
+        "model_id": "qwen3",
+        "kind": "local_ollama",
+        "class": "local",
+        "supports_tools": false,
+        "tags": ["local", "qwen", "privacy"],
+        "limits": {
+          "context_window": 131072,
+          "max_output_tokens": 8192,
+          "max_parallel": 1
+        },
+        "metadata": {
+          "source": "ollama_model_info",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "codellama",
+        "kind": "local_ollama",
+        "class": "local",
+        "supports_tools": false,
+        "tags": ["local", "code", "privacy"],
+        "limits": {
+          "context_window": 16384,
+          "max_output_tokens": 4096,
+          "max_parallel": 1
+        },
+        "metadata": {
+          "source": "ollama_model_info",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      }
+    ],
+    "limits": {
+      "requests_per_minute": null,
+      "requests_per_day": null,
+      "tokens_per_minute": null,
+      "tokens_per_day": null,
+      "context_window": 131072,
+      "max_output_tokens": 8192,
+      "max_parallel": 1
+    },
+    "privacy_tags": ["local", "no_network", "privacy_safe"],
+    "enabled": true,
+    "user_configurable": true,
+    "metadata": {
+      "source": "docs",
+      "verified_at": null,
+      "user_override_recommended": false,
+      "note": "No API quotas. Limited only by local hardware."
+    }
+  }
+]

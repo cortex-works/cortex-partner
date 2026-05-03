@@ -1,0 +1,151 @@
+# Phase 1 Roadmap: cortex-partner
+
+## Status: Phase 1.1 QC Fix Complete
+
+## Scope (Phase 1)
+Establish a compiling Rust workspace with core infrastructure for
+delegating routine/token-heavy tasks from a frontier coding agent to
+free, cheap, CLI, or local LLM workers.
+
+## Non-goals
+- Tauri desktop/mobile UI (Phase 2+)
+- Full autonomous editing tools
+- Visual workflow builder
+- Write-capable dynamic tools
+- Full provider internals exposed to frontier model in auto mode
+- Shell command execution from free/local models
+- HeatMap/MAB routing (Phase 2+)
+
+---
+
+## Modules
+
+### 1. cortex-core
+Domain types, provider registry, limit oracle, route brain,
+tool contracts, result valve, stable hashing (SHA-256).
+
+**Files:**
+- `src/types.rs` — All domain types (ProviderId, Job, Result, etc.)
+- `src/registry.rs` — ProviderRegistry (load, query, override, get_runtime_entry_or_default)
+- `src/limits.rs` — LimitOracle (can_dispatch with RPM/RPD/TPM/TPD/max_parallel/max_output/cooldown/context), reservations, clear_stale_minute
+- `src/routing.rs` — RouteBrain (model-level context-aware selection)
+- `src/contracts.rs` — ToolContract, SchemaForge, 6 builtin tools
+- `src/valve.rs` — ContextFitter (unicode-safe truncate, ANSI strip, dedupe, compact), ResultValve (explicit signal detection), hash_input (SHA-256)
+
+### 2. cortex-storage
+SQLite persistence with WAL for jobs, results, and provider runtime.
+
+**Files:**
+- `src/schema.rs` — SQL migrations (7 tables)
+- `src/db.rs` — Database connection, JobStore (prepared statements), ResultStore, RuntimeStore
+
+### 3. cortex-adapters
+Model adapter trait and provider implementations.
+
+**Files:**
+- `src/traits.rs` — ModelAdapter trait, AdapterError
+- `src/mock.rs` — MockAdapter for testing
+- `src/openai_compat.rs` — OpenAI-compatible API adapter
+- `src/ollama.rs` — Ollama local adapter
+
+### 4. cortex-cli
+Developer CLI for testing jobs, providers, and config.
+
+**Commands:**
+- `cortex provider list` — List configured providers
+- `cortex provider doctor` — Check provider health (API key status, limits, models)
+- `cortex job submit --tool <tool_id> --text <input>` — Submit job (exits non-zero on errors)
+- `cortex job status <job_id>` — Poll job status
+- `cortex job result <job_id>` — Get job result
+- `cortex run --tool <tool_id> --text <input>` — Run and get result
+- `cortex config validate` — Validate config files
+
+### 5. cortex-mcp
+MCP JSON-RPC server over stdio. Durable SQLite storage.
+
+**Tools exposed:**
+- `cortex.submit` — Submit async job, returns queued + poll_after_ms, spawns background mock worker
+- `cortex.status` — Poll job status (max 250 chars progress)
+- `cortex.result` — Get result (not_ready if pending, compact by default, full via detail=true)
+- `cortex.run` — Synchronous run with immediate mock result
+- `cortex.batch` — Batch submit (placeholder)
+- `cortex.resume_context` — Get recent job history across restarts
+
+**MCP Protocol:**
+- Handles JSON-RPC requests with id
+- Silently accepts notifications without id (notifications/initialized, initialized)
+- No parse errors for valid notifications
+- Stdout is strictly protocol JSON; logs go to stderr
+
+---
+
+## Acceptance Criteria
+
+- [x] `cargo fmt` passes
+- [x] `cargo clippy` passes (no errors)
+- [x] `cargo test` passes (46 tests)
+- [x] CLI can validate config
+- [x] CLI can submit a job (exits non-zero on missing/empty input)
+- [x] CLI can poll status and read result
+- [x] CLI provider doctor checks API key status and model limits
+- [x] SQLite DB created with WAL mode at ~/.cortex/cortex.db (CORTEX_DATA_DIR)
+- [x] Provider configs load from `config/default-providers.json`
+- [x] Route brain selects model-aware candidates (model context_window authoritative)
+- [x] MCP tools/list returns minimal tools (6 tools)
+- [x] MCP tools/call for cortex.submit returns job_id with queued status
+- [x] MCP cortex.status and cortex.result work across process restart (durable DB)
+- [x] MCP handles notifications without id silently
+- [x] LimitOracle checks RPM, RPD, TPM, TPD, max_output_tokens, max_parallel, cooldown
+- [x] LimitOracle accounts for active reservations in dispatch decision
+- [x] ContextFitter truncate_middle handles Unicode, Thai, emoji safely
+- [x] ResultValve only classifies OK, NO_ISSUE, NEED_FRONTIER, ERR:* as Signal
+- [x] SQL prepared statements (no string interpolation in list_jobs)
+- [x] SHA-256 hash_input replaces DefaultHasher
+- [x] `docs/phase1-roadmap.md` exists (this file)
+- [x] `docs/agent-kickoff.md` exists
+- [ ] Real HTTP adapter integration (requires valid API keys)
+- [ ] Robust async job dispatch loop (Tokio tasks + channels)
+- [ ] Proper rate limit header parsing (Retry-After, x-ratelimit-\*)
+
+---
+
+## Commands to Run
+
+```bash
+cargo fmt --all
+cargo clippy --all-targets
+cargo test --all
+cargo build --release
+
+cortex config validate
+cortex provider list
+cortex provider doctor
+cortex job submit --tool worker.answer_simple --text "What is Rust?"
+cortex job status <job_id>
+cortex job result <job_id>
+cortex run --tool worker.answer_simple --text "Hello"
+```
+
+## Test MCP Server
+
+```bash
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n' | cargo run --bin cortex-mcp 2>/dev/null
+```
+
+## Key Fixes in 1.1
+
+| Issue | Fix |
+|-------|-----|
+| SQL injection in list_jobs | Replace string formatting with prepared statements, clamp limit to 100 |
+| In-memory DB in MCP | Durable SQLite at ~/.cortex/cortex.db via CORTEX_DATA_DIR |
+| Notifications cause errors | Accept notifications without id, ignore unknown |
+| cortex.submit instantly marks done | Returns queued, spawns background mock worker |
+| cortex.result always returns done | Returns not_ready if job still pending |
+| Missing quota checks | Added max_output_tokens, max_parallel, TPD, reservation count |
+| Provider context shrinks models | Provider-wide context_window set to max model value |
+| Route ignores model context | Model-level context_window is authoritative |
+| truncate_middle panics on Unicode | Uses char indices instead of byte indices |
+| Short output = Signal | Only explicit signal strings (OK, NEED_FRONTIER, ERR:*) are Signal |
+| DefaultHasher not stable | SHA-256 via sha2 crate |
+| CLI error handling | Exits non-zero, validates input, provider doctor checks api keys |
+| Config metadata | Added source, verified_at, user_override_recommended, must_verify_model_exists |

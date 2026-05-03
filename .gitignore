@@ -1,0 +1,13 @@
+target/
+.cortex/
+*.db
+*.db-wal
+*.db-shm
+.env
+*.log
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
