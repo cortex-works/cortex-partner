@@ -95,6 +95,11 @@ pub mod cortex_handlers {
         db_path: Option<PathBuf>,
     }
 
+    const RESOURCE_LIST_MAX_ITEMS: usize = 48;
+    const RESOURCE_LIST_JOB_LIMIT: usize = RESOURCE_LIST_MAX_ITEMS / 3;
+    const RESOURCE_EVENTS_LIMIT: usize = 50;
+    const RESOURCE_PROJECT_BRIEF_LIMIT: usize = 800;
+
     impl Default for CortexHandlers {
         fn default() -> Self {
             Self::new()
@@ -251,7 +256,9 @@ pub mod cortex_handlers {
 
             match self.with_db(|db| {
                 let store = JobStore::new(db.conn());
-                let jobs = store.list_jobs(None, 20).map_err(|e| e.to_string())?;
+                let jobs = store
+                    .list_jobs(None, RESOURCE_LIST_JOB_LIMIT)
+                    .map_err(|e| e.to_string())?;
                 let mut resources = Vec::new();
                 let mut project_ids = BTreeSet::new();
 
@@ -280,13 +287,17 @@ pub mod cortex_handlers {
                     }));
                 }
 
+                resources.truncate(RESOURCE_LIST_MAX_ITEMS);
                 Ok(resources)
             }) {
                 Ok(resources) => McpResponse::success(
                     request.id.clone(),
                     serde_json::json!({ "resources": resources }),
                 ),
-                Err(e) => e,
+                Err(mut e) => {
+                    e.id = request.id.clone();
+                    e
+                }
             }
         }
 
@@ -324,7 +335,10 @@ pub mod cortex_handlers {
                 }
             }) {
                 Ok(result) => McpResponse::success(request.id.clone(), result),
-                Err(e) => e,
+                Err(mut e) => {
+                    e.id = request.id.clone();
+                    e
+                }
             }
         }
 
@@ -872,7 +886,8 @@ pub mod cortex_handlers {
                     "job_id": result.job_id,
                     "result_id": result.result_id,
                     "state": job.state,
-                    "output": result.full_output.unwrap_or(result.compact_output),
+                    "output": result.compact_output,
+                    "full_output_available": result.full_output.is_some(),
                     "output_mode": result.output_mode,
                     "token_estimate": result.token_estimate,
                     "provider_chain": Self::normalize_provider_chain(
@@ -907,7 +922,7 @@ pub mod cortex_handlers {
         ) -> Result<Value, String> {
             let store = JobStore::new(db.conn());
             let events = store
-                .list_job_events(job_id, 100)
+                .list_job_events(job_id, RESOURCE_EVENTS_LIMIT)
                 .map_err(|e| e.to_string())?;
             if events.is_empty() {
                 return Err(format!("no events found for job: {}", job_id));
@@ -946,7 +961,7 @@ pub mod cortex_handlers {
             uri: &str,
         ) -> Result<Value, String> {
             let brief = JobStore::new(db.conn())
-                .project_brief(project_id, 10, 800)
+                .project_brief(project_id, 10, RESOURCE_PROJECT_BRIEF_LIMIT)
                 .map_err(|e| e.to_string())?;
             if brief.is_empty() {
                 return Err(format!("project brief not found: {}", project_id));
@@ -1132,6 +1147,31 @@ pub mod cortex_handlers {
             store.set_job_result_id("job-1", "res-1").unwrap();
         }
 
+        fn seed_many_done_jobs(db_path: &std::path::Path, count: usize) {
+            let db = Database::open(db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+
+            for index in 0..count {
+                let job_id = format!("job-{index}");
+                let project_id = format!("proj-{index}");
+                store
+                    .insert_job(
+                        &job_id,
+                        &project_id,
+                        "worker.answer_simple",
+                        &format!("hash-{index}"),
+                        "done",
+                        "normal",
+                        Some("mock"),
+                        Some("mock-model"),
+                        Some("auto"),
+                        Some(&serde_json::json!({"input": format!("job {index}")}).to_string()),
+                    )
+                    .unwrap();
+            }
+        }
+
         #[test]
         fn test_recover_on_init_defaults_true() {
             let _guard = env_lock().lock().unwrap();
@@ -1234,7 +1274,8 @@ pub mod cortex_handlers {
                 .to_string();
             let result_payload: serde_json::Value = serde_json::from_str(&result_text).unwrap();
             let provider_chain = result_payload["provider_chain"].as_array().unwrap();
-            assert!(result_text.contains("full output"));
+            assert_eq!(result_payload["output"], "compact output");
+            assert_eq!(result_payload["full_output_available"], true);
             assert_eq!(provider_chain.len(), 1);
             assert_eq!(provider_chain[0]["provider"], "mock");
             assert_eq!(provider_chain[0]["model"], "mock-model");
@@ -1284,6 +1325,77 @@ pub mod cortex_handlers {
             let error = response.error.unwrap();
             assert_eq!(error.code, -32602);
             assert!(error.message.contains("Unknown resource"));
+        }
+
+        #[test]
+        fn test_resources_list_is_capped() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_many_done_jobs(&db_path, RESOURCE_LIST_JOB_LIMIT + 4);
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(7, "resources/list", None));
+
+            assert!(response.error.is_none());
+            let resources = response.result.unwrap()["resources"]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert_eq!(resources.len(), RESOURCE_LIST_MAX_ITEMS);
+        }
+
+        #[test]
+        fn test_resources_read_events_is_capped() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_done_job_with_result(&db_path);
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            for index in 0..60 {
+                store
+                    .insert_job_event(
+                        &format!("evt-extra-{index}"),
+                        "job-1",
+                        "progress",
+                        &format!("event {index}"),
+                        None,
+                    )
+                    .unwrap();
+            }
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(
+                8,
+                "resources/read",
+                Some("cortex://job/job-1/events"),
+            ));
+
+            assert!(response.error.is_none());
+            let result = response.result.unwrap();
+            let text = result["contents"][0]["text"].as_str().unwrap();
+            let events: serde_json::Value = serde_json::from_str(text).unwrap();
+            assert_eq!(events.as_array().unwrap().len(), RESOURCE_EVENTS_LIMIT);
+        }
+
+        #[test]
+        fn test_resources_read_preserves_request_id_on_lookup_error() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(
+                9,
+                "resources/read",
+                Some("cortex://job/missing/result"),
+            ));
+
+            assert!(response.result.is_none());
+            assert_eq!(response.id, serde_json::json!(9));
+            let error = response.error.unwrap();
+            assert_eq!(error.code, -32603);
+            assert!(error.message.contains("job not found"));
         }
 
         #[test]
