@@ -1,13 +1,13 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.4-QC Complete
+## Status: Phase 1.4-QC Complete; Phase 1.5 Started
 
 - WorkerRuntime: real/local/mock adapter dispatch with persisted runtime observations, canonical provider-chain metadata, explicit mock fallback control, and classified provider failure events, still not a production scheduler
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
 - Tests: 128 (35 adapters + 2 CLI + 49 core + 9 MCP + 33 storage)
-- Next execution milestone: Phase 1.5 bounded Tokio worker queue
+- Next execution milestone: Phase 1.5 bounded Tokio worker queue + provider scheduler
 - Tauri UI remains Phase 2+
 
 ## Scope (Phase 1)

@@ -98,7 +98,7 @@ cortex job result <job_id>
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
 ### Next Steps (Phase 1.5+)
-1. Implement the bounded Tokio worker queue and provider scheduler described in `docs/phase1.5-scheduler-plan.md`
+1. Start the bounded Tokio worker queue and provider scheduler described in `docs/phase1.5-scheduler-plan.md`
 2. Wire cancellation, retry/backoff, fairness, and reservation recovery into the shared worker runtime
 3. Add Local Tool Broker
 4. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)

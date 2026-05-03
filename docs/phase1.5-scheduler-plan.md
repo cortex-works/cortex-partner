@@ -2,6 +2,8 @@
 
 ## Goal
 
+This sprint starts Phase 1.5.
+
 Replace the current synchronous `WorkerRuntime` drain loop with a bounded Tokio-based scheduler that can:
 
 - dispatch queued jobs without busy waiting
