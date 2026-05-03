@@ -3,6 +3,7 @@ use std::time::Instant;
 use async_trait::async_trait;
 use cortex_core::types::*;
 
+use crate::rate_limits::parse_rate_limit_headers;
 use crate::traits::{AdapterError, ModelAdapter};
 
 pub struct OpenAICompatibleAdapter {
@@ -162,13 +163,11 @@ impl ModelAdapter for OpenAICompatibleAdapter {
                 raw_headers.insert(name.to_string(), v.to_string());
             }
         }
+        let parsed_rate_limits = parse_rate_limit_headers(&raw_headers);
 
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            let retry_after = raw_headers
-                .get("retry-after")
-                .and_then(|v| v.parse::<u64>().ok());
             return Err(AdapterError::RateLimited {
-                retry_after_secs: retry_after,
+                retry_after_secs: parsed_rate_limits.retry_after_secs,
             });
         }
 
