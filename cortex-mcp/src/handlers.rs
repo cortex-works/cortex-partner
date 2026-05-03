@@ -1891,6 +1891,73 @@ pub mod cortex_handlers {
             assert_eq!(result_payload["poll_after_ms"], 250);
             assert_eq!(result_payload["do_not_retry"], true);
         }
+
+        #[test]
+        fn test_batch_status_for_missing_batch_returns_error() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path);
+
+            let response = handlers.handle(&tool_call_request(
+                37,
+                "cortex.batch",
+                serde_json::json!({"batch_id": "missing-batch"}),
+            ));
+
+            assert!(response.result.is_none());
+            let error = response.error.unwrap();
+            assert_eq!(error.code, -32603);
+            assert!(error.message.contains("batch not found"));
+        }
+
+        #[test]
+        fn test_batch_compact_summaries_are_capped_to_batch_limit() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
+            let jobs: Vec<Value> = (0..BATCH_MAX_ITEMS)
+                .map(|index| {
+                    serde_json::json!({
+                        "tool": "worker.answer_simple",
+                        "text": format!("batch item {index}"),
+                    })
+                })
+                .collect();
+
+            let submit = handlers.handle(&tool_call_request(
+                38,
+                "cortex.batch",
+                serde_json::json!({"project_id": "batch-cap", "jobs": jobs}),
+            ));
+            assert!(submit.error.is_none());
+            let batch_id = submit.result.as_ref().unwrap()["batch_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+
+            let _ = CortexHandlers::run_scheduler_recovery(&db_path, 200).unwrap();
+
+            let mut payload = Value::Null;
+            for _ in 0..80 {
+                let status = handlers.handle(&tool_call_request(
+                    39,
+                    "cortex.batch",
+                    serde_json::json!({"batch_id": batch_id}),
+                ));
+                assert!(status.error.is_none());
+                payload = status.result.unwrap();
+                if payload["status"] == "done" || payload["status"] == "failed" {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+
+            assert_eq!(payload["total"], BATCH_MAX_ITEMS);
+            assert_eq!(
+                payload["compact_summaries"].as_array().unwrap().len(),
+                BATCH_SUMMARY_LIMIT
+            );
+        }
     }
 }
 

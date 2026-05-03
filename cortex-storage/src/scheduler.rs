@@ -823,6 +823,71 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_scheduler_run_until_idle_respects_iteration_budget() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "job-1");
+        insert_route_job(&store, "job-2");
+        insert_route_job(&store, "job-3");
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig {
+                queue_capacity: 3,
+                max_jobs_per_project: 3,
+                ..SchedulerConfig::default()
+            },
+            db,
+            route_registry(vec![route_provider(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        assert_eq!(scheduler.enqueue_pending(3).unwrap(), 3);
+        let report = scheduler.run_until_idle(1);
+        assert_eq!(report.completed, 1);
+
+        let remaining = JobStore::new(scheduler.db.conn())
+            .list_jobs(Some("queued"), 10)
+            .unwrap();
+        assert_eq!(remaining.len(), 2);
+    }
+
+    #[test]
+    fn test_scheduler_enqueue_pending_caps_to_queue_capacity() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "job-1");
+        insert_route_job(&store, "job-2");
+        insert_route_job(&store, "job-3");
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig {
+                queue_capacity: 2,
+                ..SchedulerConfig::default()
+            },
+            db,
+            route_registry(vec![route_provider(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        let seeded = scheduler.enqueue_pending(10).unwrap();
+        assert_eq!(seeded, 2);
+    }
+
     fn insert_route_job(store: &JobStore, job_id: &str) {
         insert_job(store, job_id, "queued");
     }
