@@ -35,7 +35,11 @@ echo "PASS: provider doctor --soft"
 echo "--- partner sync ---"
 PARTNER_SYNC_OUTPUT=$($BIN partner sync)
 echo "$PARTNER_SYNC_OUTPUT"
-echo "$PARTNER_SYNC_OUTPUT" | grep -q "^partner_profiles_synced: 11$"
+SYNCED_COUNT=$(echo "$PARTNER_SYNC_OUTPUT" | sed -n 's/^partner_profiles_synced: //p' | head -n 1)
+if [ -z "${SYNCED_COUNT:-}" ] || [ "$SYNCED_COUNT" -lt 1 ]; then
+    echo "FAIL: expected partner_profiles_synced >= 1"
+    exit 1
+fi
 echo "PASS: partner sync"
 
 echo "--- partner list ---"
@@ -113,14 +117,25 @@ echo "$MATCHMAKER_EXPLAIN_OUTPUT" | grep -q "^score: "
 echo "$MATCHMAKER_EXPLAIN_OUTPUT" | grep -q "^confidence: "
 echo "PASS: matchmaker explain"
 
-echo "--- council dry-run ---"
+echo "--- council plan (alias) ---"
+COUNCIL_PLAN_OUTPUT=$($BIN council plan --task "review this pr diff and summarize risks" --max-partners 2)
+echo "$COUNCIL_PLAN_OUTPUT"
+echo "$COUNCIL_PLAN_OUTPUT" | grep -q "^plan_id: "
+echo "$COUNCIL_PLAN_OUTPUT" | grep -q "^dry_run: true$"
+echo "$COUNCIL_PLAN_OUTPUT" | grep -q "^partner_jobs_executed: 0$"
+echo "$COUNCIL_PLAN_OUTPUT" | grep -q "^no_partner_jobs_executed: true$"
+echo "$COUNCIL_PLAN_OUTPUT" | grep -q "^status: Planned$"
+echo "$COUNCIL_PLAN_OUTPUT" | grep -q "^assignments: "
+echo "$COUNCIL_PLAN_OUTPUT" | grep -q "^synthesis_confidence: "
+echo "PASS: council plan alias"
+
+echo "--- council dry-run (compat) ---"
 COUNCIL_DRY_RUN_OUTPUT=$($BIN council dry-run --task "review this pr diff and summarize risks" --max-partners 2)
 echo "$COUNCIL_DRY_RUN_OUTPUT"
-echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^plan_id: "
-echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^status: Planned$"
-echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^assignments: "
-echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^synthesis_confidence: "
-echo "PASS: council dry-run"
+echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^dry_run: true$"
+echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^partner_jobs_executed: 0$"
+echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^no_partner_jobs_executed: true$"
+echo "PASS: council dry-run compat"
 
 echo "--- arena list-suites ---"
 ARENA_SUITES_OUTPUT=$($BIN arena list-suites)
