@@ -875,8 +875,12 @@ pub mod cortex_handlers {
                     "output": result.full_output.unwrap_or(result.compact_output),
                     "output_mode": result.output_mode,
                     "token_estimate": result.token_estimate,
-                    "provider_chain": serde_json::from_str::<Value>(&result.provider_chain)
-                        .unwrap_or(Value::String(result.provider_chain)),
+                    "provider_chain": Self::normalize_provider_chain(
+                        result.provider_chain.as_str(),
+                        job.provider_id.as_deref(),
+                        job.model_id.as_deref(),
+                        job.state.as_str(),
+                    ),
                     "created_at": result.created_at,
                 }),
                 None => serde_json::json!({
@@ -955,6 +959,59 @@ pub mod cortex_handlers {
                     "text": brief,
                 }]
             }))
+        }
+
+        fn normalize_provider_chain(
+            provider_chain: &str,
+            provider_id: Option<&str>,
+            model_id: Option<&str>,
+            state: &str,
+        ) -> Value {
+            let parsed = serde_json::from_str::<Value>(provider_chain).ok();
+            let Some(Value::Array(entries)) = parsed else {
+                return Value::Array(vec![]);
+            };
+
+            Value::Array(
+                entries
+                    .into_iter()
+                    .filter_map(|entry| {
+                        Self::normalize_provider_chain_entry(entry, provider_id, model_id, state)
+                    })
+                    .collect(),
+            )
+        }
+
+        fn normalize_provider_chain_entry(
+            entry: Value,
+            provider_id: Option<&str>,
+            model_id: Option<&str>,
+            state: &str,
+        ) -> Option<Value> {
+            match entry {
+                Value::Object(mut object) => {
+                    object
+                        .entry("provider".to_string())
+                        .or_insert_with(|| serde_json::json!(provider_id.unwrap_or("")));
+                    object
+                        .entry("model".to_string())
+                        .or_insert_with(|| serde_json::json!(model_id.unwrap_or("")));
+                    object
+                        .entry("status".to_string())
+                        .or_insert_with(|| serde_json::json!(state));
+                    object
+                        .entry("latency_ms".to_string())
+                        .or_insert(Value::Null);
+                    Some(Value::Object(object))
+                }
+                Value::String(provider) => Some(serde_json::json!({
+                    "provider": provider,
+                    "model": model_id.unwrap_or(""),
+                    "status": state,
+                    "latency_ms": Value::Null,
+                })),
+                _ => None,
+            }
         }
     }
 
@@ -1175,8 +1232,14 @@ pub mod cortex_handlers {
                 .as_str()
                 .unwrap()
                 .to_string();
+            let result_payload: serde_json::Value = serde_json::from_str(&result_text).unwrap();
+            let provider_chain = result_payload["provider_chain"].as_array().unwrap();
             assert!(result_text.contains("full output"));
-            assert!(result_text.contains("mock-model"));
+            assert_eq!(provider_chain.len(), 1);
+            assert_eq!(provider_chain[0]["provider"], "mock");
+            assert_eq!(provider_chain[0]["model"], "mock-model");
+            assert_eq!(provider_chain[0]["status"], "done");
+            assert!(provider_chain[0].get("latency_ms").is_some());
 
             let events_response = handlers.handle(&resource_request(
                 4,
@@ -1221,6 +1284,32 @@ pub mod cortex_handlers {
             let error = response.error.unwrap();
             assert_eq!(error.code, -32602);
             assert!(error.message.contains("Unknown resource"));
+        }
+
+        #[test]
+        fn test_resources_read_handles_empty_provider_chain_gracefully() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_done_job_with_result(&db_path);
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            ResultStore::new(db.conn())
+                .update_provider_chain_by_job_id("job-1", "")
+                .unwrap();
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(
+                7,
+                "resources/read",
+                Some("cortex://job/job-1/result"),
+            ));
+
+            assert!(response.error.is_none());
+            let result = response.result.unwrap();
+            let text = result["contents"][0]["text"].as_str().unwrap();
+            let payload: serde_json::Value = serde_json::from_str(text).unwrap();
+            assert_eq!(payload["provider_chain"], serde_json::json!([]));
         }
     }
 }

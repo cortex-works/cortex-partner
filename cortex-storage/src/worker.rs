@@ -31,7 +31,7 @@ pub struct WorkerRuntimeReport {
 pub struct WorkerRuntime;
 
 enum CompletionOutcome {
-    Completed,
+    Completed(serde_json::Value),
     Skipped,
     Failed,
 }
@@ -115,7 +115,7 @@ impl WorkerRuntime {
                     policy,
                     ModelRequest::default(),
                 ) {
-                    CompletionOutcome::Completed => report.completed += 1,
+                    CompletionOutcome::Completed(_) => report.completed += 1,
                     CompletionOutcome::Skipped => report.skipped += 1,
                     CompletionOutcome::Failed => report.failed += 1,
                 }
@@ -149,7 +149,7 @@ impl WorkerRuntime {
                     policy,
                     ModelRequest::default(),
                 ) {
-                    CompletionOutcome::Completed => report.completed += 1,
+                    CompletionOutcome::Completed(_) => report.completed += 1,
                     CompletionOutcome::Skipped => report.skipped += 1,
                     CompletionOutcome::Failed => report.failed += 1,
                 }
@@ -189,7 +189,7 @@ impl WorkerRuntime {
                 policy,
                 ModelRequest::default(),
             ),
-            CompletionOutcome::Completed
+            CompletionOutcome::Completed(_)
         )
     }
 
@@ -200,18 +200,7 @@ impl WorkerRuntime {
         request: ModelRequest,
     ) -> Result<bool, AdapterError> {
         match Self::complete_with_adapter_internal(db, job_id, adapter, request)? {
-            CompletionOutcome::Completed => {
-                Self::update_result_provider_chain(
-                    db,
-                    job_id,
-                    &[Self::provider_chain_entry(
-                        &adapter.provider_id(),
-                        &adapter.model_id(),
-                        "done",
-                    )],
-                );
-                Ok(true)
-            }
+            CompletionOutcome::Completed(_) => Ok(true),
             CompletionOutcome::Skipped => Ok(false),
             CompletionOutcome::Failed => Ok(false),
         }
@@ -290,7 +279,15 @@ impl WorkerRuntime {
         };
         let compact_output = ContextFitter::compact_result(&response_text, 800);
         let summary = ContextFitter::compact_result(&response_text, 250);
-        let provider_chain = serde_json::json!([adapter.provider_id().to_string()]).to_string();
+        let provider_chain_entry = Self::provider_chain_entry(
+            &provider_id,
+            &model_id,
+            "done",
+            Some(response.latency_ms),
+            None,
+        );
+        let provider_chain =
+            Self::serialize_provider_chain(std::slice::from_ref(&provider_chain_entry));
         let token_estimate = response
             .usage
             .as_ref()
@@ -331,7 +328,7 @@ impl WorkerRuntime {
         );
         let _ = store.set_job_result_id(job_id, &result_id.to_string());
 
-        Ok(CompletionOutcome::Completed)
+        Ok(CompletionOutcome::Completed(provider_chain_entry))
     }
 
     fn is_terminal_state(state: &str) -> bool {
@@ -379,14 +376,10 @@ impl WorkerRuntime {
                 attempt.adapter.as_ref(),
                 request.clone(),
             ) {
-                Ok(CompletionOutcome::Completed) => {
-                    provider_chain.push(Self::provider_chain_entry(
-                        &attempt.provider_id,
-                        &attempt.model_id,
-                        "done",
-                    ));
+                Ok(CompletionOutcome::Completed(provider_entry)) => {
+                    provider_chain.push(provider_entry);
                     Self::update_result_provider_chain(db, job_id, &provider_chain);
-                    return CompletionOutcome::Completed;
+                    return CompletionOutcome::Completed(serde_json::Value::Null);
                 }
                 Ok(CompletionOutcome::Skipped) => return CompletionOutcome::Skipped,
                 Ok(CompletionOutcome::Failed) => {}
@@ -397,10 +390,13 @@ impl WorkerRuntime {
                         AdapterError::ProviderError(_) => "provider_error",
                         _ => "failed",
                     };
+                    let compact_error = Self::compact_adapter_error(&err);
                     provider_chain.push(Self::provider_chain_entry(
                         &attempt.provider_id,
                         &attempt.model_id,
                         status,
+                        None,
+                        Some(compact_error.as_str()),
                     ));
                     Self::record_provider_attempt(
                         &store,
@@ -408,6 +404,7 @@ impl WorkerRuntime {
                         &attempt.provider_id,
                         &attempt.model_id,
                         status,
+                        Some(compact_error.as_str()),
                     );
                     last_error_message = Some(err.to_string());
 
@@ -625,6 +622,7 @@ impl WorkerRuntime {
             "model": model_id.to_string(),
             "status": "rate_limited",
             "retry_after_secs": retry_after_secs,
+            "error": compact_message,
         })
         .to_string();
         let _ = store.insert_job_event(
@@ -640,12 +638,24 @@ impl WorkerRuntime {
         provider_id: &ProviderId,
         model_id: &ModelId,
         status: &str,
+        latency_ms: Option<u64>,
+        error: Option<&str>,
     ) -> serde_json::Value {
-        serde_json::json!({
+        let mut entry = serde_json::json!({
             "provider": provider_id.to_string(),
             "model": model_id.to_string(),
             "status": status,
+            "latency_ms": latency_ms,
         })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+
+        if let Some(error) = error {
+            entry.insert("error".to_string(), serde_json::json!(error));
+        }
+
+        serde_json::Value::Object(entry)
     }
 
     fn update_result_provider_chain(
@@ -655,8 +665,16 @@ impl WorkerRuntime {
     ) {
         let _ = ResultStore::new(db.conn()).update_provider_chain_by_job_id(
             job_id,
-            &serde_json::Value::Array(provider_chain.to_vec()).to_string(),
+            &Self::serialize_provider_chain(provider_chain),
         );
+    }
+
+    fn serialize_provider_chain(provider_chain: &[serde_json::Value]) -> String {
+        serde_json::Value::Array(provider_chain.to_vec()).to_string()
+    }
+
+    fn compact_adapter_error(err: &AdapterError) -> String {
+        ContextFitter::compact_result(&err.to_string(), 120)
     }
 
     fn record_provider_attempt(
@@ -665,9 +683,11 @@ impl WorkerRuntime {
         provider_id: &ProviderId,
         model_id: &ModelId,
         status: &str,
+        error: Option<&str>,
     ) {
         let message = format!("{provider_id}/{model_id}: {status}");
-        let metadata = Self::provider_chain_entry(provider_id, model_id, status).to_string();
+        let metadata =
+            Self::provider_chain_entry(provider_id, model_id, status, None, error).to_string();
         let _ = store.insert_job_event(
             &uuid::Uuid::new_v4().to_string(),
             job_id,
@@ -1112,6 +1132,12 @@ mod tests {
         assert_eq!(result.compact_output, "adapter says hello");
         assert_eq!(result.full_output.as_deref(), Some("adapter says hello"));
         assert_eq!(result.token_estimate, Some(30));
+        let provider_chain = parse_provider_chain(&result.provider_chain);
+        assert_eq!(provider_chain.len(), 1);
+        assert_eq!(provider_chain[0]["provider"], "mock-provider");
+        assert_eq!(provider_chain[0]["model"], "mock-model");
+        assert_eq!(provider_chain[0]["status"], "done");
+        assert!(provider_chain[0]["latency_ms"].as_u64().unwrap() >= 10);
     }
 
     #[test]
@@ -1199,7 +1225,12 @@ mod tests {
 
         let rstore = ResultStore::new(db.conn());
         let result = rstore.get_result_by_job_id("j1").unwrap().unwrap();
-        assert!(result.provider_chain.contains("mock"));
+        let provider_chain = parse_provider_chain(&result.provider_chain);
+        assert_eq!(provider_chain.len(), 1);
+        assert_eq!(provider_chain[0]["provider"], "mock");
+        assert_eq!(provider_chain[0]["model"], "mock-model");
+        assert_eq!(provider_chain[0]["status"], "done");
+        assert!(provider_chain[0].get("latency_ms").is_some());
     }
 
     #[test]
@@ -1662,7 +1693,7 @@ mod tests {
             ModelRequest::default(),
         );
 
-        assert!(matches!(outcome, CompletionOutcome::Completed));
+        assert!(matches!(outcome, CompletionOutcome::Completed(_)));
 
         let result = ResultStore::new(db.conn())
             .get_result_by_job_id("fallback-success")
@@ -1672,8 +1703,10 @@ mod tests {
         assert_eq!(provider_chain.len(), 2);
         assert_eq!(provider_chain[0]["provider"], "primary-free");
         assert_eq!(provider_chain[0]["status"], "rate_limited");
+        assert!(provider_chain[0]["error"].as_str().is_some());
         assert_eq!(provider_chain[1]["provider"], "backup-mock");
         assert_eq!(provider_chain[1]["status"], "done");
+        assert_eq!(provider_chain[1]["latency_ms"], 12);
         assert_eq!(provider_attempt_event_count(&db, "fallback-success"), 1);
     }
 
