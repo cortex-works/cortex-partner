@@ -105,4 +105,4 @@ cortex job result <job_id>
 5. Add Tauri UI (Phase 2)
 6. Keep Playwright / tauri-mcp and Cortex Arena / Council Mode out of the default Phase 1 path
 
-Phase 1.5 Scheduler QC is complete. Phase 1.6 groundwork now stores partner profiles, synthetic/dev scorecards, and arena records. Arena/Council are not implemented yet, there is no real benchmark runner yet, and Tauri UI remains Phase 2+.
+Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. Arena/Council are not implemented yet, there is no real benchmark runner yet, and Tauri UI remains Phase 2+.

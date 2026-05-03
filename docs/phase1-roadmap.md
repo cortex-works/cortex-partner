@@ -1,13 +1,17 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.6 Complete — Partner Profiles + Benchmark/Arena Storage Groundwork
+## Status: Phase 1.6-QC Complete — Partner/Arena Data Model Correctness
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
-- Tests: 163 (35 adapters + 4 CLI + 52 core + 22 MCP + 50 storage)
-- Partner profiles can now be synced from configured providers and stored with synthetic/dev scorecards
+- Tests: 176 (35 adapters + 10 CLI + 53 core + 22 MCP + 56 storage)
+- Partner profiles are model-level: one provider/model pair per profile
+- Scorecards store standardized dimensions via `dimensions_json`
+- Arena cases store hash/preview/redaction policy fields for safer benchmark payload handling
+- Arena tool events store queryable tool hashes, allowed/disallowed status, and latency metrics
+- Synthetic_dev scorecards are explicitly development-only and not benchmark evidence
 - Arena storage tables exist, but there is no real benchmark runner yet
 - Next execution milestone: Phase 1.7 Arena MVP
 - Tauri UI remains Phase 2+
