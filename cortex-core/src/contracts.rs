@@ -426,29 +426,56 @@ mod tests {
     #[test]
     fn test_mcp_required_fields_specific() {
         let tools = mcp_tools();
-        let submit = tools
-            .iter()
-            .find(|t| t.tool_id.0 == "cortex.submit")
-            .unwrap();
-        let required: Vec<String> = submit.input_schema["required"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_str().unwrap().to_string())
-            .collect();
-        assert!(required.contains(&"tool".to_string()));
-        assert!(required.contains(&"text".to_string()));
 
-        let status = tools
-            .iter()
-            .find(|t| t.tool_id.0 == "cortex.status")
-            .unwrap();
-        let required: Vec<String> = status.input_schema["required"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_str().unwrap().to_string())
-            .collect();
-        assert!(required.contains(&"job_id".to_string()));
+        fn required_of<'a>(tools: &'a [ToolContract], name: &str) -> Vec<String> {
+            tools
+                .iter()
+                .find(|t| t.tool_id.0 == name)
+                .unwrap()
+                .input_schema["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        }
+
+        assert_eq!(required_of(&tools, "cortex.submit"), vec!["tool", "text"]);
+        assert_eq!(required_of(&tools, "cortex.status"), vec!["job_id"]);
+        assert_eq!(required_of(&tools, "cortex.result"), vec!["job_id"]);
+        assert_eq!(required_of(&tools, "cortex.run"), vec!["tool", "text"]);
+        assert_eq!(required_of(&tools, "cortex.batch"), vec!["jobs"]);
+        assert_eq!(
+            required_of(&tools, "cortex.resume_context"),
+            vec!["project_id"]
+        );
+    }
+
+    #[test]
+    fn test_builtin_required_fields_specific() {
+        let tools = builtin_tools();
+
+        fn required_of<'a>(tools: &'a [ToolContract], name: &str) -> Vec<String> {
+            tools
+                .iter()
+                .find(|t| t.tool_id.0 == name)
+                .unwrap()
+                .input_schema["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        }
+
+        assert_eq!(required_of(&tools, "worker.answer_simple"), vec!["question"]);
+        assert_eq!(required_of(&tools, "worker.summarize_logs"), vec!["logs"]);
+        assert_eq!(required_of(&tools, "worker.extract_errors"), vec!["text"]);
+        assert_eq!(
+            required_of(&tools, "worker.rank_files"),
+            vec!["task", "files"]
+        );
+        assert_eq!(required_of(&tools, "worker.review_diff_tiny"), vec!["diff"]);
+        assert_eq!(required_of(&tools, "worker.compress_context"), vec!["context"]);
     }
 }

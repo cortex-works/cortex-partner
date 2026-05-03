@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use async_trait::async_trait;
-use cortex_core::types::*;
+use cortex_core::{types::*, valve::ContextFitter};
 
 use crate::traits::{AdapterError, ModelAdapter};
 
@@ -71,10 +71,8 @@ impl ModelAdapter for MockAdapter {
         }
 
         let text = if self.response_text.is_empty() {
-            format!(
-                "Mock response to: {}",
-                &request.user[..request.user.len().min(50)]
-            )
+            let preview = ContextFitter::compact_result(&request.user, 80);
+            format!("Mock response to: {}", preview)
         } else {
             self.response_text.clone()
         };
