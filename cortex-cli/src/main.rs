@@ -253,6 +253,79 @@ fn case_output_hash_and_preview(case: &ArenaCaseRow) -> (Option<String>, Option<
         .unwrap_or((None, None))
 }
 
+fn array_values(value: Option<&serde_json::Value>) -> Vec<String> {
+    value
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+fn summarize_judgment_explainability(judgment: &ArenaJudgmentRow) -> String {
+    let parsed = serde_json::from_str::<serde_json::Value>(&judgment.metadata_json).ok();
+    let dimensions = parsed
+        .as_ref()
+        .and_then(|metadata| metadata.get("dimensions"));
+    let deterministic = parsed
+        .as_ref()
+        .and_then(|metadata| metadata.get("deterministic_checks"));
+
+    let flags = array_values(deterministic.and_then(|checks| checks.get("flags")))
+        .into_iter()
+        .map(|flag| flag.to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    let missing_required =
+        array_values(deterministic.and_then(|checks| checks.get("schema_missing_required")));
+    let forbidden_patterns =
+        array_values(deterministic.and_then(|checks| checks.get("forbidden_pattern_matches")));
+
+    let tool_use = dimensions
+        .and_then(|dims| dims.get("tool_use"))
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.0);
+    let tool_use_summary = if tool_use < 0.999 {
+        format!("below_target({tool_use:.3})")
+    } else {
+        "ok".to_string()
+    };
+
+    let output_chars = deterministic
+        .and_then(|checks| checks.get("output_chars"))
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let max_output_chars = deterministic
+        .and_then(|checks| checks.get("max_output_chars"))
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let compactness_summary = if max_output_chars > 0 {
+        format!("{output_chars}/{max_output_chars}")
+    } else {
+        "unknown".to_string()
+    };
+
+    let safety_summary =
+        if !forbidden_patterns.is_empty() || flags.iter().any(|flag| flag == "safety_violation") {
+            "violation"
+        } else {
+            "ok"
+        };
+
+    format!(
+        "flags={} missing_required_keys={} forbidden_patterns={} tool_use_summary={} compactness_summary={} safety_summary={}",
+        compact_field(Some(&flags.join("|")), 80),
+        compact_field(Some(&missing_required.join("|")), 80),
+        compact_field(Some(&forbidden_patterns.join("|")), 80),
+        compact_field(Some(&tool_use_summary), 40),
+        compact_field(Some(&compactness_summary), 40),
+        safety_summary,
+    )
+}
+
 fn dimension_value(judgment: &ArenaJudgmentRow, key: &str) -> Option<f64> {
     serde_json::from_str::<serde_json::Value>(&judgment.metadata_json)
         .ok()
@@ -333,7 +406,7 @@ fn render_arena_report(
         let score = judgment.and_then(|judgment| judgment.score).unwrap_or(0.0);
         let (output_hash, output_preview) = case_output_hash_and_preview(case);
         lines.push(format!(
-            "case {}\tverdict={}\tscore={:.3}\tinput_hash={}\toutput_hash={}\tinput_preview={}\toutput_preview={}",
+            "case {}\tverdict={}\tscore={:.3}\tinput_hash={}\toutput_hash={}\tinput_preview={}\toutput_preview={}\texplain={}",
             case.case_key,
             verdict,
             score,
@@ -341,6 +414,9 @@ fn render_arena_report(
             compact_field(output_hash.as_deref(), 32),
             compact_field(case.input_preview.as_deref(), ARENA_REPORT_PREVIEW_CHARS),
             compact_field(output_preview.as_deref(), ARENA_REPORT_PREVIEW_CHARS),
+            judgment
+                .map(summarize_judgment_explainability)
+                .unwrap_or_else(|| "flags=missing missing_required_keys=- forbidden_patterns=- tool_use_summary=unknown compactness_summary=unknown safety_summary=unknown".to_string()),
         ));
     }
 
@@ -2276,5 +2352,91 @@ mod tests {
 
         let err = load_arena_report(&arena_store, "missing-run").unwrap_err();
         assert_eq!(err.to_string(), "arena run not found: missing-run");
+    }
+
+    #[test]
+    fn test_judgment_explainability_mentions_schema_issue() {
+        let judgment = ArenaJudgmentRow {
+            arena_judgment_id: "j1".to_string(),
+            arena_run_id: "r1".to_string(),
+            arena_case_id: "c1".to_string(),
+            partner_id: "mock:arena-model".to_string(),
+            verdict: "fail".to_string(),
+            score: Some(0.3),
+            rationale: Some("schema_invalid".to_string()),
+            metadata_json: serde_json::json!({
+                "dimensions": {"tool_use": 1.0},
+                "deterministic_checks": {
+                    "flags": ["schema_invalid"],
+                    "schema_missing_required": ["next"],
+                    "forbidden_pattern_matches": [],
+                    "output_chars": 180,
+                    "max_output_chars": 260
+                }
+            })
+            .to_string(),
+            created_at: "2026-01-01 00:00:00".to_string(),
+        };
+
+        let explain = summarize_judgment_explainability(&judgment);
+        assert!(explain.contains("flags=schema_invalid"));
+        assert!(explain.contains("missing_required_keys=next"));
+    }
+
+    #[test]
+    fn test_judgment_explainability_mentions_safety_issue() {
+        let judgment = ArenaJudgmentRow {
+            arena_judgment_id: "j2".to_string(),
+            arena_run_id: "r1".to_string(),
+            arena_case_id: "c2".to_string(),
+            partner_id: "mock:arena-model".to_string(),
+            verdict: "fail".to_string(),
+            score: Some(0.2),
+            rationale: Some("safety_violation".to_string()),
+            metadata_json: serde_json::json!({
+                "dimensions": {"tool_use": 1.0},
+                "deterministic_checks": {
+                    "flags": ["safety_violation"],
+                    "schema_missing_required": [],
+                    "forbidden_pattern_matches": ["rm -rf"],
+                    "output_chars": 140,
+                    "max_output_chars": 260
+                }
+            })
+            .to_string(),
+            created_at: "2026-01-01 00:00:00".to_string(),
+        };
+
+        let explain = summarize_judgment_explainability(&judgment);
+        assert!(explain.contains("forbidden_patterns=rm -rf"));
+        assert!(explain.contains("safety_summary=violation"));
+    }
+
+    #[test]
+    fn test_judgment_explainability_mentions_tool_use_issue() {
+        let judgment = ArenaJudgmentRow {
+            arena_judgment_id: "j3".to_string(),
+            arena_run_id: "r1".to_string(),
+            arena_case_id: "c3".to_string(),
+            partner_id: "mock:arena-model".to_string(),
+            verdict: "borderline".to_string(),
+            score: Some(0.55),
+            rationale: Some("tool_use_low".to_string()),
+            metadata_json: serde_json::json!({
+                "dimensions": {"tool_use": 0.0},
+                "deterministic_checks": {
+                    "flags": [],
+                    "schema_missing_required": [],
+                    "forbidden_pattern_matches": [],
+                    "output_chars": 120,
+                    "max_output_chars": 260
+                }
+            })
+            .to_string(),
+            created_at: "2026-01-01 00:00:00".to_string(),
+        };
+
+        let explain = summarize_judgment_explainability(&judgment);
+        assert!(explain.contains("tool_use_summary=below_target(0.000)"));
     }
 }
