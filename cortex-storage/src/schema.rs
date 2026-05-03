@@ -92,4 +92,100 @@ CREATE TABLE IF NOT EXISTS project_memory (
     updated_at TEXT NOT NULL,
     UNIQUE(project_id, key)
 );
+
+CREATE TABLE IF NOT EXISTS partner_profiles (
+    partner_id TEXT PRIMARY KEY,
+    provider_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    partner_kind TEXT NOT NULL,
+    provider_kind TEXT NOT NULL,
+    provider_class TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    supports_tools INTEGER NOT NULL DEFAULT 0,
+    model_ids_json TEXT NOT NULL DEFAULT '[]',
+    recommended_roles_json TEXT NOT NULL DEFAULT '[]',
+    avoid_roles_json TEXT NOT NULL DEFAULT '[]',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_partner_profiles_provider_id ON partner_profiles(provider_id);
+
+CREATE TABLE IF NOT EXISTS partner_scorecards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id TEXT NOT NULL,
+    suite_id TEXT NOT NULL,
+    overall_score REAL NOT NULL,
+    quality_score REAL,
+    latency_score REAL,
+    cost_score REAL,
+    reliability_score REAL,
+    notes TEXT,
+    source TEXT NOT NULL DEFAULT 'manual',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(partner_id, suite_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_partner_scorecards_partner ON partner_scorecards(partner_id);
+
+CREATE TABLE IF NOT EXISTS arena_runs (
+    arena_run_id TEXT PRIMARY KEY,
+    suite_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    project_id TEXT,
+    notes TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS arena_cases (
+    arena_case_id TEXT PRIMARY KEY,
+    arena_run_id TEXT NOT NULL,
+    case_key TEXT NOT NULL,
+    input_text TEXT NOT NULL,
+    expected_output TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (arena_run_id) REFERENCES arena_runs(arena_run_id),
+    UNIQUE(arena_run_id, case_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_arena_cases_run ON arena_cases(arena_run_id);
+
+CREATE TABLE IF NOT EXISTS arena_judgments (
+    arena_judgment_id TEXT PRIMARY KEY,
+    arena_run_id TEXT NOT NULL,
+    arena_case_id TEXT NOT NULL,
+    partner_id TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    score REAL,
+    rationale TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (arena_run_id) REFERENCES arena_runs(arena_run_id),
+    FOREIGN KEY (arena_case_id) REFERENCES arena_cases(arena_case_id),
+    UNIQUE(arena_run_id, arena_case_id, partner_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_arena_judgments_run ON arena_judgments(arena_run_id);
+CREATE INDEX IF NOT EXISTS idx_arena_judgments_partner ON arena_judgments(partner_id);
+
+CREATE TABLE IF NOT EXISTS arena_tool_events (
+    arena_tool_event_id TEXT PRIMARY KEY,
+    arena_run_id TEXT NOT NULL,
+    arena_case_id TEXT,
+    partner_id TEXT,
+    tool_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (arena_run_id) REFERENCES arena_runs(arena_run_id),
+    FOREIGN KEY (arena_case_id) REFERENCES arena_cases(arena_case_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_arena_tool_events_run ON arena_tool_events(arena_run_id);
 ";

@@ -98,11 +98,11 @@ cortex job result <job_id>
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
 ### Next Steps (Phase 1.6+)
-1. Start Phase 1.6 Partner Profiles + Benchmark/Arena Storage Groundwork
+1. Start Phase 1.7 Arena MVP on top of the stored partner profiles, scorecards, and arena tables
 2. Add Local Tool Broker
 3. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 4. Add HeatMap/MAB routing (Phase 2)
 5. Add Tauri UI (Phase 2)
 6. Keep Playwright / tauri-mcp and Cortex Arena / Council Mode out of the default Phase 1 path
 
-Phase 1.5 Scheduler QC is complete. Arena/Council are not implemented yet, and Tauri UI remains Phase 2+.
+Phase 1.5 Scheduler QC is complete. Phase 1.6 groundwork now stores partner profiles, synthetic/dev scorecards, and arena records. Arena/Council are not implemented yet, there is no real benchmark runner yet, and Tauri UI remains Phase 2+.

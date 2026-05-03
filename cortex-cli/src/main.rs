@@ -4,11 +4,11 @@ use clap::{Parser, Subcommand};
 use cortex_core::{
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     registry::ProviderRegistry,
-    types::{ModelConfig, ProviderConfig, ProviderKind},
+    types::{ModelConfig, ProviderClass, ProviderConfig, ProviderKind},
     valve::hash_input,
 };
 use cortex_storage::{
-    db::{Database, JobStore, ResultStore},
+    db::{ArenaStore, Database, JobStore, PartnerStore, ResultStore},
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
 };
@@ -167,6 +167,179 @@ fn verify_configured_models(
         .collect()
 }
 
+fn provider_supports_tools(provider: &ProviderConfig) -> bool {
+    provider.models.iter().any(|model| model.supports_tools)
+}
+
+fn provider_max_context_window(provider: &ProviderConfig) -> Option<u64> {
+    provider
+        .models
+        .iter()
+        .filter_map(|model| model.limits.context_window)
+        .max()
+        .or(provider.limits.context_window)
+}
+
+fn classify_partner_kind(provider: &ProviderConfig) -> &'static str {
+    match provider.kind {
+        ProviderKind::Mock => "mock",
+        ProviderKind::Cli => "cli_agent",
+        ProviderKind::LocalOllama
+        | ProviderKind::LocalLmStudio
+        | ProviderKind::LocalLlamaCpp
+        | ProviderKind::LocalVllm => "local_open_weights",
+        ProviderKind::OpenAiCompatible => match provider.class {
+            ProviderClass::Premium => "frontier_cloud",
+            ProviderClass::Local => "local_open_weights",
+            ProviderClass::Cli => "cli_agent",
+            ProviderClass::FreeCloud | ProviderClass::CheapCloud => {
+                if provider_max_context_window(provider).unwrap_or_default() >= 200_000 {
+                    "frontier_cloud"
+                } else {
+                    "budget_cloud"
+                }
+            }
+        },
+    }
+}
+
+fn provider_kind_label(kind: &ProviderKind) -> &'static str {
+    match kind {
+        ProviderKind::Mock => "mock",
+        ProviderKind::OpenAiCompatible => "open_ai_compatible",
+        ProviderKind::LocalOllama => "local_ollama",
+        ProviderKind::LocalLmStudio => "local_lm_studio",
+        ProviderKind::LocalLlamaCpp => "local_llama_cpp",
+        ProviderKind::LocalVllm => "local_vllm",
+        ProviderKind::Cli => "cli",
+    }
+}
+
+fn provider_class_label(class: ProviderClass) -> &'static str {
+    match class {
+        ProviderClass::FreeCloud => "free_cloud",
+        ProviderClass::CheapCloud => "cheap_cloud",
+        ProviderClass::Local => "local",
+        ProviderClass::Cli => "cli",
+        ProviderClass::Premium => "premium",
+    }
+}
+
+fn push_unique(values: &mut Vec<String>, value: &str) {
+    if !values.iter().any(|existing| existing == value) {
+        values.push(value.to_string());
+    }
+}
+
+fn derive_partner_roles(provider: &ProviderConfig) -> (Vec<String>, Vec<String>) {
+    let mut recommended = Vec::new();
+    let mut avoid = Vec::new();
+
+    match classify_partner_kind(provider) {
+        "mock" => {
+            push_unique(&mut recommended, "tests_only");
+            push_unique(&mut avoid, "production_eval");
+            push_unique(&mut avoid, "benchmark_truth");
+        }
+        "cli_agent" => {
+            push_unique(&mut recommended, "delegated_flows");
+        }
+        "local_open_weights" => {
+            push_unique(&mut recommended, "offline_coding");
+            push_unique(&mut recommended, "privacy_sensitive");
+            push_unique(&mut avoid, "cloud_parity");
+        }
+        "frontier_cloud" => {
+            push_unique(&mut recommended, "large_context");
+            push_unique(&mut recommended, "frontier_fallback");
+        }
+        _ => {
+            push_unique(&mut recommended, "cost_sensitive");
+            push_unique(&mut recommended, "fast_iteration");
+        }
+    }
+
+    if provider_supports_tools(provider) {
+        push_unique(&mut recommended, "tool_use");
+    } else {
+        push_unique(&mut avoid, "tool_heavy");
+    }
+
+    if provider_max_context_window(provider).unwrap_or_default() >= 128_000 {
+        push_unique(&mut recommended, "large_context");
+    }
+
+    if matches!(
+        provider.class,
+        ProviderClass::FreeCloud | ProviderClass::CheapCloud
+    ) {
+        push_unique(&mut recommended, "low_cost");
+    }
+
+    (recommended, avoid)
+}
+
+fn parse_string_list(json: &str) -> Vec<String> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+fn format_string_list(values: &[String]) -> String {
+    if values.is_empty() {
+        "none".to_string()
+    } else {
+        values.join(", ")
+    }
+}
+
+fn score_recommendation_label(overall_score: f64) -> &'static str {
+    if overall_score >= 0.85 {
+        "recommended"
+    } else if overall_score >= 0.70 {
+        "usable_with_guardrails"
+    } else {
+        "experimental_only"
+    }
+}
+
+fn sync_partner_profiles(db: &Database, registry: &ProviderRegistry) -> anyhow::Result<usize> {
+    let store = PartnerStore::new(db.conn());
+    let cards = registry.list_provider_cards();
+
+    for card in &cards {
+        let provider = &card.provider;
+        let (recommended_roles, avoid_roles) = derive_partner_roles(provider);
+        let model_ids: Vec<String> = provider
+            .models
+            .iter()
+            .map(|model| model.model_id.to_string())
+            .collect();
+        let metadata = serde_json::json!({
+            "base_url": provider.base_url,
+            "privacy_tags": provider.privacy_tags,
+            "model_count": provider.models.len(),
+            "user_configurable": provider.user_configurable,
+            "provider_metadata": provider.metadata,
+        });
+
+        store.upsert_partner_profile(
+            &provider.provider_id.to_string(),
+            &provider.provider_id.to_string(),
+            &provider.display_name,
+            classify_partner_kind(provider),
+            provider_kind_label(&provider.kind),
+            provider_class_label(provider.class),
+            card.effective_limits.enabled,
+            provider_supports_tools(provider),
+            &serde_json::to_string(&model_ids)?,
+            &serde_json::to_string(&recommended_roles)?,
+            &serde_json::to_string(&avoid_roles)?,
+            &metadata.to_string(),
+        )?;
+    }
+
+    Ok(cards.len())
+}
+
 fn fetch_provider_model_ids(
     provider: &ProviderConfig,
     soft: bool,
@@ -254,6 +427,11 @@ enum Commands {
         #[command(subcommand)]
         action: ProviderAction,
     },
+    #[command(about = "Partner profile and scorecard commands")]
+    Partner {
+        #[command(subcommand)]
+        action: PartnerAction,
+    },
     #[command(about = "Job commands")]
     Job {
         #[command(subcommand)]
@@ -280,6 +458,11 @@ enum Commands {
         #[command(subcommand)]
         action: WorkerAction,
     },
+    #[command(about = "Arena storage groundwork commands")]
+    Arena {
+        #[command(subcommand)]
+        action: ArenaAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -305,6 +488,20 @@ enum ProviderAction {
         #[arg(long, default_value_t = false)]
         soft: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum PartnerAction {
+    #[command(about = "Sync partner profiles from configured providers")]
+    Sync,
+    #[command(about = "List partner profiles")]
+    List,
+    #[command(about = "Show one partner profile")]
+    Profile { partner_id: String },
+    #[command(about = "List stored scorecards for a partner")]
+    Scorecards { partner_id: String },
+    #[command(about = "Recommend how to use a partner")]
+    Recommend { partner_id: String },
 }
 
 #[derive(Subcommand)]
@@ -360,6 +557,21 @@ enum WorkerAction {
     Recover {
         #[arg(long, default_value = "mock")]
         provider_mode: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ArenaAction {
+    #[command(about = "Initialize arena storage tables")]
+    Init,
+    #[command(about = "Seed a synthetic scorecard for a partner")]
+    SeedScorecard {
+        #[arg(long = "partner")]
+        partner_id: String,
+        #[arg(long)]
+        suite: String,
+        #[arg(long)]
+        overall: f64,
     },
 }
 
@@ -573,6 +785,125 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         },
+        Commands::Partner { action } => match action {
+            PartnerAction::Sync => {
+                let db = open_db()?;
+                let registry = load_registry()?;
+                let synced = sync_partner_profiles(&db, &registry)?;
+                println!("partner_profiles_synced: {}", synced);
+            }
+            PartnerAction::List => {
+                let db = open_db()?;
+                let store = PartnerStore::new(db.conn());
+                let profiles = store.list_partner_profiles(100)?;
+
+                if profiles.is_empty() {
+                    println!("No partner profiles found. Run `cortex partner sync` first.");
+                }
+
+                for profile in &profiles {
+                    let model_ids = parse_string_list(&profile.model_ids_json);
+                    println!(
+                        "{} ({}) [{} / {}] enabled={} models={}",
+                        profile.display_name,
+                        profile.partner_id,
+                        profile.partner_kind,
+                        profile.provider_class,
+                        profile.enabled,
+                        model_ids.len(),
+                    );
+                }
+            }
+            PartnerAction::Profile { partner_id } => {
+                let db = open_db()?;
+                let store = PartnerStore::new(db.conn());
+                let profile = store
+                    .get_partner_profile(&partner_id)?
+                    .ok_or_else(|| anyhow::anyhow!("partner not found: {}", partner_id))?;
+
+                let model_ids = parse_string_list(&profile.model_ids_json);
+                let recommended_roles = parse_string_list(&profile.recommended_roles_json);
+                let avoid_roles = parse_string_list(&profile.avoid_roles_json);
+
+                println!("Partner: {}", profile.partner_id);
+                println!("Display: {}", profile.display_name);
+                println!("Kind: {}", profile.partner_kind);
+                println!("Provider: {}", profile.provider_id);
+                println!("Provider kind: {}", profile.provider_kind);
+                println!("Provider class: {}", profile.provider_class);
+                println!("Enabled: {}", profile.enabled);
+                println!("Supports tools: {}", profile.supports_tools);
+                println!("Models: {}", format_string_list(&model_ids));
+                println!(
+                    "Recommended roles: {}",
+                    format_string_list(&recommended_roles)
+                );
+                println!("Avoid roles: {}", format_string_list(&avoid_roles));
+                println!("Metadata: {}", profile.metadata_json);
+            }
+            PartnerAction::Scorecards { partner_id } => {
+                let db = open_db()?;
+                let store = PartnerStore::new(db.conn());
+                let scorecards = store.list_partner_scorecards(&partner_id, 20)?;
+
+                if scorecards.is_empty() {
+                    println!("No scorecards found for {}", partner_id);
+                }
+
+                for scorecard in &scorecards {
+                    println!(
+                        "suite={} overall={:.2} quality={} latency={} cost={} reliability={} source={}",
+                        scorecard.suite_id,
+                        scorecard.overall_score,
+                        scorecard
+                            .quality_score
+                            .map(|value| format!("{value:.2}"))
+                            .unwrap_or_else(|| "n/a".to_string()),
+                        scorecard
+                            .latency_score
+                            .map(|value| format!("{value:.2}"))
+                            .unwrap_or_else(|| "n/a".to_string()),
+                        scorecard
+                            .cost_score
+                            .map(|value| format!("{value:.2}"))
+                            .unwrap_or_else(|| "n/a".to_string()),
+                        scorecard
+                            .reliability_score
+                            .map(|value| format!("{value:.2}"))
+                            .unwrap_or_else(|| "n/a".to_string()),
+                        scorecard.source,
+                    );
+                    if let Some(notes) = &scorecard.notes {
+                        println!("  notes: {}", notes);
+                    }
+                }
+            }
+            PartnerAction::Recommend { partner_id } => {
+                let db = open_db()?;
+                let store = PartnerStore::new(db.conn());
+                let profile = store
+                    .get_partner_profile(&partner_id)?
+                    .ok_or_else(|| anyhow::anyhow!("partner not found: {}", partner_id))?;
+                let scorecards = store.list_partner_scorecards(&partner_id, 5)?;
+                let recommended_roles = parse_string_list(&profile.recommended_roles_json);
+                let avoid_roles = parse_string_list(&profile.avoid_roles_json);
+
+                println!("Partner: {}", profile.display_name);
+                println!("Use for: {}", format_string_list(&recommended_roles));
+                println!("Avoid for: {}", format_string_list(&avoid_roles));
+
+                if let Some(scorecard) = scorecards.first() {
+                    println!(
+                        "Recommendation: {} ({:.2} on {})",
+                        score_recommendation_label(scorecard.overall_score),
+                        scorecard.overall_score,
+                        scorecard.suite_id,
+                    );
+                } else {
+                    println!("Recommendation: profile_only (no scorecards yet)");
+                }
+            }
+        },
         Commands::Job { action } => match action {
             JobAction::Submit {
                 tool,
@@ -779,6 +1110,48 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         }
+        Commands::Arena { action } => match action {
+            ArenaAction::Init => {
+                let db = open_db()?;
+                let _store = ArenaStore::new(db.conn());
+                println!("arena_storage: ready");
+                println!("tables: arena_runs, arena_cases, arena_judgments, arena_tool_events");
+            }
+            ArenaAction::SeedScorecard {
+                partner_id,
+                suite,
+                overall,
+            } => {
+                let db = open_db()?;
+                let partner_store = PartnerStore::new(db.conn());
+                if partner_store.get_partner_profile(&partner_id)?.is_none() {
+                    anyhow::bail!("partner not found: {}", partner_id);
+                }
+
+                let quality = (overall + 0.05).min(1.0);
+                let latency = overall;
+                let cost = (overall + 0.1).min(1.0);
+                let reliability = (overall + 0.08).min(1.0);
+
+                partner_store.upsert_partner_scorecard(
+                    &partner_id,
+                    &suite,
+                    overall,
+                    Some(quality),
+                    Some(latency),
+                    Some(cost),
+                    Some(reliability),
+                    Some("synthetic dev seed"),
+                    "synthetic_seed",
+                    &serde_json::json!({"synthetic": true, "seeded_by": "cortex arena seed-scorecard"})
+                        .to_string(),
+                )?;
+
+                println!("seeded_scorecard: {}", partner_id);
+                println!("suite: {}", suite);
+                println!("overall: {:.2}", overall);
+            }
+        },
     }
 
     Ok(())
@@ -796,6 +1169,36 @@ mod tests {
             limits: Default::default(),
             supports_tools: false,
             tags: vec![],
+            metadata: Default::default(),
+        }
+    }
+
+    fn test_provider(
+        provider_id: &str,
+        display_name: &str,
+        kind: ProviderKind,
+        class: ProviderClass,
+        context_window: Option<u64>,
+        supports_tools: bool,
+    ) -> ProviderConfig {
+        let mut model = test_model("test-model");
+        model.kind = kind.clone();
+        model.class = class;
+        model.limits.context_window = context_window;
+        model.supports_tools = supports_tools;
+
+        ProviderConfig {
+            provider_id: cortex_core::types::ProviderId::new(provider_id),
+            kind,
+            class,
+            display_name: display_name.to_string(),
+            base_url: None,
+            api_key_env: None,
+            models: vec![model],
+            limits: Default::default(),
+            privacy_tags: vec![],
+            enabled: true,
+            user_configurable: true,
             metadata: Default::default(),
         }
     }
@@ -830,5 +1233,51 @@ mod tests {
         let configured = vec![test_model("alpha"), test_model("beta")];
         let result = verify_configured_models(&configured, &[]);
         assert!(result.iter().all(|entry| !entry.found));
+    }
+
+    #[test]
+    fn test_classify_partner_kind_prefers_local_and_frontier_shapes() {
+        let local = test_provider(
+            "ollama_local",
+            "Ollama",
+            ProviderKind::LocalOllama,
+            ProviderClass::Local,
+            Some(131_072),
+            false,
+        );
+        let frontier = test_provider(
+            "openrouter_free",
+            "OpenRouter",
+            ProviderKind::OpenAiCompatible,
+            ProviderClass::FreeCloud,
+            Some(1_048_576),
+            true,
+        );
+
+        assert_eq!(classify_partner_kind(&local), "local_open_weights");
+        assert_eq!(classify_partner_kind(&frontier), "frontier_cloud");
+    }
+
+    #[test]
+    fn test_sync_partner_profiles_persists_registry_cards() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let mut registry = ProviderRegistry::new();
+        registry.load_configs(vec![test_provider(
+            "groq_free",
+            "Groq",
+            ProviderKind::OpenAiCompatible,
+            ProviderClass::FreeCloud,
+            Some(131_072),
+            false,
+        )]);
+
+        let synced = sync_partner_profiles(&db, &registry).unwrap();
+        assert_eq!(synced, 1);
+
+        let store = PartnerStore::new(db.conn());
+        let profile = store.get_partner_profile("groq_free").unwrap().unwrap();
+        assert_eq!(profile.provider_id, "groq_free");
+        assert_eq!(profile.partner_kind, "budget_cloud");
     }
 }

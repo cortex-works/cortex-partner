@@ -29,6 +29,50 @@ echo "$DOCTOR_OUTPUT"
 echo "$DOCTOR_OUTPUT" | grep -q "provider_id:"
 echo "PASS: provider doctor --soft"
 
+echo "--- partner sync ---"
+PARTNER_SYNC_OUTPUT=$($BIN partner sync)
+echo "$PARTNER_SYNC_OUTPUT"
+echo "$PARTNER_SYNC_OUTPUT" | grep -q "^partner_profiles_synced: "
+echo "PASS: partner sync"
+
+echo "--- partner list ---"
+PARTNER_LIST_OUTPUT=$($BIN partner list)
+echo "$PARTNER_LIST_OUTPUT"
+echo "$PARTNER_LIST_OUTPUT" | grep -q "OpenRouter"
+echo "PASS: partner list"
+
+echo "--- partner profile ---"
+PARTNER_PROFILE_OUTPUT=$($BIN partner profile openrouter_free)
+echo "$PARTNER_PROFILE_OUTPUT"
+echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Partner: openrouter_free$"
+echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Recommended roles: "
+echo "PASS: partner profile"
+
+echo "--- arena init ---"
+ARENA_INIT_OUTPUT=$($BIN arena init)
+echo "$ARENA_INIT_OUTPUT"
+echo "$ARENA_INIT_OUTPUT" | grep -q "^arena_storage: ready$"
+echo "PASS: arena init"
+
+echo "--- arena seed-scorecard ---"
+ARENA_SEED_OUTPUT=$($BIN arena seed-scorecard --partner openrouter_free --suite coding_basic_v0 --overall 0.75)
+echo "$ARENA_SEED_OUTPUT"
+echo "$ARENA_SEED_OUTPUT" | grep -q "^seeded_scorecard: openrouter_free$"
+echo "$ARENA_SEED_OUTPUT" | grep -q "^overall: 0.75$"
+echo "PASS: arena seed-scorecard"
+
+echo "--- partner scorecards ---"
+PARTNER_SCORECARDS_OUTPUT=$($BIN partner scorecards openrouter_free)
+echo "$PARTNER_SCORECARDS_OUTPUT"
+echo "$PARTNER_SCORECARDS_OUTPUT" | grep -q "suite=coding_basic_v0 overall=0.75"
+echo "PASS: partner scorecards"
+
+echo "--- partner recommend ---"
+PARTNER_RECOMMEND_OUTPUT=$($BIN partner recommend openrouter_free)
+echo "$PARTNER_RECOMMEND_OUTPUT"
+echo "$PARTNER_RECOMMEND_OUTPUT" | grep -q "^Recommendation: usable_with_guardrails (0.75 on coding_basic_v0)$"
+echo "PASS: partner recommend"
+
 echo "--- job submit ---"
 SUBMIT_OUTPUT=$($BIN job submit --tool worker.answer_simple --text "test smoke")
 echo "$SUBMIT_OUTPUT"

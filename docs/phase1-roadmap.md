@@ -1,13 +1,15 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.6 Starts — Partner Profiles + Benchmark/Arena Storage Groundwork
+## Status: Phase 1.6 Complete — Partner Profiles + Benchmark/Arena Storage Groundwork
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
-- Tests: 155 (35 adapters + 2 CLI + 49 core + 22 MCP + 47 storage)
-- Next execution milestone: Phase 1.6 Partner Profiles + Benchmark/Arena Storage Groundwork
+- Tests: 163 (35 adapters + 4 CLI + 52 core + 22 MCP + 50 storage)
+- Partner profiles can now be synced from configured providers and stored with synthetic/dev scorecards
+- Arena storage tables exist, but there is no real benchmark runner yet
+- Next execution milestone: Phase 1.7 Arena MVP
 - Tauri UI remains Phase 2+
 - Phase 1.5 Scheduler QC is complete
 - Arena/Council are not implemented yet

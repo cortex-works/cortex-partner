@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.6 starts Partner Profiles + Benchmark/Arena Storage Groundwork. Phase 1.5 Scheduler QC is complete: bounded scheduler queueing, provider reservations, rate-limit deferral, project fairness, orphan-safe parent-first batch flow, compact telemetry, and QC regression coverage are in place. Core infrastructure compiles, 155 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
+Status: Phase 1.6 Partner Profiles + Benchmark/Arena Storage Groundwork is in place. Phase 1.5 Scheduler QC is complete: bounded scheduler queueing, provider reservations, rate-limit deferral, project fairness, orphan-safe parent-first batch flow, compact telemetry, and QC regression coverage are in place. Core infrastructure compiles, 163 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
 
 Core ideas
 
@@ -16,7 +16,7 @@ Core ideas
 
 Near-term roadmap
 
-- Phase 1.6 - Partner Profiles + Benchmark/Arena Storage Groundwork
+- Phase 1.7 - Arena MVP
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -29,6 +29,7 @@ Remaining planned stubs
 - Cortex Arena / Council mode
 
 Arena/Council are not implemented yet. Tauri UI remains Phase 2+.
+Synthetic/dev partner scorecards can be stored now, but there is no real benchmark runner yet.
 
 Repository structure
 

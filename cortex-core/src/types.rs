@@ -94,6 +94,105 @@ impl std::fmt::Display for ToolId {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct PartnerId(pub String);
+
+impl PartnerId {
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+}
+
+impl std::fmt::Display for PartnerId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArenaRunId(pub Uuid);
+
+impl Default for ArenaRunId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ArenaRunId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl std::fmt::Display for ArenaRunId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArenaCaseId(pub Uuid);
+
+impl Default for ArenaCaseId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ArenaCaseId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl std::fmt::Display for ArenaCaseId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArenaJudgmentId(pub Uuid);
+
+impl Default for ArenaJudgmentId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ArenaJudgmentId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl std::fmt::Display for ArenaJudgmentId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArenaToolEventId(pub Uuid);
+
+impl Default for ArenaToolEventId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ArenaToolEventId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl std::fmt::Display for ArenaToolEventId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 // ---- Provider Kind and Class ----
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -438,6 +537,120 @@ pub struct ProviderScore {
     pub failure_rate: f64,
 }
 
+// ---- Partner Profiles and Arena ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PartnerKind {
+    Mock,
+    FrontierCloud,
+    BudgetCloud,
+    LocalOpenWeights,
+    CliAgent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArenaRunStatus {
+    Planned,
+    Running,
+    Completed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArenaVerdict {
+    Pass,
+    Borderline,
+    Fail,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PartnerProfile {
+    pub partner_id: PartnerId,
+    pub provider_id: ProviderId,
+    pub display_name: String,
+    pub partner_kind: PartnerKind,
+    pub provider_kind: ProviderKind,
+    pub provider_class: ProviderClass,
+    pub enabled: bool,
+    pub supports_tools: bool,
+    pub model_ids: Vec<ModelId>,
+    pub recommended_roles: Vec<String>,
+    pub avoid_roles: Vec<String>,
+    #[serde(default)]
+    pub metadata: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PartnerScorecard {
+    pub partner_id: PartnerId,
+    pub suite_id: String,
+    pub overall_score: f64,
+    pub quality_score: Option<f64>,
+    pub latency_score: Option<f64>,
+    pub cost_score: Option<f64>,
+    pub reliability_score: Option<f64>,
+    pub notes: Option<String>,
+    pub source: String,
+    #[serde(default)]
+    pub metadata: HashMap<String, serde_json::Value>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaRun {
+    pub arena_run_id: ArenaRunId,
+    pub suite_id: String,
+    pub status: ArenaRunStatus,
+    pub project_id: Option<ProjectId>,
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub metadata: HashMap<String, serde_json::Value>,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaCase {
+    pub arena_case_id: ArenaCaseId,
+    pub arena_run_id: ArenaRunId,
+    pub case_key: String,
+    pub input_text: String,
+    pub expected_output: Option<String>,
+    #[serde(default)]
+    pub metadata: HashMap<String, serde_json::Value>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaJudgment {
+    pub arena_judgment_id: ArenaJudgmentId,
+    pub arena_run_id: ArenaRunId,
+    pub arena_case_id: ArenaCaseId,
+    pub partner_id: PartnerId,
+    pub verdict: ArenaVerdict,
+    pub score: Option<f64>,
+    pub rationale: Option<String>,
+    #[serde(default)]
+    pub metadata: HashMap<String, serde_json::Value>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaToolEvent {
+    pub arena_tool_event_id: ArenaToolEventId,
+    pub arena_run_id: ArenaRunId,
+    pub arena_case_id: Option<ArenaCaseId>,
+    pub partner_id: Option<PartnerId>,
+    pub tool_id: ToolId,
+    pub event_type: String,
+    pub payload: Option<serde_json::Value>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
 // ---- Config Bundle ----
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -461,4 +674,80 @@ pub enum CoreError {
     LimitExceeded(DenyReason),
     #[error("serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_partner_profile_json_roundtrip() {
+        let profile = PartnerProfile {
+            partner_id: PartnerId::new("ollama_local"),
+            provider_id: ProviderId::new("ollama_local"),
+            display_name: "Ollama (Local)".to_string(),
+            partner_kind: PartnerKind::LocalOpenWeights,
+            provider_kind: ProviderKind::LocalOllama,
+            provider_class: ProviderClass::Local,
+            enabled: true,
+            supports_tools: false,
+            model_ids: vec![ModelId::new("llama3.2"), ModelId::new("qwen3")],
+            recommended_roles: vec![
+                "offline_coding".to_string(),
+                "privacy_sensitive".to_string(),
+            ],
+            avoid_roles: vec!["large_context_cloud_parity".to_string()],
+            metadata: HashMap::from([(
+                "source".to_string(),
+                serde_json::json!("config/default-providers.json"),
+            )]),
+        };
+
+        let encoded = serde_json::to_string(&profile).unwrap();
+        let decoded: PartnerProfile = serde_json::from_str(&encoded).unwrap();
+
+        assert_eq!(decoded.partner_id, PartnerId::new("ollama_local"));
+        assert_eq!(decoded.partner_kind, PartnerKind::LocalOpenWeights);
+        assert_eq!(decoded.model_ids.len(), 2);
+        assert_eq!(
+            decoded.metadata.get("source"),
+            Some(&serde_json::json!("config/default-providers.json"))
+        );
+    }
+
+    #[test]
+    fn test_partner_scorecard_defaults_metadata_to_empty_map() {
+        let decoded: PartnerScorecard = serde_json::from_value(serde_json::json!({
+            "partner_id": "groq_free",
+            "suite_id": "coding_basic_v0",
+            "overall_score": 0.82,
+            "source": "synthetic_seed"
+        }))
+        .unwrap();
+
+        assert_eq!(decoded.partner_id, PartnerId::new("groq_free"));
+        assert!(decoded.metadata.is_empty());
+        assert_eq!(decoded.updated_at, None);
+    }
+
+    #[test]
+    fn test_arena_records_roundtrip() {
+        let run = ArenaRun {
+            arena_run_id: ArenaRunId::new(),
+            suite_id: "coding_basic_v0".to_string(),
+            status: ArenaRunStatus::Planned,
+            project_id: Some(ProjectId::new("cli")),
+            notes: Some("storage scaffold".to_string()),
+            metadata: HashMap::new(),
+            created_at: None,
+            updated_at: None,
+        };
+
+        let encoded = serde_json::to_value(&run).unwrap();
+        let decoded: ArenaRun = serde_json::from_value(encoded).unwrap();
+
+        assert_eq!(decoded.suite_id, "coding_basic_v0");
+        assert_eq!(decoded.status, ArenaRunStatus::Planned);
+        assert_eq!(decoded.project_id, Some(ProjectId::new("cli")));
+    }
 }

@@ -721,6 +721,480 @@ impl<'a> RuntimeStore<'a> {
     }
 }
 
+pub struct PartnerStore<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> PartnerStore<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_partner_profile(
+        &self,
+        partner_id: &str,
+        provider_id: &str,
+        display_name: &str,
+        partner_kind: &str,
+        provider_kind: &str,
+        provider_class: &str,
+        enabled: bool,
+        supports_tools: bool,
+        model_ids_json: &str,
+        recommended_roles_json: &str,
+        avoid_roles_json: &str,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO partner_profiles (
+                partner_id, provider_id, display_name, partner_kind, provider_kind, provider_class,
+                enabled, supports_tools, model_ids_json, recommended_roles_json, avoid_roles_json,
+                metadata_json, created_at, updated_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, datetime('now'), datetime('now'))
+             ON CONFLICT(partner_id) DO UPDATE SET
+                provider_id = excluded.provider_id,
+                display_name = excluded.display_name,
+                partner_kind = excluded.partner_kind,
+                provider_kind = excluded.provider_kind,
+                provider_class = excluded.provider_class,
+                enabled = excluded.enabled,
+                supports_tools = excluded.supports_tools,
+                model_ids_json = excluded.model_ids_json,
+                recommended_roles_json = excluded.recommended_roles_json,
+                avoid_roles_json = excluded.avoid_roles_json,
+                metadata_json = excluded.metadata_json,
+                updated_at = datetime('now')",
+            params![
+                partner_id,
+                provider_id,
+                display_name,
+                partner_kind,
+                provider_kind,
+                provider_class,
+                enabled,
+                supports_tools,
+                model_ids_json,
+                recommended_roles_json,
+                avoid_roles_json,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_partner_profile(
+        &self,
+        partner_id: &str,
+    ) -> Result<Option<PartnerProfileRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT partner_id, provider_id, display_name, partner_kind, provider_kind, provider_class,
+             enabled, supports_tools, model_ids_json, recommended_roles_json, avoid_roles_json,
+             metadata_json, created_at, updated_at
+             FROM partner_profiles WHERE partner_id = ?1",
+        )?;
+
+        let mut rows = stmt.query_map(params![partner_id], |row| {
+            Ok(PartnerProfileRow {
+                partner_id: row.get(0)?,
+                provider_id: row.get(1)?,
+                display_name: row.get(2)?,
+                partner_kind: row.get(3)?,
+                provider_kind: row.get(4)?,
+                provider_class: row.get(5)?,
+                enabled: row.get(6)?,
+                supports_tools: row.get(7)?,
+                model_ids_json: row.get(8)?,
+                recommended_roles_json: row.get(9)?,
+                avoid_roles_json: row.get(10)?,
+                metadata_json: row.get(11)?,
+                created_at: row.get(12)?,
+                updated_at: row.get(13)?,
+            })
+        })?;
+
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_partner_profiles(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<PartnerProfileRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT partner_id, provider_id, display_name, partner_kind, provider_kind, provider_class,
+             enabled, supports_tools, model_ids_json, recommended_roles_json, avoid_roles_json,
+             metadata_json, created_at, updated_at
+             FROM partner_profiles
+             ORDER BY display_name ASC, partner_id ASC
+             LIMIT ?1",
+        )?;
+
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(PartnerProfileRow {
+                partner_id: row.get(0)?,
+                provider_id: row.get(1)?,
+                display_name: row.get(2)?,
+                partner_kind: row.get(3)?,
+                provider_kind: row.get(4)?,
+                provider_class: row.get(5)?,
+                enabled: row.get(6)?,
+                supports_tools: row.get(7)?,
+                model_ids_json: row.get(8)?,
+                recommended_roles_json: row.get(9)?,
+                avoid_roles_json: row.get(10)?,
+                metadata_json: row.get(11)?,
+                created_at: row.get(12)?,
+                updated_at: row.get(13)?,
+            })
+        })?;
+
+        let mut profiles = Vec::new();
+        for row in rows {
+            profiles.push(row?);
+        }
+        Ok(profiles)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_partner_scorecard(
+        &self,
+        partner_id: &str,
+        suite_id: &str,
+        overall_score: f64,
+        quality_score: Option<f64>,
+        latency_score: Option<f64>,
+        cost_score: Option<f64>,
+        reliability_score: Option<f64>,
+        notes: Option<&str>,
+        source: &str,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO partner_scorecards (
+                partner_id, suite_id, overall_score, quality_score, latency_score, cost_score,
+                reliability_score, notes, source, metadata_json, created_at, updated_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'), datetime('now'))
+             ON CONFLICT(partner_id, suite_id) DO UPDATE SET
+                overall_score = excluded.overall_score,
+                quality_score = excluded.quality_score,
+                latency_score = excluded.latency_score,
+                cost_score = excluded.cost_score,
+                reliability_score = excluded.reliability_score,
+                notes = excluded.notes,
+                source = excluded.source,
+                metadata_json = excluded.metadata_json,
+                updated_at = datetime('now')",
+            params![
+                partner_id,
+                suite_id,
+                overall_score,
+                quality_score,
+                latency_score,
+                cost_score,
+                reliability_score,
+                notes,
+                source,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_partner_scorecards(
+        &self,
+        partner_id: &str,
+        limit: usize,
+    ) -> Result<Vec<PartnerScorecardRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT id, partner_id, suite_id, overall_score, quality_score, latency_score,
+             cost_score, reliability_score, notes, source, metadata_json, created_at, updated_at
+             FROM partner_scorecards
+             WHERE partner_id = ?1
+             ORDER BY updated_at DESC, suite_id ASC
+             LIMIT ?2",
+        )?;
+
+        let rows = stmt.query_map(params![partner_id, limit as i64], |row| {
+            Ok(PartnerScorecardRow {
+                id: row.get(0)?,
+                partner_id: row.get(1)?,
+                suite_id: row.get(2)?,
+                overall_score: row.get(3)?,
+                quality_score: row.get(4)?,
+                latency_score: row.get(5)?,
+                cost_score: row.get(6)?,
+                reliability_score: row.get(7)?,
+                notes: row.get(8)?,
+                source: row.get(9)?,
+                metadata_json: row.get(10)?,
+                created_at: row.get(11)?,
+                updated_at: row.get(12)?,
+            })
+        })?;
+
+        let mut scorecards = Vec::new();
+        for row in rows {
+            scorecards.push(row?);
+        }
+        Ok(scorecards)
+    }
+}
+
+pub struct ArenaStore<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> ArenaStore<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn upsert_arena_run(
+        &self,
+        arena_run_id: &str,
+        suite_id: &str,
+        status: &str,
+        project_id: Option<&str>,
+        notes: Option<&str>,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO arena_runs (
+                arena_run_id, suite_id, status, project_id, notes, metadata_json, created_at, updated_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'), datetime('now'))
+             ON CONFLICT(arena_run_id) DO UPDATE SET
+                suite_id = excluded.suite_id,
+                status = excluded.status,
+                project_id = excluded.project_id,
+                notes = excluded.notes,
+                metadata_json = excluded.metadata_json,
+                updated_at = datetime('now')",
+            params![arena_run_id, suite_id, status, project_id, notes, metadata_json],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_arena_run(
+        &self,
+        arena_run_id: &str,
+    ) -> Result<Option<ArenaRunRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT arena_run_id, suite_id, status, project_id, notes, metadata_json, created_at, updated_at
+             FROM arena_runs WHERE arena_run_id = ?1",
+        )?;
+
+        let mut rows = stmt.query_map(params![arena_run_id], |row| {
+            Ok(ArenaRunRow {
+                arena_run_id: row.get(0)?,
+                suite_id: row.get(1)?,
+                status: row.get(2)?,
+                project_id: row.get(3)?,
+                notes: row.get(4)?,
+                metadata_json: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })?;
+
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn insert_arena_case(
+        &self,
+        arena_case_id: &str,
+        arena_run_id: &str,
+        case_key: &str,
+        input_text: &str,
+        expected_output: Option<&str>,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO arena_cases (
+                arena_case_id, arena_run_id, case_key, input_text, expected_output, metadata_json, created_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
+            params![
+                arena_case_id,
+                arena_run_id,
+                case_key,
+                input_text,
+                expected_output,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_arena_cases(
+        &self,
+        arena_run_id: &str,
+    ) -> Result<Vec<ArenaCaseRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT arena_case_id, arena_run_id, case_key, input_text, expected_output, metadata_json, created_at
+             FROM arena_cases WHERE arena_run_id = ?1 ORDER BY case_key ASC",
+        )?;
+
+        let rows = stmt.query_map(params![arena_run_id], |row| {
+            Ok(ArenaCaseRow {
+                arena_case_id: row.get(0)?,
+                arena_run_id: row.get(1)?,
+                case_key: row.get(2)?,
+                input_text: row.get(3)?,
+                expected_output: row.get(4)?,
+                metadata_json: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        })?;
+
+        let mut cases = Vec::new();
+        for row in rows {
+            cases.push(row?);
+        }
+        Ok(cases)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_arena_judgment(
+        &self,
+        arena_judgment_id: &str,
+        arena_run_id: &str,
+        arena_case_id: &str,
+        partner_id: &str,
+        verdict: &str,
+        score: Option<f64>,
+        rationale: Option<&str>,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO arena_judgments (
+                arena_judgment_id, arena_run_id, arena_case_id, partner_id, verdict,
+                score, rationale, metadata_json, created_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, datetime('now'))
+             ON CONFLICT(arena_run_id, arena_case_id, partner_id) DO UPDATE SET
+                arena_judgment_id = excluded.arena_judgment_id,
+                verdict = excluded.verdict,
+                score = excluded.score,
+                rationale = excluded.rationale,
+                metadata_json = excluded.metadata_json,
+                created_at = datetime('now')",
+            params![
+                arena_judgment_id,
+                arena_run_id,
+                arena_case_id,
+                partner_id,
+                verdict,
+                score,
+                rationale,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_arena_judgments(
+        &self,
+        arena_run_id: &str,
+    ) -> Result<Vec<ArenaJudgmentRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT arena_judgment_id, arena_run_id, arena_case_id, partner_id, verdict,
+             score, rationale, metadata_json, created_at
+             FROM arena_judgments WHERE arena_run_id = ?1 ORDER BY created_at ASC",
+        )?;
+
+        let rows = stmt.query_map(params![arena_run_id], |row| {
+            Ok(ArenaJudgmentRow {
+                arena_judgment_id: row.get(0)?,
+                arena_run_id: row.get(1)?,
+                arena_case_id: row.get(2)?,
+                partner_id: row.get(3)?,
+                verdict: row.get(4)?,
+                score: row.get(5)?,
+                rationale: row.get(6)?,
+                metadata_json: row.get(7)?,
+                created_at: row.get(8)?,
+            })
+        })?;
+
+        let mut judgments = Vec::new();
+        for row in rows {
+            judgments.push(row?);
+        }
+        Ok(judgments)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_arena_tool_event(
+        &self,
+        arena_tool_event_id: &str,
+        arena_run_id: &str,
+        arena_case_id: Option<&str>,
+        partner_id: Option<&str>,
+        tool_id: &str,
+        event_type: &str,
+        payload_json: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO arena_tool_events (
+                arena_tool_event_id, arena_run_id, arena_case_id, partner_id, tool_id,
+                event_type, payload_json, created_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'))",
+            params![
+                arena_tool_event_id,
+                arena_run_id,
+                arena_case_id,
+                partner_id,
+                tool_id,
+                event_type,
+                payload_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_arena_tool_events(
+        &self,
+        arena_run_id: &str,
+    ) -> Result<Vec<ArenaToolEventRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT arena_tool_event_id, arena_run_id, arena_case_id, partner_id, tool_id,
+             event_type, payload_json, created_at
+             FROM arena_tool_events WHERE arena_run_id = ?1 ORDER BY created_at ASC",
+        )?;
+
+        let rows = stmt.query_map(params![arena_run_id], |row| {
+            Ok(ArenaToolEventRow {
+                arena_tool_event_id: row.get(0)?,
+                arena_run_id: row.get(1)?,
+                arena_case_id: row.get(2)?,
+                partner_id: row.get(3)?,
+                tool_id: row.get(4)?,
+                event_type: row.get(5)?,
+                payload_json: row.get(6)?,
+                created_at: row.get(7)?,
+            })
+        })?;
+
+        let mut events = Vec::new();
+        for row in rows {
+            events.push(row?);
+        }
+        Ok(events)
+    }
+}
+
 #[derive(Debug)]
 pub struct JobRow {
     pub job_id: String,
@@ -769,6 +1243,89 @@ pub struct RuntimeRow {
     pub reset_tokens_at: Option<String>,
     pub observed_request_limit: Option<i64>,
     pub observed_token_limit: Option<i64>,
+}
+
+#[derive(Debug)]
+pub struct PartnerProfileRow {
+    pub partner_id: String,
+    pub provider_id: String,
+    pub display_name: String,
+    pub partner_kind: String,
+    pub provider_kind: String,
+    pub provider_class: String,
+    pub enabled: bool,
+    pub supports_tools: bool,
+    pub model_ids_json: String,
+    pub recommended_roles_json: String,
+    pub avoid_roles_json: String,
+    pub metadata_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug)]
+pub struct PartnerScorecardRow {
+    pub id: i64,
+    pub partner_id: String,
+    pub suite_id: String,
+    pub overall_score: f64,
+    pub quality_score: Option<f64>,
+    pub latency_score: Option<f64>,
+    pub cost_score: Option<f64>,
+    pub reliability_score: Option<f64>,
+    pub notes: Option<String>,
+    pub source: String,
+    pub metadata_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug)]
+pub struct ArenaRunRow {
+    pub arena_run_id: String,
+    pub suite_id: String,
+    pub status: String,
+    pub project_id: Option<String>,
+    pub notes: Option<String>,
+    pub metadata_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug)]
+pub struct ArenaCaseRow {
+    pub arena_case_id: String,
+    pub arena_run_id: String,
+    pub case_key: String,
+    pub input_text: String,
+    pub expected_output: Option<String>,
+    pub metadata_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug)]
+pub struct ArenaJudgmentRow {
+    pub arena_judgment_id: String,
+    pub arena_run_id: String,
+    pub arena_case_id: String,
+    pub partner_id: String,
+    pub verdict: String,
+    pub score: Option<f64>,
+    pub rationale: Option<String>,
+    pub metadata_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug)]
+pub struct ArenaToolEventRow {
+    pub arena_tool_event_id: String,
+    pub arena_run_id: String,
+    pub arena_case_id: Option<String>,
+    pub partner_id: Option<String>,
+    pub tool_id: String,
+    pub event_type: String,
+    pub payload_json: Option<String>,
+    pub created_at: String,
 }
 
 #[cfg(test)]
@@ -1242,5 +1799,171 @@ mod tests {
                 .iter()
                 .any(|column| column == "observed_token_limit")
         );
+    }
+
+    #[test]
+    fn test_partner_store_profile_and_scorecard_roundtrip() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = PartnerStore::new(db.conn());
+
+        store
+            .upsert_partner_profile(
+                "ollama_local",
+                "ollama_local",
+                "Ollama (Local)",
+                "local_open_weights",
+                "local_ollama",
+                "local",
+                true,
+                false,
+                "[\"llama3.2\",\"qwen3\"]",
+                "[\"offline_coding\"]",
+                "[\"cloud_parity\"]",
+                "{\"source\":\"sync\"}",
+            )
+            .unwrap();
+
+        store
+            .upsert_partner_scorecard(
+                "ollama_local",
+                "coding_basic_v0",
+                0.75,
+                Some(0.8),
+                Some(0.65),
+                Some(0.95),
+                Some(0.9),
+                Some("synthetic baseline"),
+                "synthetic_seed",
+                "{\"seed\":true}",
+            )
+            .unwrap();
+
+        let profile = store.get_partner_profile("ollama_local").unwrap().unwrap();
+        assert_eq!(profile.display_name, "Ollama (Local)");
+        assert_eq!(profile.partner_kind, "local_open_weights");
+        assert!(profile.enabled);
+        assert_eq!(profile.model_ids_json, "[\"llama3.2\",\"qwen3\"]");
+
+        let scorecards = store.list_partner_scorecards("ollama_local", 10).unwrap();
+        assert_eq!(scorecards.len(), 1);
+        assert_eq!(scorecards[0].suite_id, "coding_basic_v0");
+        assert_eq!(scorecards[0].overall_score, 0.75);
+        assert_eq!(scorecards[0].source, "synthetic_seed");
+    }
+
+    #[test]
+    fn test_partner_store_clamps_profile_list_limit() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = PartnerStore::new(db.conn());
+
+        for index in 0..5 {
+            store
+                .upsert_partner_profile(
+                    &format!("partner-{index}"),
+                    &format!("provider-{index}"),
+                    &format!("Partner {index}"),
+                    "budget_cloud",
+                    "open_ai_compatible",
+                    "free_cloud",
+                    true,
+                    index % 2 == 0,
+                    "[]",
+                    "[]",
+                    "[]",
+                    "{}",
+                )
+                .unwrap();
+        }
+
+        let profiles = store.list_partner_profiles(500).unwrap();
+        assert_eq!(profiles.len(), 5);
+    }
+
+    #[test]
+    fn test_arena_store_roundtrip() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let partner_store = PartnerStore::new(db.conn());
+        partner_store
+            .upsert_partner_profile(
+                "groq_free",
+                "groq_free",
+                "Groq (Free)",
+                "budget_cloud",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                false,
+                "[\"llama-3.1-8b-instant\"]",
+                "[\"fast_iterate\"]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        let store = ArenaStore::new(db.conn());
+        store
+            .upsert_arena_run(
+                "run-1",
+                "coding_basic_v0",
+                "planned",
+                Some("cli"),
+                Some("seed run"),
+                "{}",
+            )
+            .unwrap();
+        store
+            .insert_arena_case(
+                "case-1",
+                "run-1",
+                "hello-world",
+                "write hello world",
+                Some("hello world"),
+                "{}",
+            )
+            .unwrap();
+        store
+            .upsert_arena_judgment(
+                "judgment-1",
+                "run-1",
+                "case-1",
+                "groq_free",
+                "pass",
+                Some(0.9),
+                Some("fast enough"),
+                "{}",
+            )
+            .unwrap();
+        store
+            .insert_arena_tool_event(
+                "event-1",
+                "run-1",
+                Some("case-1"),
+                Some("groq_free"),
+                "worker.answer_simple",
+                "tool_called",
+                Some("{\"latency_ms\":42}"),
+            )
+            .unwrap();
+
+        let run = store.get_arena_run("run-1").unwrap().unwrap();
+        assert_eq!(run.suite_id, "coding_basic_v0");
+        assert_eq!(run.status, "planned");
+
+        let cases = store.list_arena_cases("run-1").unwrap();
+        assert_eq!(cases.len(), 1);
+        assert_eq!(cases[0].case_key, "hello-world");
+
+        let judgments = store.list_arena_judgments("run-1").unwrap();
+        assert_eq!(judgments.len(), 1);
+        assert_eq!(judgments[0].partner_id, "groq_free");
+        assert_eq!(judgments[0].verdict, "pass");
+
+        let events = store.list_arena_tool_events("run-1").unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].tool_id, "worker.answer_simple");
+        assert_eq!(events[0].event_type, "tool_called");
     }
 }
