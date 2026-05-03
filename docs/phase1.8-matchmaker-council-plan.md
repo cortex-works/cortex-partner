@@ -1,4 +1,4 @@
-# Phase 1.8 Plan: Matchmaker + Council Groundwork
+# Phase 1.8-QC Plan: Matchmaker + Council Groundwork
 
 ## Goal
 Implement deterministic partner selection and council planning groundwork on top of Phase 1.7 deterministic Arena evidence without enabling real multi-partner council execution.
@@ -21,12 +21,15 @@ Implement deterministic partner selection and council planning groundwork on top
 - `cortex matchmaker rank --role <role>`
 - `cortex matchmaker suggest --task|--task-file`
 - `cortex matchmaker explain <partner_id> --role <role>`
+- `cortex council dry-run --task|--task-file`
+- `cortex council plan --task|--task-file` (non-executing alias)
 
 4. Council dry-run planner
 - Builds deterministic assignment plans from matchmaker rankings
 - Produces `CouncilPlan` with assignment rationale and score basis
 - Selects synthesis strategy by complexity/risk
 - Executes no partner jobs in this phase
+- Emits explicit guardrail fields in output (`dry_run: true`, `partner_jobs_executed: 0`, `no_partner_jobs_executed: true`)
 
 5. Deterministic synthesis MVP
 - Deterministic merge for aligned outputs
@@ -55,3 +58,4 @@ Council plans are computed in-memory for dry-run UX and are not persisted in Pha
 
 ## Next Boundary
 Future phases may add real council execution and persisted council run records only after scope approval.
+Recommended next phase: Phase 1.9 — Council Execution MVP.

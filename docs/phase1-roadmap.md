@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.8 Started — Matchmaker + Council MVP Groundwork
+## Status: Phase 1.8-QC Complete — Matchmaker + Council MVP Groundwork
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
@@ -18,7 +18,8 @@
 - Phase 1.8 starts deterministic Matchmaker ranking and Council dry-run planning groundwork
 - Deterministic task-role classifier is implemented (hint override + keyword/risk fallback)
 - `cortex matchmaker rank|suggest|explain` CLI commands are implemented
-- `cortex council dry-run` planning and deterministic synthesis preview are implemented
+- `cortex council dry-run` and `cortex council plan` are non-executing aliases
+- dry-run output guardrails include `dry_run: true`, `partner_jobs_executed: 0`, and `no_partner_jobs_executed: true`
 - Real Council execution is not implemented yet in Phase 1.8
 - LLM-as-judge remains out of scope for this phase
 - Council/Mixed mode remains out of scope for this phase
@@ -185,6 +186,10 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - Tauri desktop UI
 - Playwright / tauri-mcp tests
 - Cortex Arena Council Mode
+
+## Next Recommended Phase
+
+- Phase 1.9 — Council Execution MVP
 
 ## Real Provider Smoke
 

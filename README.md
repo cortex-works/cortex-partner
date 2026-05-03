@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.8 Cortex Matchmaker + Council MVP Groundwork is now implemented on top of completed Phase 1.7-QC Arena MVP evidence and storage semantics. Deterministic task classification, matchmaker ranking (`rank`, `suggest`, `explain`), council dry-run planning, and deterministic synthesis preview are in place. Council dry-run does not execute partner jobs and does not persist council plans in Phase 1.8. Real multi-partner council execution remains out of scope for this phase (Phase 1.9+).
+Status: Phase 1.8-QC is complete. Cortex Matchmaker + Council MVP Groundwork is implemented on top of completed Phase 1.7-QC Arena MVP evidence and storage semantics. Deterministic task classification, matchmaker ranking (`rank`, `suggest`, `explain`), and non-executing council planning (`cortex council dry-run` and `cortex council plan` aliases) are in place with deterministic synthesis preview. Council dry-run does not execute partner jobs and does not persist council plans in Phase 1.8. Real multi-partner council execution remains out of scope for this phase (Phase 1.9+).
 
 Core ideas
 
@@ -16,7 +16,8 @@ Core ideas
 
 Near-term roadmap
 
-- Phase 1.8 - Matchmaker partner ranking + Council dry-run planning groundwork (implemented; no real council execution yet)
+- Phase 1.8-QC - Matchmaker partner ranking + Council dry-run planning groundwork complete
+- Phase 1.9 - Council Execution MVP (recommended next phase)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
