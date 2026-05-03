@@ -1,7 +1,11 @@
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 
 use clap::{Parser, Subcommand};
-use cortex_core::{registry::ProviderRegistry, valve::hash_input};
+use cortex_core::{
+    registry::ProviderRegistry,
+    types::{ModelConfig, ProviderConfig, ProviderKind},
+    valve::hash_input,
+};
 use cortex_storage::{
     db::{Database, JobStore, ResultStore},
     worker::WorkerRuntime,
@@ -112,6 +116,100 @@ fn accumulate_worker_report(
     target.failed += delta.failed;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ModelVerification {
+    model_id: String,
+    found: bool,
+}
+
+fn verify_configured_models(
+    configured_models: &[ModelConfig],
+    discovered_model_ids: &[String],
+) -> Vec<ModelVerification> {
+    let discovered: HashSet<&str> = discovered_model_ids.iter().map(String::as_str).collect();
+    configured_models
+        .iter()
+        .map(|model| ModelVerification {
+            model_id: model.model_id.to_string(),
+            found: discovered.contains(model.model_id.0.as_str()),
+        })
+        .collect()
+}
+
+fn fetch_provider_model_ids(
+    provider: &ProviderConfig,
+    soft: bool,
+) -> anyhow::Result<Option<Vec<String>>> {
+    match provider.kind {
+        ProviderKind::OpenAiCompatible => {
+            let key_env = provider
+                .api_key_env
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("api_key_env missing for {}", provider.provider_id))?;
+            let api_key = match std::env::var(key_env) {
+                Ok(value) => value,
+                Err(_) if soft => {
+                    eprintln!(
+                        "Warning: API key not set for {} ({}), skipping model verification",
+                        provider.provider_id, key_env
+                    );
+                    return Ok(None);
+                }
+                Err(_) => anyhow::bail!("API key not set for {}", provider.provider_id),
+            };
+            let base_url = provider
+                .base_url
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("base_url missing for {}", provider.provider_id))?;
+            Ok(Some(fetch_openai_compatible_model_ids(base_url, &api_key)?))
+        }
+        ProviderKind::LocalOllama => {
+            let base_url = provider
+                .base_url
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("base_url missing for {}", provider.provider_id))?;
+            Ok(Some(fetch_ollama_model_ids(base_url)?))
+        }
+        _ => anyhow::bail!(
+            "provider kind does not support model listing yet: {:?}",
+            provider.kind
+        ),
+    }
+}
+
+fn fetch_openai_compatible_model_ids(base_url: &str, api_key: &str) -> anyhow::Result<Vec<String>> {
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let response = reqwest::blocking::Client::new()
+        .get(url)
+        .bearer_auth(api_key)
+        .send()?
+        .error_for_status()?;
+    let json: serde_json::Value = response.json()?;
+    Ok(json["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|model| model.get("id").and_then(|value| value.as_str()))
+        .map(str::to_string)
+        .collect())
+}
+
+fn fetch_ollama_model_ids(base_url: &str) -> anyhow::Result<Vec<String>> {
+    let url = format!("{}/api/tags", base_url.trim_end_matches('/'));
+    let response = reqwest::blocking::Client::new()
+        .get(url)
+        .send()?
+        .error_for_status()?;
+    let json: serde_json::Value = response.json()?;
+    Ok(json["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|model| model.get("name").and_then(|value| value.as_str()))
+        .map(str::to_string)
+        .collect())
+}
+
 #[derive(Parser)]
 #[command(name = "cortex", about = "cortex-partner CLI")]
 struct Cli {
@@ -156,6 +254,11 @@ enum Commands {
 enum ProviderAction {
     #[command(about = "List all providers")]
     List,
+    #[command(about = "List provider model IDs from the provider endpoint")]
+    Models {
+        #[arg(long)]
+        provider: String,
+    },
     #[command(about = "Check provider health")]
     Doctor {
         #[arg(long)]
@@ -260,6 +363,20 @@ fn run() -> anyhow::Result<()> {
                     for model in &card.provider.models {
                         println!("    model: {}", model.model_id);
                     }
+                }
+            }
+            ProviderAction::Models { provider } => {
+                let registry = load_registry()?;
+                let provider_id = cortex_core::types::ProviderId::new(&provider);
+                let provider = registry
+                    .get_provider(&provider_id)
+                    .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider))?;
+
+                let discovered = fetch_provider_model_ids(provider, false)?.unwrap_or_default();
+                println!("Provider: {}", provider.display_name);
+                println!("Discovered models:");
+                for model_id in &discovered {
+                    println!("  {}", model_id);
                 }
             }
             ProviderAction::Doctor { provider, soft } => {
@@ -383,43 +500,37 @@ fn run() -> anyhow::Result<()> {
                     .get_provider(&pid)
                     .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider))?;
 
-                let missing_key = p
-                    .api_key_env
-                    .as_ref()
-                    .map_or(false, |k| std::env::var(k).is_err());
-                if missing_key {
-                    if soft {
-                        eprintln!("  Warning: API key not set, cannot verify models");
-                        return Ok(());
-                    }
-                    anyhow::bail!("API key not set for {}", provider);
+                println!("Provider: {}", p.display_name);
+                let Some(discovered) = fetch_provider_model_ids(p, soft)? else {
+                    return Ok(());
+                };
+
+                println!("Discovered models:");
+                for model_id in &discovered {
+                    println!("  {}", model_id);
                 }
 
-                println!("Provider: {}", p.display_name);
                 println!("Configured models:");
-                for m in &p.models {
-                    let verified = if p.kind == cortex_core::types::ProviderKind::LocalOllama
-                        && let Some(ref base_url) = p.base_url
-                    {
-                        match reqwest::blocking::get(format!(
-                            "{}/api/tags",
-                            base_url.trim_end_matches('/')
-                        )) {
-                            Ok(resp) if resp.status().is_success() => {
-                                let json: serde_json::Value = resp.json().unwrap_or_default();
-                                let models: Vec<&str> = json["models"]
-                                    .as_array()
-                                    .map(|a| a.iter().filter_map(|m| m["name"].as_str()).collect())
-                                    .unwrap_or_default();
-                                models.iter().any(|n| *n == m.model_id.0)
-                            }
-                            _ => false,
-                        }
+                let verification = verify_configured_models(&p.models, &discovered);
+                let missing_count = verification.iter().filter(|result| !result.found).count();
+                for result in &verification {
+                    let status = if result.found { "found" } else { "missing" };
+                    println!("  {}: {}", result.model_id, status);
+                }
+
+                if missing_count > 0 {
+                    if soft {
+                        eprintln!(
+                            "Warning: {} configured model(s) missing for {}",
+                            missing_count, p.provider_id
+                        );
                     } else {
-                        false
-                    };
-                    let status = if verified { "found" } else { "not verified" };
-                    println!("  {}: {}", m.model_id, status);
+                        anyhow::bail!(
+                            "{} configured model(s) missing for {}",
+                            missing_count,
+                            p.provider_id
+                        );
+                    }
                 }
             }
         },
@@ -570,4 +681,53 @@ fn run() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_model(model_id: &str) -> ModelConfig {
+        ModelConfig {
+            model_id: cortex_core::types::ModelId::new(model_id),
+            kind: ProviderKind::OpenAiCompatible,
+            class: cortex_core::types::ProviderClass::FreeCloud,
+            limits: Default::default(),
+            supports_tools: false,
+            tags: vec![],
+            metadata: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_verify_configured_models_marks_found_and_missing() {
+        let configured = vec![test_model("alpha"), test_model("beta"), test_model("gamma")];
+        let discovered = vec!["gamma".to_string(), "alpha".to_string()];
+
+        let result = verify_configured_models(&configured, &discovered);
+        assert_eq!(
+            result,
+            vec![
+                ModelVerification {
+                    model_id: "alpha".to_string(),
+                    found: true,
+                },
+                ModelVerification {
+                    model_id: "beta".to_string(),
+                    found: false,
+                },
+                ModelVerification {
+                    model_id: "gamma".to_string(),
+                    found: true,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn test_verify_configured_models_with_empty_remote_list() {
+        let configured = vec![test_model("alpha"), test_model("beta")];
+        let result = verify_configured_models(&configured, &[]);
+        assert!(result.iter().all(|entry| !entry.found));
+    }
 }
