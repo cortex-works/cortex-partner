@@ -1,11 +1,13 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.2 Integrity Fix Complete
+## Status: Phase 1.3 Prep Complete
 
-- WorkerRuntime: mock durable runtime, not production scheduler
+- WorkerRuntime: durable mock runtime with adapter dispatch, not production scheduler
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE)
 - Tests: 85 (20 adapters + 2 CLI + 44 core + 2 MCP + 17 storage)
+- Phase 1.4 starts real provider execution behind explicit policy and env gating
+- Tauri UI remains Phase 2+
 
 ## Scope (Phase 1)
 Establish a compiling Rust workspace with core infrastructure for
@@ -111,7 +113,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 - [x] SHA-256 hash_input replaces DefaultHasher
 - [x] `docs/phase1-roadmap.md` exists (this file)
 - [x] `docs/agent-kickoff.md` exists
-- [ ] Real HTTP adapter integration (requires valid API keys)
+- [ ] Real HTTP adapter integration (Phase 1.4, requires explicit enablement and valid API keys)
 - [ ] Robust async job dispatch loop (Tokio tasks + channels)
 - [x] Common rate limit header parsing (Retry-After, x-ratelimit-\*)
 

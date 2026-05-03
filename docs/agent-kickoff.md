@@ -87,12 +87,11 @@ cortex job result <job_id>
 - API keys via env vars: OPENROUTER_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Phase 2+)
-1. Add real adapter integration (requires API keys)
-2. Implement robust async job dispatch loop (Tokio tasks + channels)
-3. Wire parsed rate-limit headers into LimitOracle and runtime observations
-4. Implement ContextFitter for pre-dispatch input trimming
-5. Wire up real adapters to MCP server
-6. Add integration tests with mock providers
-7. Add Tauri UI (Phase 2)
-8. Add HeatMap/MAB routing (Phase 2)
+### Next Steps (Phase 1.4 and later)
+1. Add real adapter integration behind explicit provider execution policy and env gating
+2. Wire parsed rate-limit headers into LimitOracle and runtime observations
+3. Wire real adapters to the worker CLI and MCP server while keeping mock as the default
+4. Add integration tests with mock providers for real adapter request and response handling
+5. Implement robust async job dispatch loop (Tokio tasks + channels)
+6. Add Tauri UI (Phase 2)
+7. Add HeatMap/MAB routing (Phase 2)

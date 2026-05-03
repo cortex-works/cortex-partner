@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.3 Prep — durable mock worker runtime, adapter registry, provider model verification skeleton, rate-limit parsing, and compact resume context are in place; real provider execution is still skeletal. Core infrastructure compiles, 85 tests pass, CLI and MCP smoke scripts pass.
+Status: Phase 1.3 Prep Complete — durable mock worker runtime, adapter registry, provider model verification skeleton, rate-limit parsing, and compact resume context are in place. Core infrastructure compiles, 85 tests pass, and the CLI and MCP smoke scripts pass. Phase 1.4 starts real provider execution behind explicit policy and env gating.
 
 Core ideas
 
@@ -13,6 +13,11 @@ Core ideas
 5. Local-model integration - Use local engines such as Ollama via a unified adapter interface first, with other local engines added later.
 6. Safe boundaries - API keys stay in env vars, MCP tools stay minimal, and free/local worker models do not execute shell commands.
 7. Single source of truth - Tool definitions live in one schema and are transpiled to MCP, OpenAI functions, and human docs via a SchemaForge module.
+
+Near-term roadmap
+
+- Phase 1.4 - Real provider execution with explicit mock/auto/real policy gates
+- Phase 2+ - Tauri UI and other higher-level surfaces
 
 Repository structure
 
