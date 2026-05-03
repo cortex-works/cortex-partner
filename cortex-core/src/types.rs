@@ -300,7 +300,6 @@ impl std::fmt::Display for LimitSource {
         write!(f, "{}", label)
     }
 }
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct UserOverride {
     pub requests_per_minute: Option<u64>,
@@ -950,6 +949,23 @@ pub enum CouncilSynthesisStrategy {
     NeedFrontierIfConflict,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CouncilExecutionMode {
+    DryRun,
+    Execute,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CouncilExecutionStatus {
+    Planned,
+    Running,
+    Done,
+    Failed,
+    NeedsFrontier,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MatchmakerRequest {
     pub task_id: String,
@@ -1325,6 +1341,24 @@ mod tests {
         let decoded_plan: CouncilPlan = serde_json::from_str(&encoded_plan).unwrap();
         assert_eq!(decoded_plan.plan_id, "plan-1");
         assert_eq!(decoded_plan.assignments.len(), 1);
+    }
+
+    #[test]
+    fn test_council_execution_enums_roundtrip() {
+        let mode = CouncilExecutionMode::DryRun;
+        let status = CouncilExecutionStatus::NeedsFrontier;
+
+        let encoded_mode = serde_json::to_string(&mode).unwrap();
+        let encoded_status = serde_json::to_string(&status).unwrap();
+
+        assert_eq!(encoded_mode, "\"dry_run\"");
+        assert_eq!(encoded_status, "\"needs_frontier\"");
+
+        let decoded_mode: CouncilExecutionMode = serde_json::from_str(&encoded_mode).unwrap();
+        let decoded_status: CouncilExecutionStatus = serde_json::from_str(&encoded_status).unwrap();
+
+        assert_eq!(decoded_mode, CouncilExecutionMode::DryRun);
+        assert_eq!(decoded_status, CouncilExecutionStatus::NeedsFrontier);
     }
 
     #[test]
