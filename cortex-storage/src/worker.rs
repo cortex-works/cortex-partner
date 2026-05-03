@@ -1,7 +1,11 @@
+use cortex_adapters::{
+    mock::MockAdapter,
+    traits::{AdapterError, ModelAdapter},
+};
 use cortex_core::{
     registry::ProviderRegistry,
-    types::{ProviderId, ProviderRuntime, RuntimeObservedLimits},
-    valve::{ContextFitter, hash_input},
+    types::{ModelRequest, ProviderId, ProviderRuntime, RuntimeObservedLimits},
+    valve::ContextFitter,
 };
 
 use crate::db::{Database, JobStore, ResultStore, RuntimeStore};
@@ -16,14 +20,31 @@ pub struct WorkerRuntimeReport {
 
 pub struct WorkerRuntime;
 
+enum CompletionOutcome {
+    Completed,
+    Skipped,
+    Failed,
+}
+
 impl WorkerRuntime {
     pub fn process_pending(db: &Database) -> WorkerRuntimeReport {
+        Self::process_pending_with_limit(db, 100)
+    }
+
+    pub fn process_pending_with_limit(db: &Database, limit: usize) -> WorkerRuntimeReport {
         let mut report = WorkerRuntimeReport::default();
         let store = JobStore::new(db.conn());
+        let mut remaining = limit.min(100);
 
-        // Process running jobs first (from crashed session)
-        if let Ok(running) = store.list_jobs(Some("running"), 100) {
+        if remaining == 0 {
+            return report;
+        }
+
+        if let Ok(running) = store.list_jobs(Some("running"), remaining) {
             for job in &running {
+                if remaining == 0 {
+                    break;
+                }
                 let _ = store.insert_job_event(
                     &uuid::Uuid::new_v4().to_string(),
                     &job.job_id,
@@ -31,18 +52,25 @@ impl WorkerRuntime {
                     "Running job recovered from previous session",
                     None,
                 );
-                if Self::complete_mock(db, &job.job_id, &job.tool_id, &job.metadata) {
-                    report.completed += 1;
-                } else {
-                    report.skipped += 1;
+                match Self::complete_mock(db, &job.job_id) {
+                    CompletionOutcome::Completed => report.completed += 1,
+                    CompletionOutcome::Skipped => report.skipped += 1,
+                    CompletionOutcome::Failed => report.failed += 1,
                 }
                 report.recovered += 1;
+                remaining -= 1;
             }
         }
 
-        // Process queued jobs (recover -> running -> done)
-        if let Ok(queued) = store.list_jobs(Some("queued"), 100) {
+        if remaining == 0 {
+            return report;
+        }
+
+        if let Ok(queued) = store.list_jobs(Some("queued"), remaining) {
             for job in &queued {
+                if remaining == 0 {
+                    break;
+                }
                 let _ = store.update_job_state(&job.job_id, "running");
                 let _ = store.insert_job_event(
                     &uuid::Uuid::new_v4().to_string(),
@@ -51,12 +79,13 @@ impl WorkerRuntime {
                     "Queued job recovered from previous session",
                     None,
                 );
-                if Self::complete_mock(db, &job.job_id, &job.tool_id, &job.metadata) {
-                    report.completed += 1;
-                } else {
-                    report.skipped += 1;
+                match Self::complete_mock(db, &job.job_id) {
+                    CompletionOutcome::Completed => report.completed += 1,
+                    CompletionOutcome::Skipped => report.skipped += 1,
+                    CompletionOutcome::Failed => report.failed += 1,
                 }
                 report.recovered += 1;
+                remaining -= 1;
             }
         }
 
@@ -66,47 +95,88 @@ impl WorkerRuntime {
     pub fn complete_single(
         db: &Database,
         job_id: &str,
-        tool_id: &str,
-        metadata: &Option<String>,
+        _tool_id: &str,
+        _metadata: &Option<String>,
     ) -> bool {
-        Self::complete_mock(db, job_id, tool_id, metadata)
+        matches!(Self::complete_mock(db, job_id), CompletionOutcome::Completed)
     }
 
-    fn complete_mock(
+    pub fn complete_with_adapter<A: ModelAdapter>(
         db: &Database,
         job_id: &str,
-        tool_id: &str,
-        metadata: &Option<String>,
-    ) -> bool {
-        let store = JobStore::new(db.conn());
+        adapter: &A,
+        request: ModelRequest,
+    ) -> Result<bool, AdapterError> {
+        match Self::complete_with_adapter_internal(db, job_id, adapter, request)? {
+            CompletionOutcome::Completed => Ok(true),
+            CompletionOutcome::Skipped => Ok(false),
+            CompletionOutcome::Failed => Ok(false),
+        }
+    }
 
-        // Check if job is already terminal
-        if let Ok(Some(job)) = store.get_job(job_id) {
-            if job.state == "done" || job.state == "failed" || job.state == "cancelled" {
-                return false;
-            }
-            // Check if already has a result
-            if job.result_id.is_some() {
-                return false;
-            }
+    fn complete_with_adapter_internal<A: ModelAdapter>(
+        db: &Database,
+        job_id: &str,
+        adapter: &A,
+        mut request: ModelRequest,
+    ) -> Result<CompletionOutcome, AdapterError> {
+        let store = JobStore::new(db.conn());
+        let rstore = ResultStore::new(db.conn());
+
+        let job = store
+            .get_job(job_id)
+            .map_err(|err| AdapterError::ProviderError(err.to_string()))?
+            .ok_or_else(|| AdapterError::ProviderError(format!("job not found: {}", job_id)))?;
+
+        if Self::is_terminal_state(&job.state) {
+            return Ok(CompletionOutcome::Skipped);
         }
 
-        let input_preview = metadata
-            .as_deref()
-            .and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok())
-            .and_then(|v| v.get("input").cloned())
-            .and_then(|v| v.as_str().map(|s| s.to_string()))
-            .unwrap_or_else(|| "(no input)".to_string());
+        if let Some(existing) = rstore
+            .get_result_by_job_id(job_id)
+            .map_err(|err| AdapterError::ProviderError(err.to_string()))?
+        {
+            if job.result_id.as_deref() != Some(existing.result_id.as_str()) {
+                let _ = store.set_job_result_id(job_id, &existing.result_id);
+            }
+            return Ok(CompletionOutcome::Skipped);
+        }
 
-        let compact_input = ContextFitter::compact_result(&input_preview, 80);
-        let input_hash = hash_input(&input_preview);
+        request.user = Self::job_input_text(job.metadata.as_deref());
+        request.metadata = Some(Self::request_metadata(request.metadata, &job));
+        request.system = Some(Self::request_system_prompt(request.system, &job.tool_id));
 
-        let mock_text = format!(
-            "Mock response for tool '{}' with input '{}' (hash: {})",
-            tool_id, compact_input, input_hash,
-        );
+        let response = match Self::run_completion(adapter, request) {
+            Ok(response) => response,
+            Err(err) => {
+                let message = err.to_string();
+                let summary = ContextFitter::compact_result(&message, 250);
+                let _ = store.update_job_state(job_id, "failed");
+                let _ = store.update_job_compact_summary(job_id, &summary);
+                let _ = store.insert_job_event(
+                    &uuid::Uuid::new_v4().to_string(),
+                    job_id,
+                    "failed",
+                    &summary,
+                    None,
+                );
+                return Err(err);
+            }
+        };
 
-        let summary = ContextFitter::compact_result(&mock_text, 250);
+        let response_text = if response.text.trim().is_empty() {
+            "OK".to_string()
+        } else {
+            response.text
+        };
+        let compact_output = ContextFitter::compact_result(&response_text, 800);
+        let summary = ContextFitter::compact_result(&response_text, 250);
+        let provider_chain = serde_json::json!([adapter.provider_id().to_string()]).to_string();
+        let token_estimate = response
+            .usage
+            .as_ref()
+            .and_then(|usage| usage.total_tokens)
+            .unwrap_or_else(|| ContextFitter::estimate_tokens(&response_text));
 
         let _ = store.update_job_state(job_id, "done");
         let _ = store.update_job_compact_summary(job_id, &summary);
@@ -114,24 +184,90 @@ impl WorkerRuntime {
             &uuid::Uuid::new_v4().to_string(),
             job_id,
             "done",
-            &mock_text,
+            &summary,
             None,
         );
 
         let result_id = uuid::Uuid::new_v4();
-        let rstore = ResultStore::new(db.conn());
         let _ = rstore.insert_result(
             &result_id.to_string(),
             job_id,
-            "OK",
-            Some(&mock_text),
-            "signal",
-            Some(ContextFitter::estimate_tokens(&mock_text) as i64),
-            "[]",
+            &compact_output,
+            Some(&response_text),
+            Self::output_mode(&response_text),
+            Some(token_estimate as i64),
+            &provider_chain,
         );
         let _ = store.set_job_result_id(job_id, &result_id.to_string());
 
-        true
+        Ok(CompletionOutcome::Completed)
+    }
+
+    fn complete_mock(db: &Database, job_id: &str) -> CompletionOutcome {
+        let adapter = MockAdapter::new("mock", "mock-model");
+        match Self::complete_with_adapter_internal(db, job_id, &adapter, ModelRequest::default()) {
+            Ok(outcome) => outcome,
+            Err(_) => CompletionOutcome::Failed,
+        }
+    }
+
+    fn is_terminal_state(state: &str) -> bool {
+        matches!(state, "done" | "failed" | "cancelled" | "expired")
+    }
+
+    fn job_input_text(metadata: Option<&str>) -> String {
+        metadata
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .and_then(|json| {
+                json.get("input")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "(no input)".to_string())
+    }
+
+    fn request_metadata(
+        existing: Option<serde_json::Value>,
+        job: &crate::db::JobRow,
+    ) -> serde_json::Value {
+        let mut metadata = existing
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        metadata.insert("job_id".to_string(), serde_json::json!(job.job_id));
+        metadata.insert("project_id".to_string(), serde_json::json!(job.project_id));
+        metadata.insert("tool_id".to_string(), serde_json::json!(job.tool_id));
+        serde_json::Value::Object(metadata)
+    }
+
+    fn request_system_prompt(existing: Option<String>, tool_id: &str) -> String {
+        let tool_line = format!("Worker tool: {tool_id}");
+        match existing {
+            Some(system) if system.trim().is_empty() => tool_line,
+            Some(system) => format!("{system}\n\n{tool_line}"),
+            None => tool_line,
+        }
+    }
+
+    fn run_completion<A: ModelAdapter>(
+        adapter: &A,
+        request: ModelRequest,
+    ) -> Result<cortex_core::types::ModelResponse, AdapterError> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| AdapterError::ProviderError(err.to_string()))?
+            .block_on(adapter.complete(request))
+    }
+
+    fn output_mode(text: &str) -> &'static str {
+        let upper = text.trim().to_uppercase();
+        if matches!(upper.as_str(), "OK" | "NO_ISSUE" | "NEED_FRONTIER")
+            || upper.starts_with("ERR:")
+        {
+            "signal"
+        } else {
+            "packet"
+        }
     }
 }
 
@@ -191,6 +327,7 @@ pub fn persist_runtime_from_registry(db: &Database, registry: &ProviderRegistry)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cortex_adapters::mock::MockAdapter;
 
     #[test]
     fn test_process_pending_completes_queued_job() {
@@ -238,6 +375,42 @@ mod tests {
     }
 
     #[test]
+    fn test_complete_with_adapter_stores_response_text() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        store
+            .insert_job(
+                "j1",
+                "proj",
+                "worker.answer_simple",
+                "hash",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "what changed?"}).to_string()),
+            )
+            .unwrap();
+
+        let adapter = MockAdapter::new("mock-provider", "mock-model")
+            .with_response("adapter says hello");
+        let completed =
+            WorkerRuntime::complete_with_adapter(&db, "j1", &adapter, ModelRequest::default())
+                .unwrap();
+        assert!(completed);
+
+        let result = ResultStore::new(db.conn())
+            .get_result_by_job_id("j1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.compact_output, "adapter says hello");
+        assert_eq!(result.full_output.as_deref(), Some("adapter says hello"));
+        assert_eq!(result.token_estimate, Some(30));
+    }
+
+    #[test]
     fn test_complete_mock_no_duplicate_result() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
@@ -260,7 +433,6 @@ mod tests {
         let first = WorkerRuntime::process_pending(&db);
         assert_eq!(first.completed, 1);
 
-        // Second call should skip (already done with result)
         let second = WorkerRuntime::process_pending(&db);
         assert_eq!(second.completed, 0);
         assert_eq!(second.skipped, 0);
@@ -293,8 +465,66 @@ mod tests {
             .unwrap();
 
         let report = WorkerRuntime::process_pending(&db);
-        assert_eq!(report.recovered, 1); // only queued job
+        assert_eq!(report.recovered, 1);
         assert_eq!(report.completed, 1);
         assert_eq!(report.skipped, 0);
+    }
+
+    #[test]
+    fn test_provider_chain_in_result() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        store
+            .insert_job(
+                "j1",
+                "proj",
+                "tool",
+                "hash",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "test"}).to_string()),
+            )
+            .unwrap();
+
+        let report = WorkerRuntime::process_pending(&db);
+        assert_eq!(report.completed, 1);
+
+        let rstore = ResultStore::new(db.conn());
+        let result = rstore.get_result_by_job_id("j1").unwrap().unwrap();
+        assert!(result.provider_chain.contains("mock"));
+    }
+
+    #[test]
+    fn test_process_pending_with_limit_still_works() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        for job_id in ["j1", "j2"] {
+            store
+                .insert_job(
+                    job_id,
+                    "proj",
+                    "tool",
+                    "hash",
+                    "queued",
+                    "normal",
+                    None,
+                    None,
+                    None,
+                    Some(&serde_json::json!({"input": job_id}).to_string()),
+                )
+                .unwrap();
+        }
+
+        let report = WorkerRuntime::process_pending_with_limit(&db, 1);
+        assert_eq!(report.recovered, 1);
+        assert_eq!(report.completed, 1);
+
+        let remaining = store.list_jobs(Some("queued"), 10).unwrap();
+        assert_eq!(remaining.len(), 1);
     }
 }
