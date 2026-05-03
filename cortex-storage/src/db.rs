@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use cortex_core::valve::ContextFitter;
 use rusqlite::{Connection, params};
 
 pub struct Database {
@@ -285,6 +286,47 @@ impl<'a> JobStore<'a> {
             jobs.push(row?);
         }
         Ok(jobs)
+    }
+
+    pub fn project_brief(
+        &self,
+        project_id: &str,
+        limit: usize,
+        max_chars: usize,
+    ) -> Result<String, rusqlite::Error> {
+        let jobs = self.list_jobs_by_project(project_id, None, limit.min(10))?;
+        if jobs.is_empty() {
+            return Ok(String::new());
+        }
+
+        let brief = jobs
+            .iter()
+            .map(Self::project_brief_line)
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(ContextFitter::compact_result(&brief, max_chars))
+    }
+
+    fn project_brief_line(job: &JobRow) -> String {
+        let summary = job
+            .compact_summary
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| Self::metadata_input_preview(job.metadata.as_deref()));
+        let compact_summary = ContextFitter::compact_result(&summary, 120);
+        format!("{} [{}]: {}", job.tool_id, job.state, compact_summary)
+    }
+
+    fn metadata_input_preview(metadata: Option<&str>) -> String {
+        metadata
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .and_then(|json| {
+                json.get("input")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "no recent summary".to_string())
     }
 
     pub fn insert_job_event(
@@ -833,6 +875,92 @@ mod tests {
             .list_jobs_by_project("project-a", Some("queued"), 10)
             .unwrap();
         assert_eq!(queued_a.len(), 1);
+    }
+
+    #[test]
+    fn test_project_brief_unknown_project_is_empty() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+
+        let brief = store.project_brief("missing-project", 10, 800).unwrap();
+        let jobs = store.list_jobs_by_project("missing-project", None, 10).unwrap();
+        assert!(brief.is_empty());
+        assert_eq!(jobs.len(), 0);
+    }
+
+    #[test]
+    fn test_project_brief_caps_output() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+
+        for index in 0..12 {
+            store
+                .insert_job(
+                    &format!("job-{index}"),
+                    "project-a",
+                    "worker.summarize_logs",
+                    "hash",
+                    "done",
+                    "normal",
+                    None,
+                    None,
+                    None,
+                    Some(
+                        &serde_json::json!({
+                            "input": format!("very long summary block {}", "x".repeat(120))
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap();
+        }
+
+        let brief = store.project_brief("project-a", 10, 800).unwrap();
+        let jobs = store.list_jobs_by_project("project-a", None, 10).unwrap();
+        assert!(brief.chars().count() <= 803);
+        assert_eq!(jobs.len(), 10);
+    }
+
+    #[test]
+    fn test_project_brief_is_project_scoped() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+
+        store
+            .insert_job(
+                "job-a",
+                "project-a",
+                "worker.answer_simple",
+                "hash-a",
+                "done",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "alpha context"}).to_string()),
+            )
+            .unwrap();
+        store
+            .insert_job(
+                "job-b",
+                "project-b",
+                "worker.answer_simple",
+                "hash-b",
+                "done",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "beta context"}).to_string()),
+            )
+            .unwrap();
+
+        let brief_a = store.project_brief("project-a", 10, 800).unwrap();
+        assert!(brief_a.contains("alpha context"));
+        assert!(!brief_a.contains("beta context"));
     }
 
     #[test]

@@ -601,28 +601,30 @@ pub mod cortex_handlers {
 
             match self.with_db(|db| {
                 let store = JobStore::new(db.conn());
-                store
+                let jobs = store
                     .list_jobs_by_project(project_id, None, 10)
-                    .map_err(|e| e.to_string())
-                    .map(|jobs| {
-                        let summary: Vec<serde_json::Value> = jobs
-                            .iter()
-                            .map(|j| {
-                                serde_json::json!({
-                                    "job_id": j.job_id,
-                                    "tool": j.tool_id,
-                                    "state": j.state,
-                                    "compact": j.compact_summary,
-                                })
-                            })
-                            .collect();
-                        (project_id, summary)
+                    .map_err(|e| e.to_string())?;
+                let brief = store
+                    .project_brief(project_id, 10, 800)
+                    .map_err(|e| e.to_string())?;
+                let summary: Vec<serde_json::Value> = jobs
+                    .iter()
+                    .map(|j| {
+                        serde_json::json!({
+                            "job_id": j.job_id,
+                            "tool": j.tool_id,
+                            "state": j.state,
+                            "compact": j.compact_summary,
+                        })
                     })
+                    .collect();
+                Ok((project_id, brief, summary))
             }) {
-                Ok((pid, summary)) => McpResponse::success(
+                Ok((pid, brief, summary)) => McpResponse::success(
                     request.id.clone(),
                     serde_json::json!({
                         "project_id": pid,
+                        "brief": brief,
                         "recent_jobs": summary,
                         "message": format!("{} recent jobs found", summary.len()),
                     }),
