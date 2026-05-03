@@ -12,6 +12,7 @@ export CORTEX_DATA_DIR="$TMPDIR"
 export CORTEX_PROVIDER_MODE=mock
 PARTNER_ID=""
 PARTNER_MODEL=""
+ARENA_RUN_ID=""
 
 echo "--- config validate ---"
 CONFIG_OUTPUT=$($BIN config validate)
@@ -87,6 +88,37 @@ echo "$PARTNER_RECOMMEND_OUTPUT" | grep -q "^Scorecard source: synthetic_dev (no
 echo "$PARTNER_RECOMMEND_OUTPUT" | grep -q "^Recommendation: usable_with_guardrails (0.75 on coding_basic_v0)$"
 echo "$PARTNER_RECOMMEND_OUTPUT" | grep -q "^Recommendation confidence: low$"
 echo "PASS: partner recommend"
+
+echo "--- arena list-suites ---"
+ARENA_SUITES_OUTPUT=$($BIN arena list-suites)
+echo "$ARENA_SUITES_OUTPUT"
+echo "$ARENA_SUITES_OUTPUT" | grep -q "^coding_basic_v1"
+echo "$ARENA_SUITES_OUTPUT" | grep -q "^tool_use_safety_v1"
+echo "PASS: arena list-suites"
+
+echo "--- arena run ---"
+ARENA_RUN_OUTPUT=$($BIN arena run --suite coding_basic_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock)
+echo "$ARENA_RUN_OUTPUT"
+echo "$ARENA_RUN_OUTPUT" | grep -q "^suite: coding_basic_v1$"
+echo "$ARENA_RUN_OUTPUT" | grep -q "^partner: $PARTNER_ID$"
+echo "$ARENA_RUN_OUTPUT" | grep -q "^scenarios: 2$"
+ARENA_RUN_ID=$(echo "$ARENA_RUN_OUTPUT" | awk '/^run_id: /{print $2}')
+if [ -z "${ARENA_RUN_ID:-}" ]; then
+    echo "FAIL: arena run_id missing"
+    exit 1
+fi
+echo "PASS: arena run"
+
+echo "--- arena report ---"
+ARENA_REPORT_OUTPUT=$($BIN arena report --run "$ARENA_RUN_ID")
+echo "$ARENA_REPORT_OUTPUT"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "^run_id: $ARENA_RUN_ID$"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "^suite: coding_basic_v1$"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "^partner: $PARTNER_ID$"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "^status: done$"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "^scorecard_source: arena_deterministic$"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "^case coding_basic_v1:rust_compile_error_json"
+echo "PASS: arena report"
 
 echo "--- job submit ---"
 SUBMIT_OUTPUT=$($BIN job submit --tool worker.answer_simple --text "test smoke")

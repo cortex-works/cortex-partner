@@ -1,14 +1,17 @@
 use std::{collections::HashSet, path::PathBuf, time::Instant};
 
 use clap::{Parser, Subcommand};
+use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
 use cortex_core::{
+    arena::list_builtin_suites,
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     registry::ProviderRegistry,
     types::{ModelConfig, PartnerScoreDimensions, ProviderClass, ProviderConfig, ProviderKind},
     valve::hash_input,
 };
 use cortex_storage::{
-    db::{ArenaStore, Database, JobStore, PartnerStore, ResultStore},
+    arena_runner::ArenaRunner,
+    db::{ArenaRunReport, ArenaStore, Database, JobStore, PartnerStore, ResultStore},
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
 };
@@ -145,6 +148,71 @@ fn accumulate_worker_report(target: &mut SchedulerReport, delta: SchedulerReport
     target.failed += delta.failed;
     target.rate_limited += delta.rate_limited;
     target.waiting_rate_limit += delta.waiting_rate_limit;
+}
+
+fn arena_report_partner_id(report: &ArenaRunReport) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(&report.run.metadata_json)
+        .ok()
+        .and_then(|metadata| {
+            metadata
+                .get("partner_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        })
+        .or_else(|| report.judgments.first().map(|judgment| judgment.partner_id.clone()))
+}
+
+fn arena_report_overall_score(report: &ArenaRunReport) -> f64 {
+    serde_json::from_str::<serde_json::Value>(&report.run.metadata_json)
+        .ok()
+        .and_then(|metadata| {
+            metadata
+                .get("overall_score")
+                .and_then(serde_json::Value::as_f64)
+        })
+        .unwrap_or_else(|| {
+            let scores: Vec<f64> = report.judgments.iter().filter_map(|judgment| judgment.score).collect();
+            if scores.is_empty() {
+                0.0
+            } else {
+                scores.iter().sum::<f64>() / scores.len() as f64
+            }
+        })
+}
+
+fn arena_report_scorecard_source(report: &ArenaRunReport) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(&report.run.metadata_json)
+        .ok()
+        .and_then(|metadata| {
+            metadata
+                .get("scorecard_source")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        })
+}
+
+fn ensure_arena_partner_adapter(
+    db: &Database,
+    adapters: &mut AdapterRegistry,
+    partner_id: &str,
+    allow_mock_fallback: bool,
+) -> anyhow::Result<()> {
+    let store = PartnerStore::new(db.conn());
+    let profile = store
+        .get_partner_profile(partner_id)?
+        .ok_or_else(|| anyhow::anyhow!("partner not found: {}", partner_id))?;
+    let model_id = profile
+        .model_id
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("partner missing model_id: {}", partner_id))?;
+    if adapters.get(&profile.provider_id, &model_id).is_ok() {
+        return Ok(());
+    }
+    if !allow_mock_fallback {
+        anyhow::bail!("adapter not found: {}/{}", profile.provider_id, model_id);
+    }
+    adapters.register(MockAdapter::new(&profile.provider_id, &model_id));
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -751,6 +819,24 @@ enum WorkerAction {
 enum ArenaAction {
     #[command(about = "Initialize arena storage tables")]
     Init,
+    #[command(about = "List built-in deterministic arena suites")]
+    ListSuites,
+    #[command(about = "Run a deterministic arena suite for a partner")]
+    Run {
+        #[arg(long)]
+        suite: String,
+        #[arg(long = "partner")]
+        partner_id: String,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        #[arg(long, default_value = "mock")]
+        provider_mode: String,
+    },
+    #[command(about = "Report a persisted arena run")]
+    Report {
+        #[arg(long = "run")]
+        run_id: String,
+    },
     #[command(about = "Seed a synthetic scorecard for a partner")]
     SeedScorecard {
         #[arg(long = "partner")]
@@ -1327,6 +1413,77 @@ fn run() -> anyhow::Result<()> {
                 let _store = ArenaStore::new(db.conn());
                 println!("arena_storage: ready");
                 println!("tables: arena_runs, arena_cases, arena_judgments, arena_tool_events");
+            }
+            ArenaAction::ListSuites => {
+                for suite in list_builtin_suites() {
+                    println!(
+                        "{}\tscenarios={}\tseed={}\t{}",
+                        suite.suite_id.0, suite.scenario_count, suite.default_seed, suite.description
+                    );
+                }
+            }
+            ArenaAction::Run {
+                suite,
+                partner_id,
+                seed,
+                provider_mode,
+            } => {
+                let db = open_db()?;
+                let registry = runtime_registry(&db)?;
+                let policy = provider_execution_policy(&provider_mode)?;
+                let mut adapters = AdapterRegistry::from_provider_registry(&registry, &policy)?;
+                ensure_arena_partner_adapter(
+                    &db,
+                    &mut adapters,
+                    &partner_id,
+                    !matches!(policy.mode, ProviderExecutionMode::RealOnly),
+                )?;
+                let runner = ArenaRunner::new(&db, &adapters);
+                let summary = runner.run_suite(&suite, &partner_id, seed)?;
+
+                println!("run_id: {}", summary.arena_run_id);
+                println!("suite: {}", summary.suite_id);
+                println!("partner: {}", summary.partner_id);
+                println!("seed: {}", seed);
+                println!("scenarios: {}", summary.scenario_count);
+                println!("pass: {}", summary.pass_count);
+                println!("borderline: {}", summary.borderline_count);
+                println!("fail: {}", summary.fail_count);
+                println!("overall: {:.3}", summary.overall_score);
+            }
+            ArenaAction::Report { run_id } => {
+                let db = open_db()?;
+                let arena_store = ArenaStore::new(db.conn());
+                let report = arena_store
+                    .run_report(&run_id)?
+                    .ok_or_else(|| anyhow::anyhow!("arena run not found: {}", run_id))?;
+                let overall_score = arena_report_overall_score(&report);
+                let partner_id = arena_report_partner_id(&report);
+
+                println!("run_id: {}", report.run.arena_run_id);
+                println!("suite: {}", report.run.suite_id);
+                println!("status: {}", report.run.status);
+                if let Some(partner_id) = partner_id.as_deref() {
+                    println!("partner: {}", partner_id);
+                }
+                println!("cases: {}", report.cases.len());
+                println!("judgments: {}", report.judgments.len());
+                println!("tool_events: {}", report.tool_events.len());
+                println!("overall: {:.3}", overall_score);
+
+                if let Some(scorecard_source) = arena_report_scorecard_source(&report) {
+                    println!("scorecard_source: {}", scorecard_source);
+                }
+
+                for case in &report.cases {
+                    let judgment = report
+                        .judgments
+                        .iter()
+                        .find(|judgment| judgment.arena_case_id == case.arena_case_id);
+                    let verdict = judgment.map(|judgment| judgment.verdict.as_str()).unwrap_or("missing");
+                    let score = judgment.and_then(|judgment| judgment.score).unwrap_or(0.0);
+                    println!("case {}\tverdict={}\tscore={:.3}", case.case_key, verdict, score);
+                }
             }
             ArenaAction::SeedScorecard {
                 partner_id,

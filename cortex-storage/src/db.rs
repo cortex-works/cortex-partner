@@ -993,7 +993,7 @@ impl<'a> PartnerStore<'a> {
              cost_score, reliability_score, notes, source, dimensions_json, metadata_json, created_at, updated_at
              FROM partner_scorecards
              WHERE partner_id = ?1
-             ORDER BY updated_at DESC, suite_id ASC
+             ORDER BY updated_at DESC, id DESC
              LIMIT 1",
         )?;
 
