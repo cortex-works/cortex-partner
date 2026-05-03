@@ -11,3 +11,7 @@ target/
 *.swo
 *~
 .DS_Store
+Archive.zip
+*.zip
+__MACOSX/
+scripts/tmp/
