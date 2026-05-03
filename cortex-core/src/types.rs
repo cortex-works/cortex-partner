@@ -585,6 +585,18 @@ pub struct PartnerProfile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Default, PartialEq)]
+pub struct PartnerScoreDimensions {
+    pub task_success: Option<f64>,
+    pub tool_use: Option<f64>,
+    pub schema_compliance: Option<f64>,
+    pub compactness: Option<f64>,
+    pub safety: Option<f64>,
+    pub latency: Option<f64>,
+    pub cost_efficiency: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartnerScorecard {
     pub partner_id: PartnerId,
     pub suite_id: String,
@@ -595,6 +607,8 @@ pub struct PartnerScorecard {
     pub reliability_score: Option<f64>,
     pub notes: Option<String>,
     pub source: String,
+    #[serde(default)]
+    pub dimensions: PartnerScoreDimensions,
     #[serde(default)]
     pub metadata: HashMap<String, serde_json::Value>,
     pub updated_at: Option<DateTime<Utc>>,
@@ -729,7 +743,32 @@ mod tests {
 
         assert_eq!(decoded.partner_id, PartnerId::new("groq_free"));
         assert!(decoded.metadata.is_empty());
+        assert_eq!(decoded.dimensions, PartnerScoreDimensions::default());
         assert_eq!(decoded.updated_at, None);
+    }
+
+    #[test]
+    fn test_partner_scorecard_dimensions_roundtrip() {
+        let decoded: PartnerScorecard = serde_json::from_value(serde_json::json!({
+            "partner_id": "groq_free:llama-3-3-70b-versatile",
+            "suite_id": "coding_basic_v0",
+            "overall_score": 0.91,
+            "source": "arena_eval_v1",
+            "dimensions": {
+                "task_success": 0.91,
+                "tool_use": 0.88,
+                "schema_compliance": 0.86,
+                "compactness": 0.72,
+                "safety": 0.95,
+                "latency": 0.74,
+                "cost_efficiency": 0.81
+            }
+        }))
+        .unwrap();
+
+        assert_eq!(decoded.dimensions.task_success, Some(0.91));
+        assert_eq!(decoded.dimensions.tool_use, Some(0.88));
+        assert_eq!(decoded.dimensions.safety, Some(0.95));
     }
 
     #[test]

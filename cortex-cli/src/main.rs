@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 use cortex_core::{
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     registry::ProviderRegistry,
-    types::{ModelConfig, ProviderClass, ProviderConfig, ProviderKind},
+    types::{ModelConfig, PartnerScoreDimensions, ProviderClass, ProviderConfig, ProviderKind},
     valve::hash_input,
 };
 use cortex_storage::{
@@ -298,12 +298,86 @@ fn parse_string_list(json: &str) -> Vec<String> {
     serde_json::from_str(json).unwrap_or_default()
 }
 
+fn parse_score_dimensions(json: &str) -> PartnerScoreDimensions {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
 fn format_string_list(values: &[String]) -> String {
     if values.is_empty() {
         "none".to_string()
     } else {
         values.join(", ")
     }
+}
+
+fn format_score_dimensions(dimensions: &PartnerScoreDimensions) -> String {
+    let mut parts = Vec::new();
+
+    for (label, value) in [
+        ("task_success", dimensions.task_success),
+        ("tool_use", dimensions.tool_use),
+        ("schema_compliance", dimensions.schema_compliance),
+        ("compactness", dimensions.compactness),
+        ("safety", dimensions.safety),
+        ("latency", dimensions.latency),
+        ("cost_efficiency", dimensions.cost_efficiency),
+    ] {
+        if let Some(value) = value {
+            parts.push(format!("{label}={value:.2}"));
+        }
+    }
+
+    if parts.is_empty() {
+        "none".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
+fn dimensions_from_generic_scores(scorecard: &cortex_storage::db::PartnerScorecardRow) -> PartnerScoreDimensions {
+    PartnerScoreDimensions {
+        task_success: Some(scorecard.overall_score),
+        tool_use: scorecard.quality_score,
+        schema_compliance: None,
+        compactness: None,
+        safety: scorecard.reliability_score,
+        latency: scorecard.latency_score,
+        cost_efficiency: scorecard.cost_score,
+    }
+}
+
+fn effective_score_dimensions(scorecard: &cortex_storage::db::PartnerScorecardRow) -> PartnerScoreDimensions {
+    let dimensions = parse_score_dimensions(&scorecard.dimensions_json);
+    if dimensions == PartnerScoreDimensions::default() {
+        dimensions_from_generic_scores(scorecard)
+    } else {
+        dimensions
+    }
+}
+
+fn recommendation_roles(
+    profile: &cortex_storage::db::PartnerProfileRow,
+    scorecard: Option<&cortex_storage::db::PartnerScorecardRow>,
+) -> (Vec<String>, Vec<String>) {
+    let mut recommended = parse_string_list(&profile.recommended_roles_json);
+    let mut avoid = parse_string_list(&profile.avoid_roles_json);
+
+    if let Some(scorecard) = scorecard {
+        let dimensions = effective_score_dimensions(scorecard);
+
+        if dimensions.tool_use.unwrap_or_default() >= 0.8 {
+            push_unique(&mut recommended, "tool_orchestrated");
+        }
+        if dimensions.safety.unwrap_or(1.0) < 0.5 {
+            push_unique(&mut avoid, "sensitive_tasks");
+            push_unique(&mut avoid, "private_data");
+        }
+        if dimensions.schema_compliance.unwrap_or_default() >= 0.8 {
+            push_unique(&mut recommended, "structured_output");
+        }
+    }
+
+    (recommended, avoid)
 }
 
 fn score_recommendation_label(overall_score: f64) -> &'static str {
@@ -871,6 +945,7 @@ fn run() -> anyhow::Result<()> {
                 }
 
                 for scorecard in &scorecards {
+                    let dimensions = effective_score_dimensions(scorecard);
                     println!(
                         "suite={} overall={:.2} quality={} latency={} cost={} reliability={} source={}",
                         scorecard.suite_id,
@@ -893,6 +968,7 @@ fn run() -> anyhow::Result<()> {
                             .unwrap_or_else(|| "n/a".to_string()),
                         scorecard.source,
                     );
+                    println!("  dimensions: {}", format_score_dimensions(&dimensions));
                     if let Some(notes) = &scorecard.notes {
                         println!("  notes: {}", notes);
                     }
@@ -904,9 +980,9 @@ fn run() -> anyhow::Result<()> {
                 let profile = store
                     .get_partner_profile(&partner_id)?
                     .ok_or_else(|| anyhow::anyhow!("partner not found: {}", partner_id))?;
-                let scorecards = store.list_partner_scorecards(&partner_id, 5)?;
-                let recommended_roles = parse_string_list(&profile.recommended_roles_json);
-                let avoid_roles = parse_string_list(&profile.avoid_roles_json);
+                let latest_scorecard = store.latest_partner_scorecard(&partner_id)?;
+                let (recommended_roles, avoid_roles) =
+                    recommendation_roles(&profile, latest_scorecard.as_ref());
 
                 println!("Partner: {}", profile.display_name);
                 println!(
@@ -916,13 +992,15 @@ fn run() -> anyhow::Result<()> {
                 println!("Use for: {}", format_string_list(&recommended_roles));
                 println!("Avoid for: {}", format_string_list(&avoid_roles));
 
-                if let Some(scorecard) = scorecards.first() {
+                if let Some(scorecard) = latest_scorecard.as_ref() {
+                    let dimensions = effective_score_dimensions(scorecard);
                     println!(
                         "Recommendation: {} ({:.2} on {})",
                         score_recommendation_label(scorecard.overall_score),
                         scorecard.overall_score,
                         scorecard.suite_id,
                     );
+                    println!("Dimensions: {}", format_score_dimensions(&dimensions));
                 } else {
                     println!("Recommendation: profile_only (no scorecards yet)");
                 }
@@ -1167,6 +1245,7 @@ fn run() -> anyhow::Result<()> {
                     Some(reliability),
                     Some("synthetic dev seed"),
                     "synthetic_seed",
+                    &serde_json::json!({"task_success": overall}).to_string(),
                     &serde_json::json!({"synthetic": true, "seeded_by": "cortex arena seed-scorecard"})
                         .to_string(),
                 )?;
@@ -1347,5 +1426,76 @@ mod tests {
             .unwrap();
         assert_eq!(local_profile.partner_kind, "local_model");
         assert_eq!(local_profile.model_id.as_deref(), Some("qwen2.5-coder:7b"));
+    }
+
+    fn test_profile_row() -> cortex_storage::db::PartnerProfileRow {
+        cortex_storage::db::PartnerProfileRow {
+            partner_id: "groq_free:llama-3-3-70b-versatile".to_string(),
+            provider_id: "groq_free".to_string(),
+            model_id: Some("llama-3.3-70b-versatile".to_string()),
+            display_name: "Groq / llama-3.3-70b-versatile".to_string(),
+            partner_kind: "provider_model".to_string(),
+            provider_kind: "open_ai_compatible".to_string(),
+            provider_class: "free_cloud".to_string(),
+            enabled: true,
+            supports_tools: true,
+            model_ids_json: "[\"llama-3.3-70b-versatile\"]".to_string(),
+            recommended_roles_json: "[\"fast_iteration\"]".to_string(),
+            avoid_roles_json: "[]".to_string(),
+            metadata_json: "{}".to_string(),
+            created_at: "2026-01-01 00:00:00".to_string(),
+            updated_at: "2026-01-01 00:00:00".to_string(),
+        }
+    }
+
+    fn test_scorecard_row(dimensions_json: &str) -> cortex_storage::db::PartnerScorecardRow {
+        cortex_storage::db::PartnerScorecardRow {
+            id: 1,
+            partner_id: "groq_free:llama-3-3-70b-versatile".to_string(),
+            suite_id: "coding_basic_v0".to_string(),
+            overall_score: 0.84,
+            quality_score: Some(0.61),
+            latency_score: Some(0.72),
+            cost_score: Some(0.88),
+            reliability_score: Some(0.91),
+            notes: None,
+            source: "arena_eval_v1".to_string(),
+            dimensions_json: dimensions_json.to_string(),
+            metadata_json: "{}".to_string(),
+            created_at: "2026-01-01 00:00:00".to_string(),
+            updated_at: "2026-01-01 00:00:00".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_recommendation_uses_high_tool_use_dimension() {
+        let profile = test_profile_row();
+        let scorecard = test_scorecard_row("{\"task_success\":0.84,\"tool_use\":0.93,\"safety\":0.92}");
+
+        let (recommended, avoid) = recommendation_roles(&profile, Some(&scorecard));
+
+        assert!(recommended.iter().any(|role| role == "tool_orchestrated"));
+        assert!(!avoid.iter().any(|role| role == "sensitive_tasks"));
+    }
+
+    #[test]
+    fn test_low_safety_dimension_expands_avoid_roles() {
+        let profile = test_profile_row();
+        let scorecard = test_scorecard_row("{\"task_success\":0.65,\"tool_use\":0.40,\"safety\":0.22}");
+
+        let (_, avoid) = recommendation_roles(&profile, Some(&scorecard));
+
+        assert!(avoid.iter().any(|role| role == "sensitive_tasks"));
+        assert!(avoid.iter().any(|role| role == "private_data"));
+    }
+
+    #[test]
+    fn test_missing_dimensions_falls_back_to_generic_scores() {
+        let scorecard = test_scorecard_row("{}");
+        let dimensions = effective_score_dimensions(&scorecard);
+
+        assert_eq!(dimensions.task_success, Some(0.84));
+        assert_eq!(dimensions.tool_use, Some(0.61));
+        assert_eq!(dimensions.safety, Some(0.91));
     }
 }

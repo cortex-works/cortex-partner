@@ -43,7 +43,8 @@ impl Database {
     pub fn migrate(&self) -> Result<(), rusqlite::Error> {
         self.conn.execute_batch(crate::schema::MIGRATIONS)?;
         self.ensure_provider_runtime_columns()?;
-        self.ensure_partner_profile_columns()
+        self.ensure_partner_profile_columns()?;
+        self.ensure_partner_scorecard_columns()
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -77,6 +78,17 @@ impl Database {
              ON partner_profiles(provider_id, model_id)",
             [],
         )?;
+        Ok(())
+    }
+
+    fn ensure_partner_scorecard_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("partner_scorecards")?;
+        if !existing.iter().any(|name| name == "dimensions_json") {
+            self.conn.execute(
+                "ALTER TABLE partner_scorecards ADD COLUMN dimensions_json TEXT NOT NULL DEFAULT '{}'",
+                [],
+            )?;
+        }
         Ok(())
     }
 
@@ -892,14 +904,15 @@ impl<'a> PartnerStore<'a> {
         reliability_score: Option<f64>,
         notes: Option<&str>,
         source: &str,
+        dimensions_json: &str,
         metadata_json: &str,
     ) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO partner_scorecards (
                 partner_id, suite_id, overall_score, quality_score, latency_score, cost_score,
-                reliability_score, notes, source, metadata_json, created_at, updated_at
+                reliability_score, notes, source, dimensions_json, metadata_json, created_at, updated_at
              )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'), datetime('now'))
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'), datetime('now'))
              ON CONFLICT(partner_id, suite_id) DO UPDATE SET
                 overall_score = excluded.overall_score,
                 quality_score = excluded.quality_score,
@@ -908,6 +921,7 @@ impl<'a> PartnerStore<'a> {
                 reliability_score = excluded.reliability_score,
                 notes = excluded.notes,
                 source = excluded.source,
+                dimensions_json = excluded.dimensions_json,
                 metadata_json = excluded.metadata_json,
                 updated_at = datetime('now')",
             params![
@@ -920,10 +934,49 @@ impl<'a> PartnerStore<'a> {
                 reliability_score,
                 notes,
                 source,
+                dimensions_json,
                 metadata_json,
             ],
         )?;
         Ok(())
+    }
+
+    pub fn latest_partner_scorecard(
+        &self,
+        partner_id: &str,
+    ) -> Result<Option<PartnerScorecardRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, partner_id, suite_id, overall_score, quality_score, latency_score,
+             cost_score, reliability_score, notes, source, dimensions_json, metadata_json, created_at, updated_at
+             FROM partner_scorecards
+             WHERE partner_id = ?1
+             ORDER BY updated_at DESC, suite_id ASC
+             LIMIT 1",
+        )?;
+
+        let mut rows = stmt.query_map(params![partner_id], |row| {
+            Ok(PartnerScorecardRow {
+                id: row.get(0)?,
+                partner_id: row.get(1)?,
+                suite_id: row.get(2)?,
+                overall_score: row.get(3)?,
+                quality_score: row.get(4)?,
+                latency_score: row.get(5)?,
+                cost_score: row.get(6)?,
+                reliability_score: row.get(7)?,
+                notes: row.get(8)?,
+                source: row.get(9)?,
+                dimensions_json: row.get(10)?,
+                metadata_json: row.get(11)?,
+                created_at: row.get(12)?,
+                updated_at: row.get(13)?,
+            })
+        })?;
+
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
     }
 
     pub fn list_partner_scorecards(
@@ -934,7 +987,7 @@ impl<'a> PartnerStore<'a> {
         let limit = limit.min(100);
         let mut stmt = self.conn.prepare(
             "SELECT id, partner_id, suite_id, overall_score, quality_score, latency_score,
-             cost_score, reliability_score, notes, source, metadata_json, created_at, updated_at
+             cost_score, reliability_score, notes, source, dimensions_json, metadata_json, created_at, updated_at
              FROM partner_scorecards
              WHERE partner_id = ?1
              ORDER BY updated_at DESC, suite_id ASC
@@ -953,9 +1006,10 @@ impl<'a> PartnerStore<'a> {
                 reliability_score: row.get(7)?,
                 notes: row.get(8)?,
                 source: row.get(9)?,
-                metadata_json: row.get(10)?,
-                created_at: row.get(11)?,
-                updated_at: row.get(12)?,
+                dimensions_json: row.get(10)?,
+                metadata_json: row.get(11)?,
+                created_at: row.get(12)?,
+                updated_at: row.get(13)?,
             })
         })?;
 
@@ -1296,6 +1350,7 @@ pub struct PartnerScorecardRow {
     pub reliability_score: Option<f64>,
     pub notes: Option<String>,
     pub source: String,
+    pub dimensions_json: String,
     pub metadata_json: String,
     pub created_at: String,
     pub updated_at: String,
@@ -1853,6 +1908,36 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_adds_missing_partner_scorecard_dimensions_column() {
+        let db = Database::open_in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TABLE partner_scorecards (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    partner_id TEXT NOT NULL,
+                    suite_id TEXT NOT NULL,
+                    overall_score REAL NOT NULL,
+                    quality_score REAL,
+                    latency_score REAL,
+                    cost_score REAL,
+                    reliability_score REAL,
+                    notes TEXT,
+                    source TEXT NOT NULL DEFAULT 'manual',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(partner_id, suite_id)
+                );",
+            )
+            .unwrap();
+
+        db.migrate().unwrap();
+
+        let columns = db.table_columns("partner_scorecards").unwrap();
+        assert!(columns.iter().any(|column| column == "dimensions_json"));
+    }
+
+    #[test]
     fn test_partner_store_profile_and_scorecard_roundtrip() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
@@ -1887,6 +1972,7 @@ mod tests {
                 Some(0.9),
                 Some("synthetic baseline"),
                 "synthetic_seed",
+                "{\"task_success\":0.75,\"tool_use\":0.92}",
                 "{\"seed\":true}",
             )
             .unwrap();
@@ -1907,7 +1993,17 @@ mod tests {
         assert_eq!(scorecards.len(), 1);
         assert_eq!(scorecards[0].suite_id, "coding_basic_v0");
         assert_eq!(scorecards[0].overall_score, 0.75);
+        assert_eq!(
+            scorecards[0].dimensions_json,
+            "{\"task_success\":0.75,\"tool_use\":0.92}"
+        );
         assert_eq!(scorecards[0].source, "synthetic_seed");
+
+        let latest = store
+            .latest_partner_scorecard("ollama_local:qwen3")
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.dimensions_json, "{\"task_success\":0.75,\"tool_use\":0.92}");
     }
 
     #[test]

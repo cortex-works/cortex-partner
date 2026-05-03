@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS partner_scorecards (
     reliability_score REAL,
     notes TEXT,
     source TEXT NOT NULL DEFAULT 'manual',
+    dimensions_json TEXT NOT NULL DEFAULT '{}',
     metadata_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
