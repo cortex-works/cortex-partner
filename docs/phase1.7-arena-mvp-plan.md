@@ -1,11 +1,11 @@
 # Phase 1.7 Arena MVP Plan
 
-Status: active implementation phase after completed Phase 1.6-QC artifact verification.
+Status: implemented after completed Phase 1.6-QC artifact verification.
 
 ## Goal
 
 Build Cortex Arena MVP on top of the existing partner profiles, scorecards, arena storage, and worker scheduler.
-The MVP should run deterministic, seeded benchmark scenarios and produce real non-synthetic scorecards.
+The MVP now runs deterministic, seeded benchmark scenarios and produces real non-synthetic scorecards with `source=arena_deterministic`.
 
 ## Arena MVP Scope
 
@@ -47,7 +47,7 @@ The MVP should run deterministic, seeded benchmark scenarios and produce real no
 
 1. List deterministic suites and suite metadata from the CLI.
 2. Run one suite for one partner with an explicit seed.
-3. Route execution through the existing worker scheduler and persist arena runs, cases, judgments, and tool events.
+3. Route execution through the existing arena runner and persist arena runs, cases, judgments, and tool events.
 4. Evaluate outputs with deterministic checks for correctness, schema compliance, compactness, safety, and tool-use behavior.
 5. Generate a real scorecard with `source=arena_deterministic`.
 6. Persist compact arena reports and scorecards so later CLI and MCP surfaces can inspect them without replaying the run.
@@ -56,7 +56,7 @@ The MVP should run deterministic, seeded benchmark scenarios and produce real no
 
 - `cortex arena list-suites` exists and lists the available seeded suites.
 - `cortex arena run --suite coding_basic_v1 --partner <partner_id> --seed 42` exists and persists a run.
-- `cortex arena report <run_id>` exists and returns a compact persisted summary.
+- `cortex arena report --run <run_id>` exists and returns a compact persisted summary.
 - Generated scorecards use `source=arena_deterministic`.
 - No real API is required by default; a mock partner path is supported.
 - All arena outputs remain compact and persisted.

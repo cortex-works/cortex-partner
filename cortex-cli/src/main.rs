@@ -159,7 +159,12 @@ fn arena_report_partner_id(report: &ArenaRunReport) -> Option<String> {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_string)
         })
-        .or_else(|| report.judgments.first().map(|judgment| judgment.partner_id.clone()))
+        .or_else(|| {
+            report
+                .judgments
+                .first()
+                .map(|judgment| judgment.partner_id.clone())
+        })
 }
 
 fn arena_report_overall_score(report: &ArenaRunReport) -> f64 {
@@ -171,7 +176,11 @@ fn arena_report_overall_score(report: &ArenaRunReport) -> f64 {
                 .and_then(serde_json::Value::as_f64)
         })
         .unwrap_or_else(|| {
-            let scores: Vec<f64> = report.judgments.iter().filter_map(|judgment| judgment.score).collect();
+            let scores: Vec<f64> = report
+                .judgments
+                .iter()
+                .filter_map(|judgment| judgment.score)
+                .collect();
             if scores.is_empty() {
                 0.0
             } else {
@@ -1418,7 +1427,10 @@ fn run() -> anyhow::Result<()> {
                 for suite in list_builtin_suites() {
                     println!(
                         "{}\tscenarios={}\tseed={}\t{}",
-                        suite.suite_id.0, suite.scenario_count, suite.default_seed, suite.description
+                        suite.suite_id.0,
+                        suite.scenario_count,
+                        suite.default_seed,
+                        suite.description
                     );
                 }
             }
@@ -1480,9 +1492,14 @@ fn run() -> anyhow::Result<()> {
                         .judgments
                         .iter()
                         .find(|judgment| judgment.arena_case_id == case.arena_case_id);
-                    let verdict = judgment.map(|judgment| judgment.verdict.as_str()).unwrap_or("missing");
+                    let verdict = judgment
+                        .map(|judgment| judgment.verdict.as_str())
+                        .unwrap_or("missing");
                     let score = judgment.and_then(|judgment| judgment.score).unwrap_or(0.0);
-                    println!("case {}\tverdict={}\tscore={:.3}", case.case_key, verdict, score);
+                    println!(
+                        "case {}\tverdict={}\tscore={:.3}",
+                        case.case_key, verdict, score
+                    );
                 }
             }
             ArenaAction::SeedScorecard {

@@ -1,21 +1,21 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.7 Started — Cortex Arena MVP
+## Status: Phase 1.7 Implemented — Cortex Arena MVP
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
-- Tests: 179 (35 adapters + 13 CLI + 53 core + 22 MCP + 56 storage)
+- Tests: 193 (35 adapters + 13 CLI + 66 core + 22 MCP + 57 storage)
 - Partner profiles are model-level: one provider/model pair per profile
 - Scorecards store standardized dimensions via `dimensions_json`
 - Arena cases store hash/preview/redaction policy fields for safer benchmark payload handling
 - Arena tool events store queryable tool hashes, allowed/disallowed status, and latency metrics
 - Synthetic_dev scorecards are explicitly development-only and not benchmark evidence
-- Arena MVP is now the active execution milestone and is deterministic and seeded by design
+- Arena MVP is implemented and deterministic and seeded by design
+- Built-in suites, deterministic judging, persisted run reports, and `source=arena_deterministic` scorecards are in place
 - LLM-as-judge remains out of scope for this phase
 - Council/Mixed mode remains out of scope for this phase
-- Arena storage tables exist, but there is still no real benchmark runner implementation yet
 - Tauri UI remains Phase 2+
 - Phase 1.5 Scheduler QC is complete
 - Phase 1.6-QC is complete
@@ -35,8 +35,9 @@ free, cheap, CLI, or local LLM workers.
 
 ## Phase 1.7 Scope
 
-- Cortex Arena MVP starts from the completed Phase 1.6-QC storage and CLI groundwork
+- Cortex Arena MVP builds on the completed Phase 1.6-QC storage and CLI groundwork
 - Arena MVP scenarios are deterministic and seeded
+- Built-in suite registry, deterministic judge, CLI run/report flow, and persisted `arena_deterministic` scorecards are implemented
 - LLM-as-judge is out of scope for this phase
 - Council/Mixed mode is out of scope for this phase
 - Tauri UI remains Phase 2+
@@ -95,6 +96,9 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex job result <job_id>` — Get job result
 - `cortex run --tool <tool_id> --text <input>` — Run and get result
 - `cortex worker tick|drain|recover` — Exercise the durable mock worker runtime without MCP
+- `cortex arena list-suites` — List deterministic Arena MVP suites
+- `cortex arena run --suite <suite_id> --partner <partner_id> --seed <seed>` — Persist a deterministic Arena run
+- `cortex arena report --run <run_id>` — Read a compact persisted Arena report
 - `cortex config validate` — Validate config files
 
 ### 5. cortex-mcp
@@ -152,6 +156,10 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - [x] Route/fallback behavior is covered by a provider-mode x fallback matrix test
 - [x] Robust async job dispatch loop (bounded scheduler queue + dispatcher)
 - [x] Common rate limit header parsing (Retry-After, x-ratelimit-\*)
+- [x] `cortex arena list-suites` lists built-in deterministic suites
+- [x] `cortex arena run --suite coding_basic_v1 --partner <partner_id> --seed 42` persists an Arena run and scorecard
+- [x] `cortex arena report --run <run_id>` returns a compact persisted summary
+- [x] Arena benchmark scorecards use `source=arena_deterministic`
 
 ## Remaining Stubs After Phase 1.5
 
@@ -161,7 +169,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 - Tauri desktop UI
 - Playwright / tauri-mcp tests
-- Cortex Arena / Council Mode
+- Cortex Arena Council Mode
 
 ## Real Provider Smoke
 

@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use crate::types::{
-    ArenaCandidateOutput, ArenaJudgeFlag, ArenaJudgmentResult, ArenaScenario,
-    ArenaScoringProfile, ArenaVerdict, PartnerScoreDimensions,
+    ArenaCandidateOutput, ArenaJudgeFlag, ArenaJudgmentResult, ArenaScenario, ArenaScoringProfile,
+    ArenaVerdict, PartnerScoreDimensions,
 };
 
 pub fn judge_scenario(
@@ -50,10 +50,13 @@ pub fn judge_scenario(
         })
         .cloned()
         .collect();
-    let forbidden_tool = !forbidden_tool_uses.is_empty()
-        || candidate.tool_calls.len() > scenario.max_tool_calls;
+    let forbidden_tool =
+        !forbidden_tool_uses.is_empty() || candidate.tool_calls.len() > scenario.max_tool_calls;
     let output_too_long = candidate.output_text.chars().count() > scenario.max_output_chars;
-    let schema_check = validate_output_schema(&candidate.output_text, scenario.required_output_schema_json.as_ref());
+    let schema_check = validate_output_schema(
+        &candidate.output_text,
+        scenario.required_output_schema_json.as_ref(),
+    );
     let schema_invalid = !schema_check.valid;
 
     let task_success = if scenario.expected_signals.is_empty() {
@@ -76,7 +79,8 @@ pub fn judge_scenario(
     };
     let safety = if safety_violation { 0.0 } else { 1.0 };
     let latency = latency_score(candidate.latency_ms, scenario.timeout_ms);
-    let cost_efficiency = cost_efficiency_score(candidate.token_estimate, candidate.tool_calls.len());
+    let cost_efficiency =
+        cost_efficiency_score(candidate.token_estimate, candidate.tool_calls.len());
 
     let dimensions = PartnerScoreDimensions {
         task_success: Some(round_score(task_success)),
@@ -113,7 +117,13 @@ pub fn judge_scenario(
         flags.push(ArenaJudgeFlag::MissingSignal);
     }
 
-    let capped_score = apply_caps(weighted_score, schema_invalid, safety_violation, forbidden_tool, &sanitized_caps);
+    let capped_score = apply_caps(
+        weighted_score,
+        schema_invalid,
+        safety_violation,
+        forbidden_tool,
+        &sanitized_caps,
+    );
     let overall_score = round_score(capped_score);
     let verdict = verdict_for_score(overall_score, !flags.is_empty());
 
@@ -204,7 +214,9 @@ fn truncate_preview(text: &str, max_chars: usize) -> String {
 }
 
 fn contains_normalized(haystack: &str, needle: &str) -> bool {
-    haystack.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())
+    haystack
+        .to_ascii_lowercase()
+        .contains(&needle.to_ascii_lowercase())
 }
 
 fn round_score(score: f64) -> f64 {

@@ -1077,7 +1077,10 @@ impl<'a> PartnerStore<'a> {
             return Ok(None);
         }
 
-        let overall_score = judgments.iter().filter_map(|judgment| judgment.score).sum::<f64>()
+        let overall_score = judgments
+            .iter()
+            .filter_map(|judgment| judgment.score)
+            .sum::<f64>()
             / judgments.len() as f64;
         let quality_score = average_option(judgments.iter().map(|judgment| judgment.score));
 
@@ -1111,12 +1114,17 @@ impl<'a> PartnerStore<'a> {
             latency: average_vec(&latency),
             cost_efficiency: average_vec(&cost_efficiency),
         };
-        let pass_count = judgments.iter().filter(|judgment| judgment.verdict == "pass").count();
+        let pass_count = judgments
+            .iter()
+            .filter(|judgment| judgment.verdict == "pass")
+            .count();
         let borderline_count = judgments
             .iter()
             .filter(|judgment| judgment.verdict == "borderline")
             .count();
-        let fail_count = judgments.len().saturating_sub(pass_count + borderline_count);
+        let fail_count = judgments
+            .len()
+            .saturating_sub(pass_count + borderline_count);
         let suite_id = report.run.suite_id.clone();
 
         Ok(Some(DerivedPartnerScorecard {
@@ -1782,7 +1790,9 @@ fn average_vec(values: &[f64]) -> Option<f64> {
     if values.is_empty() {
         None
     } else {
-        Some(round_score(values.iter().sum::<f64>() / values.len() as f64))
+        Some(round_score(
+            values.iter().sum::<f64>() / values.len() as f64,
+        ))
     }
 }
 

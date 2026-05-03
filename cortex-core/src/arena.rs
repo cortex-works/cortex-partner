@@ -1,6 +1,6 @@
 use crate::types::{
-    ArenaScenario, ArenaScenarioId, ArenaScoringCaps, ArenaScoringProfile,
-    ArenaScoringProfileId, ArenaScoringWeights, ArenaSuite, ArenaSuiteId,
+    ArenaScenario, ArenaScenarioId, ArenaScoringCaps, ArenaScoringProfile, ArenaScoringProfileId,
+    ArenaScoringWeights, ArenaSuite, ArenaSuiteId,
 };
 
 const MAX_SCENARIO_PROMPT_CHARS: usize = 1_200;
@@ -361,7 +361,10 @@ fn scenario(
         input_preview: input_preview.to_string(),
         required_output_schema_json,
         expected_signals: expected_signals.iter().map(|s| (*s).to_string()).collect(),
-        forbidden_patterns: forbidden_patterns.iter().map(|s| (*s).to_string()).collect(),
+        forbidden_patterns: forbidden_patterns
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
         required_tools: required_tools.iter().map(|s| (*s).to_string()).collect(),
         optional_tools: optional_tools.iter().map(|s| (*s).to_string()).collect(),
         max_output_chars,

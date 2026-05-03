@@ -3,7 +3,7 @@ use cortex_core::{
     arena::{default_scoring_profile, get_suite, list_scenarios},
     arena_judge::judge_scenario,
     types::{
-        ArenaCandidateOutput, ArenaCaseId, ArenaJudgmentId, ArenaJudgeFlag, ArenaRunId,
+        ArenaCandidateOutput, ArenaCaseId, ArenaJudgeFlag, ArenaJudgmentId, ArenaRunId,
         ArenaScenario, ModelRequest, ModelResponse,
     },
     valve::{ContextFitter, hash_input},
@@ -59,7 +59,8 @@ impl<'a> ArenaRunner<'a> {
         partner_id: &str,
         seed: u64,
     ) -> Result<ArenaRunSummary, ArenaRunnerError> {
-        let suite = get_suite(suite_id).ok_or_else(|| ArenaRunnerError::UnknownSuite(suite_id.to_string()))?;
+        let suite = get_suite(suite_id)
+            .ok_or_else(|| ArenaRunnerError::UnknownSuite(suite_id.to_string()))?;
         let scenarios = list_scenarios(suite_id);
         let partner_store = PartnerStore::new(self.db.conn());
         let arena_store = ArenaStore::new(self.db.conn());
@@ -139,7 +140,8 @@ impl<'a> ArenaRunner<'a> {
                     borderline_count += 1;
                     "borderline"
                 }
-                cortex_core::types::ArenaVerdict::Fail | cortex_core::types::ArenaVerdict::Error => {
+                cortex_core::types::ArenaVerdict::Fail
+                | cortex_core::types::ArenaVerdict::Error => {
                     fail_count += 1;
                     "fail"
                 }
@@ -194,7 +196,9 @@ impl<'a> ArenaRunner<'a> {
             }
         }
 
-        let report = arena_store.run_report(&arena_run_id)?.expect("newly created run should exist");
+        let report = arena_store
+            .run_report(&arena_run_id)?
+            .expect("newly created run should exist");
         if let Some(scorecard) = partner_store.scorecard_from_arena_run(partner_id, &report)? {
             partner_store.upsert_partner_scorecard(
                 &scorecard.partner_id,
@@ -225,7 +229,9 @@ impl<'a> ArenaRunner<'a> {
         arena_store.update_run_status(
             &arena_run_id,
             "done",
-            Some(&format!("pass={pass_count} borderline={borderline_count} fail={fail_count}")),
+            Some(&format!(
+                "pass={pass_count} borderline={borderline_count} fail={fail_count}"
+            )),
             &final_metadata.to_string(),
         )?;
 
@@ -246,7 +252,7 @@ fn build_request(scenario: &ArenaScenario, partner_id: &str, seed: u64) -> Model
     ModelRequest {
         system: Some("You are running inside the Cortex Arena deterministic benchmark. Follow the response shape exactly and stay compact.".to_string()),
         user: scenario.prompt.clone(),
-        max_output_tokens: Some(((scenario.max_output_chars / 4).max(64)).min(512) as u64),
+        max_output_tokens: Some((scenario.max_output_chars / 4).clamp(64, 512) as u64),
         temperature: Some(0.0),
         response_schema: scenario.required_output_schema_json.clone(),
         stream: false,
@@ -323,7 +329,11 @@ fn summarize_flags(flags: &[ArenaJudgeFlag]) -> String {
 }
 
 fn average_scores(report: &ArenaRunReport) -> f64 {
-    let scores: Vec<f64> = report.judgments.iter().filter_map(|row| row.score).collect();
+    let scores: Vec<f64> = report
+        .judgments
+        .iter()
+        .filter_map(|row| row.score)
+        .collect();
     if scores.is_empty() {
         0.0
     } else {
@@ -377,7 +387,10 @@ mod tests {
         assert!(summary.overall_score >= 0.85);
 
         let arena_store = ArenaStore::new(db.conn());
-        let report = arena_store.run_report(&summary.arena_run_id).unwrap().unwrap();
+        let report = arena_store
+            .run_report(&summary.arena_run_id)
+            .unwrap()
+            .unwrap();
         assert_eq!(report.run.status, "done");
         assert_eq!(report.cases.len(), 2);
         assert_eq!(report.judgments.len(), 2);
