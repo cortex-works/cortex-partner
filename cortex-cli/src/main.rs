@@ -1599,10 +1599,16 @@ mod tests {
 
         let profiles = store.list_partner_profiles(20).unwrap();
         assert_eq!(profiles.len(), 2);
-        assert!(profiles.iter().any(|profile| profile.partner_id == "groq_free"));
-        assert!(profiles
-            .iter()
-            .any(|profile| profile.partner_id == "groq_free:llama-3-1-8b-instant"));
+        assert!(
+            profiles
+                .iter()
+                .any(|profile| profile.partner_id == "groq_free")
+        );
+        assert!(
+            profiles
+                .iter()
+                .any(|profile| profile.partner_id == "groq_free:llama-3-1-8b-instant")
+        );
 
         let legacy = store.get_partner_profile("groq_free").unwrap().unwrap();
         assert!(legacy.model_id.is_none());
@@ -1741,8 +1747,13 @@ mod tests {
             )
             .unwrap();
 
-        seed_synthetic_scorecard(&store, "groq_free:llama-3-1-8b-instant", "coding_basic_v0", 0.75)
-            .unwrap();
+        seed_synthetic_scorecard(
+            &store,
+            "groq_free:llama-3-1-8b-instant",
+            "coding_basic_v0",
+            0.75,
+        )
+        .unwrap();
 
         let scorecard = store
             .latest_partner_scorecard("groq_free:llama-3-1-8b-instant")
@@ -1751,7 +1762,10 @@ mod tests {
         assert_eq!(scorecard.source, "synthetic_dev");
 
         let metadata: serde_json::Value = serde_json::from_str(&scorecard.metadata_json).unwrap();
-        assert_eq!(metadata.get("synthetic").and_then(|value| value.as_bool()), Some(true));
+        assert_eq!(
+            metadata.get("synthetic").and_then(|value| value.as_bool()),
+            Some(true)
+        );
         assert_eq!(
             metadata
                 .get("not_real_benchmark")
@@ -1759,9 +1773,7 @@ mod tests {
             Some(true)
         );
         assert_eq!(
-            metadata
-                .get("created_by")
-                .and_then(|value| value.as_str()),
+            metadata.get("created_by").and_then(|value| value.as_str()),
             Some("cortex arena seed-scorecard")
         );
 
