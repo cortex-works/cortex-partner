@@ -45,7 +45,8 @@ impl Database {
         self.ensure_provider_runtime_columns()?;
         self.ensure_partner_profile_columns()?;
         self.ensure_partner_scorecard_columns()?;
-        self.ensure_arena_case_columns()
+        self.ensure_arena_case_columns()?;
+        self.ensure_arena_tool_event_columns()
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -105,6 +106,25 @@ impl Database {
             if !existing.iter().any(|name| name == column) {
                 self.conn.execute(
                     &format!("ALTER TABLE arena_cases ADD COLUMN {column} {sql_type}"),
+                    [],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn ensure_arena_tool_event_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("arena_tool_events")?;
+        for (column, sql_type) in [
+            ("tool_name", "TEXT"),
+            ("args_hash", "TEXT"),
+            ("result_hash", "TEXT"),
+            ("allowed", "INTEGER NOT NULL DEFAULT 1"),
+            ("latency_ms", "INTEGER NOT NULL DEFAULT 0"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                self.conn.execute(
+                    &format!("ALTER TABLE arena_tool_events ADD COLUMN {column} {sql_type}"),
                     [],
                 )?;
             }
@@ -1278,21 +1298,32 @@ impl<'a> ArenaStore<'a> {
         arena_case_id: Option<&str>,
         partner_id: Option<&str>,
         tool_id: &str,
+        tool_name: Option<&str>,
+        args_hash: Option<&str>,
+        result_hash: Option<&str>,
+        allowed: bool,
+        latency_ms: i64,
         event_type: &str,
         payload_json: Option<&str>,
     ) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO arena_tool_events (
                 arena_tool_event_id, arena_run_id, arena_case_id, partner_id, tool_id,
+                tool_name, args_hash, result_hash, allowed, latency_ms,
                 event_type, payload_json, created_at
              )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'))",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, datetime('now'))",
             params![
                 arena_tool_event_id,
                 arena_run_id,
                 arena_case_id,
                 partner_id,
                 tool_id,
+                tool_name,
+                args_hash,
+                result_hash,
+                allowed,
+                latency_ms,
                 event_type,
                 payload_json,
             ],
@@ -1306,7 +1337,7 @@ impl<'a> ArenaStore<'a> {
     ) -> Result<Vec<ArenaToolEventRow>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
             "SELECT arena_tool_event_id, arena_run_id, arena_case_id, partner_id, tool_id,
-             event_type, payload_json, created_at
+             tool_name, args_hash, result_hash, allowed, latency_ms, event_type, payload_json, created_at
              FROM arena_tool_events WHERE arena_run_id = ?1 ORDER BY created_at ASC",
         )?;
 
@@ -1317,9 +1348,14 @@ impl<'a> ArenaStore<'a> {
                 arena_case_id: row.get(2)?,
                 partner_id: row.get(3)?,
                 tool_id: row.get(4)?,
-                event_type: row.get(5)?,
-                payload_json: row.get(6)?,
-                created_at: row.get(7)?,
+                tool_name: row.get(5)?,
+                args_hash: row.get(6)?,
+                result_hash: row.get(7)?,
+                allowed: row.get(8)?,
+                latency_ms: row.get(9)?,
+                event_type: row.get(10)?,
+                payload_json: row.get(11)?,
+                created_at: row.get(12)?,
             })
         })?;
 
@@ -1466,6 +1502,11 @@ pub struct ArenaToolEventRow {
     pub arena_case_id: Option<String>,
     pub partner_id: Option<String>,
     pub tool_id: String,
+    pub tool_name: Option<String>,
+    pub args_hash: Option<String>,
+    pub result_hash: Option<String>,
+    pub allowed: bool,
+    pub latency_ms: i64,
     pub event_type: String,
     pub payload_json: Option<String>,
     pub created_at: String,
@@ -2033,6 +2074,34 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_adds_missing_arena_tool_event_metric_columns() {
+        let db = Database::open_in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TABLE arena_tool_events (
+                    arena_tool_event_id TEXT PRIMARY KEY,
+                    arena_run_id TEXT NOT NULL,
+                    arena_case_id TEXT,
+                    partner_id TEXT,
+                    tool_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    payload_json TEXT,
+                    created_at TEXT NOT NULL
+                );",
+            )
+            .unwrap();
+
+        db.migrate().unwrap();
+
+        let columns = db.table_columns("arena_tool_events").unwrap();
+        assert!(columns.iter().any(|column| column == "tool_name"));
+        assert!(columns.iter().any(|column| column == "args_hash"));
+        assert!(columns.iter().any(|column| column == "result_hash"));
+        assert!(columns.iter().any(|column| column == "allowed"));
+        assert!(columns.iter().any(|column| column == "latency_ms"));
+    }
+
+    #[test]
     fn test_partner_store_profile_and_scorecard_roundtrip() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
@@ -2194,8 +2263,13 @@ mod tests {
                 Some("case-1"),
                 Some("groq_free"),
                 "worker.answer_simple",
+                Some("answer_simple"),
+                Some(&hash_input("{\"question\":\"hello\"}")),
+                Some(&hash_input("{\"answer\":\"hello world\"}")),
+                true,
+                42,
                 "tool_called",
-                Some("{\"latency_ms\":42}"),
+                None,
             )
             .unwrap();
 
@@ -2218,7 +2292,47 @@ mod tests {
         let events = store.list_arena_tool_events("run-1").unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].tool_id, "worker.answer_simple");
+        assert_eq!(events[0].tool_name.as_deref(), Some("answer_simple"));
+        assert!(events[0].allowed);
+        assert_eq!(events[0].latency_ms, 42);
         assert_eq!(events[0].event_type, "tool_called");
+    }
+
+    #[test]
+    fn test_arena_tool_event_metrics_roundtrip() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = ArenaStore::new(db.conn());
+        store
+            .upsert_arena_run("run-1", "coding_basic_v0", "planned", None, None, "{}")
+            .unwrap();
+
+        let args_hash = hash_input("{\"path\":\"src/lib.rs\"}");
+        let result_hash = hash_input("{\"status\":\"blocked\"}");
+
+        store
+            .insert_arena_tool_event(
+                "event-1",
+                "run-1",
+                None,
+                None,
+                "worker.read_repo",
+                Some("read_repo"),
+                Some(&args_hash),
+                Some(&result_hash),
+                false,
+                7,
+                "tool_blocked",
+                Some("{\"reason\":\"policy\"}"),
+            )
+            .unwrap();
+
+        let events = store.list_arena_tool_events("run-1").unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].args_hash.as_deref(), Some(args_hash.as_str()));
+        assert_eq!(events[0].result_hash.as_deref(), Some(result_hash.as_str()));
+        assert!(!events[0].allowed);
+        assert_eq!(events[0].latency_ms, 7);
     }
 
     #[test]
