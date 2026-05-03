@@ -12,7 +12,7 @@ use cortex_core::{
     registry::ProviderRegistry,
     routing::RouteBrain,
     types::{
-        ModelRequest, ModelResponse, ProviderId, ProviderRuntime, RoutePolicy,
+        ModelId, ModelRequest, ModelResponse, ProviderId, ProviderRuntime, RoutePolicy,
         RuntimeObservedLimits,
     },
     valve::ContextFitter,
@@ -37,6 +37,8 @@ enum CompletionOutcome {
 }
 
 struct SelectedAdapter {
+    provider_id: ProviderId,
+    model_id: ModelId,
     adapter: RegisteredAdapter,
 }
 
@@ -308,6 +310,13 @@ impl WorkerRuntime {
             return CompletionOutcome::Failed;
         };
 
+        let store = JobStore::new(db.conn());
+        let _ = store.set_job_provider_model(
+            job_id,
+            selected.provider_id.0.as_str(),
+            selected.model_id.0.as_str(),
+        );
+
         match Self::complete_with_adapter_internal(db, job_id, selected.adapter.as_ref(), request) {
             Ok(outcome) => outcome,
             Err(_) => CompletionOutcome::Failed,
@@ -341,12 +350,18 @@ impl WorkerRuntime {
                 candidate.provider_id.0.as_str(),
                 candidate.model_id.0.as_str(),
             ) {
-                return Some(SelectedAdapter { adapter });
+                return Some(SelectedAdapter {
+                    provider_id: candidate.provider_id,
+                    model_id: candidate.model_id,
+                    adapter,
+                });
             }
         }
 
         if policy.allows_mock() {
             return Some(SelectedAdapter {
+                provider_id: ProviderId::new("mock"),
+                model_id: ModelId::new("mock-model"),
                 adapter: Arc::new(MockAdapter::new("mock", "mock-model")),
             });
         }

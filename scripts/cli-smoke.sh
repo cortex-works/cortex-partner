@@ -9,6 +9,7 @@ BIN="$(pwd)/target/release/cortex"
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 export CORTEX_DATA_DIR="$TMPDIR"
+export CORTEX_PROVIDER_MODE=mock
 
 echo "--- config validate ---"
 CONFIG_OUTPUT=$($BIN config validate)
@@ -48,7 +49,7 @@ echo "$STATUS_OUTPUT" | grep -q "^State: queued$"
 echo "PASS: job status queued"
 
 echo "--- worker drain ---"
-DRAIN_OUTPUT=$($BIN worker drain --batch-size 5 --max-iterations 5)
+DRAIN_OUTPUT=$($BIN worker drain --provider-mode mock --batch-size 5 --max-iterations 5)
 echo "$DRAIN_OUTPUT"
 echo "$DRAIN_OUTPUT" | grep -q "^completed: 1$"
 echo "PASS: worker drain"
@@ -64,7 +65,7 @@ fi
 echo "PASS: job result"
 
 echo "--- run sync ---"
-RUN_OUTPUT=$($BIN run --tool worker.answer_simple --text "hello")
+RUN_OUTPUT=$($BIN run --provider-mode mock --tool worker.answer_simple --text "hello")
 echo "$RUN_OUTPUT"
 RUN_TEXT=$(echo "$RUN_OUTPUT" | sed -n 's/^Result: //p' | head -n 1)
 if [ -z "${RUN_TEXT:-}" ]; then

@@ -117,6 +117,19 @@ impl<'a> JobStore<'a> {
         Ok(())
     }
 
+    pub fn set_job_provider_model(
+        &self,
+        job_id: &str,
+        provider_id: &str,
+        model_id: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE jobs SET provider_id = ?1, model_id = ?2, updated_at = datetime('now') WHERE job_id = ?3",
+            params![provider_id, model_id, job_id],
+        )?;
+        Ok(())
+    }
+
     pub fn get_job(&self, job_id: &str) -> Result<Option<JobRow>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
             "SELECT job_id, project_id, tool_id, input_hash, state, priority,

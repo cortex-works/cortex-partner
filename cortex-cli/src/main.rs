@@ -1,14 +1,15 @@
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, path::PathBuf, time::Instant};
 
 use clap::{Parser, Subcommand};
 use cortex_core::{
+    execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     registry::ProviderRegistry,
     types::{ModelConfig, ProviderConfig, ProviderKind},
     valve::hash_input,
 };
 use cortex_storage::{
     db::{Database, JobStore, ResultStore},
-    worker::WorkerRuntime,
+    worker::{WorkerRuntime, load_runtime_into_registry},
 };
 
 fn data_dir() -> PathBuf {
@@ -44,6 +45,18 @@ fn open_db() -> anyhow::Result<Database> {
     Ok(db)
 }
 
+fn runtime_registry(db: &Database) -> anyhow::Result<ProviderRegistry> {
+    let mut registry = load_registry()?;
+    load_runtime_into_registry(db, &mut registry);
+    Ok(registry)
+}
+
+fn provider_execution_policy(provider_mode: &str) -> anyhow::Result<ProviderExecutionPolicy> {
+    let policy = ProviderExecutionPolicy::from_env()?;
+    let mode = ProviderExecutionMode::parse(provider_mode)?;
+    Ok(policy.with_mode(mode))
+}
+
 fn submit_job(db: &Database, tool_id: &str, input_text: &str) -> anyhow::Result<String> {
     let input_hash = hash_input(input_text);
     let job_id = cortex_core::types::JobId::new();
@@ -74,7 +87,12 @@ fn submit_job(db: &Database, tool_id: &str, input_text: &str) -> anyhow::Result<
     Ok(job_id.to_string())
 }
 
-fn complete_job_sync(db: &Database, job_id: &str) -> anyhow::Result<cortex_storage::db::JobRow> {
+fn complete_job_sync(
+    db: &Database,
+    job_id: &str,
+    registry: &ProviderRegistry,
+    policy: &ProviderExecutionPolicy,
+) -> anyhow::Result<cortex_storage::db::JobRow> {
     let store = JobStore::new(db.conn());
     store.update_job_state(job_id, "running")?;
     store.insert_job_event(
@@ -85,16 +103,23 @@ fn complete_job_sync(db: &Database, job_id: &str) -> anyhow::Result<cortex_stora
         None,
     )?;
 
-    use cortex_storage::worker::WorkerRuntime;
-    WorkerRuntime::complete_single(
-        db,
-        job_id,
-        "cli-tool",
-        &Some("{\"input\":\"cli\"}".to_string()),
-    );
+    let completed = WorkerRuntime::complete_single_with_registry(db, job_id, registry, policy)?;
 
     match store.get_job(job_id)? {
-        Some(row) => Ok(row),
+        Some(row) => {
+            if row.state == "failed" {
+                anyhow::bail!(
+                    "job failed: {}",
+                    row.compact_summary
+                        .clone()
+                        .unwrap_or_else(|| "no result".to_string())
+                );
+            }
+            if !completed {
+                anyhow::bail!("job did not complete");
+            }
+            Ok(row)
+        }
         None => Err(anyhow::anyhow!("job not found after creation")),
     }
 }
@@ -236,6 +261,8 @@ enum Commands {
         text: Option<String>,
         #[arg(long)]
         input_file: Option<String>,
+        #[arg(long, default_value = "mock")]
+        provider_mode: String,
     },
     #[command(about = "Config commands")]
     Config {
@@ -311,6 +338,8 @@ enum WorkerAction {
     Tick {
         #[arg(long, default_value_t = 10)]
         max: usize,
+        #[arg(long, default_value = "mock")]
+        provider_mode: String,
     },
     #[command(about = "Process all pending jobs")]
     Drain {
@@ -318,9 +347,14 @@ enum WorkerAction {
         batch_size: usize,
         #[arg(long, default_value_t = 25)]
         max_iterations: usize,
+        #[arg(long, default_value = "mock")]
+        provider_mode: String,
     },
     #[command(about = "Recover and process pending jobs")]
-    Recover,
+    Recover {
+        #[arg(long, default_value = "mock")]
+        provider_mode: String,
+    },
 }
 
 fn main() {
@@ -604,6 +638,7 @@ fn run() -> anyhow::Result<()> {
             tool,
             text,
             input_file,
+            provider_mode,
         } => {
             let input = if let Some(ref path) = input_file {
                 std::fs::read_to_string(path)
@@ -622,12 +657,25 @@ fn run() -> anyhow::Result<()> {
             }
 
             let db = open_db()?;
+            let registry = runtime_registry(&db)?;
+            let policy = provider_execution_policy(&provider_mode)?;
             let job_id = submit_job(&db, &tool, &input)?;
-            complete_job_sync(&db, &job_id)?;
+            let started = Instant::now();
+            let job = complete_job_sync(&db, &job_id, &registry, &policy)?;
+            let latency_ms = started.elapsed().as_millis();
 
             let rstore = ResultStore::new(db.conn());
             match rstore.get_result_by_job_id(&job_id)? {
-                Some(result) => println!("Result: {}", result.compact_output),
+                Some(result) => {
+                    if let Some(provider_id) = job.provider_id.as_deref() {
+                        println!("Provider: {}", provider_id);
+                    }
+                    if let Some(model_id) = job.model_id.as_deref() {
+                        println!("Model: {}", model_id);
+                    }
+                    println!("LatencyMs: {}", latency_ms);
+                    println!("Result: {}", result.compact_output);
+                }
                 None => anyhow::bail!("Could not read result"),
             }
         }
@@ -649,17 +697,29 @@ fn run() -> anyhow::Result<()> {
         Commands::Worker { action } => {
             let db = open_db()?;
             match action {
-                WorkerAction::Tick { max } => {
-                    let report = WorkerRuntime::process_pending_with_limit(&db, max);
+                WorkerAction::Tick { max, provider_mode } => {
+                    let registry = runtime_registry(&db)?;
+                    let policy = provider_execution_policy(&provider_mode)?;
+                    let report = WorkerRuntime::process_pending_with_limit_and_registry(
+                        &db, max, &registry, &policy,
+                    )?;
                     print_worker_report(&report);
+                    if matches!(policy.mode, ProviderExecutionMode::RealOnly) && report.failed > 0 {
+                        anyhow::bail!("worker tick failed for {} job(s)", report.failed);
+                    }
                 }
                 WorkerAction::Drain {
                     batch_size,
                     max_iterations,
+                    provider_mode,
                 } => {
+                    let registry = runtime_registry(&db)?;
+                    let policy = provider_execution_policy(&provider_mode)?;
                     let mut total = cortex_storage::worker::WorkerRuntimeReport::default();
                     for _ in 0..max_iterations {
-                        let report = WorkerRuntime::process_pending_with_limit(&db, batch_size);
+                        let report = WorkerRuntime::process_pending_with_limit_and_registry(
+                            &db, batch_size, &registry, &policy,
+                        )?;
                         let idle = report.recovered == 0
                             && report.completed == 0
                             && report.skipped == 0
@@ -670,10 +730,19 @@ fn run() -> anyhow::Result<()> {
                         }
                     }
                     print_worker_report(&total);
+                    if matches!(policy.mode, ProviderExecutionMode::RealOnly) && total.failed > 0 {
+                        anyhow::bail!("worker drain failed for {} job(s)", total.failed);
+                    }
                 }
-                WorkerAction::Recover => {
-                    let report = WorkerRuntime::process_pending(&db);
+                WorkerAction::Recover { provider_mode } => {
+                    let registry = runtime_registry(&db)?;
+                    let policy = provider_execution_policy(&provider_mode)?;
+                    let report =
+                        WorkerRuntime::process_pending_with_registry(&db, &registry, &policy)?;
                     print_worker_report(&report);
+                    if matches!(policy.mode, ProviderExecutionMode::RealOnly) && report.failed > 0 {
+                        anyhow::bail!("worker recover failed for {} job(s)", report.failed);
+                    }
                 }
             }
         }
