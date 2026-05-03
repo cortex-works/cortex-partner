@@ -9,7 +9,7 @@ cortex-core/      — Domain types, registry, limits, routing, contracts, valve
 cortex-storage/   — SQLite WAL persistence, prepared statements
 cortex-adapters/  — ModelAdapter trait + OpenAI, Ollama, Mock adapters
 cortex-cli/       — Developer CLI
-cortex-mcp/       — MCP JSON-RPC stdio server (6 tools)
+cortex-mcp/       — MCP JSON-RPC stdio server (6 default tools + capped read-only resources)
 ```
 
 ## Commit Policy
@@ -59,4 +59,8 @@ cargo run --bin cortex -- config validate
 cargo run --bin cortex -- provider list
 cargo run --bin cortex -- provider doctor
 cargo run --bin cortex -- job submit --tool worker.answer_simple --text "test"
+
+# Optional real-provider smoke (skips unless explicitly enabled)
+export CORTEX_ENABLE_REAL_PROVIDERS=true  # or CORTEX_ENABLE_OLLAMA=true
+./scripts/real-provider-smoke.sh
 ```

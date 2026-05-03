@@ -1,12 +1,13 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.3 Prep Complete
+## Status: Phase 1.4 Real Provider Integration Complete; Phase 1.4-QC In Progress
 
-- WorkerRuntime: durable mock runtime with adapter dispatch, not production scheduler
+- WorkerRuntime: real/local/mock adapter dispatch with persisted runtime observations and fallback policy, still not a production scheduler
 - CLI smoke: PASS
-- MCP smoke: PASS (recovery reaches DONE)
-- Tests: 85 (20 adapters + 2 CLI + 44 core + 2 MCP + 17 storage)
-- Phase 1.4 starts real provider execution behind explicit policy and env gating
+- MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
+- Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
+- Tests: 116 (35 adapters + 2 CLI + 48 core + 5 MCP + 26 storage)
+- Next execution milestone: Phase 1.5 bounded Tokio worker queue
 - Tauri UI remains Phase 2+
 
 ## Scope (Phase 1)
@@ -71,7 +72,7 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex config validate` — Validate config files
 
 ### 5. cortex-mcp
-MCP JSON-RPC server over stdio. Durable SQLite storage.
+MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and capped read-only resources.
 
 **Tools exposed:**
 - `cortex.submit` — Submit async job, returns queued + poll_after_ms, spawns background mock worker
@@ -80,6 +81,11 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 - `cortex.run` — Synchronous run with immediate mock result
 - `cortex.batch` — Batch submit (placeholder)
 - `cortex.resume_context` — Get a compact project-scoped brief and recent job history across restarts
+
+**MCP Resources:**
+- `cortex://job/<job_id>/result` — Compact result payload by default
+- `cortex://job/<job_id>/events` — Capped execution event stream
+- `cortex://project/<project_id>/brief` — Compact project brief (<= 800 chars)
 
 **MCP Protocol:**
 - Handles JSON-RPC requests with id
@@ -93,7 +99,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (85 tests)
+- [x] `cargo test` passes (116 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
@@ -113,9 +119,26 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 - [x] SHA-256 hash_input replaces DefaultHasher
 - [x] `docs/phase1-roadmap.md` exists (this file)
 - [x] `docs/agent-kickoff.md` exists
-- [ ] Real HTTP adapter integration (Phase 1.4, requires explicit enablement and valid API keys)
+- [x] Real HTTP adapter integration (Phase 1.4, requires explicit enablement and valid API keys)
 - [ ] Robust async job dispatch loop (Tokio tasks + channels)
 - [x] Common rate limit header parsing (Retry-After, x-ratelimit-\*)
+
+## Remaining Stubs After Phase 1.4-QC
+
+- Bounded Tokio worker queue
+- Advanced provider health scoring
+- HeatMap/MAB routing
+- Local Tool Broker
+- CLI engine adapters (Gemini CLI, Aider, opencode CLI)
+- Tauri desktop UI
+- Playwright / tauri-mcp tests
+
+## Real Provider Smoke
+
+- `./scripts/real-provider-smoke.sh` is optional and exits `0` when real providers are disabled.
+- Cloud smoke requires `CORTEX_ENABLE_REAL_PROVIDERS=true` plus valid provider API keys in env vars.
+- Local smoke requires `CORTEX_ENABLE_OLLAMA=true` and a reachable Ollama endpoint.
+- The script is intentionally tiny to reduce quota burn and should not be part of the default CI path.
 
 ---
 

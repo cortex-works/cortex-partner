@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.3 Prep Complete — durable mock worker runtime, adapter registry, provider model verification skeleton, rate-limit parsing, and compact resume context are in place. Core infrastructure compiles, 85 tests pass, and the CLI and MCP smoke scripts pass. Phase 1.4 starts real provider execution behind explicit policy and env gating.
+Status: Phase 1.4 Real Provider Integration Complete; Phase 1.4-QC In Progress — real/local adapter execution, runtime observation persistence, provider fallback, and capped MCP resources are in place. Core infrastructure compiles, 116 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
 
 Core ideas
 
@@ -16,8 +16,17 @@ Core ideas
 
 Near-term roadmap
 
-- Phase 1.4 - Real provider execution with explicit mock/auto/real policy gates
+- Phase 1.4-QC - Provider runtime correctness hardening
+- Phase 1.5 - Bounded Tokio worker queue + provider scheduler
 - Phase 2+ - Tauri UI and other higher-level surfaces
+
+Remaining planned stubs
+
+- Bounded Tokio worker queue
+- Local Tool Broker
+- CLI engine adapters (Gemini CLI, Aider, opencode CLI)
+- HeatMap/MAB routing
+- Tauri desktop UI
 
 Repository structure
 
@@ -64,6 +73,12 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | cargo run --
 echo '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | cargo run --bin cortex-mcp 2>/dev/null
 echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex.submit","arguments":{"tool":"worker.answer_simple","text":"Hi"}}}' | cargo run --bin cortex-mcp 2>/dev/null
 ```
+
+Real-provider smoke:
+- Optional and env-gated; it skips by default.
+- Enable cloud providers with `CORTEX_ENABLE_REAL_PROVIDERS=true`.
+- Enable local Ollama runs with `CORTEX_ENABLE_OLLAMA=true`.
+- Run `./scripts/real-provider-smoke.sh` only when the matching env vars and provider credentials/endpoints are configured.
 
 Key dependencies (actual resolved versions):
 - Rust stable (edition 2024)

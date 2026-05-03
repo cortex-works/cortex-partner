@@ -15,7 +15,7 @@ cortex-core/      — Domain types, registry, limits, routing, contracts, valve,
 cortex-storage/   — SQLite persistence (WAL), migrations, prepared statements
 cortex-adapters/  — ModelAdapter trait, OpenAI, Ollama, Mock adapters
 cortex-cli/        — Developer CLI (testing surface, exits non-zero on errors)
-cortex-mcp/        — MCP JSON-RPC stdio server (durable DB, notification-safe, 6 tools)
+cortex-mcp/        — MCP JSON-RPC stdio server (durable DB, notification-safe, 6 default tools + capped read-only resources)
 ```
 
 ### Data Flow
@@ -45,7 +45,7 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
 6. **Model-level context** is authoritative over provider-level defaults
 7. **Explicit signal detection**: only OK, NO_ISSUE, NEED_FRONTIER, ERR:* = Signal mode
 8. **Unicode-safe truncation**: trims by char count, not byte count
-9. **WorkerRuntime is mock + durable**: SQLite-backed recovery exists, but this is not a production scheduler yet
+9. **WorkerRuntime is durable but not scheduled**: real/local/mock adapter execution works, SQLite-backed recovery exists, but this is not a bounded production scheduler yet
 
 ### No-Bloat Rules
 1. Do NOT implement Tauri UI yet (Phase 2)
@@ -74,6 +74,11 @@ cortex job submit --tool worker.answer_simple --text "test"
 cortex worker drain
 cortex job status <job_id>
 cortex job result <job_id>
+
+# Optional real-provider smoke
+# Cloud: export CORTEX_ENABLE_REAL_PROVIDERS=true
+# Local: export CORTEX_ENABLE_OLLAMA=true
+./scripts/real-provider-smoke.sh
 ```
 
 ### Design Constraints
@@ -85,13 +90,13 @@ cortex job result <job_id>
 - All results stored in SQLite WAL
 - Background worker completes async (mock for Phase 1)
 - API keys via env vars: OPENROUTER_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY
+- Real-provider smoke is optional and env-gated; it should skip cleanly unless cloud or Ollama execution is explicitly enabled.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Phase 1.4 and later)
-1. Add real adapter integration behind explicit provider execution policy and env gating
-2. Wire parsed rate-limit headers into LimitOracle and runtime observations
-3. Wire real adapters to the worker CLI and MCP server while keeping mock as the default
-4. Add integration tests with mock providers for real adapter request and response handling
-5. Implement robust async job dispatch loop (Tokio tasks + channels)
+### Next Steps (Phase 1.4-QC and Phase 1.5)
+1. Harden provider runtime correctness: parsed header persistence, canonical provider_chain metadata, explicit mock fallback policy, and capped MCP resources
+2. Implement bounded Tokio worker queue and provider scheduler
+3. Add Local Tool Broker
+4. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
+5. Add HeatMap/MAB routing (Phase 2)
 6. Add Tauri UI (Phase 2)
-7. Add HeatMap/MAB routing (Phase 2)
