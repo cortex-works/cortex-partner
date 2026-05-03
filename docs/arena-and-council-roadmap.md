@@ -81,6 +81,8 @@ Arena tool events now expose queryable metrics alongside the existing event payl
 - `latency_ms`
 
 These metrics are intended to support future reports and safety audits without requiring full raw tool argument dumps.
+In Phase 1.7, Arena tool events are captured from adapter-reported `tool_calls`; broader dynamic-tool instrumentation is future work.
+Simulated deterministic tool events are allowed only when explicitly marked simulated in metadata.
 
 ## CLI Flows
 

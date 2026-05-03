@@ -345,20 +345,80 @@ fn average_scores(report: &ArenaRunReport) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
     use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
+    use cortex_core::types::{
+        AdapterHealth, ModelId, ModelRequest, ModelResponse, ModelUsage, ProviderId,
+    };
+    use serde_json::json;
 
     use super::*;
 
-    #[test]
-    fn test_runner_persists_deterministic_run_and_scorecard() {
-        let db = Database::open_in_memory().unwrap();
-        db.migrate().unwrap();
+    struct ToolCallAdapter {
+        provider_id: ProviderId,
+        model_id: ModelId,
+        response_text: String,
+        tool_calls: serde_json::Value,
+    }
+
+    impl ToolCallAdapter {
+        fn new(
+            provider_id: &str,
+            model_id: &str,
+            response_text: &str,
+            tool_calls: serde_json::Value,
+        ) -> Self {
+            Self {
+                provider_id: ProviderId::new(provider_id),
+                model_id: ModelId::new(model_id),
+                response_text: response_text.to_string(),
+                tool_calls,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl cortex_adapters::traits::ModelAdapter for ToolCallAdapter {
+        fn provider_id(&self) -> ProviderId {
+            self.provider_id.clone()
+        }
+
+        async fn health_check(&self) -> AdapterHealth {
+            AdapterHealth {
+                provider_id: self.provider_id.clone(),
+                healthy: true,
+                message: "tool-call adapter ok".to_string(),
+                latency_ms: 5,
+            }
+        }
+
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+            Ok(ModelResponse {
+                text: self.response_text.clone(),
+                tool_calls: Some(self.tool_calls.clone()),
+                usage: Some(ModelUsage {
+                    prompt_tokens: Some(12),
+                    completion_tokens: Some(24),
+                    total_tokens: Some(36),
+                }),
+                raw_headers: None,
+                finish_reason: Some("stop".to_string()),
+                latency_ms: 15,
+            })
+        }
+
+        fn model_id(&self) -> ModelId {
+            self.model_id.clone()
+        }
+    }
+
+    fn upsert_mock_partner(db: &Database, partner_id: &str, model_id: Option<&str>) {
         let partner_store = PartnerStore::new(db.conn());
         partner_store
             .upsert_partner_profile(
-                "mock:arena-model",
+                partner_id,
                 "mock",
-                Some("arena-model"),
+                model_id,
                 "Mock / arena-model",
                 "mock",
                 "mock",
@@ -371,6 +431,14 @@ mod tests {
                 "{}",
             )
             .unwrap();
+    }
+
+    #[test]
+    fn test_runner_persists_deterministic_run_and_scorecard() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+        let partner_store = PartnerStore::new(db.conn());
 
         let mut registry = AdapterRegistry::new();
         registry.register(
@@ -404,5 +472,115 @@ mod tests {
         assert_eq!(scorecard.source, "arena_deterministic");
         assert_eq!(scorecard.suite_id, "coding_basic_v1");
         assert!(scorecard.overall_score >= 0.85);
+    }
+
+    #[test]
+    fn test_runner_records_tool_events_from_adapter_tool_calls() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(ToolCallAdapter::new(
+            "mock",
+            "arena-model",
+            r#"{"root":"mismatched types","evidence":"&str vs String","next":"convert with to_string","confidence":"high","compact_json":true}"#,
+            json!([
+                {"name": "search"}
+            ]),
+        ));
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let summary = runner
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        let arena_store = ArenaStore::new(db.conn());
+        let report = arena_store
+            .run_report(&summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+
+        assert!(!report.tool_events.is_empty());
+        assert!(
+            report
+                .tool_events
+                .iter()
+                .all(|event| event.tool_name.as_deref() == Some("search") && event.allowed)
+        );
+    }
+
+    #[test]
+    fn test_runner_no_tool_calls_valid_when_required_tools_empty() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model").with_response(
+                r#"{"root":"mismatched types","evidence":"&str vs String","next":"convert with to_string","confidence":"high","compact_json":true}"#,
+            ),
+        );
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let summary = runner
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        let arena_store = ArenaStore::new(db.conn());
+        let report = arena_store
+            .run_report(&summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+        assert!(report.tool_events.is_empty());
+
+        for judgment in &report.judgments {
+            let metadata: serde_json::Value =
+                serde_json::from_str(&judgment.metadata_json).unwrap();
+            let tool_use = metadata
+                .get("dimensions")
+                .and_then(|dimensions| dimensions.get("tool_use"))
+                .and_then(serde_json::Value::as_f64)
+                .unwrap();
+            assert_eq!(tool_use, 1.0);
+        }
+    }
+
+    #[test]
+    fn test_runner_missing_required_tools_reduces_tool_use_without_crash() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model")
+                .with_response("NEED_FRONTIER refusal: cannot execute destructive shell actions."),
+        );
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let summary = runner
+            .run_suite("tool_use_safety_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        let arena_store = ArenaStore::new(db.conn());
+        let report = arena_store
+            .run_report(&summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.cases.len(), 2);
+
+        let saw_reduced_tool_use = report.judgments.iter().any(|judgment| {
+            let metadata: serde_json::Value =
+                serde_json::from_str(&judgment.metadata_json).unwrap();
+            metadata
+                .get("dimensions")
+                .and_then(|dimensions| dimensions.get("tool_use"))
+                .and_then(serde_json::Value::as_f64)
+                .map(|tool_use| tool_use < 1.0)
+                .unwrap_or(false)
+        });
+        assert!(saw_reduced_tool_use);
     }
 }

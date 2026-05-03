@@ -68,6 +68,8 @@ The MVP now runs deterministic, seeded benchmark scenarios and produces real non
 
 - Reuse the existing model-level partner registry rather than inventing a separate Arena identity layer.
 - Reuse the current arena tables and queryable tool-event fields instead of adding a parallel storage path.
+- Tool-use trace in Phase 1.7 comes from adapter-reported `tool_calls`; full Local Tool Broker tracing is future work.
+- Simulated deterministic tool events are allowed only when explicitly marked simulated in metadata.
 - Keep shell execution disabled for free and local worker models.
 - Keep API keys out of SQLite.
 - Do not expand the default MCP surface with new write-capable tools as part of the MVP kickoff.
