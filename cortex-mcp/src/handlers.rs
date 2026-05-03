@@ -76,6 +76,7 @@ pub mod cortex_handlers {
     };
 
     use cortex_core::valve::hash_input;
+    use cortex_core::valve::ContextFitter;
     use cortex_storage::db::{Database, JobStore, ResultStore};
     use serde_json::Value;
 
@@ -392,18 +393,18 @@ pub mod cortex_handlers {
                         None,
                     );
 
+                    let input_preview = ContextFitter::compact_result(&text_clone, 80);
                     let mock_text = format!(
                         "Mock response for tool '{}' with input '{}' (hash: {})",
                         tool_clone,
-                        &text_clone[..text_clone.len().min(40)],
+                        input_preview,
                         input_hash_clone,
                     );
 
+                    let summary = ContextFitter::compact_result(&mock_text, 250);
+
                     let _ = store.update_job_state(&job_id_clone, "done");
-                    let _ = store.update_job_compact_summary(
-                        &job_id_clone,
-                        &mock_text[..mock_text.len().min(250)],
-                    );
+                    let _ = store.update_job_compact_summary(&job_id_clone, &summary);
                     let _ = store.insert_job_event(
                         &uuid::Uuid::new_v4().to_string(),
                         &job_id_clone,
@@ -454,18 +455,13 @@ pub mod cortex_handlers {
             }) {
                 Ok(Some(job)) => {
                     let compact = job.compact_summary.as_deref().unwrap_or("");
-                    let compact = if compact.len() > 250 {
-                        let idx = super::floor_char_boundary(compact, 250);
-                        &compact[..idx]
-                    } else {
-                        compact
-                    };
+                    let truncated = ContextFitter::truncate_middle(compact, 250);
                     McpResponse::success(
                         request.id.clone(),
                         serde_json::json!({
                             "job_id": job.job_id,
                             "state": job.state,
-                            "progress": compact,
+                            "progress": truncated,
                             "created_at": job.created_at,
                         }),
                     )
@@ -721,17 +717,6 @@ pub mod cortex_handlers {
             }
         }
     }
-}
-
-fn floor_char_boundary(s: &str, max_chars: usize) -> usize {
-    let mut count = 0;
-    for (i, _) in s.char_indices() {
-        if count >= max_chars {
-            return i;
-        }
-        count += 1;
-    }
-    s.len()
 }
 
 pub mod server {
