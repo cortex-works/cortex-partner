@@ -3,6 +3,7 @@ pub mod arena_judge;
 pub mod contracts;
 pub mod execution;
 pub mod limits;
+pub mod matchmaker;
 pub mod registry;
 pub mod routing;
 pub mod types;
