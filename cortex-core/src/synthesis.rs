@@ -27,7 +27,7 @@ pub fn synthesize_deterministic(
             confidence: 0.0,
             used_assignments: vec![],
             conflicts: vec!["no_outputs".to_string()],
-            needs_frontier_judge: false,
+            needs_frontier_judge: true,
         };
     }
 
@@ -208,5 +208,15 @@ mod tests {
         );
         assert!(result.needs_frontier_judge);
         assert_eq!(result.conflicts, vec!["text_conflict".to_string()]);
+    }
+
+    #[test]
+    fn test_no_outputs_requires_frontier_review() {
+        let result =
+            synthesize_deterministic(&plan(CouncilSynthesisStrategy::DeterministicMerge), &[]);
+        assert!(result.needs_frontier_judge);
+        assert_eq!(result.confidence, 0.0);
+        assert_eq!(result.conflicts, vec!["no_outputs".to_string()]);
+        assert_eq!(result.merged_text, "");
     }
 }
