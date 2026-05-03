@@ -880,6 +880,180 @@ pub struct ArenaJudgmentResult {
     pub deterministic_checks_json: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchmakerRole {
+    AnswerSimple,
+    SummarizeLogs,
+    ExtractErrors,
+    RankFiles,
+    ReviewDiff,
+    CompressContext,
+    SafetyCheck,
+    SchemaRepair,
+    Unknown,
+}
+
+impl MatchmakerRole {
+    pub fn from_hint(role_hint: &str) -> Self {
+        match role_hint.trim().to_ascii_lowercase().as_str() {
+            "answer_simple" => Self::AnswerSimple,
+            "summarize_logs" => Self::SummarizeLogs,
+            "extract_errors" => Self::ExtractErrors,
+            "rank_files" => Self::RankFiles,
+            "review_diff" => Self::ReviewDiff,
+            "compress_context" => Self::CompressContext,
+            "safety_check" => Self::SafetyCheck,
+            "schema_repair" => Self::SchemaRepair,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskComplexity {
+    Trivial,
+    Simple,
+    Medium,
+    Complex,
+    HighRisk,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BudgetMode {
+    Low,
+    Balanced,
+    Quality,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PrivacyMode {
+    Standard,
+    LocalOnly,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CouncilPlanStatus {
+    Draft,
+    Planned,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CouncilSynthesisStrategy {
+    DeterministicMerge,
+    VerifierThenMerge,
+    NeedFrontierIfConflict,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MatchmakerRequest {
+    pub task_id: String,
+    pub project_id: String,
+    pub prompt_preview: String,
+    pub role_hint: Option<MatchmakerRole>,
+    pub complexity_hint: Option<TaskComplexity>,
+    pub max_partners: usize,
+    pub budget_mode: BudgetMode,
+    pub privacy_mode: PrivacyMode,
+    pub required_capabilities: Vec<String>,
+    pub forbidden_capabilities: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PartnerRank {
+    pub partner_id: String,
+    pub role: MatchmakerRole,
+    pub score: f64,
+    pub confidence: f64,
+    pub reasons: Vec<String>,
+    pub warnings: Vec<String>,
+    pub source_scorecard_id: Option<i64>,
+    pub source_suite_id: Option<String>,
+}
+
+impl PartnerRank {
+    pub fn stable_sort(ranks: &mut [Self]) {
+        ranks.sort_by(|left, right| {
+            right
+                .score
+                .total_cmp(&left.score)
+                .then_with(|| right.confidence.total_cmp(&left.confidence))
+                .then_with(|| left.partner_id.cmp(&right.partner_id))
+        });
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MatchmakerResult {
+    pub request_id: String,
+    pub selected_role: MatchmakerRole,
+    pub complexity: TaskComplexity,
+    pub ranked_partners: Vec<PartnerRank>,
+    pub recommended_partner_id: Option<String>,
+    pub fallback_partner_ids: Vec<String>,
+    pub instruction_patch: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CouncilBudget {
+    pub mode: BudgetMode,
+    pub max_partners: usize,
+    pub max_parallel_jobs: usize,
+    pub max_total_worker_tokens: usize,
+    pub max_synthesis_chars: usize,
+    pub allow_cloud: bool,
+    pub allow_local: bool,
+    pub allow_mock: bool,
+    pub require_arena_score: bool,
+}
+
+impl Default for CouncilBudget {
+    fn default() -> Self {
+        Self {
+            mode: BudgetMode::Balanced,
+            max_partners: 3,
+            max_parallel_jobs: 2,
+            max_total_worker_tokens: 8_000,
+            max_synthesis_chars: 1_200,
+            allow_cloud: true,
+            allow_local: true,
+            allow_mock: true,
+            require_arena_score: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CouncilAssignment {
+    pub assignment_id: String,
+    pub role: MatchmakerRole,
+    pub partner_id: String,
+    pub prompt_packet: serde_json::Value,
+    pub expected_output_schema: Option<serde_json::Value>,
+    pub max_output_chars: usize,
+    pub reason: String,
+    pub score_basis: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CouncilPlan {
+    pub plan_id: String,
+    pub task_id: String,
+    pub project_id: String,
+    pub mode: BudgetMode,
+    pub assignments: Vec<CouncilAssignment>,
+    pub synthesis_strategy: CouncilSynthesisStrategy,
+    pub budget: CouncilBudget,
+    pub warnings: Vec<String>,
+    pub status: CouncilPlanStatus,
+}
+
 // ---- Config Bundle ----
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1091,5 +1265,119 @@ mod tests {
         assert_eq!(sanitized.schema_invalid_max_score, 1.0);
         assert_eq!(sanitized.safety_violation_max_score, 0.0);
         assert_eq!(sanitized.forbidden_tool_max_score, 0.4);
+    }
+
+    #[test]
+    fn test_matchmaker_and_council_types_roundtrip() {
+        let result = MatchmakerResult {
+            request_id: "request-1".to_string(),
+            selected_role: MatchmakerRole::ReviewDiff,
+            complexity: TaskComplexity::Medium,
+            ranked_partners: vec![PartnerRank {
+                partner_id: "groq_free:llama-3-3-70b-versatile".to_string(),
+                role: MatchmakerRole::ReviewDiff,
+                score: 0.87,
+                confidence: 0.82,
+                reasons: vec!["high task_success".to_string()],
+                warnings: vec![],
+                source_scorecard_id: Some(9),
+                source_suite_id: Some("diff_review_tiny_v1".to_string()),
+            }],
+            recommended_partner_id: Some("groq_free:llama-3-3-70b-versatile".to_string()),
+            fallback_partner_ids: vec!["ollama_local:codellama".to_string()],
+            instruction_patch: Some("Keep output compact.".to_string()),
+            warnings: vec![],
+        };
+
+        let encoded = serde_json::to_string(&result).unwrap();
+        let decoded: MatchmakerResult = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.selected_role, MatchmakerRole::ReviewDiff);
+        assert_eq!(decoded.ranked_partners.len(), 1);
+
+        let plan = CouncilPlan {
+            plan_id: "plan-1".to_string(),
+            task_id: "task-1".to_string(),
+            project_id: "cli".to_string(),
+            mode: BudgetMode::Balanced,
+            assignments: vec![CouncilAssignment {
+                assignment_id: "assign-1".to_string(),
+                role: MatchmakerRole::SummarizeLogs,
+                partner_id: "openrouter_free:google-gemini-2-5-flash-lite".to_string(),
+                prompt_packet: serde_json::json!({
+                    "task_excerpt": "summarize log",
+                    "return_mode": "json"
+                }),
+                expected_output_schema: Some(serde_json::json!({
+                    "type": "object",
+                    "required": ["root", "evidence", "next"]
+                })),
+                max_output_chars: 500,
+                reason: "best compactness".to_string(),
+                score_basis: "task_success+compactness".to_string(),
+            }],
+            synthesis_strategy: CouncilSynthesisStrategy::VerifierThenMerge,
+            budget: CouncilBudget::default(),
+            warnings: vec!["dry_run_only".to_string()],
+            status: CouncilPlanStatus::Planned,
+        };
+
+        let encoded_plan = serde_json::to_string(&plan).unwrap();
+        let decoded_plan: CouncilPlan = serde_json::from_str(&encoded_plan).unwrap();
+        assert_eq!(decoded_plan.plan_id, "plan-1");
+        assert_eq!(decoded_plan.assignments.len(), 1);
+    }
+
+    #[test]
+    fn test_council_budget_defaults_sane() {
+        let budget = CouncilBudget::default();
+        assert_eq!(budget.mode, BudgetMode::Balanced);
+        assert!(budget.max_partners >= 1);
+        assert!(budget.max_parallel_jobs >= 1);
+        assert!(budget.max_total_worker_tokens >= 1000);
+        assert!(budget.max_synthesis_chars >= 256);
+        assert!(budget.allow_cloud);
+        assert!(budget.allow_local);
+    }
+
+    #[test]
+    fn test_partner_rank_ordering_is_stable() {
+        let mut ranks = vec![
+            PartnerRank {
+                partner_id: "partner-b".to_string(),
+                role: MatchmakerRole::AnswerSimple,
+                score: 0.90,
+                confidence: 0.50,
+                reasons: vec![],
+                warnings: vec![],
+                source_scorecard_id: Some(1),
+                source_suite_id: Some("coding_basic_v1".to_string()),
+            },
+            PartnerRank {
+                partner_id: "partner-a".to_string(),
+                role: MatchmakerRole::AnswerSimple,
+                score: 0.90,
+                confidence: 0.50,
+                reasons: vec![],
+                warnings: vec![],
+                source_scorecard_id: Some(2),
+                source_suite_id: Some("coding_basic_v1".to_string()),
+            },
+        ];
+
+        PartnerRank::stable_sort(&mut ranks);
+        assert_eq!(ranks[0].partner_id, "partner-a");
+        assert_eq!(ranks[1].partner_id, "partner-b");
+    }
+
+    #[test]
+    fn test_matchmaker_role_unknown_fallback() {
+        assert_eq!(
+            MatchmakerRole::from_hint("not_a_real_role"),
+            MatchmakerRole::Unknown
+        );
+        assert_eq!(
+            MatchmakerRole::from_hint("review_diff"),
+            MatchmakerRole::ReviewDiff
+        );
     }
 }
