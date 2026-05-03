@@ -10,7 +10,8 @@ TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 export CORTEX_DATA_DIR="$TMPDIR"
 export CORTEX_PROVIDER_MODE=mock
-PARTNER_ID="groq_free:llama-3-1-8b-instant"
+PARTNER_ID=""
+PARTNER_MODEL=""
 
 echo "--- config validate ---"
 CONFIG_OUTPUT=$($BIN config validate)
@@ -39,6 +40,14 @@ echo "PASS: partner sync"
 echo "--- partner list ---"
 PARTNER_LIST_OUTPUT=$($BIN partner list)
 echo "$PARTNER_LIST_OUTPUT"
+PARTNER_SELECTION=$(echo "$PARTNER_LIST_OUTPUT" | awk 'match($0, /\([^)]*:[^)]*\)/) { partner_id = substr($0, RSTART + 1, RLENGTH - 2); model = $0; sub(/^.* model=/, "", model); print partner_id "|" model; exit }')
+if [ -z "${PARTNER_SELECTION:-}" ]; then
+    echo "FAIL: could not derive a model-level partner ID from partner list"
+    exit 1
+fi
+PARTNER_ID=${PARTNER_SELECTION%%|*}
+PARTNER_MODEL=${PARTNER_SELECTION#*|}
+echo "$PARTNER_ID" | grep -q ':'
 echo "$PARTNER_LIST_OUTPUT" | grep -q "$PARTNER_ID"
 echo "PASS: partner list"
 
@@ -46,7 +55,7 @@ echo "--- partner profile ---"
 PARTNER_PROFILE_OUTPUT=$($BIN partner profile "$PARTNER_ID")
 echo "$PARTNER_PROFILE_OUTPUT"
 echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Partner: $PARTNER_ID$"
-echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Model: llama-3.1-8b-instant$"
+echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Model: $PARTNER_MODEL$"
 echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Recommended roles: "
 echo "PASS: partner profile"
 

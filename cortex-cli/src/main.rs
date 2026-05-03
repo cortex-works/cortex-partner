@@ -1509,6 +1509,95 @@ mod tests {
         assert_eq!(local_profile.model_id.as_deref(), Some("qwen2.5-coder:7b"));
     }
 
+    #[test]
+    fn test_sync_partner_profiles_does_not_create_provider_level_only_ids() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let mut registry = ProviderRegistry::new();
+        registry.load_configs(vec![test_provider(
+            "groq_free",
+            "Groq",
+            ProviderKind::OpenAiCompatible,
+            ProviderClass::FreeCloud,
+            vec![(
+                "llama-3.1-8b-instant",
+                Some(131_072),
+                false,
+                ProviderClass::FreeCloud,
+            )],
+        )]);
+
+        let synced = sync_partner_profiles(&db, &registry).unwrap();
+        assert_eq!(synced, 1);
+
+        let store = PartnerStore::new(db.conn());
+        assert!(store.get_partner_profile("groq_free").unwrap().is_none());
+
+        let profiles = store.list_partner_profiles(20).unwrap();
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].partner_id, "groq_free:llama-3-1-8b-instant");
+    }
+
+    #[test]
+    fn test_sync_partner_profiles_keeps_legacy_provider_level_rows_accessible() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = PartnerStore::new(db.conn());
+        store
+            .upsert_partner_profile(
+                "groq_free",
+                "groq_free",
+                None,
+                "Groq (legacy)",
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                true,
+                "[]",
+                "[]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        let mut registry = ProviderRegistry::new();
+        registry.load_configs(vec![test_provider(
+            "groq_free",
+            "Groq",
+            ProviderKind::OpenAiCompatible,
+            ProviderClass::FreeCloud,
+            vec![(
+                "llama-3.1-8b-instant",
+                Some(131_072),
+                false,
+                ProviderClass::FreeCloud,
+            )],
+        )]);
+
+        let synced = sync_partner_profiles(&db, &registry).unwrap();
+        assert_eq!(synced, 1);
+
+        let profiles = store.list_partner_profiles(20).unwrap();
+        assert_eq!(profiles.len(), 2);
+        assert!(profiles.iter().any(|profile| profile.partner_id == "groq_free"));
+        assert!(profiles
+            .iter()
+            .any(|profile| profile.partner_id == "groq_free:llama-3-1-8b-instant"));
+
+        let legacy = store.get_partner_profile("groq_free").unwrap().unwrap();
+        assert!(legacy.model_id.is_none());
+
+        let model_level = store
+            .get_partner_profile("groq_free:llama-3-1-8b-instant")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            model_level.model_id.as_deref(),
+            Some("llama-3.1-8b-instant")
+        );
+    }
+
     fn test_profile_row() -> cortex_storage::db::PartnerProfileRow {
         cortex_storage::db::PartnerProfileRow {
             partner_id: "groq_free:llama-3-3-70b-versatile".to_string(),
