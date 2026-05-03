@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.6-QC Partner/Arena Data Model Correctness is in place. Phase 1.5 Scheduler QC is complete: bounded scheduler queueing, provider reservations, rate-limit deferral, project fairness, orphan-safe parent-first batch flow, compact telemetry, and QC regression coverage are in place. Core infrastructure compiles, 179 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
+Status: Phase 1.7 Cortex Arena MVP has started on top of the completed Phase 1.6-QC partner and arena data model corrections. Phase 1.5 Scheduler QC is complete: bounded scheduler queueing, provider reservations, rate-limit deferral, project fairness, orphan-safe parent-first batch flow, compact telemetry, and QC regression coverage are in place. Core infrastructure compiles, 179 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
 
 Core ideas
 
@@ -16,7 +16,7 @@ Core ideas
 
 Near-term roadmap
 
-- Phase 1.7 - Arena MVP
+- Phase 1.7 - Deterministic, seeded Arena MVP
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -28,13 +28,13 @@ Remaining planned stubs
 - Playwright / tauri-mcp tests
 - Cortex Arena / Council mode
 
-Arena/Council are not implemented yet. Tauri UI remains Phase 2+.
+Phase 1.6-QC is complete. Phase 1.7 now focuses on deterministic, seeded Arena MVP execution. LLM-as-judge is out of scope for this phase, Council/Mixed mode is out of scope for this phase, and Tauri UI remains Phase 2+.
 Partner profiles are now model-level: `partner_id = provider_id:model_id_sanitized`.
 Scorecards now use standardized Arena dimensions: `task_success`, `tool_use`, `schema_compliance`, `compactness`, `safety`, `latency`, and `cost_efficiency`.
 Arena cases store safer payload policy fields: `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`.
 Arena tool events store queryable metrics: `tool_name`, `args_hash`, `result_hash`, `allowed`, and `latency_ms`.
 Synthetic_dev scorecards are explicitly development-only rather than benchmark evidence: `source=synthetic_dev`, `metadata.synthetic=true`, `metadata.not_real_benchmark=true`, and recommendation output warns that the scorecard is not a real benchmark.
-There is still no real benchmark runner yet.
+Arena MVP is deterministic and seeded. There is still no LLM judge, Council/Mixed mode, or Tauri UI in this phase.
 
 Repository structure
 

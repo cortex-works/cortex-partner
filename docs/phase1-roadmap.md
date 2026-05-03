@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.6-QC Complete — Partner/Arena Data Model Correctness
+## Status: Phase 1.7 Started — Cortex Arena MVP
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
@@ -12,11 +12,13 @@
 - Arena cases store hash/preview/redaction policy fields for safer benchmark payload handling
 - Arena tool events store queryable tool hashes, allowed/disallowed status, and latency metrics
 - Synthetic_dev scorecards are explicitly development-only and not benchmark evidence
-- Arena storage tables exist, but there is no real benchmark runner yet
-- Next execution milestone: Phase 1.7 Arena MVP
+- Arena MVP is now the active execution milestone and is deterministic and seeded by design
+- LLM-as-judge remains out of scope for this phase
+- Council/Mixed mode remains out of scope for this phase
+- Arena storage tables exist, but there is still no real benchmark runner implementation yet
 - Tauri UI remains Phase 2+
 - Phase 1.5 Scheduler QC is complete
-- Arena/Council are not implemented yet
+- Phase 1.6-QC is complete
 
 ## Scope (Phase 1)
 Establish a compiling Rust workspace with core infrastructure for
@@ -30,6 +32,14 @@ free, cheap, CLI, or local LLM workers.
 - Arena case policy fields are `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`
 - Arena tool event metrics are `tool_name`, `args_hash`, `result_hash`, `allowed`, and `latency_ms`
 - Synthetic scorecards use `source=synthetic_dev`, store `metadata.synthetic=true` and `metadata.not_real_benchmark=true`, and must warn operators that the result is not real benchmark evidence
+
+## Phase 1.7 Scope
+
+- Cortex Arena MVP starts from the completed Phase 1.6-QC storage and CLI groundwork
+- Arena MVP scenarios are deterministic and seeded
+- LLM-as-judge is out of scope for this phase
+- Council/Mixed mode is out of scope for this phase
+- Tauri UI remains Phase 2+
 
 ## Non-goals
 - Tauri desktop/mobile UI (Phase 2+)

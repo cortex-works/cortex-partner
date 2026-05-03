@@ -1,5 +1,7 @@
 # Phase 1.7 Arena MVP Plan
 
+Status: active implementation phase after completed Phase 1.6-QC artifact verification.
+
 ## Goal
 
 Build Cortex Arena MVP on top of the existing partner profiles, scorecards, arena storage, and worker scheduler.
@@ -24,6 +26,14 @@ The MVP should run deterministic, seeded benchmark scenarios and produce real no
 - Tauri UI
 - Write-capable tools
 - Paid benchmark service
+
+## Phase Guardrails
+
+- Phase 1.6-QC is complete and is the required storage/model baseline for this phase.
+- Arena MVP must stay deterministic and seeded.
+- LLM-as-judge remains out of scope for this phase.
+- Council/Mixed mode remains out of scope for this phase.
+- Tauri UI remains Phase 2+.
 
 ## Initial Suites
 

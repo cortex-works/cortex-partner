@@ -97,15 +97,15 @@ cortex job result <job_id>
 - OpenRouter free smoke should stay tiny because the unfunded default note is 50 requests/day and 20 requests/minute.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Phase 1.6+)
-1. Start Phase 1.7 Arena MVP on top of the stored partner profiles, scorecards, and arena tables
+### Next Steps (Phase 1.7+)
+1. Implement deterministic, seeded Phase 1.7 Arena MVP on top of the stored partner profiles, scorecards, and arena tables
 2. Add Local Tool Broker
 3. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 4. Add HeatMap/MAB routing (Phase 2)
 5. Add Tauri UI (Phase 2)
 6. Keep Playwright / tauri-mcp and Cortex Arena / Council Mode out of the default Phase 1 path
 
-Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. Arena/Council are not implemented yet, there is no real benchmark runner yet, and Tauri UI remains Phase 2+.
+Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7 has started and targets a deterministic, seeded Arena MVP. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope for this phase, Council/Mixed mode is out of scope for this phase, and Tauri UI remains Phase 2+.
 
 Phase 1.6-QC field-level facts to preserve:
 - Partner IDs are model-level: `provider_id:model_id_sanitized`
