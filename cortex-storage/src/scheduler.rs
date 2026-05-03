@@ -199,6 +199,7 @@ impl WorkerScheduler {
         let store = JobStore::new(self.db.conn());
         let mut remaining = limit.min(self.config.queue_capacity.max(1));
         let mut enqueued = 0;
+        let mut project_counts: HashMap<String, usize> = HashMap::new();
 
         if remaining == 0 {
             return Ok(0);
@@ -211,10 +212,15 @@ impl WorkerScheduler {
 
             let jobs = store.list_jobs(Some(state), remaining)?;
             for job in jobs {
+                let project_count = project_counts.entry(job.project_id.clone()).or_default();
+                if *project_count >= self.config.max_jobs_per_project {
+                    continue;
+                }
                 if self.is_backing_off(&job.job_id) {
                     continue;
                 }
                 self.enqueue(&job.job_id)?;
+                *project_count += 1;
                 enqueued += 1;
                 remaining -= 1;
                 if remaining == 0 {
@@ -666,6 +672,38 @@ mod tests {
     }
 
     #[test]
+    fn test_scheduler_enqueue_pending_respects_project_fairness_cap() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_project_job(&store, "job-a1", "project-a");
+        insert_project_job(&store, "job-a2", "project-a");
+        insert_project_job(&store, "job-b1", "project-b");
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig {
+                queue_capacity: 3,
+                max_jobs_per_project: 1,
+                ..SchedulerConfig::default()
+            },
+            db,
+            route_registry(vec![route_provider(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        assert_eq!(scheduler.enqueue_pending(3).unwrap(), 2);
+
+        let report = scheduler.run_until_idle(3);
+        assert_eq!(report.completed, 2);
+    }
+
+    #[test]
     fn test_scheduler_shutdown_rejects_new_work() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
@@ -762,6 +800,23 @@ mod tests {
 
     fn insert_route_job(store: &JobStore, job_id: &str) {
         insert_job(store, job_id, "queued");
+    }
+
+    fn insert_project_job(store: &JobStore, job_id: &str, project_id: &str) {
+        store
+            .insert_job(
+                job_id,
+                project_id,
+                "worker.answer_simple",
+                "hash",
+                "queued",
+                "normal",
+                None,
+                None,
+                Some("auto"),
+                Some(&serde_json::json!({"input": "route test input"}).to_string()),
+            )
+            .unwrap();
     }
 
     fn insert_job(store: &JobStore, job_id: &str, state: &str) {
