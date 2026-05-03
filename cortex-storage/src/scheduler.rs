@@ -15,6 +15,7 @@ pub struct WorkerJob {
     pub job_id: String,
     pub project_id: String,
     pub tool_id: String,
+    pub state: String,
     pub route_policy: Option<String>,
     pub priority: String,
     pub created_at: DateTime<Utc>,
@@ -28,6 +29,7 @@ impl TryFrom<&JobRow> for WorkerJob {
             job_id: value.job_id.clone(),
             project_id: value.project_id.clone(),
             tool_id: value.tool_id.clone(),
+            state: value.state.clone(),
             route_policy: value.route_policy.clone(),
             priority: value.priority.clone(),
             created_at: parse_sqlite_timestamp(&value.created_at)?,
@@ -76,6 +78,7 @@ impl SchedulerConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct SchedulerReport {
+    pub recovered: usize,
     pub queued: usize,
     pub started: usize,
     pub completed: usize,
@@ -96,6 +99,7 @@ impl SchedulerReport {
     }
 
     pub fn absorb(&mut self, other: &Self) {
+        self.recovered += other.recovered;
         self.queued += other.queued;
         self.started += other.started;
         self.completed += other.completed;
@@ -173,6 +177,34 @@ impl WorkerScheduler {
         })
     }
 
+    pub fn enqueue_pending(&self, limit: usize) -> Result<usize, SchedulerError> {
+        let store = JobStore::new(self.db.conn());
+        let mut remaining = limit.min(self.config.queue_capacity.max(1));
+        let mut enqueued = 0;
+
+        if remaining == 0 {
+            return Ok(0);
+        }
+
+        for state in ["running", "queued"] {
+            if remaining == 0 {
+                break;
+            }
+
+            let jobs = store.list_jobs(Some(state), remaining)?;
+            for job in jobs {
+                self.enqueue(&job.job_id)?;
+                enqueued += 1;
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
+            }
+        }
+
+        Ok(enqueued)
+    }
+
     pub fn run_once(&self) -> SchedulerReport {
         let maybe_job = {
             let mut receiver = self.receiver.lock().expect("scheduler receiver poisoned");
@@ -184,10 +216,26 @@ impl WorkerScheduler {
         };
 
         let mut report = SchedulerReport {
+            recovered: 1,
             queued: 1,
             started: 1,
             ..SchedulerReport::default()
         };
+
+        let store = JobStore::new(self.db.conn());
+        let recovered_message = if job.state == "running" {
+            "Running job recovered from previous scheduler tick"
+        } else {
+            let _ = store.update_job_state(&job.job_id, "running");
+            "Queued job recovered from previous scheduler tick"
+        };
+        let _ = store.insert_job_event(
+            &uuid::Uuid::new_v4().to_string(),
+            &job.job_id,
+            "recovered",
+            recovered_message,
+            None,
+        );
 
         if WorkerRuntime::complete_single_with_registry(
             &self.db,
@@ -197,7 +245,17 @@ impl WorkerScheduler {
         ) {
             report.record_outcome(&WorkerOutcome::Done);
         } else {
-            report.record_outcome(&WorkerOutcome::Skipped);
+            let state = store
+                .get_job(&job.job_id)
+                .ok()
+                .flatten()
+                .map(|row| row.state)
+                .unwrap_or_else(|| "unknown".to_string());
+            if state == "failed" {
+                report.record_outcome(&WorkerOutcome::Failed);
+            } else {
+                report.record_outcome(&WorkerOutcome::Skipped);
+            }
         }
 
         report
@@ -205,7 +263,6 @@ impl WorkerScheduler {
 
     pub fn run_until_idle(&self, max_iterations: usize) -> SchedulerReport {
         let mut aggregate = SchedulerReport::default();
-        let max_iterations = max_iterations.min(self.config.queue_capacity.max(1));
 
         for _ in 0..max_iterations {
             let report = self.run_once();
@@ -317,6 +374,7 @@ mod tests {
         assert_eq!(left.started, 3);
         assert_eq!(left.completed, 1);
         assert_eq!(left.failed, 1);
+        assert_eq!(left.recovered, 0);
         assert_eq!(left.skipped, 1);
         assert_eq!(left.rate_limited, 1);
     }
@@ -369,10 +427,44 @@ mod tests {
         scheduler.enqueue("job-1").unwrap();
         let report = scheduler.run_until_idle(4);
 
+        assert_eq!(report.recovered, 1);
         assert_eq!(report.started, 1);
         assert_eq!(report.completed, 1);
         assert_eq!(report.failed, 0);
         assert_eq!(report.skipped, 0);
+    }
+
+    #[test]
+    fn test_scheduler_enqueue_pending_prioritizes_running_before_queued() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_job(&store, "job-running", "running");
+        insert_job(&store, "job-queued", "queued");
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig {
+                queue_capacity: 2,
+                ..SchedulerConfig::default()
+            },
+            db,
+            route_registry(vec![route_provider(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        assert_eq!(scheduler.enqueue_pending(2).unwrap(), 2);
+
+        let first = scheduler.run_once();
+        let second = scheduler.run_once();
+
+        assert_eq!(first.completed, 1);
+        assert_eq!(second.completed, 1);
     }
 
     #[test]
@@ -399,13 +491,17 @@ mod tests {
     }
 
     fn insert_route_job(store: &JobStore, job_id: &str) {
+        insert_job(store, job_id, "queued");
+    }
+
+    fn insert_job(store: &JobStore, job_id: &str, state: &str) {
         store
             .insert_job(
                 job_id,
                 "proj",
                 "worker.answer_simple",
                 "hash",
-                "queued",
+                state,
                 "normal",
                 None,
                 None,

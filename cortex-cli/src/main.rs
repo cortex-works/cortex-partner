@@ -9,6 +9,7 @@ use cortex_core::{
 };
 use cortex_storage::{
     db::{Database, JobStore, ResultStore},
+    scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
 };
 
@@ -124,17 +125,14 @@ fn complete_job_sync(
     }
 }
 
-fn print_worker_report(report: &cortex_storage::worker::WorkerRuntimeReport) {
+fn print_worker_report(report: &SchedulerReport) {
     println!("recovered: {}", report.recovered);
     println!("completed: {}", report.completed);
     println!("skipped: {}", report.skipped);
     println!("failed: {}", report.failed);
 }
 
-fn accumulate_worker_report(
-    target: &mut cortex_storage::worker::WorkerRuntimeReport,
-    delta: cortex_storage::worker::WorkerRuntimeReport,
-) {
+fn accumulate_worker_report(target: &mut SchedulerReport, delta: SchedulerReport) {
     target.recovered += delta.recovered;
     target.completed += delta.completed;
     target.skipped += delta.skipped;
@@ -700,9 +698,19 @@ fn run() -> anyhow::Result<()> {
                 WorkerAction::Tick { max, provider_mode } => {
                     let registry = runtime_registry(&db)?;
                     let policy = provider_execution_policy(&provider_mode)?;
-                    let report = WorkerRuntime::process_pending_with_limit_and_registry(
-                        &db, max, &registry, &policy,
-                    );
+                    let scheduler = WorkerScheduler::new(
+                        SchedulerConfig {
+                            queue_capacity: max.max(1),
+                            max_active_jobs: 1,
+                            max_jobs_per_project: 1,
+                            ..SchedulerConfig::default()
+                        },
+                        db,
+                        registry,
+                        policy.clone(),
+                    )?;
+                    scheduler.enqueue_pending(max)?;
+                    let report = scheduler.run_until_idle(max.max(1));
                     print_worker_report(&report);
                     if matches!(policy.mode, ProviderExecutionMode::RealOnly) && report.failed > 0 {
                         anyhow::bail!("worker tick failed for {} job(s)", report.failed);
@@ -715,15 +723,26 @@ fn run() -> anyhow::Result<()> {
                 } => {
                     let registry = runtime_registry(&db)?;
                     let policy = provider_execution_policy(&provider_mode)?;
-                    let mut total = cortex_storage::worker::WorkerRuntimeReport::default();
+                    let scheduler = WorkerScheduler::new(
+                        SchedulerConfig {
+                            queue_capacity: batch_size.max(1),
+                            max_active_jobs: 1,
+                            max_jobs_per_project: 1,
+                            ..SchedulerConfig::default()
+                        },
+                        db,
+                        registry,
+                        policy.clone(),
+                    )?;
+                    let mut total = SchedulerReport::default();
                     for _ in 0..max_iterations {
-                        let report = WorkerRuntime::process_pending_with_limit_and_registry(
-                            &db, batch_size, &registry, &policy,
-                        );
+                        let seeded = scheduler.enqueue_pending(batch_size)?;
+                        let report = scheduler.run_until_idle(batch_size.max(1));
                         let idle = report.recovered == 0
                             && report.completed == 0
                             && report.skipped == 0
-                            && report.failed == 0;
+                            && report.failed == 0
+                            && seeded == 0;
                         accumulate_worker_report(&mut total, report);
                         if idle {
                             break;
@@ -737,8 +756,14 @@ fn run() -> anyhow::Result<()> {
                 WorkerAction::Recover { provider_mode } => {
                     let registry = runtime_registry(&db)?;
                     let policy = provider_execution_policy(&provider_mode)?;
-                    let report =
-                        WorkerRuntime::process_pending_with_registry(&db, &registry, &policy);
+                    let scheduler = WorkerScheduler::new(
+                        SchedulerConfig::default(),
+                        db,
+                        registry,
+                        policy.clone(),
+                    )?;
+                    scheduler.enqueue_pending(100)?;
+                    let report = scheduler.run_until_idle(100);
                     print_worker_report(&report);
                     if matches!(policy.mode, ProviderExecutionMode::RealOnly) && report.failed > 0 {
                         anyhow::bail!("worker recover failed for {} job(s)", report.failed);
