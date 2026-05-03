@@ -7,7 +7,13 @@ CREATE TABLE IF NOT EXISTS providers_runtime (
     tpd_usage INTEGER NOT NULL DEFAULT 0,
     consecutive_failures INTEGER NOT NULL DEFAULT 0,
     cooldown_until TEXT,
-    last_429_at TEXT
+    last_429_at TEXT,
+    remaining_requests INTEGER,
+    remaining_tokens INTEGER,
+    reset_requests_at TEXT,
+    reset_tokens_at TEXT,
+    observed_request_limit INTEGER,
+    observed_token_limit INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS quota_ledger (

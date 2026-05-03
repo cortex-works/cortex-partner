@@ -41,7 +41,41 @@ impl Database {
     }
 
     pub fn migrate(&self) -> Result<(), rusqlite::Error> {
-        self.conn.execute_batch(crate::schema::MIGRATIONS)
+        self.conn.execute_batch(crate::schema::MIGRATIONS)?;
+        self.ensure_provider_runtime_columns()
+    }
+
+    fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("providers_runtime")?;
+        for (column, sql_type) in [
+            ("remaining_requests", "INTEGER"),
+            ("remaining_tokens", "INTEGER"),
+            ("reset_requests_at", "TEXT"),
+            ("reset_tokens_at", "TEXT"),
+            ("observed_request_limit", "INTEGER"),
+            ("observed_token_limit", "INTEGER"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                self.conn.execute(
+                    &format!("ALTER TABLE providers_runtime ADD COLUMN {column} {sql_type}"),
+                    [],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn table_columns(&self, table_name: &str) -> Result<Vec<String>, rusqlite::Error> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!("PRAGMA table_info({table_name})"))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+
+        let mut columns = Vec::new();
+        for row in rows {
+            columns.push(row?);
+        }
+        Ok(columns)
     }
 }
 
@@ -520,11 +554,18 @@ impl<'a> RuntimeStore<'a> {
         consecutive_failures: i64,
         cooldown_until: Option<&str>,
         last_429_at: Option<&str>,
+        remaining_requests: Option<i64>,
+        remaining_tokens: Option<i64>,
+        reset_requests_at: Option<&str>,
+        reset_tokens_at: Option<&str>,
+        observed_request_limit: Option<i64>,
+        observed_token_limit: Option<i64>,
     ) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO providers_runtime (provider_id, rpm_usage, rpd_usage, tpm_usage, tpd_usage,
-             consecutive_failures, cooldown_until, last_429_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             consecutive_failures, cooldown_until, last_429_at, remaining_requests, remaining_tokens,
+             reset_requests_at, reset_tokens_at, observed_request_limit, observed_token_limit)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(provider_id) DO UPDATE SET
                rpm_usage = excluded.rpm_usage,
                rpd_usage = excluded.rpd_usage,
@@ -532,7 +573,13 @@ impl<'a> RuntimeStore<'a> {
                tpd_usage = excluded.tpd_usage,
                consecutive_failures = excluded.consecutive_failures,
                cooldown_until = excluded.cooldown_until,
-               last_429_at = excluded.last_429_at",
+               last_429_at = excluded.last_429_at,
+               remaining_requests = excluded.remaining_requests,
+               remaining_tokens = excluded.remaining_tokens,
+               reset_requests_at = excluded.reset_requests_at,
+               reset_tokens_at = excluded.reset_tokens_at,
+               observed_request_limit = excluded.observed_request_limit,
+               observed_token_limit = excluded.observed_token_limit",
             params![
                 provider_id,
                 rpm_usage,
@@ -542,6 +589,12 @@ impl<'a> RuntimeStore<'a> {
                 consecutive_failures,
                 cooldown_until,
                 last_429_at,
+                remaining_requests,
+                remaining_tokens,
+                reset_requests_at,
+                reset_tokens_at,
+                observed_request_limit,
+                observed_token_limit,
             ],
         )?;
         Ok(())
@@ -553,7 +606,8 @@ impl<'a> RuntimeStore<'a> {
     ) -> Result<Option<RuntimeRow>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
             "SELECT provider_id, rpm_usage, rpd_usage, tpm_usage, tpd_usage,
-             consecutive_failures, cooldown_until, last_429_at
+             consecutive_failures, cooldown_until, last_429_at, remaining_requests, remaining_tokens,
+             reset_requests_at, reset_tokens_at, observed_request_limit, observed_token_limit
              FROM providers_runtime WHERE provider_id = ?1",
         )?;
 
@@ -567,6 +621,12 @@ impl<'a> RuntimeStore<'a> {
                 consecutive_failures: row.get(5)?,
                 cooldown_until: row.get(6)?,
                 last_429_at: row.get(7)?,
+                remaining_requests: row.get(8)?,
+                remaining_tokens: row.get(9)?,
+                reset_requests_at: row.get(10)?,
+                reset_tokens_at: row.get(11)?,
+                observed_request_limit: row.get(12)?,
+                observed_token_limit: row.get(13)?,
             })
         })?;
 
@@ -579,7 +639,8 @@ impl<'a> RuntimeStore<'a> {
     pub fn get_provider_runtime_all(&self) -> Result<Vec<RuntimeRow>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
             "SELECT provider_id, rpm_usage, rpd_usage, tpm_usage, tpd_usage,
-             consecutive_failures, cooldown_until, last_429_at
+             consecutive_failures, cooldown_until, last_429_at, remaining_requests, remaining_tokens,
+             reset_requests_at, reset_tokens_at, observed_request_limit, observed_token_limit
              FROM providers_runtime",
         )?;
 
@@ -593,6 +654,12 @@ impl<'a> RuntimeStore<'a> {
                 consecutive_failures: row.get(5)?,
                 cooldown_until: row.get(6)?,
                 last_429_at: row.get(7)?,
+                remaining_requests: row.get(8)?,
+                remaining_tokens: row.get(9)?,
+                reset_requests_at: row.get(10)?,
+                reset_tokens_at: row.get(11)?,
+                observed_request_limit: row.get(12)?,
+                observed_token_limit: row.get(13)?,
             })
         })?;
 
@@ -661,6 +728,12 @@ pub struct RuntimeRow {
     pub consecutive_failures: i64,
     pub cooldown_until: Option<String>,
     pub last_429_at: Option<String>,
+    pub remaining_requests: Option<i64>,
+    pub remaining_tokens: Option<i64>,
+    pub reset_requests_at: Option<String>,
+    pub reset_tokens_at: Option<String>,
+    pub observed_request_limit: Option<i64>,
+    pub observed_token_limit: Option<i64>,
 }
 
 #[cfg(test)]
@@ -1036,7 +1109,9 @@ mod tests {
         let store = RuntimeStore::new(db.conn());
 
         store
-            .upsert_provider_runtime("prov-1", 10, 50, 1000, 5000, 0, None, None)
+            .upsert_provider_runtime(
+                "prov-1", 10, 50, 1000, 5000, 0, None, None, None, None, None, None, None, None,
+            )
             .unwrap();
 
         let runtime = store.get_provider_runtime("prov-1").unwrap().unwrap();
@@ -1054,11 +1129,56 @@ mod tests {
                 1,
                 Some("2026-01-01"),
                 Some("2026-01-01"),
+                Some(19),
+                Some(999),
+                Some("2026-01-01T00:00:10Z"),
+                Some("2026-01-01T00:00:20Z"),
+                Some(30),
+                Some(1000),
             )
             .unwrap();
 
         let runtime = store.get_provider_runtime("prov-1").unwrap().unwrap();
         assert_eq!(runtime.rpm_usage, 20);
         assert_eq!(runtime.consecutive_failures, 1);
+        assert_eq!(runtime.remaining_requests, Some(19));
+        assert_eq!(runtime.observed_request_limit, Some(30));
+    }
+
+    #[test]
+    fn test_migrate_adds_missing_runtime_columns() {
+        let db = Database::open_in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TABLE providers_runtime (
+                    provider_id TEXT PRIMARY KEY,
+                    rpm_usage INTEGER NOT NULL DEFAULT 0,
+                    rpd_usage INTEGER NOT NULL DEFAULT 0,
+                    tpm_usage INTEGER NOT NULL DEFAULT 0,
+                    tpd_usage INTEGER NOT NULL DEFAULT 0,
+                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    cooldown_until TEXT,
+                    last_429_at TEXT
+                );",
+            )
+            .unwrap();
+
+        db.migrate().unwrap();
+
+        let columns = db.table_columns("providers_runtime").unwrap();
+        assert!(columns.iter().any(|column| column == "remaining_requests"));
+        assert!(columns.iter().any(|column| column == "remaining_tokens"));
+        assert!(columns.iter().any(|column| column == "reset_requests_at"));
+        assert!(columns.iter().any(|column| column == "reset_tokens_at"));
+        assert!(
+            columns
+                .iter()
+                .any(|column| column == "observed_request_limit")
+        );
+        assert!(
+            columns
+                .iter()
+                .any(|column| column == "observed_token_limit")
+        );
     }
 }

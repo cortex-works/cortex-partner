@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use cortex_adapters::{
     mock::MockAdapter,
-    rate_limits::parse_model_response_rate_limits,
+    rate_limits::{RateLimitHeaders, parse_model_response_rate_limits},
     registry::{AdapterRegistry, RegisteredAdapter},
     traits::{AdapterError, ModelAdapter},
 };
@@ -250,15 +250,29 @@ impl WorkerRuntime {
         request.system = Some(Self::request_system_prompt(request.system, &job.tool_id));
         let estimated_input_tokens = Self::estimate_request_tokens(&request);
         let provider_id = adapter.provider_id();
+        let model_id = adapter.model_id();
 
         let response = match Self::run_completion(adapter, request) {
             Ok(response) => response,
             Err(err) => {
                 if let AdapterError::RateLimited {
-                    retry_after_secs, ..
+                    retry_after_secs,
+                    rate_limits,
                 } = &err
                 {
-                    Self::observe_rate_limited_response(db, &provider_id, *retry_after_secs);
+                    Self::observe_rate_limited_response(
+                        db,
+                        &provider_id,
+                        *retry_after_secs,
+                        rate_limits.as_deref(),
+                    );
+                    Self::record_rate_limited_event(
+                        &store,
+                        job_id,
+                        &provider_id,
+                        &model_id,
+                        *retry_after_secs,
+                    );
                 } else if matches!(
                     err,
                     AdapterError::AuthError | AdapterError::ProviderError(_)
@@ -519,13 +533,17 @@ impl WorkerRuntime {
         output_tokens: u64,
         response: &ModelResponse,
     ) {
-        let _ = parse_model_response_rate_limits(response);
+        let rate_limit_headers = parse_model_response_rate_limits(response);
+        let observed_at = chrono::Utc::now();
 
         let mut registry = ProviderRegistry::new();
         load_runtime_into_registry(db, &mut registry);
 
         let mut oracle = LimitOracle::new();
         oracle.observe_success(&mut registry, provider_id, input_tokens, output_tokens);
+
+        let runtime = registry.get_runtime_entry_or_default(provider_id);
+        Self::apply_rate_limit_headers(&mut runtime.observed, &rate_limit_headers, observed_at);
 
         persist_runtime_from_registry(db, &registry);
     }
@@ -534,12 +552,21 @@ impl WorkerRuntime {
         db: &Database,
         provider_id: &ProviderId,
         retry_after_secs: Option<u64>,
+        rate_limit_headers: Option<&RateLimitHeaders>,
     ) {
+        let observed_at = chrono::Utc::now();
         let mut registry = ProviderRegistry::new();
         load_runtime_into_registry(db, &mut registry);
 
         let mut oracle = LimitOracle::new();
-        oracle.observe_rate_limit(&mut registry, provider_id, retry_after_secs);
+        let effective_retry_after = retry_after_secs
+            .or_else(|| rate_limit_headers.and_then(|headers| headers.retry_after_secs));
+        oracle.observe_rate_limit(&mut registry, provider_id, effective_retry_after);
+
+        if let Some(headers) = rate_limit_headers {
+            let runtime = registry.get_runtime_entry_or_default(provider_id);
+            Self::apply_rate_limit_headers(&mut runtime.observed, headers, observed_at);
+        }
 
         persist_runtime_from_registry(db, &registry);
     }
@@ -552,6 +579,61 @@ impl WorkerRuntime {
         runtime.observed.consecutive_failures += 1;
 
         persist_runtime_from_registry(db, &registry);
+    }
+
+    fn apply_rate_limit_headers(
+        observed: &mut RuntimeObservedLimits,
+        headers: &RateLimitHeaders,
+        observed_at: chrono::DateTime<chrono::Utc>,
+    ) {
+        if let Some(value) = headers.remaining_requests {
+            observed.remaining_requests = Some(value);
+        }
+        if let Some(value) = headers.remaining_tokens {
+            observed.remaining_tokens = Some(value);
+        }
+        if let Some(value) = headers.limit_requests {
+            observed.observed_request_limit = Some(value);
+        }
+        if let Some(value) = headers.limit_tokens {
+            observed.observed_token_limit = Some(value);
+        }
+        if let Some(secs) = headers.reset_requests_secs {
+            observed.reset_requests_at =
+                Some(observed_at + chrono::Duration::seconds(secs.try_into().unwrap_or(i64::MAX)));
+        }
+        if let Some(secs) = headers.reset_tokens_secs {
+            observed.reset_tokens_at =
+                Some(observed_at + chrono::Duration::seconds(secs.try_into().unwrap_or(i64::MAX)));
+        }
+    }
+
+    fn record_rate_limited_event(
+        store: &JobStore,
+        job_id: &str,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        retry_after_secs: Option<u64>,
+    ) {
+        let raw_message = match retry_after_secs {
+            Some(secs) => format!("{provider_id}/{model_id}: rate_limited retry_after={secs}s"),
+            None => format!("{provider_id}/{model_id}: rate_limited"),
+        };
+        let compact_message = ContextFitter::compact_result(&raw_message, 250);
+        let metadata = serde_json::json!({
+            "provider": provider_id.to_string(),
+            "model": model_id.to_string(),
+            "status": "rate_limited",
+            "retry_after_secs": retry_after_secs,
+        })
+        .to_string();
+        let _ = store.insert_job_event(
+            &uuid::Uuid::new_v4().to_string(),
+            job_id,
+            "rate_limited",
+            &compact_message,
+            Some(&metadata),
+        );
     }
 
     fn provider_chain_entry(
@@ -658,6 +740,20 @@ pub fn load_runtime_into_registry(db: &Database, registry: &mut ProviderRegistry
                     rpd_usage: row.rpd_usage as u64,
                     tpm_usage: row.tpm_usage as u64,
                     tpd_usage: row.tpd_usage as u64,
+                    remaining_requests: row.remaining_requests.map(|value| value as u64),
+                    remaining_tokens: row.remaining_tokens.map(|value| value as u64),
+                    reset_requests_at: row.reset_requests_at.and_then(|s| {
+                        chrono::DateTime::parse_from_rfc3339(&s)
+                            .ok()
+                            .map(|dt| dt.with_timezone(&chrono::Utc))
+                    }),
+                    reset_tokens_at: row.reset_tokens_at.and_then(|s| {
+                        chrono::DateTime::parse_from_rfc3339(&s)
+                            .ok()
+                            .map(|dt| dt.with_timezone(&chrono::Utc))
+                    }),
+                    observed_request_limit: row.observed_request_limit.map(|value| value as u64),
+                    observed_token_limit: row.observed_token_limit.map(|value| value as u64),
                     consecutive_failures: row.consecutive_failures as u32,
                     cooldown_until: row.cooldown_until.and_then(|s| {
                         chrono::DateTime::parse_from_rfc3339(&s)
@@ -698,6 +794,29 @@ pub fn persist_runtime_from_registry(db: &Database, registry: &ProviderRegistry)
                 .last_429_at
                 .map(|dt| dt.to_rfc3339())
                 .as_deref(),
+            runtime
+                .observed
+                .remaining_requests
+                .map(|value| value as i64),
+            runtime.observed.remaining_tokens.map(|value| value as i64),
+            runtime
+                .observed
+                .reset_requests_at
+                .map(|dt| dt.to_rfc3339())
+                .as_deref(),
+            runtime
+                .observed
+                .reset_tokens_at
+                .map(|dt| dt.to_rfc3339())
+                .as_deref(),
+            runtime
+                .observed
+                .observed_request_limit
+                .map(|value| value as i64),
+            runtime
+                .observed
+                .observed_token_limit
+                .map(|value| value as i64),
         );
     }
 }
@@ -756,6 +875,7 @@ mod tests {
         provider_id: ProviderId,
         model_id: ModelId,
         retry_after_secs: Option<u64>,
+        rate_limits: Option<Box<RateLimitHeaders>>,
     }
 
     #[async_trait]
@@ -780,10 +900,12 @@ mod tests {
         async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
             Err(AdapterError::RateLimited {
                 retry_after_secs: self.retry_after_secs,
-                rate_limits: Some(Box::new(RateLimitHeaders {
-                    retry_after_secs: self.retry_after_secs,
-                    ..Default::default()
-                })),
+                rate_limits: self.rate_limits.clone().or_else(|| {
+                    Some(Box::new(RateLimitHeaders {
+                        retry_after_secs: self.retry_after_secs,
+                        ..Default::default()
+                    }))
+                }),
             })
         }
     }
@@ -827,6 +949,16 @@ mod tests {
             .query_row(
                 "SELECT COUNT(*) FROM job_events WHERE job_id = ?1 AND event_type = 'provider_attempt'",
                 [job_id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn job_event_count_by_type(db: &Database, job_id: &str, event_type: &str) -> i64 {
+        db.conn()
+            .query_row(
+                "SELECT COUNT(*) FROM job_events WHERE job_id = ?1 AND event_type = ?2",
+                rusqlite::params![job_id, event_type],
                 |row| row.get(0),
             )
             .unwrap()
@@ -1118,10 +1250,20 @@ mod tests {
                     completion_tokens: Some(7),
                     total_tokens: Some(18),
                 }),
-                raw_headers: Some(HashMap::from([(
-                    "x-ratelimit-remaining-requests".to_string(),
-                    "9".to_string(),
-                )])),
+                raw_headers: Some(HashMap::from([
+                    (
+                        "X-RateLimit-Remaining-Requests".to_string(),
+                        "9".to_string(),
+                    ),
+                    (
+                        "x-ratelimit-remaining-tokens".to_string(),
+                        "1234".to_string(),
+                    ),
+                    ("X-RateLimit-Reset-Requests".to_string(), "60".to_string()),
+                    ("x-ratelimit-reset-tokens".to_string(), "120".to_string()),
+                    ("x-ratelimit-limit-requests".to_string(), "30".to_string()),
+                    ("X-RateLimit-Limit-Tokens".to_string(), "6000".to_string()),
+                ])),
                 finish_reason: Some("stop".to_string()),
                 latency_ms: 25,
             },
@@ -1146,6 +1288,12 @@ mod tests {
         assert_eq!(runtime.tpm_usage, 18);
         assert_eq!(runtime.tpd_usage, 18);
         assert_eq!(runtime.consecutive_failures, 0);
+        assert_eq!(runtime.remaining_requests, Some(9));
+        assert_eq!(runtime.remaining_tokens, Some(1234));
+        assert!(runtime.reset_requests_at.is_some());
+        assert!(runtime.reset_tokens_at.is_some());
+        assert_eq!(runtime.observed_request_limit, Some(30));
+        assert_eq!(runtime.observed_token_limit, Some(6000));
     }
 
     #[test]
@@ -1159,6 +1307,12 @@ mod tests {
             provider_id: ProviderId::new("rate-limited-provider"),
             model_id: ModelId::new("rate-limited-model"),
             retry_after_secs: Some(30),
+            rate_limits: Some(Box::new(RateLimitHeaders {
+                retry_after_secs: Some(30),
+                remaining_requests: Some(0),
+                limit_requests: Some(30),
+                ..Default::default()
+            })),
         };
 
         let err = WorkerRuntime::complete_with_adapter(
@@ -1178,6 +1332,12 @@ mod tests {
         assert_eq!(runtime.consecutive_failures, 1);
         assert!(runtime.last_429_at.is_some());
         assert!(runtime.cooldown_until.is_some());
+        assert_eq!(runtime.remaining_requests, Some(0));
+        assert_eq!(runtime.observed_request_limit, Some(30));
+        assert_eq!(
+            job_event_count_by_type(&db, "runtime-429", "rate_limited"),
+            1
+        );
     }
 
     #[test]
@@ -1202,7 +1362,10 @@ mod tests {
                         completion_tokens: Some(6),
                         total_tokens: Some(15),
                     }),
-                    raw_headers: Some(HashMap::new()),
+                    raw_headers: Some(HashMap::from([(
+                        "x-ratelimit-remaining-requests".to_string(),
+                        "7".to_string(),
+                    )])),
                     finish_reason: Some("stop".to_string()),
                     latency_ms: 10,
                 },
@@ -1228,6 +1391,56 @@ mod tests {
         assert_eq!(runtime.rpm_usage, 1);
         assert_eq!(runtime.tpm_usage, 15);
         assert_eq!(runtime.consecutive_failures, 0);
+        assert_eq!(runtime.remaining_requests, Some(7));
+    }
+
+    #[test]
+    fn test_invalid_headers_do_not_crash_runtime_observation() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "runtime-invalid-headers", Some("auto"));
+
+        let adapter = SuccessAdapter {
+            provider_id: ProviderId::new("invalid-header-provider"),
+            model_id: ModelId::new("invalid-header-model"),
+            response: ModelResponse {
+                text: "header parse should not panic".to_string(),
+                tool_calls: None,
+                usage: Some(ModelUsage {
+                    prompt_tokens: Some(4),
+                    completion_tokens: Some(3),
+                    total_tokens: Some(7),
+                }),
+                raw_headers: Some(HashMap::from([
+                    ("Retry-After".to_string(), "later".to_string()),
+                    (
+                        "X-RateLimit-Remaining-Requests".to_string(),
+                        "many".to_string(),
+                    ),
+                ])),
+                finish_reason: Some("stop".to_string()),
+                latency_ms: 5,
+            },
+        };
+
+        let completed = WorkerRuntime::complete_with_adapter(
+            &db,
+            "runtime-invalid-headers",
+            &adapter,
+            ModelRequest::default(),
+        )
+        .unwrap();
+
+        assert!(completed);
+
+        let runtime = RuntimeStore::new(db.conn())
+            .get_provider_runtime("invalid-header-provider")
+            .unwrap()
+            .unwrap();
+        assert_eq!(runtime.tpm_usage, 7);
+        assert_eq!(runtime.remaining_requests, None);
+        assert_eq!(runtime.remaining_tokens, None);
     }
 
     #[test]
@@ -1421,6 +1634,7 @@ mod tests {
             provider_id: ProviderId::new("primary-free"),
             model_id: ModelId::new("primary-model"),
             retry_after_secs: Some(15),
+            rate_limits: None,
         }));
         adapter_registry.register_arc(Arc::new(SuccessAdapter {
             provider_id: ProviderId::new("backup-mock"),
@@ -1493,6 +1707,7 @@ mod tests {
             provider_id: ProviderId::new("primary-real"),
             model_id: ModelId::new("primary-model"),
             retry_after_secs: Some(5),
+            rate_limits: None,
         }));
         adapter_registry.register_arc(Arc::new(ProviderErrorAdapter {
             provider_id: ProviderId::new("secondary-real"),
