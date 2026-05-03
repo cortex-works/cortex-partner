@@ -255,19 +255,10 @@ impl WorkerRuntime {
                         *retry_after_secs,
                         rate_limits.as_deref(),
                     );
-                    Self::record_rate_limited_event(
-                        &store,
-                        job_id,
-                        &provider_id,
-                        &model_id,
-                        *retry_after_secs,
-                    );
-                } else if matches!(
-                    err,
-                    AdapterError::AuthError | AdapterError::ProviderError(_)
-                ) {
+                } else {
                     Self::observe_provider_failure(db, &provider_id);
                 }
+                Self::record_adapter_failure_event(&store, job_id, &provider_id, &model_id, &err);
                 return Err(err);
             }
         };
@@ -384,12 +375,7 @@ impl WorkerRuntime {
                 Ok(CompletionOutcome::Skipped) => return CompletionOutcome::Skipped,
                 Ok(CompletionOutcome::Failed) => {}
                 Err(err) => {
-                    let status = match &err {
-                        AdapterError::RateLimited { .. } => "rate_limited",
-                        AdapterError::AuthError => "auth_error",
-                        AdapterError::ProviderError(_) => "provider_error",
-                        _ => "failed",
-                    };
+                    let status = Self::adapter_error_status(&err);
                     let compact_error = Self::compact_adapter_error(&err);
                     provider_chain.push(Self::provider_chain_entry(
                         &attempt.provider_id,
@@ -605,33 +591,88 @@ impl WorkerRuntime {
         }
     }
 
-    fn record_rate_limited_event(
+    fn record_adapter_failure_event(
         store: &JobStore,
         job_id: &str,
         provider_id: &ProviderId,
         model_id: &ModelId,
-        retry_after_secs: Option<u64>,
+        err: &AdapterError,
     ) {
+        let status = Self::adapter_error_status(err);
+        let retry_after_secs = Self::adapter_error_retry_after(err);
+        let error = Self::compact_adapter_error(err);
         let raw_message = match retry_after_secs {
-            Some(secs) => format!("{provider_id}/{model_id}: rate_limited retry_after={secs}s"),
-            None => format!("{provider_id}/{model_id}: rate_limited"),
+            Some(secs) => format!("{provider_id}/{model_id}: {status} retry_after={secs}s"),
+            None => format!("{provider_id}/{model_id}: {status}"),
         };
         let compact_message = ContextFitter::compact_result(&raw_message, 250);
         let metadata = serde_json::json!({
             "provider": provider_id.to_string(),
             "model": model_id.to_string(),
-            "status": "rate_limited",
+            "status": status,
             "retry_after_secs": retry_after_secs,
-            "error": compact_message,
+            "error": error,
         })
         .to_string();
         let _ = store.insert_job_event(
             &uuid::Uuid::new_v4().to_string(),
             job_id,
-            "rate_limited",
+            status,
             &compact_message,
             Some(&metadata),
         );
+    }
+
+    fn adapter_error_status(err: &AdapterError) -> &'static str {
+        match err {
+            AdapterError::RateLimited { .. } => "rate_limited",
+            AdapterError::AuthError => "auth_error",
+            AdapterError::Timeout => "timeout",
+            AdapterError::NotConnected => "unreachable",
+            AdapterError::Http(message) | AdapterError::ProviderError(message)
+                if Self::looks_like_invalid_json(message) =>
+            {
+                "invalid_json"
+            }
+            AdapterError::Http(message) | AdapterError::ProviderError(message)
+                if Self::looks_like_unreachable(message) =>
+            {
+                "unreachable"
+            }
+            AdapterError::Http(_)
+            | AdapterError::ProviderError(_)
+            | AdapterError::ModelError(_)
+            | AdapterError::Serialization(_) => "provider_error",
+        }
+    }
+
+    fn adapter_error_retry_after(err: &AdapterError) -> Option<u64> {
+        match err {
+            AdapterError::RateLimited {
+                retry_after_secs,
+                rate_limits,
+            } => retry_after_secs.or_else(|| {
+                rate_limits
+                    .as_deref()
+                    .and_then(|headers| headers.retry_after_secs)
+            }),
+            _ => None,
+        }
+    }
+
+    fn looks_like_invalid_json(message: &str) -> bool {
+        let message = message.to_ascii_lowercase();
+        message.contains("invalid json") || message.contains("response missing choices")
+    }
+
+    fn looks_like_unreachable(message: &str) -> bool {
+        let message = message.to_ascii_lowercase();
+        message.contains("connection refused")
+            || message.contains("dns error")
+            || message.contains("not connected")
+            || message.contains("error trying to connect")
+            || message.contains("tcp connect error")
+            || message.contains("network is unreachable")
     }
 
     fn provider_chain_entry(
@@ -960,6 +1001,93 @@ mod tests {
         }
     }
 
+    struct AuthErrorAdapter {
+        provider_id: ProviderId,
+        model_id: ModelId,
+    }
+
+    #[async_trait]
+    impl ModelAdapter for AuthErrorAdapter {
+        fn provider_id(&self) -> ProviderId {
+            self.provider_id.clone()
+        }
+
+        fn model_id(&self) -> ModelId {
+            self.model_id.clone()
+        }
+
+        async fn health_check(&self) -> AdapterHealth {
+            AdapterHealth {
+                provider_id: self.provider_id.clone(),
+                healthy: false,
+                message: "Authentication failed".to_string(),
+                latency_ms: 1,
+            }
+        }
+
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+            Err(AdapterError::AuthError)
+        }
+    }
+
+    struct TimeoutAdapter {
+        provider_id: ProviderId,
+        model_id: ModelId,
+    }
+
+    #[async_trait]
+    impl ModelAdapter for TimeoutAdapter {
+        fn provider_id(&self) -> ProviderId {
+            self.provider_id.clone()
+        }
+
+        fn model_id(&self) -> ModelId {
+            self.model_id.clone()
+        }
+
+        async fn health_check(&self) -> AdapterHealth {
+            AdapterHealth {
+                provider_id: self.provider_id.clone(),
+                healthy: false,
+                message: "Timeout".to_string(),
+                latency_ms: 1,
+            }
+        }
+
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+            Err(AdapterError::Timeout)
+        }
+    }
+
+    struct NotConnectedAdapter {
+        provider_id: ProviderId,
+        model_id: ModelId,
+    }
+
+    #[async_trait]
+    impl ModelAdapter for NotConnectedAdapter {
+        fn provider_id(&self) -> ProviderId {
+            self.provider_id.clone()
+        }
+
+        fn model_id(&self) -> ModelId {
+            self.model_id.clone()
+        }
+
+        async fn health_check(&self) -> AdapterHealth {
+            AdapterHealth {
+                provider_id: self.provider_id.clone(),
+                healthy: false,
+                message: "Not connected".to_string(),
+                latency_ms: 1,
+            }
+        }
+
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+            Err(AdapterError::NotConnected)
+        }
+    }
+
     fn parse_provider_chain(provider_chain: &str) -> Vec<serde_json::Value> {
         serde_json::from_str(provider_chain).unwrap()
     }
@@ -982,6 +1110,20 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap()
+    }
+
+    fn job_event_metadata_by_type(
+        db: &Database,
+        job_id: &str,
+        event_type: &str,
+    ) -> serde_json::Value {
+        let event = JobStore::new(db.conn())
+            .list_job_events(job_id, 100)
+            .unwrap()
+            .into_iter()
+            .find(|event| event.event_type == event_type)
+            .unwrap();
+        serde_json::from_str(event.metadata_json.as_deref().unwrap()).unwrap()
     }
 
     fn route_model(model_id: &str, kind: ProviderKind, class: ProviderClass) -> ModelConfig {
@@ -1368,6 +1510,137 @@ mod tests {
         assert_eq!(
             job_event_count_by_type(&db, "runtime-429", "rate_limited"),
             1
+        );
+        let metadata = job_event_metadata_by_type(&db, "runtime-429", "rate_limited");
+        assert_eq!(metadata["provider"], "rate-limited-provider");
+        assert_eq!(metadata["model"], "rate-limited-model");
+        assert_eq!(metadata["status"], "rate_limited");
+        assert_eq!(metadata["retry_after_secs"], 30);
+        assert!(metadata["error"].as_str().unwrap().contains("Rate limited"));
+    }
+
+    #[test]
+    fn test_auth_error_records_sanitized_job_event() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "runtime-auth", Some("auto"));
+
+        let adapter = AuthErrorAdapter {
+            provider_id: ProviderId::new("auth-provider"),
+            model_id: ModelId::new("auth-model"),
+        };
+
+        let err = WorkerRuntime::complete_with_adapter(
+            &db,
+            "runtime-auth",
+            &adapter,
+            ModelRequest::default(),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, AdapterError::AuthError));
+        assert_eq!(
+            job_event_count_by_type(&db, "runtime-auth", "auth_error"),
+            1
+        );
+        let metadata = job_event_metadata_by_type(&db, "runtime-auth", "auth_error");
+        assert_eq!(metadata["provider"], "auth-provider");
+        assert_eq!(metadata["model"], "auth-model");
+        assert_eq!(metadata["status"], "auth_error");
+        assert!(
+            metadata["error"]
+                .as_str()
+                .unwrap()
+                .contains("Authentication failed")
+        );
+    }
+
+    #[test]
+    fn test_invalid_json_provider_error_records_typed_job_event() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "runtime-invalid-json", Some("auto"));
+
+        let adapter = ProviderErrorAdapter {
+            provider_id: ProviderId::new("json-provider"),
+            model_id: ModelId::new("json-model"),
+            message: "invalid JSON response: expected value at line 1 column 1".to_string(),
+        };
+
+        let err = WorkerRuntime::complete_with_adapter(
+            &db,
+            "runtime-invalid-json",
+            &adapter,
+            ModelRequest::default(),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, AdapterError::ProviderError(_)));
+        assert_eq!(
+            job_event_count_by_type(&db, "runtime-invalid-json", "invalid_json"),
+            1
+        );
+        let metadata = job_event_metadata_by_type(&db, "runtime-invalid-json", "invalid_json");
+        assert_eq!(metadata["status"], "invalid_json");
+        assert!(
+            metadata["error"]
+                .as_str()
+                .unwrap()
+                .contains("invalid JSON response")
+        );
+    }
+
+    #[test]
+    fn test_timeout_and_unreachable_errors_record_typed_job_events() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "runtime-timeout", Some("auto"));
+        insert_route_job(&store, "runtime-unreachable", Some("auto"));
+
+        let timeout = TimeoutAdapter {
+            provider_id: ProviderId::new("timeout-provider"),
+            model_id: ModelId::new("timeout-model"),
+        };
+        let unreachable = NotConnectedAdapter {
+            provider_id: ProviderId::new("offline-provider"),
+            model_id: ModelId::new("offline-model"),
+        };
+
+        let timeout_err = WorkerRuntime::complete_with_adapter(
+            &db,
+            "runtime-timeout",
+            &timeout,
+            ModelRequest::default(),
+        )
+        .unwrap_err();
+        let unreachable_err = WorkerRuntime::complete_with_adapter(
+            &db,
+            "runtime-unreachable",
+            &unreachable,
+            ModelRequest::default(),
+        )
+        .unwrap_err();
+
+        assert!(matches!(timeout_err, AdapterError::Timeout));
+        assert!(matches!(unreachable_err, AdapterError::NotConnected));
+        assert_eq!(
+            job_event_count_by_type(&db, "runtime-timeout", "timeout"),
+            1
+        );
+        assert_eq!(
+            job_event_count_by_type(&db, "runtime-unreachable", "unreachable"),
+            1
+        );
+        assert_eq!(
+            job_event_metadata_by_type(&db, "runtime-timeout", "timeout")["status"],
+            "timeout"
+        );
+        assert_eq!(
+            job_event_metadata_by_type(&db, "runtime-unreachable", "unreachable")["status"],
+            "unreachable"
         );
     }
 
