@@ -117,7 +117,19 @@ echo "$ARENA_REPORT_OUTPUT" | grep -q "^suite: coding_basic_v1$"
 echo "$ARENA_REPORT_OUTPUT" | grep -q "^partner: $PARTNER_ID$"
 echo "$ARENA_REPORT_OUTPUT" | grep -q "^status: done$"
 echo "$ARENA_REPORT_OUTPUT" | grep -q "^scorecard_source: arena_deterministic$"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "^dimensions: "
 echo "$ARENA_REPORT_OUTPUT" | grep -q "^case coding_basic_v1:rust_compile_error_json"
+echo "$ARENA_REPORT_OUTPUT" | grep -q "input_hash="
+echo "$ARENA_REPORT_OUTPUT" | grep -q "output_hash="
+echo "$ARENA_REPORT_OUTPUT" | grep -q "explain=flags="
+if echo "$ARENA_REPORT_OUTPUT" | grep -q "input_text="; then
+    echo "FAIL: arena report leaked raw input_text"
+    exit 1
+fi
+if echo "$ARENA_REPORT_OUTPUT" | grep -q "expected_output="; then
+    echo "FAIL: arena report leaked expected_output"
+    exit 1
+fi
 echo "PASS: arena report"
 
 echo "--- job submit ---"

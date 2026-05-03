@@ -28,13 +28,14 @@ Remaining planned stubs
 - Playwright / tauri-mcp tests
 - Cortex Arena Council mode
 
-Phase 1.6-QC is complete. Phase 1.7 now delivers deterministic, seeded Arena MVP execution with built-in suites, persisted run reports, and benchmark scorecards using `source=arena_deterministic`. LLM-as-judge is out of scope for this phase, Council/Mixed mode is out of scope for this phase, and Tauri UI remains Phase 2+.
+Phase 1.6-QC is complete. Phase 1.7 now delivers deterministic, seeded Arena MVP execution with built-in suites, persisted run reports, and benchmark scorecards using `source=arena_deterministic`. Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control, while scheduler-backed Arena execution is future work. LLM-as-judge is out of scope for this phase, Council/Mixed mode is out of scope for this phase, and Tauri UI remains Phase 2+.
 Partner profiles are now model-level: `partner_id = provider_id:model_id_sanitized`.
 Scorecards now use standardized Arena dimensions: `task_success`, `tool_use`, `schema_compliance`, `compactness`, `safety`, `latency`, and `cost_efficiency`.
 Arena cases store safer payload policy fields: `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`.
 Arena tool events store queryable metrics: `tool_name`, `args_hash`, `result_hash`, `allowed`, and `latency_ms`.
 Synthetic_dev scorecards are explicitly development-only rather than benchmark evidence: `source=synthetic_dev`, `metadata.synthetic=true`, `metadata.not_real_benchmark=true`, and recommendation output warns that the scorecard is not a real benchmark.
 Arena-deterministic scorecards are persisted benchmark evidence for this phase: `source=arena_deterministic`, deterministic suite metadata, deterministic judge output, compact persisted run reports, and no LLM judge.
+`partner_scorecards` stores latest score rollups per partner/suite, while `arena_runs` keeps full historical execution records for report replay.
 Arena MVP is deterministic and seeded. There is still no LLM judge, Council/Mixed mode, or Tauri UI in this phase.
 
 Repository structure

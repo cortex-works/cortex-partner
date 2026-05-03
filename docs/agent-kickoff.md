@@ -105,7 +105,7 @@ cortex job result <job_id>
 5. Add Tauri UI (Phase 2)
 6. Keep Playwright / tauri-mcp and Cortex Arena Council Mode out of the default Phase 1 path
 
-Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7 is implemented with deterministic built-in suites, a deterministic judge, persisted run reports, CLI list/run/report commands, and `source=arena_deterministic` benchmark scorecards. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope for this phase, Council/Mixed mode is out of scope for this phase, and Tauri UI remains Phase 2+.
+Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7 is implemented with deterministic built-in suites, a deterministic judge, persisted run reports, CLI list/run/report commands, and `source=arena_deterministic` benchmark scorecards. Arena MVP currently executes through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope for this phase, Council/Mixed mode is out of scope for this phase, and Tauri UI remains Phase 2+.
 
 Phase 1.6-QC field-level facts to preserve:
 - Partner IDs are model-level: `provider_id:model_id_sanitized`
@@ -113,3 +113,4 @@ Phase 1.6-QC field-level facts to preserve:
 - Arena case safety fields are `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`
 - Arena tool event metrics are `tool_name`, `args_hash`, `result_hash`, `allowed`, and `latency_ms`
 - Synthetic seed scorecards use `source=synthetic_dev`, include `metadata.synthetic=true` and `metadata.not_real_benchmark=true`, and recommendation output must warn that the scorecard is not real benchmark evidence
+- Partner scorecards are latest rollups per partner/suite, while `arena_runs` remains the historical execution ledger for deterministic benchmark replay
