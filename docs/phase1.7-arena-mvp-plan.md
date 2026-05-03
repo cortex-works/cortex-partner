@@ -31,8 +31,10 @@ The MVP now runs deterministic, seeded benchmark scenarios and produces real non
 
 - Phase 1.6-QC is complete and is the required storage/model baseline for this phase.
 - Arena MVP must stay deterministic and seeded.
+- Arena MVP uses a deterministic judge only; no LLM judge is enabled in this phase.
 - LLM-as-judge remains out of scope for this phase.
 - Council/Mixed mode remains out of scope for this phase.
+- `source=arena_deterministic` is real deterministic benchmark evidence for this phase; `synthetic_dev` remains development-only.
 - Tauri UI remains Phase 2+.
 
 ## Initial Suites
@@ -56,7 +58,7 @@ The MVP now runs deterministic, seeded benchmark scenarios and produces real non
 
 - `cortex arena list-suites` exists and lists the available seeded suites.
 - `cortex arena run --suite coding_basic_v1 --partner <partner_id> --seed 42` exists and persists a run.
-- `cortex arena report --run <run_id>` exists and returns a compact persisted summary.
+- `cortex arena report <run_id>` exists and returns a compact persisted summary.
 - Generated scorecards use `source=arena_deterministic`.
 - No real API is required by default; a mock partner path is supported.
 - All arena outputs remain compact and persisted.

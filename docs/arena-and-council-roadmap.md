@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1.6-QC adds the corrected storage and CLI groundwork needed to compare partners without shipping a full benchmark runner yet. The current surface is intentionally narrow: sync model-level partner profiles from configured providers, persist standardized score dimensions, and store arena run/case/judgment/tool-event records with safer payload and metric handling for later Arena MVP work.
+Phase 1.7 builds on the completed Phase 1.6-QC storage and CLI groundwork with an implemented deterministic Arena MVP. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, and real deterministic benchmark scorecards via `source=arena_deterministic` while keeping Council mode future-facing.
 
 ## Modules
 
@@ -14,10 +14,21 @@ Phase 1.6-QC adds the corrected storage and CLI groundwork needed to compare par
    Persist arena runs, cases, judgments, and tool events so future runners and judges reuse one schema.
 4. Recommendation layer
    Read partner profiles plus the latest scorecards to produce operator-facing usage guidance.
-5. Future Arena runner
-   Execute benchmark cases, collect tool traces, and write real judgments.
+5. Deterministic Arena runner
+   Execute seeded benchmark cases, collect compact outputs and tool traces, apply deterministic judging, and persist real arena scorecards.
 6. Future Council mode
    Aggregate multiple partner outputs and judgments into a higher-level coordination workflow.
+
+## Arena MVP Status
+
+- Phase 1.6-QC is complete.
+- Phase 1.7 Arena MVP is implemented.
+- Built-in suites are deterministic and seeded.
+- Judging is deterministic only; there is no LLM judge in this phase.
+- `source=arena_deterministic` is real deterministic benchmark evidence for this phase.
+- `source=synthetic_dev` remains development-only and must not be treated as benchmark truth.
+- Council/Mixed mode remains future work.
+- Tauri UI remains Phase 2+.
 
 ## Score Dimensions
 
@@ -72,29 +83,32 @@ These metrics are intended to support future reports and safety audits without r
 
 ## CLI Flows
 
-The current CLI flow is intentionally simple and operator-driven:
+The current CLI flow is intentionally compact and operator-driven:
 
 1. `cortex partner sync`
    Load configured providers into model-level `partner_profiles`.
 2. `cortex partner list`
-   Inspect synced partner inventory.
-3. `cortex partner profile <partner_id>`
-   Inspect one stored profile, including recommended and avoided roles.
-4. `cortex arena init`
-   Verify arena storage is available.
-5. `cortex arena seed-scorecard --partner <partner_id> --suite <suite> --overall <score>`
+   Inspect synced partner inventory and derive a model-level `partner_id`.
+3. `cortex arena list-suites`
+   Inspect the built-in deterministic suite registry.
+4. `cortex arena run --suite <suite_id> --partner <partner_id> --seed 42`
+   Persist a deterministic arena run and a real scorecard with `source=arena_deterministic`.
+5. `cortex arena report <run_id>`
+   Read a compact persisted report without replaying the run.
+6. `cortex arena seed-scorecard --partner <partner_id> --suite <suite> --overall <score>`
    Store a `synthetic_dev` scorecard for local development only.
-6. `cortex partner scorecards <partner_id>`
+7. `cortex partner scorecards <partner_id>`
    Inspect stored scorecards.
-7. `cortex partner recommend <partner_id>`
+8. `cortex partner recommend <partner_id>`
    Read the latest scorecard and print a usage recommendation.
 
 ## Guardrails
 
-- No real benchmark runner yet.
+- No LLM judge yet; deterministic judge only in Phase 1.7.
 - No automated council voting or synthesis yet.
-- Synthetic_dev scorecards are allowed; they are not benchmark truth and must be labeled as such.
+- Synthetic_dev scorecards are allowed for development only; they are not benchmark truth and must be labeled as such.
 - Synthetic_dev scorecards use `source=synthetic_dev`, store `metadata.synthetic=true` and `metadata.not_real_benchmark=true`, and recommendation output must warn operators that the result is not a real benchmark.
+- Arena benchmark scorecards use `source=arena_deterministic` and are real deterministic benchmark evidence for this phase.
 - Arena case payload storage should prefer hashes and capped previews over full sensitive content.
 - Arena tool metrics should prefer hashes and compact metadata over raw args/results.
 - No new MCP tool surface is required for this groundwork.
@@ -107,13 +121,15 @@ The current CLI flow is intentionally simple and operator-driven:
 1. Phase 1.6
    Complete corrected model-level partner sync, standardized score dimensions, arena payload safety fields, tool-event metrics, CLI inspection, and recommendation scaffolding.
 2. Phase 1.7
-   Build Arena MVP: real case definitions, run lifecycle, result capture, and first-pass judgments.
-3. Phase 2
-   Add richer routing inputs, council orchestration, and Tauri UI surfaces.
+   Implement Arena MVP: deterministic suites, deterministic judge, persisted run lifecycle, compact reports, and `arena_deterministic` scorecards.
+3. Phase 1.8
+   Start Cortex Matchmaker + Council MVP groundwork on top of the deterministic Arena baseline.
+4. Phase 2
+   Add richer routing inputs, full council orchestration, and Tauri UI surfaces.
 
 ## Non-goals
 
-- Full Arena execution engine in Phase 1.6
+- Replacing the deterministic Arena MVP with an LLM judge in Phase 1.7
 - Automatic benchmark harvesting from live providers
 - Final council aggregation logic
 - UI dashboards

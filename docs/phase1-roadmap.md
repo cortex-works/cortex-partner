@@ -98,7 +98,7 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex worker tick|drain|recover` — Exercise the durable mock worker runtime without MCP
 - `cortex arena list-suites` — List deterministic Arena MVP suites
 - `cortex arena run --suite <suite_id> --partner <partner_id> --seed <seed>` — Persist a deterministic Arena run
-- `cortex arena report --run <run_id>` — Read a compact persisted Arena report
+- `cortex arena report <run_id>` — Read a compact persisted Arena report
 - `cortex config validate` — Validate config files
 
 ### 5. cortex-mcp
@@ -129,7 +129,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (179 tests)
+- [x] `cargo test` passes (193 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
@@ -158,7 +158,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - [x] Common rate limit header parsing (Retry-After, x-ratelimit-\*)
 - [x] `cortex arena list-suites` lists built-in deterministic suites
 - [x] `cortex arena run --suite coding_basic_v1 --partner <partner_id> --seed 42` persists an Arena run and scorecard
-- [x] `cortex arena report --run <run_id>` returns a compact persisted summary
+- [x] `cortex arena report <run_id>` returns a compact persisted summary
 - [x] Arena benchmark scorecards use `source=arena_deterministic`
 
 ## Remaining Stubs After Phase 1.5
