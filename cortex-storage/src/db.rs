@@ -447,6 +447,18 @@ impl<'a> ResultStore<'a> {
             None => Ok(None),
         }
     }
+
+    pub fn update_provider_chain_by_job_id(
+        &self,
+        job_id: &str,
+        provider_chain: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE results SET provider_chain = ?1 WHERE job_id = ?2",
+            params![provider_chain, job_id],
+        )?;
+        Ok(())
+    }
 }
 
 pub struct RuntimeStore<'a> {

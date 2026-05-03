@@ -200,7 +200,18 @@ impl WorkerRuntime {
         request: ModelRequest,
     ) -> Result<bool, AdapterError> {
         match Self::complete_with_adapter_internal(db, job_id, adapter, request)? {
-            CompletionOutcome::Completed => Ok(true),
+            CompletionOutcome::Completed => {
+                Self::update_result_provider_chain(
+                    db,
+                    job_id,
+                    &[Self::provider_chain_entry(
+                        &adapter.provider_id(),
+                        &adapter.model_id(),
+                        "done",
+                    )],
+                );
+                Ok(true)
+            }
             CompletionOutcome::Skipped => Ok(false),
             CompletionOutcome::Failed => Ok(false),
         }
@@ -248,8 +259,12 @@ impl WorkerRuntime {
                 } = &err
                 {
                     Self::observe_rate_limited_response(db, &provider_id, *retry_after_secs);
+                } else if matches!(
+                    err,
+                    AdapterError::AuthError | AdapterError::ProviderError(_)
+                ) {
+                    Self::observe_provider_failure(db, &provider_id);
                 }
-                Self::mark_job_failed(&store, job_id, &err.to_string());
                 return Err(err);
             }
         };
@@ -317,47 +332,114 @@ impl WorkerRuntime {
         policy: &ProviderExecutionPolicy,
         request: ModelRequest,
     ) -> CompletionOutcome {
-        let Some(selected) = Self::select_adapter_for_job(
+        let attempts = Self::route_attempts_for_job(
             db,
             job_id,
             provider_registry,
             adapter_registry,
             policy,
             &request,
-        ) else {
+        );
+
+        if attempts.is_empty() {
             let store = JobStore::new(db.conn());
             Self::mark_job_failed(&store, job_id, "no usable adapter available");
             return CompletionOutcome::Failed;
-        };
+        }
 
         let store = JobStore::new(db.conn());
-        let _ = store.set_job_provider_model(
-            job_id,
-            selected.provider_id.0.as_str(),
-            selected.model_id.0.as_str(),
-        );
+        let mut provider_chain = Vec::new();
+        let mut provider_error_fallback_used = false;
+        let mut last_error_message = None;
 
-        match Self::complete_with_adapter_internal(db, job_id, selected.adapter.as_ref(), request) {
-            Ok(outcome) => outcome,
-            Err(_) => CompletionOutcome::Failed,
+        for attempt in attempts {
+            let _ = store.set_job_provider_model(
+                job_id,
+                attempt.provider_id.0.as_str(),
+                attempt.model_id.0.as_str(),
+            );
+
+            match Self::complete_with_adapter_internal(
+                db,
+                job_id,
+                attempt.adapter.as_ref(),
+                request.clone(),
+            ) {
+                Ok(CompletionOutcome::Completed) => {
+                    provider_chain.push(Self::provider_chain_entry(
+                        &attempt.provider_id,
+                        &attempt.model_id,
+                        "done",
+                    ));
+                    Self::update_result_provider_chain(db, job_id, &provider_chain);
+                    return CompletionOutcome::Completed;
+                }
+                Ok(CompletionOutcome::Skipped) => return CompletionOutcome::Skipped,
+                Ok(CompletionOutcome::Failed) => {}
+                Err(err) => {
+                    let status = match &err {
+                        AdapterError::RateLimited { .. } => "rate_limited",
+                        AdapterError::AuthError => "auth_error",
+                        AdapterError::ProviderError(_) => "provider_error",
+                        _ => "failed",
+                    };
+                    provider_chain.push(Self::provider_chain_entry(
+                        &attempt.provider_id,
+                        &attempt.model_id,
+                        status,
+                    ));
+                    Self::record_provider_attempt(
+                        &store,
+                        job_id,
+                        &attempt.provider_id,
+                        &attempt.model_id,
+                        status,
+                    );
+                    last_error_message = Some(err.to_string());
+
+                    let should_continue = match err {
+                        AdapterError::RateLimited { .. } | AdapterError::AuthError => true,
+                        AdapterError::ProviderError(_) if !provider_error_fallback_used => {
+                            provider_error_fallback_used = true;
+                            true
+                        }
+                        _ => false,
+                    };
+
+                    if should_continue {
+                        continue;
+                    }
+                    break;
+                }
+            }
         }
+
+        Self::mark_job_failed(
+            &store,
+            job_id,
+            &last_error_message.unwrap_or_else(|| "no usable adapter available".to_string()),
+        );
+        CompletionOutcome::Failed
     }
 
-    fn select_adapter_for_job(
+    fn route_attempts_for_job(
         db: &Database,
         job_id: &str,
         provider_registry: &ProviderRegistry,
         adapter_registry: &AdapterRegistry,
         policy: &ProviderExecutionPolicy,
         request: &ModelRequest,
-    ) -> Option<SelectedAdapter> {
+    ) -> Vec<SelectedAdapter> {
         let store = JobStore::new(db.conn());
-        let job = store.get_job(job_id).ok().flatten()?;
+        let Some(job) = store.get_job(job_id).ok().flatten() else {
+            return vec![];
+        };
         let input_text = Self::job_input_text(job.metadata.as_deref());
         let estimated_input_tokens = ContextFitter::estimate_tokens(&input_text);
         let estimated_output_tokens = request.max_output_tokens.unwrap_or(512);
         let route_policy = Self::route_policy_for_job(job.route_policy.as_deref());
         let oracle = LimitOracle::new();
+        let mut attempts = Vec::new();
 
         for candidate in RouteBrain::select_candidates(
             provider_registry,
@@ -370,7 +452,7 @@ impl WorkerRuntime {
                 candidate.provider_id.0.as_str(),
                 candidate.model_id.0.as_str(),
             ) {
-                return Some(SelectedAdapter {
+                attempts.push(SelectedAdapter {
                     provider_id: candidate.provider_id,
                     model_id: candidate.model_id,
                     adapter,
@@ -379,14 +461,14 @@ impl WorkerRuntime {
         }
 
         if policy.allows_mock() {
-            return Some(SelectedAdapter {
+            attempts.push(SelectedAdapter {
                 provider_id: ProviderId::new("mock"),
                 model_id: ModelId::new("mock-model"),
                 adapter: Arc::new(MockAdapter::new("mock", "mock-model")),
             });
         }
 
-        None
+        attempts
     }
 
     fn job_input_text(metadata: Option<&str>) -> String {
@@ -460,6 +542,57 @@ impl WorkerRuntime {
         oracle.observe_rate_limit(&mut registry, provider_id, retry_after_secs);
 
         persist_runtime_from_registry(db, &registry);
+    }
+
+    fn observe_provider_failure(db: &Database, provider_id: &ProviderId) {
+        let mut registry = ProviderRegistry::new();
+        load_runtime_into_registry(db, &mut registry);
+
+        let runtime = registry.get_runtime_entry_or_default(provider_id);
+        runtime.observed.consecutive_failures += 1;
+
+        persist_runtime_from_registry(db, &registry);
+    }
+
+    fn provider_chain_entry(
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        status: &str,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "provider": provider_id.to_string(),
+            "model": model_id.to_string(),
+            "status": status,
+        })
+    }
+
+    fn update_result_provider_chain(
+        db: &Database,
+        job_id: &str,
+        provider_chain: &[serde_json::Value],
+    ) {
+        let _ = ResultStore::new(db.conn()).update_provider_chain_by_job_id(
+            job_id,
+            &serde_json::Value::Array(provider_chain.to_vec()).to_string(),
+        );
+    }
+
+    fn record_provider_attempt(
+        store: &JobStore,
+        job_id: &str,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        status: &str,
+    ) {
+        let message = format!("{provider_id}/{model_id}: {status}");
+        let metadata = Self::provider_chain_entry(provider_id, model_id, status).to_string();
+        let _ = store.insert_job_event(
+            &uuid::Uuid::new_v4().to_string(),
+            job_id,
+            "provider_attempt",
+            &message,
+            Some(&metadata),
+        );
     }
 
     fn route_policy_for_job(route_policy: Option<&str>) -> RoutePolicy {
@@ -581,7 +714,7 @@ mod tests {
         traits::{AdapterError, ModelAdapter},
     };
     use cortex_core::{
-        execution::ProviderExecutionPolicy,
+        execution::{ProviderExecutionMode, ProviderExecutionPolicy},
         types::{
             AdapterHealth, LimitConfig, ModelConfig, ModelId, ModelUsage, ProviderClass,
             ProviderConfig, ProviderKind,
@@ -653,6 +786,50 @@ mod tests {
                 })),
             })
         }
+    }
+
+    struct ProviderErrorAdapter {
+        provider_id: ProviderId,
+        model_id: ModelId,
+        message: String,
+    }
+
+    #[async_trait]
+    impl ModelAdapter for ProviderErrorAdapter {
+        fn provider_id(&self) -> ProviderId {
+            self.provider_id.clone()
+        }
+
+        fn model_id(&self) -> ModelId {
+            self.model_id.clone()
+        }
+
+        async fn health_check(&self) -> AdapterHealth {
+            AdapterHealth {
+                provider_id: self.provider_id.clone(),
+                healthy: false,
+                message: self.message.clone(),
+                latency_ms: 1,
+            }
+        }
+
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+            Err(AdapterError::ProviderError(self.message.clone()))
+        }
+    }
+
+    fn parse_provider_chain(provider_chain: &str) -> Vec<serde_json::Value> {
+        serde_json::from_str(provider_chain).unwrap()
+    }
+
+    fn provider_attempt_event_count(db: &Database, job_id: &str) -> i64 {
+        db.conn()
+            .query_row(
+                "SELECT COUNT(*) FROM job_events WHERE job_id = ?1 AND event_type = 'provider_attempt'",
+                [job_id],
+                |row| row.get(0),
+            )
+            .unwrap()
     }
 
     fn route_model(model_id: &str, kind: ProviderKind, class: ProviderClass) -> ModelConfig {
@@ -1081,7 +1258,10 @@ mod tests {
             .get_result_by_job_id("j1")
             .unwrap()
             .unwrap();
-        assert_eq!(result.provider_chain, "[\"mock\"]");
+        let provider_chain = parse_provider_chain(&result.provider_chain);
+        assert_eq!(provider_chain.len(), 1);
+        assert_eq!(provider_chain[0]["provider"], "mock");
+        assert_eq!(provider_chain[0]["status"], "done");
     }
 
     #[test]
@@ -1122,7 +1302,10 @@ mod tests {
             .get_result_by_job_id("j1")
             .unwrap()
             .unwrap();
-        assert_eq!(result.provider_chain, "[\"backup-free\"]");
+        let provider_chain = parse_provider_chain(&result.provider_chain);
+        assert_eq!(provider_chain.len(), 1);
+        assert_eq!(provider_chain[0]["provider"], "backup-free");
+        assert_eq!(provider_chain[0]["status"], "done");
     }
 
     #[test]
@@ -1153,7 +1336,10 @@ mod tests {
             .get_result_by_job_id("j1")
             .unwrap()
             .unwrap();
-        assert_eq!(result.provider_chain, "[\"configured-mock\"]");
+        let provider_chain = parse_provider_chain(&result.provider_chain);
+        assert_eq!(provider_chain.len(), 1);
+        assert_eq!(provider_chain[0]["provider"], "configured-mock");
+        assert_eq!(provider_chain[0]["status"], "done");
     }
 
     #[test]
@@ -1196,7 +1382,144 @@ mod tests {
         let local_result = rstore.get_result_by_job_id("j-local").unwrap().unwrap();
         let free_result = rstore.get_result_by_job_id("j-free").unwrap().unwrap();
 
-        assert_eq!(local_result.provider_chain, "[\"local-mock\"]");
-        assert_eq!(free_result.provider_chain, "[\"free-mock\"]");
+        let local_chain = parse_provider_chain(&local_result.provider_chain);
+        let free_chain = parse_provider_chain(&free_result.provider_chain);
+
+        assert_eq!(local_chain[0]["provider"], "local-mock");
+        assert_eq!(local_chain[0]["status"], "done");
+        assert_eq!(free_chain[0]["provider"], "free-mock");
+        assert_eq!(free_chain[0]["status"], "done");
+    }
+
+    #[test]
+    fn test_fallback_after_rate_limit_uses_next_adapter_and_records_chain() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "fallback-success", Some("local_first"));
+
+        let provider_registry = route_registry(vec![
+            route_provider(
+                "primary-free",
+                "primary-model",
+                ProviderKind::LocalOllama,
+                ProviderClass::Local,
+                Some("http://127.0.0.1:11434"),
+                None,
+            ),
+            route_provider(
+                "backup-mock",
+                "backup-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+                None,
+                None,
+            ),
+        ]);
+        let mut adapter_registry = AdapterRegistry::new();
+        adapter_registry.register_arc(Arc::new(RateLimitedAdapter {
+            provider_id: ProviderId::new("primary-free"),
+            model_id: ModelId::new("primary-model"),
+            retry_after_secs: Some(15),
+        }));
+        adapter_registry.register_arc(Arc::new(SuccessAdapter {
+            provider_id: ProviderId::new("backup-mock"),
+            model_id: ModelId::new("backup-model"),
+            response: ModelResponse {
+                text: "fallback worked".to_string(),
+                tool_calls: None,
+                usage: Some(ModelUsage {
+                    prompt_tokens: Some(8),
+                    completion_tokens: Some(4),
+                    total_tokens: Some(12),
+                }),
+                raw_headers: Some(HashMap::new()),
+                finish_reason: Some("stop".to_string()),
+                latency_ms: 12,
+            },
+        }));
+
+        let outcome = WorkerRuntime::complete_with_routing(
+            &db,
+            "fallback-success",
+            &provider_registry,
+            &adapter_registry,
+            &ProviderExecutionPolicy::default(),
+            ModelRequest::default(),
+        );
+
+        assert!(matches!(outcome, CompletionOutcome::Completed));
+
+        let result = ResultStore::new(db.conn())
+            .get_result_by_job_id("fallback-success")
+            .unwrap()
+            .unwrap();
+        let provider_chain = parse_provider_chain(&result.provider_chain);
+        assert_eq!(provider_chain.len(), 2);
+        assert_eq!(provider_chain[0]["provider"], "primary-free");
+        assert_eq!(provider_chain[0]["status"], "rate_limited");
+        assert_eq!(provider_chain[1]["provider"], "backup-mock");
+        assert_eq!(provider_chain[1]["status"], "done");
+        assert_eq!(provider_attempt_event_count(&db, "fallback-success"), 1);
+    }
+
+    #[test]
+    fn test_all_adapters_fail_marks_job_failed() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "fallback-failed", Some("local_first"));
+
+        let provider_registry = route_registry(vec![
+            route_provider(
+                "primary-real",
+                "primary-model",
+                ProviderKind::LocalOllama,
+                ProviderClass::Local,
+                Some("http://127.0.0.1:11434"),
+                None,
+            ),
+            route_provider(
+                "secondary-real",
+                "secondary-model",
+                ProviderKind::OpenAiCompatible,
+                ProviderClass::Premium,
+                Some("https://example.invalid"),
+                Some("SECONDARY_API_KEY"),
+            ),
+        ]);
+        let mut adapter_registry = AdapterRegistry::new();
+        adapter_registry.register_arc(Arc::new(RateLimitedAdapter {
+            provider_id: ProviderId::new("primary-real"),
+            model_id: ModelId::new("primary-model"),
+            retry_after_secs: Some(5),
+        }));
+        adapter_registry.register_arc(Arc::new(ProviderErrorAdapter {
+            provider_id: ProviderId::new("secondary-real"),
+            model_id: ModelId::new("secondary-model"),
+            message: "provider unavailable".to_string(),
+        }));
+
+        let policy = ProviderExecutionPolicy::default().with_mode(ProviderExecutionMode::RealOnly);
+        let outcome = WorkerRuntime::complete_with_routing(
+            &db,
+            "fallback-failed",
+            &provider_registry,
+            &adapter_registry,
+            &policy,
+            ModelRequest::default(),
+        );
+
+        assert!(matches!(outcome, CompletionOutcome::Failed));
+        let job = store.get_job("fallback-failed").unwrap().unwrap();
+        assert_eq!(job.state, "failed");
+        assert!(!job.compact_summary.unwrap_or_default().is_empty());
+        assert!(
+            ResultStore::new(db.conn())
+                .get_result_by_job_id("fallback-failed")
+                .unwrap()
+                .is_none()
+        );
+        assert!(provider_attempt_event_count(&db, "fallback-failed") >= 1);
     }
 }
