@@ -76,8 +76,10 @@ echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex.sub
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.
-- Enable cloud providers with `CORTEX_ENABLE_REAL_PROVIDERS=true`.
-- Enable local Ollama runs with `CORTEX_ENABLE_OLLAMA=true`.
+- Cloud smoke: set `CORTEX_ENABLE_REAL_PROVIDERS=true` and export one or more of `OPENROUTER_API_KEY`, `GROQ_API_KEY`, or `CEREBRAS_API_KEY`.
+- Local smoke: set `CORTEX_ENABLE_OLLAMA=true` with a reachable Ollama endpoint.
+- The smoke run uses `--provider-mode real`, forces `CORTEX_ALLOW_MOCK_FALLBACK=false`, fails if the selected provider is `mock`, and prints only `provider`, `model`, `latency_ms`, and `output_len`.
+- OpenRouter free smoke can legitimately hit low daily caps. Current defaults assume the unfunded free tier note in `config/default-providers.json`: 50 requests/day and 20 requests/minute.
 - Run `./scripts/real-provider-smoke.sh` only when the matching env vars and provider credentials/endpoints are configured.
 
 Key dependencies (actual resolved versions):

@@ -77,6 +77,7 @@ cortex job result <job_id>
 
 # Optional real-provider smoke
 # Cloud: export CORTEX_ENABLE_REAL_PROVIDERS=true
+# Cloud keys: export OPENROUTER_API_KEY=... GROQ_API_KEY=... CEREBRAS_API_KEY=...
 # Local: export CORTEX_ENABLE_OLLAMA=true
 ./scripts/real-provider-smoke.sh
 ```
@@ -90,7 +91,9 @@ cortex job result <job_id>
 - All results stored in SQLite WAL
 - Background worker completes async (mock for Phase 1)
 - API keys via env vars: OPENROUTER_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY
-- Real-provider smoke is optional and env-gated; it should skip cleanly unless cloud or Ollama execution is explicitly enabled.
+- Real-provider smoke is optional and env-gated; it skips cleanly unless cloud or Ollama execution is explicitly enabled.
+- Real-provider smoke forces real mode, disables mock fallback, fails if the selected provider is `mock`, and prints only provider/model/latency/output length.
+- OpenRouter free smoke should stay tiny because the unfunded default note is 50 requests/day and 20 requests/minute.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
 ### Next Steps (Phase 1.4-QC and Phase 1.5)

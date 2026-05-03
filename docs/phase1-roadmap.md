@@ -136,8 +136,10 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 ## Real Provider Smoke
 
 - `./scripts/real-provider-smoke.sh` is optional and exits `0` when real providers are disabled.
-- Cloud smoke requires `CORTEX_ENABLE_REAL_PROVIDERS=true` plus valid provider API keys in env vars.
+- Cloud smoke requires `CORTEX_ENABLE_REAL_PROVIDERS=true` plus valid `OPENROUTER_API_KEY`, `GROQ_API_KEY`, and/or `CEREBRAS_API_KEY` env vars.
 - Local smoke requires `CORTEX_ENABLE_OLLAMA=true` and a reachable Ollama endpoint.
+- The script forces `CORTEX_ALLOW_MOCK_FALLBACK=false`, fails if the selected provider is `mock`, and prints only `provider`, `model`, `latency_ms`, and `output_len`.
+- OpenRouter free smoke should stay tiny because the default unfunded note is 50 requests/day and 20 requests/minute.
 - The script is intentionally tiny to reduce quota burn and should not be part of the default CI path.
 
 ---
