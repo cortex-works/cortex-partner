@@ -143,6 +143,14 @@ impl<'a> JobStore<'a> {
         Ok(())
     }
 
+    pub fn update_job_metadata(&self, job_id: &str, metadata: &str) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE jobs SET metadata = ?1, updated_at = datetime('now') WHERE job_id = ?2",
+            params![metadata, job_id],
+        )?;
+        Ok(())
+    }
+
     pub fn set_job_result_id(&self, job_id: &str, result_id: &str) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "UPDATE jobs SET result_id = ?1, updated_at = datetime('now') WHERE job_id = ?2",

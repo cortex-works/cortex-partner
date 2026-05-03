@@ -183,6 +183,30 @@ pub mod cortex_handlers {
             );
         }
 
+        fn mark_job_deferred(db: &Database, job_id: &str) {
+            let store = JobStore::new(db.conn());
+            let _ = store.insert_job_event(
+                &uuid::Uuid::new_v4().to_string(),
+                job_id,
+                "deferred",
+                "Job deferred by scheduler",
+                None,
+            );
+        }
+
+        fn is_deferred_state(state: &str) -> bool {
+            matches!(
+                state,
+                "queued"
+                    | "running"
+                    | "reserved"
+                    | "retrying"
+                    | "waiting_rate_limit"
+                    | "fallback_switching"
+                    | "partial_ready"
+            )
+        }
+
         fn scheduler_config(queue_capacity: usize) -> SchedulerConfig {
             SchedulerConfig {
                 queue_capacity: queue_capacity.max(1),
@@ -216,14 +240,30 @@ pub mod cortex_handlers {
             scheduler.enqueue(job_id).map_err(|e| e.to_string())?;
             let report = scheduler.run_until_idle(1);
 
-            if report.completed == 0 && report.failed == 0 {
-                let verify_db = Database::open(path).map_err(|e| e.to_string())?;
-                let store = JobStore::new(verify_db.conn());
-                if let Ok(Some(job)) = store.get_job(job_id)
-                    && job.state != "failed"
-                {
-                    Self::mark_job_failed(&verify_db, job_id, "job did not complete");
+            if report.failed > 0 || report.completed > 0 {
+                return Ok(());
+            }
+
+            let verify_db = Database::open(path).map_err(|e| e.to_string())?;
+            let store = JobStore::new(verify_db.conn());
+            if let Ok(Some(job)) = store.get_job(job_id) {
+                if job.state == "failed" || job.state == "done" {
+                    return Ok(());
                 }
+
+                if Self::is_deferred_state(job.state.as_str()) {
+                    Self::mark_job_deferred(&verify_db, job_id);
+                    return Ok(());
+                }
+
+                Self::mark_job_failed(
+                    &verify_db,
+                    job_id,
+                    &format!(
+                        "scheduler invariant violation: unexpected non-terminal state {}",
+                        job.state
+                    ),
+                );
             }
 
             Ok(())
@@ -254,9 +294,15 @@ pub mod cortex_handlers {
 
         fn dispatch_scheduler_job(&self, job_id: String) -> Result<(), String> {
             let sender = self.ensure_scheduler_dispatcher()?;
-            sender
-                .send(job_id)
-                .map_err(|e| format!("scheduler dispatch unavailable: {e}"))
+            match sender.try_send(job_id) {
+                Ok(()) => Ok(()),
+                Err(mpsc::TrySendError::Full(_)) => {
+                    Err("scheduler dispatch backpressure".to_string())
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    Err("scheduler dispatch unavailable: disconnected".to_string())
+                }
+            }
         }
 
         pub fn init_db(&self) -> Result<(), String> {
@@ -505,16 +551,33 @@ pub mod cortex_handlers {
                     Err(err) => return McpResponse::error(request.id.clone(), -32603, &err),
                 };
 
-            if let Err(err) = self.dispatch_scheduler_job(job_id_str.clone()) {
-                return McpResponse::error(request.id.clone(), -32603, &err);
-            }
+            let (dispatch, poll_after_ms) = match self.dispatch_scheduler_job(job_id_str.clone()) {
+                Ok(()) => ("enqueued", 100),
+                Err(err) if err.contains("backpressure") => {
+                    let _ = self.with_db(|db| {
+                        JobStore::new(db.conn())
+                            .insert_job_event(
+                                &uuid::Uuid::new_v4().to_string(),
+                                &job_id_str,
+                                "dispatch_deferred",
+                                "Scheduler dispatch deferred by backpressure",
+                                None,
+                            )
+                            .map_err(|e| e.to_string())?;
+                        Ok(())
+                    });
+                    ("backpressure", 500)
+                }
+                Err(err) => return McpResponse::error(request.id.clone(), -32603, &err),
+            };
 
             McpResponse::success(
                 request.id.clone(),
                 serde_json::json!({
                     "job_id": job_id_str,
                     "status": "queued",
-                    "poll_after_ms": 100,
+                    "dispatch": dispatch,
+                    "poll_after_ms": poll_after_ms,
                     "do_not_retry": true,
                 }),
             )
@@ -678,6 +741,14 @@ pub mod cortex_handlers {
                 return McpResponse::error(request.id.clone(), -32603, &e);
             }
 
+            let run_db = match Database::open(&self.resolved_db_path()) {
+                Ok(db) => db,
+                Err(e) => return McpResponse::error(request.id.clone(), -32603, &e.to_string()),
+            };
+            if let Err(e) = run_db.migrate() {
+                return McpResponse::error(request.id.clone(), -32603, &e.to_string());
+            }
+
             let input_hash = hash_input(text);
             let job_id = cortex_core::types::JobId::new();
             let job_id_str = job_id.to_string();
@@ -686,8 +757,8 @@ pub mod cortex_handlers {
                 .and_then(|v| v.as_str())
                 .unwrap_or("mcp-session");
 
-            let run_result = self.with_db(|db| {
-                let store = JobStore::new(db.conn());
+            let run_result: Result<_, String> = (|| {
+                let store = JobStore::new(run_db.conn());
                 store
                     .insert_job(
                         &job_id_str,
@@ -713,24 +784,24 @@ pub mod cortex_handlers {
                     )
                     .map_err(|e| e.to_string())?;
 
-                let registry = Self::runtime_registry(db)?;
+                let registry = Self::runtime_registry(&run_db)?;
                 let policy = Self::provider_execution_policy()?;
                 let completed = WorkerRuntime::complete_single_with_registry(
-                    db,
+                    &run_db,
                     &job_id_str,
                     &registry,
                     &policy,
                 );
                 let job = store.get_job(&job_id_str).map_err(|e| e.to_string())?;
-                let result = ResultStore::new(db.conn())
+                let result = ResultStore::new(run_db.conn())
                     .get_result_by_job_id(&job_id_str)
                     .map_err(|e| e.to_string())?;
 
                 Ok((completed, job, result))
-            });
+            })();
 
             match run_result {
-                Err(e) => e,
+                Err(e) => McpResponse::error(request.id.clone(), -32603, &e),
                 Ok((_, Some(job), Some(result))) => McpResponse::success(
                     request.id.clone(),
                     serde_json::json!({
@@ -821,8 +892,8 @@ pub mod cortex_handlers {
                 .and_then(|value| value.as_str())
                 .unwrap_or("auto");
             let batch_id = cortex_core::types::JobId::new().to_string();
-            let mut child_job_ids = Vec::new();
 
+            let mut validated_jobs: Vec<(&str, &str, usize)> = Vec::new();
             for (index, job) in jobs.iter().enumerate() {
                 let tool = job
                     .get("tool")
@@ -832,7 +903,6 @@ pub mod cortex_handlers {
                     .get("text")
                     .and_then(|value| value.as_str())
                     .unwrap_or("");
-
                 if text.is_empty() {
                     return McpResponse::error(
                         request.id.clone(),
@@ -840,7 +910,49 @@ pub mod cortex_handlers {
                         &format!("batch job {} text is required", index),
                     );
                 }
+                validated_jobs.push((tool, text, index));
+            }
 
+            let parent_insert = self.with_db(|db| {
+                let store = JobStore::new(db.conn());
+                let metadata = serde_json::json!({
+                    "kind": "batch_parent",
+                    "batch_id": batch_id,
+                    "project_id": project_id,
+                    "child_job_ids": [],
+                });
+                store
+                    .insert_job(
+                        &batch_id,
+                        project_id,
+                        "worker.batch",
+                        &hash_input(&batch_id),
+                        "batch_pending",
+                        "normal",
+                        None,
+                        None,
+                        Some(route_policy),
+                        Some(&metadata.to_string()),
+                    )
+                    .map_err(|e| e.to_string())?;
+                store
+                    .insert_job_event(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &batch_id,
+                        "queued",
+                        &format!("Batch accepted with {} jobs", validated_jobs.len()),
+                        None,
+                    )
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            });
+
+            if let Err(e) = parent_insert {
+                return e;
+            }
+
+            let mut child_job_ids = Vec::new();
+            for (tool, text, index) in validated_jobs {
                 let job_id = match self.create_queued_job(
                     tool,
                     text,
@@ -852,53 +964,81 @@ pub mod cortex_handlers {
                     })),
                 ) {
                     Ok(job_id) => job_id,
-                    Err(err) => return McpResponse::error(request.id.clone(), -32603, &err),
+                    Err(err) => {
+                        let _ = self.with_db(|db| {
+                            JobStore::new(db.conn())
+                                .insert_job_event(
+                                    &uuid::Uuid::new_v4().to_string(),
+                                    &batch_id,
+                                    "dispatch_deferred",
+                                    &format!("Batch child insert stopped at index {}", index),
+                                    None,
+                                )
+                                .map_err(|e| e.to_string())?;
+                            Ok(())
+                        });
+                        return McpResponse::error(request.id.clone(), -32603, &err);
+                    }
                 };
                 child_job_ids.push(job_id);
             }
 
-            let parent_insert = self.with_db(|db| {
+            let parent_finalize = self.with_db(|db| {
                 let store = JobStore::new(db.conn());
                 let metadata = serde_json::json!({
                     "kind": "batch_parent",
                     "batch_id": batch_id,
                     "project_id": project_id,
-                    "child_job_ids": child_job_ids,
+                    "child_job_ids": child_job_ids.clone(),
                 });
                 store
-                    .insert_job(
-                        &batch_id,
-                        project_id,
-                        "worker.batch",
-                        &hash_input(&batch_id),
-                        "batch_queued",
-                        "normal",
-                        None,
-                        None,
-                        Some(route_policy),
-                        Some(&metadata.to_string()),
-                    )
+                    .update_job_metadata(&batch_id, &metadata.to_string())
+                    .map_err(|e| e.to_string())?;
+                store
+                    .update_job_state(&batch_id, "batch_queued")
                     .map_err(|e| e.to_string())?;
                 store
                     .update_job_compact_summary(
                         &batch_id,
-                        &format!("Batch accepted with {} child jobs", jobs.len()),
-                    )
-                    .map_err(|e| e.to_string())?;
-                store
-                    .insert_job_event(
-                        &uuid::Uuid::new_v4().to_string(),
-                        &batch_id,
-                        "queued",
-                        &format!("Batch submitted with {} child jobs", jobs.len()),
-                        None,
+                        &format!("Batch accepted with {} child jobs", child_job_ids.len()),
                     )
                     .map_err(|e| e.to_string())?;
                 Ok(())
             });
 
-            if let Err(e) = parent_insert {
+            if let Err(e) = parent_finalize {
                 return e;
+            }
+
+            for child_job_id in &child_job_ids {
+                if let Err(err) = self.dispatch_scheduler_job(child_job_id.to_string()) {
+                    if err.contains("backpressure") {
+                        let _ = self.with_db(|db| {
+                            let store = JobStore::new(db.conn());
+                            store
+                                .insert_job_event(
+                                    &uuid::Uuid::new_v4().to_string(),
+                                    child_job_id,
+                                    "dispatch_deferred",
+                                    "Scheduler dispatch deferred by backpressure",
+                                    None,
+                                )
+                                .map_err(|e| e.to_string())?;
+                            store
+                                .insert_job_event(
+                                    &uuid::Uuid::new_v4().to_string(),
+                                    &batch_id,
+                                    "dispatch_deferred",
+                                    "One or more batch children deferred by scheduler backpressure",
+                                    None,
+                                )
+                                .map_err(|e| e.to_string())?;
+                            Ok(())
+                        });
+                        continue;
+                    }
+                    return McpResponse::error(request.id.clone(), -32603, &err);
+                }
             }
 
             let aggregate = match self.with_db(|db| Self::read_batch_aggregate(db, &batch_id)) {
@@ -915,6 +1055,9 @@ pub mod cortex_handlers {
                     "poll_after_ms": 250,
                     "status": aggregate["status"],
                     "queued_count": aggregate["queued_count"],
+                    "running_count": aggregate["running_count"],
+                    "waiting_rate_limit_count": aggregate["waiting_rate_limit_count"],
+                    "other_count": aggregate["other_count"],
                     "failed_count": aggregate["failed_count"],
                     "done_count": aggregate["done_count"],
                     "compact_summaries": aggregate["compact_summaries"],
@@ -975,8 +1118,6 @@ pub mod cortex_handlers {
                     .unwrap_or_else(|| "failed to insert job".to_string())
             })?;
 
-            self.dispatch_scheduler_job(job_id.clone())?;
-
             Ok(job_id)
         }
 
@@ -1014,6 +1155,9 @@ pub mod cortex_handlers {
             let mut done_count = 0usize;
             let mut failed_count = 0usize;
             let mut queued_count = 0usize;
+            let mut running_count = 0usize;
+            let mut waiting_rate_limit_count = 0usize;
+            let mut other_count = 0usize;
             let mut compact_summaries = Vec::new();
 
             for child_job_id in &child_job_ids {
@@ -1021,7 +1165,10 @@ pub mod cortex_handlers {
                     match child.state.as_str() {
                         "done" => done_count += 1,
                         "failed" => failed_count += 1,
-                        _ => queued_count += 1,
+                        "queued" => queued_count += 1,
+                        "running" => running_count += 1,
+                        "waiting_rate_limit" => waiting_rate_limit_count += 1,
+                        _ => other_count += 1,
                     }
 
                     if compact_summaries.len() < BATCH_SUMMARY_LIMIT {
@@ -1050,25 +1197,42 @@ pub mod cortex_handlers {
                 }
             }
 
-            let status = if queued_count == child_job_ids.len() {
-                "queued"
-            } else if queued_count > 0 {
-                "running"
-            } else if failed_count > 0 {
-                "failed"
-            } else {
+            let total = child_job_ids.len();
+            let status = if total > 0 && done_count == total {
                 "done"
+            } else if failed_count > 0
+                && queued_count == 0
+                && running_count == 0
+                && waiting_rate_limit_count == 0
+            {
+                "failed"
+            } else if running_count > 0 {
+                "running"
+            } else if waiting_rate_limit_count > 0 {
+                "waiting_rate_limit"
+            } else if queued_count > 0 {
+                "queued"
+            } else {
+                "mixed"
             };
 
             let parent_state = match status {
                 "queued" => "batch_queued",
                 "running" => "batch_running",
+                "waiting_rate_limit" => "batch_waiting_rate_limit",
                 "failed" => "failed",
+                "mixed" => "batch_mixed",
                 _ => "done",
             };
             let summary = format!(
-                "batch {}: done={} failed={} queued={}",
-                batch_id, done_count, failed_count, queued_count
+                "batch {}: done={} failed={} queued={} running={} waiting_rate_limit={} other={}",
+                batch_id,
+                done_count,
+                failed_count,
+                queued_count,
+                running_count,
+                waiting_rate_limit_count,
+                other_count
             );
             let _ = store.update_job_state(batch_id, parent_state);
             let _ = store.update_job_compact_summary(
@@ -1079,13 +1243,16 @@ pub mod cortex_handlers {
             Ok(serde_json::json!({
                 "batch_id": batch_id,
                 "child_job_ids": child_job_ids,
-                "total": child_job_ids.len(),
+                "total": total,
                 "poll_after_ms": 250,
                 "do_not_retry": true,
                 "status": status,
                 "done_count": done_count,
                 "failed_count": failed_count,
                 "queued_count": queued_count,
+                "running_count": running_count,
+                "waiting_rate_limit_count": waiting_rate_limit_count,
+                "other_count": other_count,
                 "compact_summaries": compact_summaries,
             }))
         }
@@ -1468,6 +1635,48 @@ pub mod cortex_handlers {
                     )
                     .unwrap();
             }
+        }
+
+        fn seed_rate_limited_job(db_path: &std::path::Path, job_id: &str, state: &str) {
+            let db = Database::open(db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let runtime = cortex_storage::db::RuntimeStore::new(db.conn());
+            let cooldown = (chrono::Utc::now() + chrono::Duration::minutes(5)).to_rfc3339();
+
+            runtime
+                .upsert_provider_runtime(
+                    "openrouter_free",
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(&cooldown),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+
+            store
+                .insert_job(
+                    job_id,
+                    "proj",
+                    "worker.answer_simple",
+                    "hash",
+                    state,
+                    "normal",
+                    Some("openrouter_free"),
+                    Some("google/gemini-2.5-flash-lite"),
+                    Some("auto"),
+                    Some(&serde_json::json!({"input": "defer me"}).to_string()),
+                )
+                .unwrap();
         }
 
         #[test]
@@ -1869,7 +2078,7 @@ pub mod cortex_handlers {
             let db_path = dir.path().join("cortex.db");
             seed_queued_job(&db_path);
 
-            let handlers = CortexHandlers::with_db_path(db_path);
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
             let status = handlers.handle(&tool_call_request(
                 35,
                 "cortex.status",
@@ -1890,6 +2099,23 @@ pub mod cortex_handlers {
             assert_eq!(result_payload["status"], "not_ready");
             assert_eq!(result_payload["poll_after_ms"], 250);
             assert_eq!(result_payload["do_not_retry"], true);
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            JobStore::new(db.conn())
+                .update_job_state("job-1", "waiting_rate_limit")
+                .unwrap();
+
+            let waiting_result = handlers.handle(&tool_call_request(
+                360,
+                "cortex.result",
+                serde_json::json!({"job_id": "job-1"}),
+            ));
+            assert!(waiting_result.error.is_none());
+            let waiting_payload = waiting_result.result.unwrap();
+            assert_eq!(waiting_payload["status"], "not_ready");
+            assert_eq!(waiting_payload["state"], "waiting_rate_limit");
+            assert_eq!(waiting_payload["poll_after_ms"], 250);
         }
 
         #[test]
@@ -1957,6 +2183,235 @@ pub mod cortex_handlers {
                 payload["compact_summaries"].as_array().unwrap().len(),
                 BATCH_SUMMARY_LIMIT
             );
+        }
+
+        #[test]
+        fn test_run_scheduler_job_preserves_waiting_rate_limit_state() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_rate_limited_job(&db_path, "job-rate-limit", "waiting_rate_limit");
+
+            CortexHandlers::run_scheduler_job(&db_path, "job-rate-limit").unwrap();
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let job = store.get_job("job-rate-limit").unwrap().unwrap();
+            assert_eq!(job.state, "waiting_rate_limit");
+
+            let deferred_events: Vec<_> = store
+                .list_job_events("job-rate-limit", 20)
+                .unwrap()
+                .into_iter()
+                .filter(|event| event.event_type == "deferred")
+                .collect();
+            assert!(!deferred_events.is_empty());
+        }
+
+        #[test]
+        fn test_run_scheduler_job_keeps_queued_job_deferred_not_failed() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_rate_limited_job(&db_path, "job-queued", "queued");
+
+            CortexHandlers::run_scheduler_job(&db_path, "job-queued").unwrap();
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let job = store.get_job("job-queued").unwrap().unwrap();
+            assert_eq!(job.state, "queued");
+            assert_ne!(job.state, "failed");
+        }
+
+        #[test]
+        fn test_failed_job_still_reports_failed_result() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            store
+                .insert_job(
+                    "job-failed",
+                    "proj",
+                    "worker.answer_simple",
+                    "hash",
+                    "failed",
+                    "normal",
+                    None,
+                    None,
+                    Some("auto"),
+                    Some(&serde_json::json!({"input": "fail me"}).to_string()),
+                )
+                .unwrap();
+            store
+                .update_job_compact_summary("job-failed", "expected failure")
+                .unwrap();
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&tool_call_request(
+                40,
+                "cortex.result",
+                serde_json::json!({"job_id": "job-failed"}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["status"], "failed");
+            assert_eq!(payload["state"], "failed");
+        }
+
+        #[test]
+        fn test_submit_backpressure_returns_quick_queued_response_and_recovery_completes() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
+
+            let (tx, rx) = std::sync::mpsc::sync_channel::<String>(1);
+            tx.send("already-full".to_string()).unwrap();
+            *handlers.scheduler_tx.lock().unwrap() = Some(tx);
+
+            let response = handlers.handle(&tool_call_request(
+                41,
+                "cortex.submit",
+                serde_json::json!({"tool": "worker.answer_simple", "text": "backpressure submit"}),
+            ));
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let job_id = payload["job_id"].as_str().unwrap().to_string();
+            assert_eq!(payload["status"], "queued");
+            assert_eq!(payload["dispatch"], "backpressure");
+            assert_eq!(payload["poll_after_ms"], 500);
+            assert_eq!(payload["do_not_retry"], true);
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let queued = store.get_job(&job_id).unwrap().unwrap();
+            assert_eq!(queued.state, "queued");
+
+            drop(rx);
+            let report = CortexHandlers::run_scheduler_recovery(&db_path, 20).unwrap();
+            assert!(report.completed >= 1);
+        }
+
+        #[test]
+        fn test_batch_parent_first_survives_dispatch_backpressure() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
+
+            let (tx, rx) = std::sync::mpsc::sync_channel::<String>(1);
+            tx.send("already-full".to_string()).unwrap();
+            *handlers.scheduler_tx.lock().unwrap() = Some(tx);
+
+            let response = handlers.handle(&tool_call_request(
+                42,
+                "cortex.batch",
+                serde_json::json!({
+                    "project_id": "batch-safe",
+                    "jobs": [
+                        {"tool": "worker.answer_simple", "text": "safe one"},
+                        {"tool": "worker.answer_simple", "text": "safe two"}
+                    ]
+                }),
+            ));
+            assert!(response.error.is_none());
+            let batch = response.result.unwrap();
+            let batch_id = batch["batch_id"].as_str().unwrap().to_string();
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let parent = store.get_job(&batch_id).unwrap().unwrap();
+            assert_eq!(parent.tool_id, "worker.batch");
+
+            let parent_meta: Value =
+                serde_json::from_str(parent.metadata.as_deref().unwrap()).unwrap();
+            let child_ids = parent_meta["child_job_ids"].as_array().unwrap();
+            assert_eq!(child_ids.len(), 2);
+
+            for child in child_ids {
+                let child_id = child.as_str().unwrap();
+                let row = store.get_job(child_id).unwrap().unwrap();
+                let child_meta: Value =
+                    serde_json::from_str(row.metadata.as_deref().unwrap()).unwrap();
+                assert_eq!(child_meta["batch_id"], batch_id);
+            }
+
+            drop(rx);
+        }
+
+        #[test]
+        fn test_batch_aggregate_reports_running_waiting_and_other_counts() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+
+            store
+                .insert_job(
+                    "batch-root",
+                    "proj",
+                    "worker.batch",
+                    "hash",
+                    "batch_queued",
+                    "normal",
+                    None,
+                    None,
+                    Some("auto"),
+                    Some(
+                        &serde_json::json!({
+                            "kind": "batch_parent",
+                            "batch_id": "batch-root",
+                            "project_id": "proj",
+                            "child_job_ids": ["child-running", "child-waiting", "child-queued", "child-other", "child-failed"]
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap();
+
+            for (job_id, state) in [
+                ("child-running", "running"),
+                ("child-waiting", "waiting_rate_limit"),
+                ("child-queued", "queued"),
+                ("child-other", "retrying"),
+                ("child-failed", "failed"),
+            ] {
+                store
+                    .insert_job(
+                        job_id,
+                        "proj",
+                        "worker.answer_simple",
+                        "hash",
+                        state,
+                        "normal",
+                        None,
+                        None,
+                        Some("auto"),
+                        Some(&serde_json::json!({"input": job_id}).to_string()),
+                    )
+                    .unwrap();
+            }
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&tool_call_request(
+                43,
+                "cortex.batch",
+                serde_json::json!({"batch_id": "batch-root"}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["running_count"], 1);
+            assert_eq!(payload["waiting_rate_limit_count"], 1);
+            assert_eq!(payload["queued_count"], 1);
+            assert_eq!(payload["other_count"], 1);
+            assert_eq!(payload["failed_count"], 1);
+            assert_eq!(payload["status"], "running");
         }
     }
 }
