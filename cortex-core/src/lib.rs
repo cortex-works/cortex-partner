@@ -1,3 +1,4 @@
+pub mod arena;
 pub mod contracts;
 pub mod execution;
 pub mod limits;
