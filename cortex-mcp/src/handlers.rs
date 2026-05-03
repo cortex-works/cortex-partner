@@ -75,9 +75,9 @@ pub mod cortex_handlers {
         sync::{Arc, Mutex},
     };
 
-    use cortex_core::valve::hash_input;
-    use cortex_core::valve::ContextFitter;
+    use cortex_core::valve::{hash_input, ContextFitter};
     use cortex_storage::db::{Database, JobStore, ResultStore};
+    use cortex_storage::worker::WorkerRuntime;
     use serde_json::Value;
 
     use super::{McpRequest, McpResponse};
@@ -158,6 +158,12 @@ pub mod cortex_handlers {
         fn handle_initialize(&self, request: &McpRequest) -> McpResponse {
             if let Err(e) = self.init_db() {
                 return McpResponse::error(request.id.clone(), -32603, &e);
+            }
+
+            // Recover pending jobs from previous session
+            let recovered = self.with_db(|db| Ok(WorkerRuntime::process_pending(db)));
+            if let Ok(()) = recovered {
+                // silent
             }
 
             McpResponse::success(
@@ -334,6 +340,10 @@ pub mod cortex_handlers {
                 .get("route_policy")
                 .and_then(|v| v.as_str())
                 .unwrap_or("auto");
+            let project_id = args
+                .get("project_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("mcp-session");
 
             let submit_result = self.with_db(|db| {
                 let store = JobStore::new(db.conn());
@@ -341,7 +351,7 @@ pub mod cortex_handlers {
                 store
                     .insert_job(
                         &job_id_str,
-                        "mcp-session",
+                        project_id,
                         tool,
                         &input_hash,
                         "queued",
@@ -373,8 +383,7 @@ pub mod cortex_handlers {
             // Spawn background mock worker
             let job_id_clone = job_id_str.clone();
             let tool_clone = tool.to_string();
-            let text_clone = text.to_string();
-            let input_hash_clone = input_hash.clone();
+            let metadata_clone = Some(serde_json::json!({"input": text}).to_string());
             let db_arc = Arc::clone(&self.db);
 
             std::thread::spawn(move || {
@@ -383,7 +392,6 @@ pub mod cortex_handlers {
                 let guard = db_arc.lock().unwrap();
                 if let Some(db) = guard.as_ref() {
                     let store = JobStore::new(db.conn());
-
                     let _ = store.update_job_state(&job_id_clone, "running");
                     let _ = store.insert_job_event(
                         &uuid::Uuid::new_v4().to_string(),
@@ -392,39 +400,7 @@ pub mod cortex_handlers {
                         "Mock worker started",
                         None,
                     );
-
-                    let input_preview = ContextFitter::compact_result(&text_clone, 80);
-                    let mock_text = format!(
-                        "Mock response for tool '{}' with input '{}' (hash: {})",
-                        tool_clone,
-                        input_preview,
-                        input_hash_clone,
-                    );
-
-                    let summary = ContextFitter::compact_result(&mock_text, 250);
-
-                    let _ = store.update_job_state(&job_id_clone, "done");
-                    let _ = store.update_job_compact_summary(&job_id_clone, &summary);
-                    let _ = store.insert_job_event(
-                        &uuid::Uuid::new_v4().to_string(),
-                        &job_id_clone,
-                        "done",
-                        &mock_text,
-                        None,
-                    );
-
-                    let result_id = uuid::Uuid::new_v4();
-                    let rstore = ResultStore::new(db.conn());
-                    let _ = rstore.insert_result(
-                        &result_id.to_string(),
-                        &job_id_clone,
-                        "OK",
-                        Some(&mock_text),
-                        "signal",
-                        Some(cortex_core::valve::ContextFitter::estimate_tokens(&mock_text) as i64),
-                        "[]",
-                    );
-                    let _ = store.set_job_result_id(&job_id_clone, &result_id.to_string());
+                    WorkerRuntime::complete_single(db, &job_id_clone, &tool_clone, &metadata_clone);
                 }
             });
 
@@ -580,13 +556,17 @@ pub mod cortex_handlers {
             let input_hash = hash_input(text);
             let job_id = cortex_core::types::JobId::new();
             let job_id_str = job_id.to_string();
+            let project_id = args
+                .get("project_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("mcp-session");
 
             let submit_result = self.with_db(|db| {
                 let store = JobStore::new(db.conn());
                 store
                     .insert_job(
                         &job_id_str,
-                        "mcp-session",
+                        project_id,
                         _tool,
                         &input_hash,
                         "done",
@@ -688,7 +668,7 @@ pub mod cortex_handlers {
             match self.with_db(|db| {
                 let store = JobStore::new(db.conn());
                 store
-                    .list_jobs(None, 10)
+                    .list_jobs_by_project(project_id, None, 10)
                     .map_err(|e| e.to_string())
                     .map(|jobs| {
                         let summary: Vec<serde_json::Value> = jobs

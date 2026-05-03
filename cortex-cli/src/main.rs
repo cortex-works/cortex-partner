@@ -78,28 +78,8 @@ fn complete_job_sync(db: &Database, job_id: &str) -> anyhow::Result<cortex_stora
         None,
     )?;
 
-    store.update_job_state(job_id, "done")?;
-    store.update_job_compact_summary(job_id, "Completed successfully")?;
-    store.insert_job_event(
-        &uuid::Uuid::new_v4().to_string(),
-        job_id,
-        "done",
-        "CLI mock worker finished",
-        None,
-    )?;
-
-    let result_id = uuid::Uuid::new_v4();
-    let rstore = ResultStore::new(db.conn());
-    rstore.insert_result(
-        &result_id.to_string(),
-        job_id,
-        "OK",
-        Some("The operation completed successfully."),
-        "signal",
-        Some(10),
-        "[]",
-    )?;
-    store.set_job_result_id(job_id, &result_id.to_string())?;
+    use cortex_storage::worker::WorkerRuntime;
+    WorkerRuntime::complete_single(db, job_id, "cli-tool", &Some("{\"input\":\"cli\"}".to_string()));
 
     match store.get_job(job_id)? {
         Some(row) => Ok(row),
