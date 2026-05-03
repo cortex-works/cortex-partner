@@ -9,9 +9,11 @@ use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
 use cortex_core::{
     arena::list_builtin_suites,
     classifier::classify_task,
+    council::{CouncilPlanningContext, budget_for_mode, build_council_dry_run_plan},
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     matchmaker::score_matchmaker_request,
     registry::ProviderRegistry,
+    synthesis::{CouncilWorkerOutput, synthesize_deterministic},
     types::{
         BudgetMode, MatchmakerRequest, MatchmakerRole, ModelConfig, ModelId, PartnerId,
         PartnerKind, PartnerProfile, PartnerScoreDimensions, PartnerScorecard, PrivacyMode,
@@ -1102,6 +1104,11 @@ enum Commands {
         #[command(subcommand)]
         action: MatchmakerAction,
     },
+    #[command(about = "Council dry-run planner commands")]
+    Council {
+        #[command(subcommand)]
+        action: CouncilAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1265,6 +1272,25 @@ enum MatchmakerAction {
         partner_id: String,
         #[arg(long)]
         role: String,
+        #[arg(long, default_value = "balanced")]
+        budget: String,
+        #[arg(long, default_value = "standard")]
+        privacy: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum CouncilAction {
+    #[command(about = "Build a council plan and deterministic synthesis preview (dry-run only)")]
+    DryRun {
+        #[arg(long)]
+        task: Option<String>,
+        #[arg(long)]
+        task_file: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long, default_value_t = 3)]
+        max_partners: usize,
         #[arg(long, default_value = "balanced")]
         budget: String,
         #[arg(long, default_value = "standard")]
@@ -2117,6 +2143,90 @@ fn run() -> anyhow::Result<()> {
                     "source_suite_id: {}",
                     rank.source_suite_id.as_deref().unwrap_or("none")
                 );
+            }
+        },
+        Commands::Council { action } => match action {
+            CouncilAction::DryRun {
+                task,
+                task_file,
+                role,
+                max_partners,
+                budget,
+                privacy,
+            } => {
+                let task_text = match (task, task_file) {
+                    (Some(_), Some(_)) => {
+                        anyhow::bail!("use either --task or --task-file, not both")
+                    }
+                    (Some(task_text), None) => task_text,
+                    (None, Some(path)) => std::fs::read_to_string(&path).map_err(|error| {
+                        anyhow::anyhow!("failed to read task file '{}': {}", path, error)
+                    })?,
+                    (None, None) => anyhow::bail!("provide --task or --task-file"),
+                };
+                if task_text.trim().is_empty() {
+                    anyhow::bail!("task input must not be empty");
+                }
+
+                let budget_mode = parse_budget_mode(&budget)?;
+                let privacy_mode = parse_privacy_mode(&privacy)?;
+                let hint = role.as_deref();
+
+                let db = open_db()?;
+                let (profiles, scorecards) = load_matchmaker_inputs(&db)?;
+                if profiles.is_empty() {
+                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
+                }
+
+                let plan = build_council_dry_run_plan(CouncilPlanningContext {
+                    task_id: "cli-council-task",
+                    project_id: "cli",
+                    prompt_preview: &task_text,
+                    role_hint: hint,
+                    budget: budget_for_mode(budget_mode, max_partners.max(1)),
+                    privacy_mode,
+                    profiles: &profiles,
+                    scorecards: &scorecards,
+                });
+
+                println!("plan_id: {}", plan.plan_id);
+                println!("status: {:?}", plan.status);
+                println!("strategy: {:?}", plan.synthesis_strategy);
+                println!("assignments: {}", plan.assignments.len());
+                if !plan.warnings.is_empty() {
+                    println!("warnings: {}", plan.warnings.join("|"));
+                }
+
+                for assignment in &plan.assignments {
+                    println!(
+                        "assignment {} partner={} role={:?} max_output_chars={} basis={}",
+                        assignment.assignment_id,
+                        assignment.partner_id,
+                        assignment.role,
+                        assignment.max_output_chars,
+                        assignment.score_basis,
+                    );
+                }
+
+                let simulated_outputs = plan
+                    .assignments
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, assignment)| CouncilWorkerOutput {
+                        assignment_id: assignment.assignment_id.clone(),
+                        partner_id: assignment.partner_id.clone(),
+                        text: format!("dry-run output {} for role {:?}", idx + 1, assignment.role),
+                        confidence: (0.75 - idx as f64 * 0.05).max(0.4),
+                    })
+                    .collect::<Vec<_>>();
+                let synthesis = synthesize_deterministic(&plan, &simulated_outputs);
+                println!("synthesis_confidence: {:.3}", synthesis.confidence);
+                println!("needs_frontier_judge: {}", synthesis.needs_frontier_judge);
+                println!(
+                    "synthesis_conflicts: {}",
+                    list_or_dash(&synthesis.conflicts)
+                );
+                println!("synthesis_preview: {}", synthesis.merged_text);
             }
         },
     }
