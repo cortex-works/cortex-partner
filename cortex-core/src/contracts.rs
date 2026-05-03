@@ -416,7 +416,11 @@ mod tests {
         let tools = mcp_tools();
         for tool in &tools {
             let required = required_fields(tool);
-            assert!(!required.is_empty(), "{} should require input", tool.tool_id.0);
+            assert!(
+                !required.is_empty(),
+                "{} should require input",
+                tool.tool_id.0
+            );
         }
     }
 
@@ -425,7 +429,11 @@ mod tests {
         let tools = builtin_tools();
         for tool in &tools {
             let required = required_fields(tool);
-            assert!(!required.is_empty(), "{} should require input", tool.tool_id.0);
+            assert!(
+                !required.is_empty(),
+                "{} should require input",
+                tool.tool_id.0
+            );
         }
     }
 
@@ -435,7 +443,8 @@ mod tests {
 
         let required_of = |name: &str| {
             required_fields(
-                tools.iter()
+                tools
+                    .iter()
                     .find(|tool| tool.tool_id.0 == name)
                     .expect("tool must exist"),
             )
@@ -446,10 +455,7 @@ mod tests {
         assert_eq!(required_of("cortex.result"), vec!["job_id"]);
         assert_eq!(required_of("cortex.run"), vec!["tool", "text"]);
         assert_eq!(required_of("cortex.batch"), vec!["jobs"]);
-        assert_eq!(
-            required_of("cortex.resume_context"),
-            vec!["project_id"]
-        );
+        assert_eq!(required_of("cortex.resume_context"), vec!["project_id"]);
     }
 
     #[test]
@@ -458,7 +464,8 @@ mod tests {
 
         let required_of = |name: &str| {
             required_fields(
-                tools.iter()
+                tools
+                    .iter()
                     .find(|tool| tool.tool_id.0 == name)
                     .expect("tool must exist"),
             )

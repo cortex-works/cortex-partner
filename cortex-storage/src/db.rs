@@ -884,7 +884,9 @@ mod tests {
         let store = JobStore::new(db.conn());
 
         let brief = store.project_brief("missing-project", 10, 800).unwrap();
-        let jobs = store.list_jobs_by_project("missing-project", None, 10).unwrap();
+        let jobs = store
+            .list_jobs_by_project("missing-project", None, 10)
+            .unwrap();
         assert!(brief.is_empty());
         assert_eq!(jobs.len(), 0);
     }

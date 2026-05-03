@@ -98,7 +98,10 @@ impl WorkerRuntime {
         _tool_id: &str,
         _metadata: &Option<String>,
     ) -> bool {
-        matches!(Self::complete_mock(db, job_id), CompletionOutcome::Completed)
+        matches!(
+            Self::complete_mock(db, job_id),
+            CompletionOutcome::Completed
+        )
     }
 
     pub fn complete_with_adapter<A: ModelAdapter>(
@@ -394,8 +397,8 @@ mod tests {
             )
             .unwrap();
 
-        let adapter = MockAdapter::new("mock-provider", "mock-model")
-            .with_response("adapter says hello");
+        let adapter =
+            MockAdapter::new("mock-provider", "mock-model").with_response("adapter says hello");
         let completed =
             WorkerRuntime::complete_with_adapter(&db, "j1", &adapter, ModelRequest::default())
                 .unwrap();

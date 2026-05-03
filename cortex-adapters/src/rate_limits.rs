@@ -56,7 +56,9 @@ pub fn parse_model_response_rate_limits(response: &ModelResponse) -> RateLimitHe
 }
 
 fn parse_u64(headers: &HashMap<String, String>, name: &str) -> Option<u64> {
-    headers.get(name).and_then(|value| value.parse::<u64>().ok())
+    headers
+        .get(name)
+        .and_then(|value| value.parse::<u64>().ok())
 }
 
 #[cfg(test)]

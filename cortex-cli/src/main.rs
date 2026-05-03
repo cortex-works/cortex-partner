@@ -142,10 +142,9 @@ fn fetch_provider_model_ids(
 ) -> anyhow::Result<Option<Vec<String>>> {
     match provider.kind {
         ProviderKind::OpenAiCompatible => {
-            let key_env = provider
-                .api_key_env
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("api_key_env missing for {}", provider.provider_id))?;
+            let key_env = provider.api_key_env.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("api_key_env missing for {}", provider.provider_id)
+            })?;
             let api_key = match std::env::var(key_env) {
                 Ok(value) => value,
                 Err(_) if soft => {
