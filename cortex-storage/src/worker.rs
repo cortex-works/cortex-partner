@@ -1,6 +1,10 @@
-use cortex_core::valve::{ContextFitter, hash_input};
+use cortex_core::{
+    registry::ProviderRegistry,
+    types::{ProviderId, ProviderRuntime, RuntimeObservedLimits},
+    valve::{hash_input, ContextFitter},
+};
 
-use crate::db::{Database, JobStore, ResultStore};
+use crate::db::{Database, JobStore, ResultStore, RuntimeStore};
 
 pub struct WorkerRuntime;
 
@@ -109,5 +113,63 @@ impl WorkerRuntime {
             "[]",
         );
         let _ = store.set_job_result_id(job_id, &result_id.to_string());
+    }
+}
+
+pub fn load_runtime_into_registry(db: &Database, registry: &mut ProviderRegistry) {
+    let store = RuntimeStore::new(db.conn());
+    if let Ok(rows) = store.get_provider_runtime_all() {
+        for row in rows {
+            let rt = ProviderRuntime {
+                provider_id: ProviderId::new(&row.provider_id),
+                observed: RuntimeObservedLimits {
+                    rpm_usage: row.rpm_usage as u64,
+                    rpd_usage: row.rpd_usage as u64,
+                    tpm_usage: row.tpm_usage as u64,
+                    tpd_usage: row.tpd_usage as u64,
+                    consecutive_failures: row.consecutive_failures as u32,
+                    cooldown_until: row.cooldown_until.and_then(|s| {
+                        chrono::DateTime::parse_from_rfc3339(&s)
+                            .ok()
+                            .map(|dt| dt.with_timezone(&chrono::Utc))
+                    }),
+                    last_429_at: row
+                        .last_429_at
+                        .and_then(|s| {
+                            chrono::DateTime::parse_from_rfc3339(&s)
+                                .ok()
+                                .map(|dt| dt.with_timezone(&chrono::Utc))
+                        }),
+                    last_reset: None,
+                },
+                user_override: None,
+            };
+            registry.load_runtime(vec![rt]);
+        }
+    }
+}
+
+pub fn persist_runtime_from_registry(db: &Database, registry: &ProviderRegistry) {
+    let store = RuntimeStore::new(db.conn());
+    for provider_id in registry.enabled_providers() {
+        let pid = &provider_id.provider_id;
+        if let Some(rt) = registry.get_runtime(pid) {
+            let _ = store.upsert_provider_runtime(
+                &pid.to_string(),
+                rt.observed.rpm_usage as i64,
+                rt.observed.rpd_usage as i64,
+                rt.observed.tpm_usage as i64,
+                rt.observed.tpd_usage as i64,
+                rt.observed.consecutive_failures as i64,
+                rt.observed
+                    .cooldown_until
+                    .map(|dt| dt.to_rfc3339())
+                    .as_deref(),
+                rt.observed
+                    .last_429_at
+                    .map(|dt| dt.to_rfc3339())
+                    .as_deref(),
+            );
+        }
     }
 }

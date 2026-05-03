@@ -467,6 +467,33 @@ impl<'a> RuntimeStore<'a> {
         }
     }
 
+    pub fn get_provider_runtime_all(&self) -> Result<Vec<RuntimeRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT provider_id, rpm_usage, rpd_usage, tpm_usage, tpd_usage,
+             consecutive_failures, cooldown_until, last_429_at
+             FROM providers_runtime",
+        )?;
+
+        let rows = stmt.query_map([], |row| {
+            Ok(RuntimeRow {
+                provider_id: row.get(0)?,
+                rpm_usage: row.get(1)?,
+                rpd_usage: row.get(2)?,
+                tpm_usage: row.get(3)?,
+                tpd_usage: row.get(4)?,
+                consecutive_failures: row.get(5)?,
+                cooldown_until: row.get(6)?,
+                last_429_at: row.get(7)?,
+            })
+        })?;
+
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(row?);
+        }
+        Ok(result)
+    }
+
     pub fn add_quota_ledger_entry(
         &self,
         provider_id: &str,
