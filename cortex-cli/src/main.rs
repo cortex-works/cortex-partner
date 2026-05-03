@@ -323,10 +323,10 @@ fn run() -> anyhow::Result<()> {
 
                 let db = open_db()?;
                 let job_id = submit_job(&db, &tool, &input)?;
-                complete_job_sync(&db, &job_id)?;
 
                 println!("job_id: {}", job_id);
-                println!("status: done");
+                println!("status: queued");
+                println!("poll_after_ms: 500");
             }
             JobAction::Status { job_id } => {
                 let db = open_db()?;
