@@ -167,8 +167,11 @@ pub mod cortex_handlers {
 
             // Recover pending jobs from previous session
             let recovered = self.with_db(|db| Ok(WorkerRuntime::process_pending(db)));
-            if let Ok(()) = recovered {
-                // silent
+            if let Ok(report) = recovered {
+                eprintln!(
+                    "[cortex-mcp] recovery: recovered={} completed={} skipped={} failed={}",
+                    report.recovered, report.completed, report.skipped, report.failed,
+                );
             }
 
             McpResponse::success(
@@ -335,6 +338,7 @@ pub mod cortex_handlers {
                     "job_id": job_id_str,
                     "status": "queued",
                     "poll_after_ms": 100,
+                    "do_not_retry": true,
                 }),
             )
         }
@@ -363,6 +367,7 @@ pub mod cortex_handlers {
                             "job_id": job.job_id,
                             "state": job.state,
                             "progress": truncated,
+                            "poll_after_ms": 250,
                             "created_at": job.created_at,
                         }),
                     )
@@ -419,6 +424,8 @@ pub mod cortex_handlers {
                     serde_json::json!({
                         "status": "not_ready",
                         "state": job_state,
+                        "poll_after_ms": 250,
+                        "do_not_retry": true,
                         "message": format!("Job is still {}. Poll status for progress.", job_state),
                     }),
                 );

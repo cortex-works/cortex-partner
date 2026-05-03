@@ -6,27 +6,22 @@ use cortex_core::{
 
 use crate::db::{Database, JobStore, ResultStore, RuntimeStore};
 
+#[derive(Debug, Default)]
+pub struct WorkerRuntimeReport {
+    pub recovered: usize,
+    pub completed: usize,
+    pub skipped: usize,
+    pub failed: usize,
+}
+
 pub struct WorkerRuntime;
 
 impl WorkerRuntime {
-    pub fn recover_pending(db: &Database) -> usize {
+    pub fn process_pending(db: &Database) -> WorkerRuntimeReport {
+        let mut report = WorkerRuntimeReport::default();
         let store = JobStore::new(db.conn());
-        let mut recovered = 0usize;
 
-        if let Ok(queued) = store.list_jobs(Some("queued"), 100) {
-            for job in &queued {
-                let _ = store.update_job_state(&job.job_id, "running");
-                let _ = store.insert_job_event(
-                    &uuid::Uuid::new_v4().to_string(),
-                    &job.job_id,
-                    "recovered",
-                    "Job recovered from previous session",
-                    None,
-                );
-                recovered += 1;
-            }
-        }
-
+        // Process running jobs first (from crashed session)
         if let Ok(running) = store.list_jobs(Some("running"), 100) {
             for job in &running {
                 let _ = store.insert_job_event(
@@ -36,22 +31,16 @@ impl WorkerRuntime {
                     "Running job recovered from previous session",
                     None,
                 );
-                recovered += 1;
+                if Self::complete_mock(db, &job.job_id, &job.tool_id, &job.metadata) {
+                    report.completed += 1;
+                } else {
+                    report.skipped += 1;
+                }
+                report.recovered += 1;
             }
         }
 
-        recovered
-    }
-
-    pub fn process_pending(db: &Database) {
-        let store = JobStore::new(db.conn());
-
-        if let Ok(running) = store.list_jobs(Some("running"), 100) {
-            for job in &running {
-                Self::complete_mock(db, &job.job_id, &job.tool_id, &job.metadata);
-            }
-        }
-
+        // Process queued jobs (recover -> running -> done)
         if let Ok(queued) = store.list_jobs(Some("queued"), 100) {
             for job in &queued {
                 let _ = store.update_job_state(&job.job_id, "running");
@@ -59,20 +48,48 @@ impl WorkerRuntime {
                     &uuid::Uuid::new_v4().to_string(),
                     &job.job_id,
                     "recovered",
-                    "Recovered queued job",
+                    "Queued job recovered from previous session",
                     None,
                 );
-                Self::complete_mock(db, &job.job_id, &job.tool_id, &job.metadata);
+                if Self::complete_mock(db, &job.job_id, &job.tool_id, &job.metadata) {
+                    report.completed += 1;
+                } else {
+                    report.skipped += 1;
+                }
+                report.recovered += 1;
             }
         }
+
+        report
     }
 
-    pub fn complete_single(db: &Database, job_id: &str, tool_id: &str, metadata: &Option<String>) {
-        Self::complete_mock(db, job_id, tool_id, metadata);
+    pub fn complete_single(
+        db: &Database,
+        job_id: &str,
+        tool_id: &str,
+        metadata: &Option<String>,
+    ) -> bool {
+        Self::complete_mock(db, job_id, tool_id, metadata)
     }
 
-    fn complete_mock(db: &Database, job_id: &str, tool_id: &str, metadata: &Option<String>) {
+    fn complete_mock(
+        db: &Database,
+        job_id: &str,
+        tool_id: &str,
+        metadata: &Option<String>,
+    ) -> bool {
         let store = JobStore::new(db.conn());
+
+        // Check if job is already terminal
+        if let Ok(Some(job)) = store.get_job(job_id) {
+            if job.state == "done" || job.state == "failed" || job.state == "cancelled" {
+                return false;
+            }
+            // Check if already has a result
+            if job.result_id.is_some() {
+                return false;
+            }
+        }
 
         let input_preview = metadata
             .as_deref()
@@ -113,6 +130,8 @@ impl WorkerRuntime {
             "[]",
         );
         let _ = store.set_job_result_id(job_id, &result_id.to_string());
+
+        true
     }
 }
 
@@ -166,5 +185,116 @@ pub fn persist_runtime_from_registry(db: &Database, registry: &ProviderRegistry)
                 rt.observed.last_429_at.map(|dt| dt.to_rfc3339()).as_deref(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_process_pending_completes_queued_job() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        store
+            .insert_job(
+                "j1",
+                "proj",
+                "tool",
+                "hash",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "test input"}).to_string()),
+            )
+            .unwrap();
+
+        let report = WorkerRuntime::process_pending(&db);
+        assert_eq!(report.recovered, 1, "should recover 1 queued job");
+        assert_eq!(report.completed, 1, "should complete 1 job");
+        assert_eq!(report.skipped, 0);
+
+        let job = store.get_job("j1").unwrap().unwrap();
+        assert_eq!(job.state, "done");
+    }
+
+    #[test]
+    fn test_complete_mock_skips_done_job() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        store
+            .insert_job(
+                "j1", "proj", "tool", "hash", "done", "normal", None, None, None, None,
+            )
+            .unwrap();
+        store.set_job_result_id("j1", "res-1").unwrap();
+
+        let completed = WorkerRuntime::complete_single(&db, "j1", "tool", &None);
+        assert!(!completed, "should not complete already-done job");
+    }
+
+    #[test]
+    fn test_complete_mock_no_duplicate_result() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        store
+            .insert_job(
+                "j1",
+                "proj",
+                "tool",
+                "hash",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "test"}).to_string()),
+            )
+            .unwrap();
+
+        let first = WorkerRuntime::process_pending(&db);
+        assert_eq!(first.completed, 1);
+
+        // Second call should skip (already done with result)
+        let second = WorkerRuntime::process_pending(&db);
+        assert_eq!(second.completed, 0);
+        assert_eq!(second.skipped, 0);
+    }
+
+    #[test]
+    fn test_done_job_skipped_in_recovery() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        store
+            .insert_job(
+                "j1", "proj", "tool", "hash", "done", "normal", None, None, None, None,
+            )
+            .unwrap();
+        store.set_job_result_id("j1", "res-1").unwrap();
+        store
+            .insert_job(
+                "j2",
+                "proj",
+                "tool",
+                "hash2",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "x"}).to_string()),
+            )
+            .unwrap();
+
+        let report = WorkerRuntime::process_pending(&db);
+        assert_eq!(report.recovered, 1); // only queued job
+        assert_eq!(report.completed, 1);
+        assert_eq!(report.skipped, 0);
     }
 }
