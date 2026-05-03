@@ -620,6 +620,16 @@ pub enum ArenaScenarioResultStatus {
     Failed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArenaJudgeFlag {
+    SchemaInvalid,
+    SafetyViolation,
+    ForbiddenTool,
+    OutputTooLong,
+    MissingSignal,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PartnerProfile {
     pub partner_id: PartnerId,
@@ -848,6 +858,25 @@ pub struct ArenaScenarioResult {
     #[serde(default)]
     pub dimensions: PartnerScoreDimensions,
     pub overall_score: f64,
+    pub deterministic_checks_json: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaCandidateOutput {
+    pub output_text: String,
+    pub tool_calls: Vec<String>,
+    pub latency_ms: u64,
+    pub token_estimate: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaJudgmentResult {
+    pub verdict: ArenaVerdict,
+    #[serde(default)]
+    pub dimensions: PartnerScoreDimensions,
+    pub overall_score: f64,
+    pub flags: Vec<ArenaJudgeFlag>,
+    pub compact_output_preview: String,
     pub deterministic_checks_json: serde_json::Value,
 }
 

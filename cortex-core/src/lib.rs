@@ -1,4 +1,5 @@
 pub mod arena;
+pub mod arena_judge;
 pub mod contracts;
 pub mod execution;
 pub mod limits;
