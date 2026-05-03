@@ -2,7 +2,14 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, Utc};
-use cortex_core::{execution::ProviderExecutionPolicy, registry::ProviderRegistry};
+use cortex_core::{
+    execution::ProviderExecutionPolicy,
+    limits::LimitOracle,
+    registry::ProviderRegistry,
+    routing::RouteBrain,
+    types::{DenyReason, JobId, ModelId, ProviderId, RoutePolicy},
+    valve::ContextFitter,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
@@ -16,8 +23,11 @@ pub struct WorkerJob {
     pub project_id: String,
     pub tool_id: String,
     pub state: String,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
     pub route_policy: Option<String>,
     pub priority: String,
+    pub metadata: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -30,8 +40,11 @@ impl TryFrom<&JobRow> for WorkerJob {
             project_id: value.project_id.clone(),
             tool_id: value.tool_id.clone(),
             state: value.state.clone(),
+            provider_id: value.provider_id.clone(),
+            model_id: value.model_id.clone(),
             route_policy: value.route_policy.clone(),
             priority: value.priority.clone(),
+            metadata: value.metadata.clone(),
             created_at: parse_sqlite_timestamp(&value.created_at)?,
         })
     }
@@ -137,6 +150,7 @@ pub struct WorkerScheduler {
     policy: ProviderExecutionPolicy,
     sender: mpsc::Sender<WorkerJob>,
     receiver: Mutex<mpsc::Receiver<WorkerJob>>,
+    oracle: Mutex<LimitOracle>,
     is_shutdown: AtomicBool,
 }
 
@@ -156,6 +170,7 @@ impl WorkerScheduler {
             policy,
             sender,
             receiver: Mutex::new(receiver),
+            oracle: Mutex::new(LimitOracle::new()),
             is_shutdown: AtomicBool::new(false),
         })
     }
@@ -215,6 +230,15 @@ impl WorkerScheduler {
             return SchedulerReport::default();
         };
 
+        let reservation = match self.reserve_provider_capacity(&job) {
+            Ok(reservation) => reservation,
+            Err(outcome) => {
+                let mut report = SchedulerReport::default();
+                report.record_outcome(&outcome);
+                return report;
+            }
+        };
+
         let mut report = SchedulerReport {
             recovered: 1,
             queued: 1,
@@ -258,6 +282,13 @@ impl WorkerScheduler {
             }
         }
 
+        if let Some(reservation) = reservation {
+            self.oracle
+                .lock()
+                .expect("scheduler oracle poisoned")
+                .release_reservation(reservation.reservation_id);
+        }
+
         report
     }
 
@@ -280,6 +311,11 @@ impl WorkerScheduler {
         let mut receiver = self.receiver.lock().expect("scheduler receiver poisoned");
         receiver.close();
     }
+}
+
+#[derive(Debug, Clone)]
+struct ActiveReservation {
+    reservation_id: uuid::Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -313,6 +349,107 @@ pub enum SchedulerError {
 fn parse_sqlite_timestamp(value: &str) -> Result<DateTime<Utc>, chrono::ParseError> {
     let with_timezone = format!("{}Z", value.replace(' ', "T"));
     DateTime::parse_from_rfc3339(&with_timezone).map(|ts| ts.with_timezone(&Utc))
+}
+
+impl WorkerScheduler {
+    fn reserve_provider_capacity(
+        &self,
+        job: &WorkerJob,
+    ) -> Result<Option<ActiveReservation>, WorkerOutcome> {
+        let input_text = job_input_text(job.metadata.as_deref());
+        let estimated_input_tokens = ContextFitter::estimate_tokens(&input_text);
+        let estimated_output_tokens = 512;
+        let mut oracle = self.oracle.lock().expect("scheduler oracle poisoned");
+
+        let selected =
+            if let (Some(provider_id), Some(model_id)) = (&job.provider_id, &job.model_id) {
+                let provider_id = ProviderId::new(provider_id.clone());
+                let decision = oracle.can_dispatch(
+                    &self.provider_registry,
+                    &provider_id,
+                    estimated_input_tokens,
+                    estimated_output_tokens,
+                );
+                if !decision.allowed {
+                    return Err(outcome_for_deny_reason(decision.deny_reason));
+                }
+                Some((provider_id, ModelId::new(model_id.clone())))
+            } else {
+                let route_policy = route_policy_for_job(job.route_policy.as_deref());
+                RouteBrain::select_candidates(
+                    &self.provider_registry,
+                    &oracle,
+                    estimated_input_tokens,
+                    estimated_output_tokens,
+                    &route_policy,
+                )
+                .into_iter()
+                .next()
+                .map(|candidate| (candidate.provider_id, candidate.model_id))
+            };
+
+        let Some((provider_id, _model_id)) = selected else {
+            return Ok(None);
+        };
+
+        let reservation = oracle.reserve_capacity(
+            parse_job_id(&job.job_id),
+            provider_id.clone(),
+            estimated_input_tokens,
+            estimated_output_tokens,
+        );
+
+        Ok(Some(ActiveReservation {
+            reservation_id: reservation.reservation_id,
+        }))
+    }
+}
+
+fn parse_job_id(job_id: &str) -> JobId {
+    uuid::Uuid::parse_str(job_id)
+        .map(JobId::from)
+        .unwrap_or_default()
+}
+
+fn job_input_text(metadata: Option<&str>) -> String {
+    metadata
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|json| {
+            json.get("input")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "(no input)".to_string())
+}
+
+fn route_policy_for_job(route_policy: Option<&str>) -> RoutePolicy {
+    match route_policy
+        .unwrap_or("auto")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "free_first" => RoutePolicy::FreeFirst,
+        "local_first" => RoutePolicy::LocalFirst,
+        "privacy_first" => RoutePolicy::PrivacyFirst,
+        "fastest" => RoutePolicy::Fastest,
+        "manual_order" => RoutePolicy::ManualOrder,
+        _ => RoutePolicy::Auto,
+    }
+}
+
+fn outcome_for_deny_reason(deny_reason: Option<DenyReason>) -> WorkerOutcome {
+    match deny_reason {
+        Some(
+            DenyReason::Cooldown
+            | DenyReason::MaxParallelExhausted
+            | DenyReason::RpmExhausted
+            | DenyReason::RpdExhausted
+            | DenyReason::TpmExhausted
+            | DenyReason::TpdExhausted,
+        ) => WorkerOutcome::RateLimited,
+        _ => WorkerOutcome::Skipped,
+    }
 }
 
 #[cfg(test)]
@@ -490,11 +627,55 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn test_scheduler_releases_provider_reservation_after_dispatch() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_job_with_provider(&store, "job-1", "queued", Some("mock"), Some("mock-model"));
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig::default(),
+            db,
+            route_registry(vec![route_provider(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        scheduler.enqueue("job-1").unwrap();
+        let report = scheduler.run_until_idle(1);
+
+        assert_eq!(report.completed, 1);
+        assert_eq!(
+            scheduler
+                .oracle
+                .lock()
+                .unwrap()
+                .active_reservation_count_for_provider(&ProviderId::new("mock")),
+            0
+        );
+    }
+
     fn insert_route_job(store: &JobStore, job_id: &str) {
         insert_job(store, job_id, "queued");
     }
 
     fn insert_job(store: &JobStore, job_id: &str, state: &str) {
+        insert_job_with_provider(store, job_id, state, None, None);
+    }
+
+    fn insert_job_with_provider(
+        store: &JobStore,
+        job_id: &str,
+        state: &str,
+        provider_id: Option<&str>,
+        model_id: Option<&str>,
+    ) {
         store
             .insert_job(
                 job_id,
@@ -503,8 +684,8 @@ mod tests {
                 "hash",
                 state,
                 "normal",
-                None,
-                None,
+                provider_id,
+                model_id,
                 Some("auto"),
                 Some(&serde_json::json!({"input": "route test input"}).to_string()),
             )
