@@ -112,6 +112,24 @@ impl SchemaForge {
         input_properties: serde_json::Value,
         output_properties: serde_json::Value,
     ) -> ToolContract {
+        SchemaForge::define_with_required(
+            tool_id,
+            display_name,
+            description,
+            input_properties,
+            output_properties,
+            vec![],
+        )
+    }
+
+    pub fn define_with_required(
+        tool_id: &str,
+        display_name: &str,
+        description: &str,
+        input_properties: serde_json::Value,
+        output_properties: serde_json::Value,
+        required: Vec<&str>,
+    ) -> ToolContract {
         ToolContract {
             tool_id: ToolId::new(tool_id),
             display_name: display_name.to_string(),
@@ -122,7 +140,7 @@ impl SchemaForge {
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": input_properties,
-                "required": [],
+                "required": required,
             }),
             output_schema: serde_json::json!({
                 "type": "object",
@@ -134,7 +152,7 @@ impl SchemaForge {
 
 pub fn builtin_tools() -> Vec<ToolContract> {
     vec![
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "worker.answer_simple",
             "Answer Simple",
             "Answer a straightforward question with a compact response",
@@ -146,8 +164,9 @@ pub fn builtin_tools() -> Vec<ToolContract> {
                 "answer": { "type": "string" },
                 "confidence": { "type": "string", "enum": ["high", "medium", "low", "need_frontier"] }
             }),
+            vec!["question"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "worker.summarize_logs",
             "Summarize Logs",
             "Extract key patterns and errors from log output",
@@ -162,8 +181,9 @@ pub fn builtin_tools() -> Vec<ToolContract> {
                 "file": { "type": "string" },
                 "confidence": { "type": "string" }
             }),
+            vec!["logs"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "worker.extract_errors",
             "Extract Errors",
             "Extract only error/warning lines and stack traces",
@@ -174,8 +194,9 @@ pub fn builtin_tools() -> Vec<ToolContract> {
             serde_json::json!({
                 "errors": { "type": "array", "items": { "type": "object" } }
             }),
+            vec!["text"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "worker.rank_files",
             "Rank Files",
             "Rank files by relevance to a given task description",
@@ -186,8 +207,9 @@ pub fn builtin_tools() -> Vec<ToolContract> {
             serde_json::json!({
                 "rankings": { "type": "array", "items": { "type": "object" } }
             }),
+            vec!["task", "files"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "worker.review_diff_tiny",
             "Review Diff Tiny",
             "Review a small diff for obvious issues",
@@ -200,8 +222,9 @@ pub fn builtin_tools() -> Vec<ToolContract> {
                 "issues": { "type": "array", "items": { "type": "string" } },
                 "severity": { "type": "string", "enum": ["none", "low", "medium", "high"] }
             }),
+            vec!["diff"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "worker.compress_context",
             "Compress Context",
             "Compress verbose context into a dense token-efficient form",
@@ -212,13 +235,14 @@ pub fn builtin_tools() -> Vec<ToolContract> {
             serde_json::json!({
                 "compressed": { "type": "string" }
             }),
+            vec!["context"],
         ),
     ]
 }
 
 pub fn mcp_tools() -> Vec<ToolContract> {
     vec![
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "cortex.submit",
             "Submit Job",
             "Submit an async job to a worker. Returns job_id immediately. Worker completes in background.",
@@ -233,8 +257,9 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "string" },
                 "poll_after_ms": { "type": "integer" },
             }),
+            vec!["tool", "text"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "cortex.status",
             "Job Status",
             "Poll job status. Returns compact progress (<= 250 chars).",
@@ -247,8 +272,9 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "progress": { "type": "string" },
                 "created_at": { "type": "string" },
             }),
+            vec!["job_id"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "cortex.result",
             "Job Result",
             "Get compact result. Returns not_ready if job still pending.",
@@ -262,8 +288,9 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "output_mode": { "type": "string" },
                 "status": { "type": "string" },
             }),
+            vec!["job_id"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "cortex.run",
             "Run Sync",
             "Run a task synchronously and return result immediately.",
@@ -276,8 +303,9 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "job_id": { "type": "string" },
                 "output": { "type": "string" },
             }),
+            vec!["tool", "text"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "cortex.batch",
             "Batch Submit",
             "Submit a batch of jobs.",
@@ -299,8 +327,9 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "count": { "type": "integer" },
                 "status": { "type": "string" },
             }),
+            vec!["jobs"],
         ),
-        SchemaForge::define(
+        SchemaForge::define_with_required(
             "cortex.resume_context",
             "Resume Context",
             "Get recent job history from previous cortex-partner sessions. Survives restarts.",
@@ -312,6 +341,7 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "recent_jobs": { "type": "array" },
                 "message": { "type": "string" },
             }),
+            vec!["project_id"],
         ),
     ]
 }
@@ -365,5 +395,60 @@ mod tests {
         assert!(names.contains(&"cortex.run"));
         assert!(names.contains(&"cortex.batch"));
         assert!(names.contains(&"cortex.resume_context"));
+    }
+
+    #[test]
+    fn test_mcp_tools_have_required_fields() {
+        let tools = mcp_tools();
+        for tool in &tools {
+            let required = &tool.input_schema["required"];
+            assert!(
+                required.is_array(),
+                "{} should have required fields",
+                tool.tool_id.0
+            );
+        }
+    }
+
+    #[test]
+    fn test_builtin_tools_have_required_fields() {
+        let tools = builtin_tools();
+        for tool in &tools {
+            let required = &tool.input_schema["required"];
+            assert!(
+                required.is_array(),
+                "{} should have required fields",
+                tool.tool_id.0
+            );
+        }
+    }
+
+    #[test]
+    fn test_mcp_required_fields_specific() {
+        let tools = mcp_tools();
+        let submit = tools
+            .iter()
+            .find(|t| t.tool_id.0 == "cortex.submit")
+            .unwrap();
+        let required: Vec<String> = submit.input_schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert!(required.contains(&"tool".to_string()));
+        assert!(required.contains(&"text".to_string()));
+
+        let status = tools
+            .iter()
+            .find(|t| t.tool_id.0 == "cortex.status")
+            .unwrap();
+        let required: Vec<String> = status.input_schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert!(required.contains(&"job_id".to_string()));
     }
 }

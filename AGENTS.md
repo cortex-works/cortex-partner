@@ -32,7 +32,8 @@ If any of these fail, fix before committing.
 - This avoids `__MACOSX`, `.DS_Store`, `target/`, and untracked junk.
 
 ## Code Style
-- Edition 2024, Rust nightly 1.96+
+- Edition 2024, Rust stable 1.96+.
+- Use nightly only when explicitly required and documented.
 - Follow existing patterns in each crate.
 - No comments unless asked.
 - English for code, commit messages, docs.
@@ -48,15 +49,9 @@ If any of these fail, fix before committing.
 - No visual workflow builder.
 - No shell commands from free/local models.
 - No write-capable dynamic tools in Phase 1.
-- Keep MCP tools minimal (currently 6).
+- Keep MCP tools minimal (6 MCP tools).
 - API keys via env vars only; never store in SQLite.
 - Do not add new dependencies without updating workspace Cargo.toml.
-
-## opencode Behavior Rules
-- Read AGENTS.md before editing source code.
-- Commit after each completed logical task.
-- Use `git status --short` to verify clean state at end of sprint.
-- Never skip hooks (`--no-verify`) unless explicitly asked.
 
 ## Quick Verification
 ```bash
