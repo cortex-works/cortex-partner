@@ -2,7 +2,10 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use cortex_core::{registry::ProviderRegistry, valve::hash_input};
-use cortex_storage::db::{Database, JobStore, ResultStore};
+use cortex_storage::{
+    db::{Database, JobStore, ResultStore},
+    worker::WorkerRuntime,
+};
 
 fn data_dir() -> PathBuf {
     std::env::var("CORTEX_DATA_DIR")
@@ -92,6 +95,23 @@ fn complete_job_sync(db: &Database, job_id: &str) -> anyhow::Result<cortex_stora
     }
 }
 
+fn print_worker_report(report: &cortex_storage::worker::WorkerRuntimeReport) {
+    println!("recovered: {}", report.recovered);
+    println!("completed: {}", report.completed);
+    println!("skipped: {}", report.skipped);
+    println!("failed: {}", report.failed);
+}
+
+fn accumulate_worker_report(
+    target: &mut cortex_storage::worker::WorkerRuntimeReport,
+    delta: cortex_storage::worker::WorkerRuntimeReport,
+) {
+    target.recovered += delta.recovered;
+    target.completed += delta.completed;
+    target.skipped += delta.skipped;
+    target.failed += delta.failed;
+}
+
 #[derive(Parser)]
 #[command(name = "cortex", about = "cortex-partner CLI")]
 struct Cli {
@@ -125,6 +145,11 @@ enum Commands {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    #[command(about = "Worker runtime commands")]
+    Worker {
+        #[command(subcommand)]
+        action: WorkerAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -135,6 +160,13 @@ enum ProviderAction {
     Doctor {
         #[arg(long)]
         provider: Option<String>,
+        #[arg(long, default_value_t = false)]
+        soft: bool,
+    },
+    #[command(about = "Verify configured models against provider API")]
+    VerifyModels {
+        #[arg(long)]
+        provider: String,
         #[arg(long, default_value_t = false)]
         soft: bool,
     },
@@ -169,6 +201,24 @@ enum JobAction {
 enum ConfigAction {
     #[command(about = "Validate config files")]
     Validate,
+}
+
+#[derive(Subcommand)]
+enum WorkerAction {
+    #[command(about = "Process one batch of pending jobs")]
+    Tick {
+        #[arg(long, default_value_t = 10)]
+        max: usize,
+    },
+    #[command(about = "Process all pending jobs")]
+    Drain {
+        #[arg(long, default_value_t = 10)]
+        batch_size: usize,
+        #[arg(long, default_value_t = 25)]
+        max_iterations: usize,
+    },
+    #[command(about = "Recover and process pending jobs")]
+    Recover,
 }
 
 fn main() {
@@ -326,6 +376,52 @@ fn run() -> anyhow::Result<()> {
                     }
                 }
             }
+            ProviderAction::VerifyModels { provider, soft } => {
+                let registry = load_registry()?;
+                let pid = cortex_core::types::ProviderId::new(&provider);
+                let p = registry
+                    .get_provider(&pid)
+                    .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider))?;
+
+                let missing_key = p
+                    .api_key_env
+                    .as_ref()
+                    .map_or(false, |k| std::env::var(k).is_err());
+                if missing_key {
+                    if soft {
+                        eprintln!("  Warning: API key not set, cannot verify models");
+                        return Ok(());
+                    }
+                    anyhow::bail!("API key not set for {}", provider);
+                }
+
+                println!("Provider: {}", p.display_name);
+                println!("Configured models:");
+                for m in &p.models {
+                    let verified = if p.kind == cortex_core::types::ProviderKind::LocalOllama
+                        && let Some(ref base_url) = p.base_url
+                    {
+                        match reqwest::blocking::get(format!(
+                            "{}/api/tags",
+                            base_url.trim_end_matches('/')
+                        )) {
+                            Ok(resp) if resp.status().is_success() => {
+                                let json: serde_json::Value = resp.json().unwrap_or_default();
+                                let models: Vec<&str> = json["models"]
+                                    .as_array()
+                                    .map(|a| a.iter().filter_map(|m| m["name"].as_str()).collect())
+                                    .unwrap_or_default();
+                                models.iter().any(|n| *n == m.model_id.0)
+                            }
+                            _ => false,
+                        }
+                    } else {
+                        false
+                    };
+                    let status = if verified { "found" } else { "not verified" };
+                    println!("  {}: {}", m.model_id, status);
+                }
+            }
         },
         Commands::Job { action } => match action {
             JobAction::Submit {
@@ -440,6 +536,37 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         },
+        Commands::Worker { action } => {
+            let db = open_db()?;
+            match action {
+                WorkerAction::Tick { max } => {
+                    let report = WorkerRuntime::process_pending_with_limit(&db, max);
+                    print_worker_report(&report);
+                }
+                WorkerAction::Drain {
+                    batch_size,
+                    max_iterations,
+                } => {
+                    let mut total = cortex_storage::worker::WorkerRuntimeReport::default();
+                    for _ in 0..max_iterations {
+                        let report = WorkerRuntime::process_pending_with_limit(&db, batch_size);
+                        let idle = report.recovered == 0
+                            && report.completed == 0
+                            && report.skipped == 0
+                            && report.failed == 0;
+                        accumulate_worker_report(&mut total, report);
+                        if idle {
+                            break;
+                        }
+                    }
+                    print_worker_report(&total);
+                }
+                WorkerAction::Recover => {
+                    let report = WorkerRuntime::process_pending(&db);
+                    print_worker_report(&report);
+                }
+            }
+        }
     }
 
     Ok(())

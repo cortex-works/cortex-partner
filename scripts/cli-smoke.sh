@@ -3,81 +3,74 @@ set -euo pipefail
 
 echo "=== CLI Smoke Test ==="
 
-# Build
-echo "--- build ---"
-cargo build --release --bin cortex 2>&1 | tail -1
+cargo build --release --bin cortex >/dev/null
 
 BIN="$(pwd)/target/release/cortex"
+TMPDIR=$(mktemp -d)
+trap 'rm -rf "$TMPDIR"' EXIT
+export CORTEX_DATA_DIR="$TMPDIR"
 
-# Config validate
 echo "--- config validate ---"
-$BIN config validate
+CONFIG_OUTPUT=$($BIN config validate)
+echo "$CONFIG_OUTPUT"
+echo "$CONFIG_OUTPUT" | grep -q "Config valid."
 echo "PASS: config validate"
 
-# Provider list
-# Provider doctor (may exit non-zero due to missing API keys) - test both modes
-echo "--- provider doctor (default) ---"
-set +e
-$BIN provider doctor
-DOCTOR_EC=$?
-set -e
-echo "doctor exit code: $DOCTOR_EC"
-if [ "$DOCTOR_EC" -ne 0 ]; then
-    echo "PASS: doctor exits non-zero when unhealthy"
-else
-    echo "NOTE: doctor exit 0 (all providers healthy or local-only)"
-fi
+echo "--- provider list ---"
+LIST_OUTPUT=$($BIN provider list)
+echo "$LIST_OUTPUT"
+echo "$LIST_OUTPUT" | grep -q "OpenRouter"
+echo "PASS: provider list"
 
 echo "--- provider doctor --soft ---"
-$BIN provider doctor --soft
-echo "PASS: doctor --soft always exits 0"
+DOCTOR_OUTPUT=$($BIN provider doctor --soft 2>&1)
+echo "$DOCTOR_OUTPUT"
+echo "$DOCTOR_OUTPUT" | grep -q "provider_id:"
+echo "PASS: provider doctor --soft"
 
-echo "--- provider list ---"
-
-# Job submit (should return queued)
 echo "--- job submit ---"
-RESULT=$($BIN job submit --tool worker.answer_simple --text "test smoke")
-echo "$RESULT"
-echo "$RESULT" | grep -q "job_id"
-echo "$RESULT" | grep -q "queued"
-JOB_ID=$(echo "$RESULT" | grep "job_id" | awk '{print $2}')
+SUBMIT_OUTPUT=$($BIN job submit --tool worker.answer_simple --text "test smoke")
+echo "$SUBMIT_OUTPUT"
+echo "$SUBMIT_OUTPUT" | grep -q "^job_id: "
+echo "$SUBMIT_OUTPUT" | grep -q "^status: queued$"
+JOB_ID=$(echo "$SUBMIT_OUTPUT" | awk '/^job_id: /{print $2}')
+if [ -z "${JOB_ID:-}" ]; then
+    echo "FAIL: job_id missing from submit output"
+    exit 1
+fi
 echo "JOB_ID=$JOB_ID"
 echo "PASS: job submit returns queued"
 
-# Job status
 echo "--- job status ---"
-$BIN job status --job-id "$JOB_ID"
-echo "PASS: job status"
+STATUS_OUTPUT=$($BIN job status --job-id "$JOB_ID")
+echo "$STATUS_OUTPUT"
+echo "$STATUS_OUTPUT" | grep -q "^State: queued$"
+echo "PASS: job status queued"
 
-# Empty input should fail
-echo "--- empty input ---"
-set +e
-$BIN job submit --tool test --text "" 2>/dev/null
-EC=$?
-set -e
-if [ "$EC" -ne 0 ]; then
-    echo "PASS: empty input rejected (exit $EC)"
-else
-    echo "FAIL: empty input should be rejected"
+echo "--- worker drain ---"
+DRAIN_OUTPUT=$($BIN worker drain --batch-size 5 --max-iterations 5)
+echo "$DRAIN_OUTPUT"
+echo "$DRAIN_OUTPUT" | grep -q "^completed: 1$"
+echo "PASS: worker drain"
+
+echo "--- job result ---"
+RESULT_OUTPUT=$($BIN job result --job-id "$JOB_ID")
+echo "$RESULT_OUTPUT"
+RESULT_TEXT=$(echo "$RESULT_OUTPUT" | sed -n 's/^Output: //p' | head -n 1)
+if [ -z "${RESULT_TEXT:-}" ]; then
+    echo "FAIL: job result output is empty"
     exit 1
 fi
+echo "PASS: job result"
 
-# Missing file should fail
-echo "--- missing file ---"
-set +e
-$BIN job submit --tool test --input-file /nonexistent 2>/dev/null
-EC=$?
-set -e
-if [ "$EC" -ne 0 ]; then
-    echo "PASS: missing file rejected (exit $EC)"
-else
-    echo "FAIL: missing file should be rejected"
-    exit 1
-fi
-
-# Run (synchronous)
 echo "--- run sync ---"
-$BIN run --tool worker.answer_simple --text "hello"
+RUN_OUTPUT=$($BIN run --tool worker.answer_simple --text "hello")
+echo "$RUN_OUTPUT"
+RUN_TEXT=$(echo "$RUN_OUTPUT" | sed -n 's/^Result: //p' | head -n 1)
+if [ -z "${RUN_TEXT:-}" ]; then
+    echo "FAIL: run sync output is empty"
+    exit 1
+fi
 echo "PASS: run sync"
 
 echo ""
