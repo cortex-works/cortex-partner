@@ -1,8 +1,11 @@
 use std::{collections::HashMap, sync::Arc};
 
-use cortex_core::types::*;
+use cortex_core::{execution::ProviderExecutionPolicy, registry::ProviderRegistry, types::*};
 
-use crate::traits::ModelAdapter;
+use crate::{
+    factory::{AdapterFactory, AdapterFactoryError},
+    traits::ModelAdapter,
+};
 
 pub type RegisteredAdapter = Arc<dyn ModelAdapter>;
 
@@ -21,6 +24,25 @@ pub struct AdapterRegistry {
 impl AdapterRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn from_provider_registry(
+        provider_registry: &ProviderRegistry,
+        policy: &ProviderExecutionPolicy,
+    ) -> Result<Self, AdapterFactoryError> {
+        let mut registry = Self::new();
+
+        for provider in provider_registry.enabled_providers() {
+            for model in &provider.models {
+                if let Some(adapter) =
+                    AdapterFactory::from_provider_config(provider, model, policy)?
+                {
+                    registry.register_arc(adapter);
+                }
+            }
+        }
+
+        Ok(registry)
     }
 
     pub fn register<A>(&mut self, adapter: A)

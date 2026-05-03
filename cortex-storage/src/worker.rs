@@ -1,10 +1,20 @@
+use std::sync::Arc;
+
 use cortex_adapters::{
+    factory::AdapterFactoryError,
     mock::MockAdapter,
+    registry::{AdapterRegistry, RegisteredAdapter},
     traits::{AdapterError, ModelAdapter},
 };
 use cortex_core::{
+    execution::ProviderExecutionPolicy,
+    limits::LimitOracle,
     registry::ProviderRegistry,
-    types::{ModelRequest, ProviderId, ProviderRuntime, RuntimeObservedLimits},
+    routing::RouteBrain,
+    types::{
+        ModelRequest, ModelResponse, ProviderId, ProviderRuntime, RoutePolicy,
+        RuntimeObservedLimits,
+    },
     valve::ContextFitter,
 };
 
@@ -26,12 +36,56 @@ enum CompletionOutcome {
     Failed,
 }
 
+struct SelectedAdapter {
+    adapter: RegisteredAdapter,
+}
+
 impl WorkerRuntime {
     pub fn process_pending(db: &Database) -> WorkerRuntimeReport {
-        Self::process_pending_with_limit(db, 100)
+        let registry = ProviderRegistry::new();
+        let policy = ProviderExecutionPolicy::default();
+        Self::process_pending_with_limit_and_registry(db, 100, &registry, &policy)
+            .unwrap_or_default()
     }
 
     pub fn process_pending_with_limit(db: &Database, limit: usize) -> WorkerRuntimeReport {
+        let registry = ProviderRegistry::new();
+        let policy = ProviderExecutionPolicy::default();
+        Self::process_pending_with_limit_and_registry(db, limit, &registry, &policy)
+            .unwrap_or_default()
+    }
+
+    pub fn process_pending_with_registry(
+        db: &Database,
+        provider_registry: &ProviderRegistry,
+        policy: &ProviderExecutionPolicy,
+    ) -> Result<WorkerRuntimeReport, AdapterFactoryError> {
+        Self::process_pending_with_limit_and_registry(db, 100, provider_registry, policy)
+    }
+
+    pub fn process_pending_with_limit_and_registry(
+        db: &Database,
+        limit: usize,
+        provider_registry: &ProviderRegistry,
+        policy: &ProviderExecutionPolicy,
+    ) -> Result<WorkerRuntimeReport, AdapterFactoryError> {
+        let adapter_registry = AdapterRegistry::from_provider_registry(provider_registry, policy)?;
+        Ok(Self::process_pending_with_limit_internal(
+            db,
+            limit,
+            provider_registry,
+            &adapter_registry,
+            policy,
+        ))
+    }
+
+    fn process_pending_with_limit_internal(
+        db: &Database,
+        limit: usize,
+        provider_registry: &ProviderRegistry,
+        adapter_registry: &AdapterRegistry,
+        policy: &ProviderExecutionPolicy,
+    ) -> WorkerRuntimeReport {
         let mut report = WorkerRuntimeReport::default();
         let store = JobStore::new(db.conn());
         let mut remaining = limit.min(100);
@@ -52,7 +106,14 @@ impl WorkerRuntime {
                     "Running job recovered from previous session",
                     None,
                 );
-                match Self::complete_mock(db, &job.job_id) {
+                match Self::complete_with_routing(
+                    db,
+                    &job.job_id,
+                    provider_registry,
+                    adapter_registry,
+                    policy,
+                    ModelRequest::default(),
+                ) {
                     CompletionOutcome::Completed => report.completed += 1,
                     CompletionOutcome::Skipped => report.skipped += 1,
                     CompletionOutcome::Failed => report.failed += 1,
@@ -79,7 +140,14 @@ impl WorkerRuntime {
                     "Queued job recovered from previous session",
                     None,
                 );
-                match Self::complete_mock(db, &job.job_id) {
+                match Self::complete_with_routing(
+                    db,
+                    &job.job_id,
+                    provider_registry,
+                    adapter_registry,
+                    policy,
+                    ModelRequest::default(),
+                ) {
                     CompletionOutcome::Completed => report.completed += 1,
                     CompletionOutcome::Skipped => report.skipped += 1,
                     CompletionOutcome::Failed => report.failed += 1,
@@ -98,13 +166,32 @@ impl WorkerRuntime {
         _tool_id: &str,
         _metadata: &Option<String>,
     ) -> bool {
-        matches!(
-            Self::complete_mock(db, job_id),
-            CompletionOutcome::Completed
-        )
+        let registry = ProviderRegistry::new();
+        let policy = ProviderExecutionPolicy::default();
+        Self::complete_single_with_registry(db, job_id, &registry, &policy).unwrap_or(false)
     }
 
-    pub fn complete_with_adapter<A: ModelAdapter>(
+    pub fn complete_single_with_registry(
+        db: &Database,
+        job_id: &str,
+        provider_registry: &ProviderRegistry,
+        policy: &ProviderExecutionPolicy,
+    ) -> Result<bool, AdapterFactoryError> {
+        let adapter_registry = AdapterRegistry::from_provider_registry(provider_registry, policy)?;
+        Ok(matches!(
+            Self::complete_with_routing(
+                db,
+                job_id,
+                provider_registry,
+                &adapter_registry,
+                policy,
+                ModelRequest::default(),
+            ),
+            CompletionOutcome::Completed
+        ))
+    }
+
+    pub fn complete_with_adapter<A: ModelAdapter + ?Sized>(
         db: &Database,
         job_id: &str,
         adapter: &A,
@@ -117,7 +204,7 @@ impl WorkerRuntime {
         }
     }
 
-    fn complete_with_adapter_internal<A: ModelAdapter>(
+    fn complete_with_adapter_internal<A: ModelAdapter + ?Sized>(
         db: &Database,
         job_id: &str,
         adapter: &A,
@@ -152,17 +239,7 @@ impl WorkerRuntime {
         let response = match Self::run_completion(adapter, request) {
             Ok(response) => response,
             Err(err) => {
-                let message = err.to_string();
-                let summary = ContextFitter::compact_result(&message, 250);
-                let _ = store.update_job_state(job_id, "failed");
-                let _ = store.update_job_compact_summary(job_id, &summary);
-                let _ = store.insert_job_event(
-                    &uuid::Uuid::new_v4().to_string(),
-                    job_id,
-                    "failed",
-                    &summary,
-                    None,
-                );
+                Self::mark_job_failed(&store, job_id, &err.to_string());
                 return Err(err);
             }
         };
@@ -206,16 +283,75 @@ impl WorkerRuntime {
         Ok(CompletionOutcome::Completed)
     }
 
-    fn complete_mock(db: &Database, job_id: &str) -> CompletionOutcome {
-        let adapter = MockAdapter::new("mock", "mock-model");
-        match Self::complete_with_adapter_internal(db, job_id, &adapter, ModelRequest::default()) {
+    fn is_terminal_state(state: &str) -> bool {
+        matches!(state, "done" | "failed" | "cancelled" | "expired")
+    }
+
+    fn complete_with_routing(
+        db: &Database,
+        job_id: &str,
+        provider_registry: &ProviderRegistry,
+        adapter_registry: &AdapterRegistry,
+        policy: &ProviderExecutionPolicy,
+        request: ModelRequest,
+    ) -> CompletionOutcome {
+        let Some(selected) = Self::select_adapter_for_job(
+            db,
+            job_id,
+            provider_registry,
+            adapter_registry,
+            policy,
+            &request,
+        ) else {
+            let store = JobStore::new(db.conn());
+            Self::mark_job_failed(&store, job_id, "no usable adapter available");
+            return CompletionOutcome::Failed;
+        };
+
+        match Self::complete_with_adapter_internal(db, job_id, selected.adapter.as_ref(), request) {
             Ok(outcome) => outcome,
             Err(_) => CompletionOutcome::Failed,
         }
     }
 
-    fn is_terminal_state(state: &str) -> bool {
-        matches!(state, "done" | "failed" | "cancelled" | "expired")
+    fn select_adapter_for_job(
+        db: &Database,
+        job_id: &str,
+        provider_registry: &ProviderRegistry,
+        adapter_registry: &AdapterRegistry,
+        policy: &ProviderExecutionPolicy,
+        request: &ModelRequest,
+    ) -> Option<SelectedAdapter> {
+        let store = JobStore::new(db.conn());
+        let job = store.get_job(job_id).ok().flatten()?;
+        let input_text = Self::job_input_text(job.metadata.as_deref());
+        let estimated_input_tokens = ContextFitter::estimate_tokens(&input_text);
+        let estimated_output_tokens = request.max_output_tokens.unwrap_or(512);
+        let route_policy = Self::route_policy_for_job(job.route_policy.as_deref());
+        let oracle = LimitOracle::new();
+
+        for candidate in RouteBrain::select_candidates(
+            provider_registry,
+            &oracle,
+            estimated_input_tokens,
+            estimated_output_tokens,
+            &route_policy,
+        ) {
+            if let Ok(adapter) = adapter_registry.get(
+                candidate.provider_id.0.as_str(),
+                candidate.model_id.0.as_str(),
+            ) {
+                return Some(SelectedAdapter { adapter });
+            }
+        }
+
+        if policy.allows_mock() {
+            return Some(SelectedAdapter {
+                adapter: Arc::new(MockAdapter::new("mock", "mock-model")),
+            });
+        }
+
+        None
     }
 
     fn job_input_text(metadata: Option<&str>) -> String {
@@ -251,10 +387,39 @@ impl WorkerRuntime {
         }
     }
 
-    fn run_completion<A: ModelAdapter>(
+    fn route_policy_for_job(route_policy: Option<&str>) -> RoutePolicy {
+        match route_policy
+            .unwrap_or("auto")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "free_first" => RoutePolicy::FreeFirst,
+            "local_first" => RoutePolicy::LocalFirst,
+            "privacy_first" => RoutePolicy::PrivacyFirst,
+            "fastest" => RoutePolicy::Fastest,
+            "manual_order" => RoutePolicy::ManualOrder,
+            _ => RoutePolicy::Auto,
+        }
+    }
+
+    fn mark_job_failed(store: &JobStore, job_id: &str, message: &str) {
+        let summary = ContextFitter::compact_result(message, 250);
+        let _ = store.update_job_state(job_id, "failed");
+        let _ = store.update_job_compact_summary(job_id, &summary);
+        let _ = store.insert_job_event(
+            &uuid::Uuid::new_v4().to_string(),
+            job_id,
+            "failed",
+            &summary,
+            None,
+        );
+    }
+
+    fn run_completion<A: ModelAdapter + ?Sized>(
         adapter: &A,
         request: ModelRequest,
-    ) -> Result<cortex_core::types::ModelResponse, AdapterError> {
+    ) -> Result<ModelResponse, AdapterError> {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -329,8 +494,83 @@ pub fn persist_runtime_from_registry(db: &Database, registry: &ProviderRegistry)
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
     use cortex_adapters::mock::MockAdapter;
+    use cortex_core::{
+        execution::ProviderExecutionPolicy,
+        types::{LimitConfig, ModelConfig, ModelId, ProviderClass, ProviderConfig, ProviderKind},
+    };
+
+    fn route_model(model_id: &str, kind: ProviderKind, class: ProviderClass) -> ModelConfig {
+        ModelConfig {
+            model_id: ModelId::new(model_id),
+            kind,
+            class,
+            limits: LimitConfig {
+                context_window: Some(65_536),
+                max_output_tokens: Some(2_048),
+                max_parallel: Some(1),
+                ..Default::default()
+            },
+            supports_tools: false,
+            tags: vec![],
+            metadata: HashMap::new(),
+        }
+    }
+
+    fn route_provider(
+        provider_id: &str,
+        model_id: &str,
+        kind: ProviderKind,
+        class: ProviderClass,
+        base_url: Option<&str>,
+        api_key_env: Option<&str>,
+    ) -> ProviderConfig {
+        ProviderConfig {
+            provider_id: ProviderId::new(provider_id),
+            kind: kind.clone(),
+            class,
+            display_name: provider_id.to_string(),
+            base_url: base_url.map(str::to_string),
+            api_key_env: api_key_env.map(str::to_string),
+            models: vec![route_model(model_id, kind, class)],
+            limits: LimitConfig {
+                context_window: Some(65_536),
+                max_output_tokens: Some(2_048),
+                max_parallel: Some(1),
+                ..Default::default()
+            },
+            privacy_tags: vec![],
+            enabled: true,
+            user_configurable: true,
+            metadata: HashMap::new(),
+        }
+    }
+
+    fn route_registry(providers: Vec<ProviderConfig>) -> ProviderRegistry {
+        let mut registry = ProviderRegistry::new();
+        registry.load_configs(providers);
+        registry
+    }
+
+    fn insert_route_job(store: &JobStore, job_id: &str, route_policy: Option<&str>) {
+        store
+            .insert_job(
+                job_id,
+                "proj",
+                "worker.answer_simple",
+                "hash",
+                "queued",
+                "normal",
+                None,
+                None,
+                route_policy,
+                Some(&serde_json::json!({"input": "route test input"}).to_string()),
+            )
+            .unwrap();
+    }
 
     #[test]
     fn test_process_pending_completes_queued_job() {
@@ -529,5 +769,157 @@ mod tests {
 
         let remaining = store.list_jobs(Some("queued"), 10).unwrap();
         assert_eq!(remaining.len(), 1);
+    }
+
+    #[test]
+    fn test_route_selects_mock_in_mock_only_mode() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "j1", Some("auto"));
+
+        let registry = route_registry(vec![route_provider(
+            "local-only",
+            "llama3",
+            ProviderKind::LocalOllama,
+            ProviderClass::Local,
+            Some("http://127.0.0.1:11434"),
+            None,
+        )]);
+
+        let completed = WorkerRuntime::complete_single_with_registry(
+            &db,
+            "j1",
+            &registry,
+            &ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        assert!(completed);
+        let result = ResultStore::new(db.conn())
+            .get_result_by_job_id("j1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.provider_chain, "[\"mock\"]");
+    }
+
+    #[test]
+    fn test_route_skips_missing_adapter() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "j1", Some("local_first"));
+
+        let registry = route_registry(vec![
+            route_provider(
+                "local-missing",
+                "llama3",
+                ProviderKind::LocalOllama,
+                ProviderClass::Local,
+                Some("http://127.0.0.1:11434"),
+                None,
+            ),
+            route_provider(
+                "backup-free",
+                "backup-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+                None,
+                None,
+            ),
+        ]);
+
+        let completed = WorkerRuntime::complete_single_with_registry(
+            &db,
+            "j1",
+            &registry,
+            &ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        assert!(completed);
+        let result = ResultStore::new(db.conn())
+            .get_result_by_job_id("j1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.provider_chain, "[\"backup-free\"]");
+    }
+
+    #[test]
+    fn test_route_chooses_configured_adapter_when_present() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "j1", Some("auto"));
+
+        let registry = route_registry(vec![route_provider(
+            "configured-mock",
+            "configured-model",
+            ProviderKind::Mock,
+            ProviderClass::FreeCloud,
+            None,
+            None,
+        )]);
+
+        let completed = WorkerRuntime::complete_single_with_registry(
+            &db,
+            "j1",
+            &registry,
+            &ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        assert!(completed);
+        let result = ResultStore::new(db.conn())
+            .get_result_by_job_id("j1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.provider_chain, "[\"configured-mock\"]");
+    }
+
+    #[test]
+    fn test_route_respects_local_first_and_free_first() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "j-local", Some("local_first"));
+        insert_route_job(&store, "j-free", Some("free_first"));
+
+        let registry = route_registry(vec![
+            route_provider(
+                "local-mock",
+                "local-model",
+                ProviderKind::Mock,
+                ProviderClass::Local,
+                None,
+                None,
+            ),
+            route_provider(
+                "free-mock",
+                "free-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+                None,
+                None,
+            ),
+        ]);
+        let policy = ProviderExecutionPolicy::default();
+
+        let local_completed =
+            WorkerRuntime::complete_single_with_registry(&db, "j-local", &registry, &policy)
+                .unwrap();
+        let free_completed =
+            WorkerRuntime::complete_single_with_registry(&db, "j-free", &registry, &policy)
+                .unwrap();
+
+        assert!(local_completed);
+        assert!(free_completed);
+
+        let rstore = ResultStore::new(db.conn());
+        let local_result = rstore.get_result_by_job_id("j-local").unwrap().unwrap();
+        let free_result = rstore.get_result_by_job_id("j-free").unwrap().unwrap();
+
+        assert_eq!(local_result.provider_chain, "[\"local-mock\"]");
+        assert_eq!(free_result.provider_chain, "[\"free-mock\"]");
     }
 }
