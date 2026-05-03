@@ -72,7 +72,9 @@ impl McpResponse {
 pub mod cortex_handlers {
     use std::{
         collections::BTreeSet,
+        path::Path,
         path::PathBuf,
+        sync::mpsc::{self, SyncSender},
         sync::{Arc, Mutex},
     };
 
@@ -84,6 +86,7 @@ pub mod cortex_handlers {
     };
     use cortex_storage::{
         db::{Database, JobStore, ResultStore},
+        scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
         worker::{WorkerRuntime, load_runtime_into_registry},
     };
     use serde_json::Value;
@@ -93,6 +96,7 @@ pub mod cortex_handlers {
     pub struct CortexHandlers {
         db: Arc<Mutex<Option<Database>>>,
         db_path: Option<PathBuf>,
+        scheduler_tx: Arc<Mutex<Option<SyncSender<String>>>>,
     }
 
     const RESOURCE_LIST_MAX_ITEMS: usize = 48;
@@ -111,6 +115,7 @@ pub mod cortex_handlers {
             Self {
                 db: Arc::new(Mutex::new(None)),
                 db_path: None,
+                scheduler_tx: Arc::new(Mutex::new(None)),
             }
         }
 
@@ -118,6 +123,7 @@ pub mod cortex_handlers {
             Self {
                 db: Arc::new(Mutex::new(None)),
                 db_path: Some(path),
+                scheduler_tx: Arc::new(Mutex::new(None)),
             }
         }
 
@@ -134,6 +140,10 @@ pub mod cortex_handlers {
 
         fn db_path() -> PathBuf {
             Self::data_dir().join("cortex.db")
+        }
+
+        fn resolved_db_path(&self) -> PathBuf {
+            self.db_path.clone().unwrap_or_else(Self::db_path)
         }
 
         fn runtime_registry(db: &Database) -> Result<ProviderRegistry, String> {
@@ -171,13 +181,89 @@ pub mod cortex_handlers {
             );
         }
 
+        fn scheduler_config(queue_capacity: usize) -> SchedulerConfig {
+            SchedulerConfig {
+                queue_capacity: queue_capacity.max(1),
+                max_active_jobs: 1,
+                max_jobs_per_project: 1,
+                ..SchedulerConfig::default()
+            }
+        }
+
+        fn run_scheduler_recovery(path: &Path, limit: usize) -> Result<SchedulerReport, String> {
+            let db = Database::open(path).map_err(|e| e.to_string())?;
+            db.migrate().map_err(|e| e.to_string())?;
+            let registry = Self::runtime_registry(&db)?;
+            let policy = Self::provider_execution_policy()?;
+            let scheduler =
+                WorkerScheduler::new(Self::scheduler_config(limit), db, registry, policy)
+                    .map_err(|e| e.to_string())?;
+            scheduler
+                .enqueue_pending(limit)
+                .map_err(|e| e.to_string())?;
+            Ok(scheduler.run_until_idle(limit.max(1)))
+        }
+
+        fn run_scheduler_job(path: &Path, job_id: &str) -> Result<(), String> {
+            let db = Database::open(path).map_err(|e| e.to_string())?;
+            db.migrate().map_err(|e| e.to_string())?;
+            let registry = Self::runtime_registry(&db)?;
+            let policy = Self::provider_execution_policy()?;
+            let scheduler = WorkerScheduler::new(Self::scheduler_config(1), db, registry, policy)
+                .map_err(|e| e.to_string())?;
+            scheduler.enqueue(job_id).map_err(|e| e.to_string())?;
+            let report = scheduler.run_until_idle(1);
+
+            if report.completed == 0 && report.failed == 0 {
+                let verify_db = Database::open(path).map_err(|e| e.to_string())?;
+                let store = JobStore::new(verify_db.conn());
+                if let Ok(Some(job)) = store.get_job(job_id)
+                    && job.state != "failed"
+                {
+                    Self::mark_job_failed(&verify_db, job_id, "job did not complete");
+                }
+            }
+
+            Ok(())
+        }
+
+        fn ensure_scheduler_dispatcher(&self) -> Result<SyncSender<String>, String> {
+            let mut guard = self.scheduler_tx.lock().map_err(|e| e.to_string())?;
+            if let Some(sender) = guard.as_ref() {
+                return Ok(sender.clone());
+            }
+
+            let path = self.resolved_db_path();
+            let (sender, receiver) = mpsc::sync_channel::<String>(64);
+            let thread_path = path.clone();
+            std::thread::spawn(move || {
+                while let Ok(job_id) = receiver.recv() {
+                    if let Err(err) = Self::run_scheduler_job(&thread_path, &job_id) {
+                        eprintln!(
+                            "[cortex-mcp] scheduler dispatch failed for {}: {}",
+                            job_id, err
+                        );
+                    }
+                }
+            });
+            *guard = Some(sender.clone());
+            Ok(sender)
+        }
+
+        fn dispatch_scheduler_job(&self, job_id: String) -> Result<(), String> {
+            let sender = self.ensure_scheduler_dispatcher()?;
+            sender
+                .send(job_id)
+                .map_err(|e| format!("scheduler dispatch unavailable: {e}"))
+        }
+
         pub fn init_db(&self) -> Result<(), String> {
             let mut guard = self.db.lock().unwrap();
             if guard.is_some() {
                 return Ok(());
             }
 
-            let path = self.db_path.clone().unwrap_or_else(Self::db_path);
+            let path = self.resolved_db_path();
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
@@ -211,13 +297,7 @@ pub mod cortex_handlers {
             }
 
             if recover_on_init_enabled() {
-                let recovered = self.with_db(|db| {
-                    let registry = Self::runtime_registry(db)?;
-                    let policy = Self::provider_execution_policy()?;
-                    Ok(WorkerRuntime::process_pending_with_registry(
-                        db, &registry, &policy,
-                    ))
-                });
+                let recovered = Self::run_scheduler_recovery(&self.resolved_db_path(), 100);
                 if let Ok(report) = recovered {
                     eprintln!(
                         "[cortex-mcp] recovery: recovered={} completed={} skipped={} failed={}",
@@ -455,58 +535,9 @@ pub mod cortex_handlers {
                 return e;
             }
 
-            // Spawn background mock worker
-            let job_id_clone = job_id_str.clone();
-            let db_arc = Arc::clone(&self.db);
-
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-
-                let guard = db_arc.lock().unwrap();
-                if let Some(db) = guard.as_ref() {
-                    let store = JobStore::new(db.conn());
-                    let _ = store.update_job_state(&job_id_clone, "running");
-                    let _ = store.insert_job_event(
-                        &uuid::Uuid::new_v4().to_string(),
-                        &job_id_clone,
-                        "running",
-                        "Worker started",
-                        None,
-                    );
-                    let registry = match CortexHandlers::runtime_registry(db) {
-                        Ok(registry) => registry,
-                        Err(err) => {
-                            CortexHandlers::mark_job_failed(db, &job_id_clone, &err);
-                            return;
-                        }
-                    };
-                    let policy = match CortexHandlers::provider_execution_policy() {
-                        Ok(policy) => policy,
-                        Err(err) => {
-                            CortexHandlers::mark_job_failed(db, &job_id_clone, &err);
-                            return;
-                        }
-                    };
-                    let completed = WorkerRuntime::complete_single_with_registry(
-                        db,
-                        &job_id_clone,
-                        &registry,
-                        &policy,
-                    );
-                    if !completed {
-                        let store = JobStore::new(db.conn());
-                        if let Ok(Some(job)) = store.get_job(&job_id_clone)
-                            && job.state != "failed"
-                        {
-                            CortexHandlers::mark_job_failed(
-                                db,
-                                &job_id_clone,
-                                "job did not complete",
-                            );
-                        }
-                    }
-                }
-            });
+            if let Err(err) = self.dispatch_scheduler_job(job_id_str.clone()) {
+                return McpResponse::error(request.id.clone(), -32603, &err);
+            }
 
             McpResponse::success(
                 request.id.clone(),
