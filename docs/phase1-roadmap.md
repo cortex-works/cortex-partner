@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.7 Implemented — Cortex Arena MVP
+## Status: Phase 1.8 Started — Matchmaker + Council MVP Groundwork
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
@@ -14,6 +14,9 @@
 - Synthetic_dev scorecards are explicitly development-only and not benchmark evidence
 - Arena MVP is implemented and deterministic and seeded by design
 - Built-in suites, deterministic judging, persisted run reports, and `source=arena_deterministic` scorecards are in place
+- Phase 1.7-QC is complete and `source=arena_deterministic` scorecards remain deterministic benchmark evidence
+- Phase 1.8 starts deterministic Matchmaker ranking and Council dry-run planning groundwork
+- Real Council execution is not implemented yet in Phase 1.8
 - LLM-as-judge remains out of scope for this phase
 - Council/Mixed mode remains out of scope for this phase
 - Tauri UI remains Phase 2+

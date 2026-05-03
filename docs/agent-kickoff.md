@@ -97,15 +97,17 @@ cortex job result <job_id>
 - OpenRouter free smoke should stay tiny because the unfunded default note is 50 requests/day and 20 requests/minute.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Phase 1.7+)
-1. Build on the implemented deterministic, seeded Phase 1.7 Arena MVP rather than replacing it
-2. Add Local Tool Broker
-3. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
-4. Add HeatMap/MAB routing (Phase 2)
-5. Add Tauri UI (Phase 2)
-6. Keep Playwright / tauri-mcp and Cortex Arena Council Mode out of the default Phase 1 path
+### Next Steps (Phase 1.8+)
+1. Build on the completed Phase 1.7-QC deterministic Arena MVP rather than replacing it
+2. Start Matchmaker partner ranking from scorecard evidence
+3. Start Council dry-run planning (no partner job execution yet)
+4. Add Local Tool Broker
+5. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
+6. Add HeatMap/MAB routing (Phase 2)
+7. Add Tauri UI (Phase 2)
+8. Keep Playwright / tauri-mcp and real Council execution out of the default Phase 1 path
 
-Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7 is implemented with deterministic built-in suites, a deterministic judge, persisted run reports, CLI list/run/report commands, and `source=arena_deterministic` benchmark scorecards. Arena MVP currently executes through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope for this phase, Council/Mixed mode is out of scope for this phase, and Tauri UI remains Phase 2+.
+Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7-QC is complete with deterministic built-in suites, a deterministic judge, persisted run reports, CLI list/run/report commands, and `source=arena_deterministic` benchmark scorecards. Arena MVP currently executes through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work. Phase 1.8 starts Matchmaker ranking and Council dry-run planning only; real Council execution remains unimplemented in this phase. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope and Tauri UI remains Phase 2+.
 
 Phase 1.6-QC field-level facts to preserve:
 - Partner IDs are model-level: `provider_id:model_id_sanitized`

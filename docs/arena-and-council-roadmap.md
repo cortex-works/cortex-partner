@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1.7 builds on the completed Phase 1.6-QC storage and CLI groundwork with an implemented deterministic Arena MVP. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, and real deterministic benchmark scorecards via `source=arena_deterministic` while keeping Council mode future-facing.
+Phase 1.8 builds on completed Phase 1.7-QC Arena MVP evidence and starts Matchmaker + Council MVP groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, and real deterministic benchmark scorecards via `source=arena_deterministic`, while Council remains dry-run planning only in this phase.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
 ## Modules
@@ -17,8 +17,10 @@ Arena MVP executes partner calls through `AdapterRegistry` directly for determin
    Read partner profiles plus the latest scorecards to produce operator-facing usage guidance.
 5. Deterministic Arena runner
    Execute seeded benchmark cases, collect compact outputs and tool traces, apply deterministic judging, and persist real arena scorecards.
-6. Future Council mode
-   Aggregate multiple partner outputs and judgments into a higher-level coordination workflow.
+6. Council dry-run planner (Phase 1.8)
+   Build deterministic multi-role planning and partner assignment proposals without executing partner jobs.
+7. Future Council execution mode
+   Execute planned multi-partner jobs and synthesize real outputs in a later phase.
 
 ## Arena MVP Status
 
@@ -29,7 +31,7 @@ Arena MVP executes partner calls through `AdapterRegistry` directly for determin
 - `source=arena_deterministic` is real deterministic benchmark evidence for this phase.
 - `source=synthetic_dev` remains development-only and must not be treated as benchmark truth.
 - `partner_scorecards` keeps latest partner/suite rollups while `arena_runs` keeps full historical benchmark runs.
-- Council/Mixed mode remains future work.
+- Council execution remains future work; Phase 1.8 supports dry-run planning only.
 - Tauri UI remains Phase 2+.
 
 ## Score Dimensions
