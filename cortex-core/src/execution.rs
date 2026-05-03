@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub const PROVIDER_MODE_ENV: &str = "CORTEX_PROVIDER_MODE";
 pub const ENABLE_REAL_PROVIDERS_ENV: &str = "CORTEX_ENABLE_REAL_PROVIDERS";
 pub const ENABLE_OLLAMA_ENV: &str = "CORTEX_ENABLE_OLLAMA";
+pub const ALLOW_MOCK_FALLBACK_ENV: &str = "CORTEX_ALLOW_MOCK_FALLBACK";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -31,6 +32,8 @@ pub struct ProviderExecutionPolicy {
     pub mode: ProviderExecutionMode,
     pub enable_real_cloud: bool,
     pub enable_local: bool,
+    #[serde(default)]
+    pub allow_mock_fallback: bool,
 }
 
 impl Default for ProviderExecutionPolicy {
@@ -39,6 +42,7 @@ impl Default for ProviderExecutionPolicy {
             mode: ProviderExecutionMode::MockOnly,
             enable_real_cloud: false,
             enable_local: false,
+            allow_mock_fallback: false,
         }
     }
 }
@@ -63,6 +67,7 @@ impl ProviderExecutionPolicy {
             mode,
             enable_real_cloud: parse_env_bool(ENABLE_REAL_PROVIDERS_ENV)?.unwrap_or(false),
             enable_local: parse_env_bool(ENABLE_OLLAMA_ENV)?.unwrap_or(false),
+            allow_mock_fallback: parse_env_bool(ALLOW_MOCK_FALLBACK_ENV)?.unwrap_or(false),
         })
     }
 
@@ -70,11 +75,16 @@ impl ProviderExecutionPolicy {
         Self { mode, ..self }
     }
 
+    pub fn with_mock_fallback(self, allow_mock_fallback: bool) -> Self {
+        Self {
+            allow_mock_fallback,
+            ..self
+        }
+    }
+
     pub fn allows_mock(&self) -> bool {
-        matches!(
-            self.mode,
-            ProviderExecutionMode::MockOnly | ProviderExecutionMode::Auto
-        )
+        matches!(self.mode, ProviderExecutionMode::MockOnly)
+            || matches!(self.mode, ProviderExecutionMode::Auto) && self.allow_mock_fallback
     }
 
     pub fn allows_real_cloud(&self) -> bool {
@@ -136,7 +146,7 @@ mod tests {
     }
 
     impl EnvGuard {
-        fn set(values: [(&'static str, Option<&str>); 3]) -> Self {
+        fn set(values: &[(&'static str, Option<&str>)]) -> Self {
             let saved = values
                 .iter()
                 .map(|(name, _)| (*name, env::var(name).ok()))
@@ -167,10 +177,11 @@ mod tests {
     #[test]
     fn test_default_policy_is_mock_only() {
         let _lock = ENV_LOCK.lock().unwrap();
-        let _guard = EnvGuard::set([
+        let _guard = EnvGuard::set(&[
             (PROVIDER_MODE_ENV, None),
             (ENABLE_REAL_PROVIDERS_ENV, None),
             (ENABLE_OLLAMA_ENV, None),
+            (ALLOW_MOCK_FALLBACK_ENV, None),
         ]);
 
         let policy = ProviderExecutionPolicy::from_env().unwrap();
@@ -179,15 +190,17 @@ mod tests {
         assert!(policy.allows_mock());
         assert!(!policy.allows_real_cloud());
         assert!(!policy.allows_local());
+        assert!(!policy.allow_mock_fallback);
     }
 
     #[test]
     fn test_env_enables_real_cloud() {
         let _lock = ENV_LOCK.lock().unwrap();
-        let _guard = EnvGuard::set([
+        let _guard = EnvGuard::set(&[
             (PROVIDER_MODE_ENV, Some("auto")),
             (ENABLE_REAL_PROVIDERS_ENV, Some("true")),
             (ENABLE_OLLAMA_ENV, None),
+            (ALLOW_MOCK_FALLBACK_ENV, None),
         ]);
 
         let policy = ProviderExecutionPolicy::from_env().unwrap();
@@ -195,16 +208,18 @@ mod tests {
         assert_eq!(policy.mode, ProviderExecutionMode::Auto);
         assert!(policy.enable_real_cloud);
         assert!(policy.allows_real_cloud());
+        assert!(!policy.allows_mock());
         assert!(!policy.allows_local());
     }
 
     #[test]
     fn test_env_enables_local() {
         let _lock = ENV_LOCK.lock().unwrap();
-        let _guard = EnvGuard::set([
+        let _guard = EnvGuard::set(&[
             (PROVIDER_MODE_ENV, Some("real")),
             (ENABLE_REAL_PROVIDERS_ENV, None),
             (ENABLE_OLLAMA_ENV, Some("1")),
+            (ALLOW_MOCK_FALLBACK_ENV, Some("true")),
         ]);
 
         let policy = ProviderExecutionPolicy::from_env().unwrap();
@@ -216,12 +231,32 @@ mod tests {
     }
 
     #[test]
+    fn test_auto_mode_requires_explicit_mock_fallback_flag() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let _guard = EnvGuard::set(&[
+            (PROVIDER_MODE_ENV, Some("auto")),
+            (ENABLE_REAL_PROVIDERS_ENV, None),
+            (ENABLE_OLLAMA_ENV, None),
+            (ALLOW_MOCK_FALLBACK_ENV, Some("true")),
+        ]);
+
+        let policy = ProviderExecutionPolicy::from_env().unwrap();
+
+        assert_eq!(policy.mode, ProviderExecutionMode::Auto);
+        assert!(policy.allow_mock_fallback);
+        assert!(policy.allows_mock());
+        assert!(!policy.allows_real_cloud());
+        assert!(!policy.allows_local());
+    }
+
+    #[test]
     fn test_invalid_env_returns_clean_error() {
         let _lock = ENV_LOCK.lock().unwrap();
-        let _guard = EnvGuard::set([
+        let _guard = EnvGuard::set(&[
             (PROVIDER_MODE_ENV, Some("surprise")),
             (ENABLE_REAL_PROVIDERS_ENV, None),
             (ENABLE_OLLAMA_ENV, None),
+            (ALLOW_MOCK_FALLBACK_ENV, None),
         ]);
 
         let err = ProviderExecutionPolicy::from_env().unwrap_err();

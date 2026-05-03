@@ -23,10 +23,16 @@ impl AdapterFactory {
         }
 
         match provider.kind {
-            ProviderKind::Mock => Ok(Some(Arc::new(MockAdapter::new(
-                provider.provider_id.0.as_str(),
-                model.model_id.0.as_str(),
-            )))),
+            ProviderKind::Mock => {
+                if policy.allows_mock() {
+                    Ok(Some(Arc::new(MockAdapter::new(
+                        provider.provider_id.0.as_str(),
+                        model.model_id.0.as_str(),
+                    ))))
+                } else {
+                    Ok(None)
+                }
+            }
             ProviderKind::OpenAiCompatible => {
                 Self::build_openai_compatible(provider, model, policy)
             }
@@ -366,11 +372,11 @@ mod tests {
     }
 
     #[test]
-    fn test_mock_adapter_is_always_available_for_tests() {
+    fn test_mock_adapter_respects_execution_policy() {
         let provider = make_provider(ProviderKind::Mock, None, None);
         let model = provider.models[0].clone();
 
-        let adapter = AdapterFactory::from_provider_config(
+        let mock_adapter = AdapterFactory::from_provider_config(
             &provider,
             &model,
             &ProviderExecutionPolicy::default(),
@@ -378,7 +384,30 @@ mod tests {
         .unwrap()
         .unwrap();
 
-        assert_eq!(adapter.provider_id(), ProviderId::new("test-provider"));
-        assert_eq!(adapter.model_id(), ModelId::new("test-model"));
+        let auto_policy = ProviderExecutionPolicy::default().with_mode(ProviderExecutionMode::Auto);
+        let auto_adapter =
+            AdapterFactory::from_provider_config(&provider, &model, &auto_policy).unwrap();
+
+        let fallback_policy = auto_policy.with_mock_fallback(true);
+        let fallback_adapter =
+            AdapterFactory::from_provider_config(&provider, &model, &fallback_policy)
+                .unwrap()
+                .unwrap();
+
+        let real_adapter = AdapterFactory::from_provider_config(
+            &provider,
+            &model,
+            &ProviderExecutionPolicy::default().with_mode(ProviderExecutionMode::RealOnly),
+        )
+        .unwrap();
+
+        assert_eq!(mock_adapter.provider_id(), ProviderId::new("test-provider"));
+        assert_eq!(mock_adapter.model_id(), ModelId::new("test-model"));
+        assert!(auto_adapter.is_none());
+        assert_eq!(
+            fallback_adapter.provider_id(),
+            ProviderId::new("test-provider")
+        );
+        assert!(real_adapter.is_none());
     }
 }
