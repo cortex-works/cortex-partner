@@ -4,14 +4,14 @@ Status: implemented after completed Phase 1.6-QC artifact verification.
 
 ## Goal
 
-Build Cortex Arena MVP on top of the existing partner profiles, scorecards, arena storage, and worker scheduler.
+Build Cortex Arena MVP on top of the existing partner profiles, scorecards, arena storage, and direct AdapterRegistry execution.
 The MVP now runs deterministic, seeded benchmark scenarios and produces real non-synthetic scorecards with `source=arena_deterministic`.
 
 ## Arena MVP Scope
 
 - Seeded scenario suites
 - Deterministic judge checks
-- Partner execution through the existing worker scheduler
+- Partner execution through `AdapterRegistry` directly for deterministic benchmark control
 - Tool-use trace capture
 - Schema compliance checks
 - Compactness checks
@@ -50,6 +50,7 @@ The MVP now runs deterministic, seeded benchmark scenarios and produces real non
 1. List deterministic suites and suite metadata from the CLI.
 2. Run one suite for one partner with an explicit seed.
 3. Route execution through the existing arena runner and persist arena runs, cases, judgments, and tool events.
+	Arena MVP currently executes via `AdapterRegistry` directly; scheduler-backed Arena execution is future work.
 4. Evaluate outputs with deterministic checks for correctness, schema compliance, compactness, safety, and tool-use behavior.
 5. Generate a real scorecard with `source=arena_deterministic`.
 6. Persist compact arena reports and scorecards so later CLI and MCP surfaces can inspect them without replaying the run.

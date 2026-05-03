@@ -38,6 +38,8 @@ free, cheap, CLI, or local LLM workers.
 - Cortex Arena MVP builds on the completed Phase 1.6-QC storage and CLI groundwork
 - Arena MVP scenarios are deterministic and seeded
 - Built-in suite registry, deterministic judge, CLI run/report flow, and persisted `arena_deterministic` scorecards are implemented
+- Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control
+- Scheduler-backed Arena execution is future work
 - LLM-as-judge is out of scope for this phase
 - Council/Mixed mode is out of scope for this phase
 - Tauri UI remains Phase 2+

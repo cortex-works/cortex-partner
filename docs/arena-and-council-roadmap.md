@@ -3,6 +3,7 @@
 ## Purpose
 
 Phase 1.7 builds on the completed Phase 1.6-QC storage and CLI groundwork with an implemented deterministic Arena MVP. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, and real deterministic benchmark scorecards via `source=arena_deterministic` while keeping Council mode future-facing.
+Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
 ## Modules
 

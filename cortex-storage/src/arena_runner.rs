@@ -71,6 +71,8 @@ impl<'a> ArenaRunner<'a> {
             .model_id
             .clone()
             .ok_or_else(|| ArenaRunnerError::MissingPartnerModel(partner_id.to_string()))?;
+        // TODO(Phase 1.8+): optionally route Arena execution through WorkerScheduler
+        // for quota/fairness parity with async job execution paths.
         let adapter = self.adapters.get(&partner.provider_id, &model_id)?;
         let scoring_profile = default_scoring_profile();
         let arena_run_id = ArenaRunId::new().to_string();
