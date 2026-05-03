@@ -957,6 +957,7 @@ impl CouncilDryRunReport {
             "dry_run: true".to_string(),
             "partner_jobs_executed: 0".to_string(),
             "no_partner_jobs_executed: true".to_string(),
+            "council_plan_persisted: false".to_string(),
             format!("status: {}", self.status),
             format!("detected_role: {:?}", self.detected_role),
             format!("complexity: {:?}", self.complexity),
@@ -3120,6 +3121,7 @@ mod tests {
         assert!(output.contains("dry_run: true"));
         assert!(output.contains("partner_jobs_executed: 0"));
         assert!(output.contains("no_partner_jobs_executed: true"));
+        assert!(output.contains("council_plan_persisted: false"));
         assert!(output.contains("plan_id: "));
         assert!(output.contains("status: "));
         assert!(output.contains("detected_role: "));
@@ -3150,6 +3152,26 @@ mod tests {
         .unwrap();
 
         assert_eq!(before, job_count(&db));
+    }
+
+    #[test]
+    fn test_council_dry_run_does_not_require_api_keys() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let report = build_council_dry_run_report(
+            &db,
+            "debug CI log",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+
+        assert_eq!(report.status, "Planned");
+        assert!(!report.plan_id.is_empty());
     }
 
     #[test]
