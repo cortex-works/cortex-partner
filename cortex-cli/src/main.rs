@@ -380,6 +380,47 @@ fn recommendation_roles(
     (recommended, avoid)
 }
 
+fn scorecard_metadata_flag(metadata_json: &str, key: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(metadata_json)
+        .ok()
+        .and_then(|json| json.get(key).and_then(|value| value.as_bool()))
+        .unwrap_or(false)
+}
+
+fn scorecard_is_synthetic(scorecard: &cortex_storage::db::PartnerScorecardRow) -> bool {
+    scorecard.source == "synthetic_dev" || scorecard_metadata_flag(&scorecard.metadata_json, "synthetic")
+}
+
+fn scorecard_is_real_benchmark(scorecard: &cortex_storage::db::PartnerScorecardRow) -> bool {
+    !scorecard_is_synthetic(scorecard)
+        && scorecard.source != "manual"
+        && scorecard.source != "dev"
+}
+
+fn recommendation_confidence(scorecard: Option<&cortex_storage::db::PartnerScorecardRow>) -> &'static str {
+    match scorecard {
+        None => "low",
+        Some(scorecard) if scorecard_is_synthetic(scorecard) => "low",
+        Some(scorecard) if scorecard_is_real_benchmark(scorecard) => "high",
+        Some(_) => "medium",
+    }
+}
+
+fn synthetic_scorecard_warning(
+    scorecard: Option<&cortex_storage::db::PartnerScorecardRow>,
+) -> Option<String> {
+    scorecard.and_then(|scorecard| {
+        if scorecard_is_synthetic(scorecard) {
+            Some(format!(
+                "Scorecard source: {} (not a real benchmark)",
+                scorecard.source
+            ))
+        } else {
+            None
+        }
+    })
+}
+
 fn score_recommendation_label(overall_score: f64) -> &'static str {
     if overall_score >= 0.85 {
         "recommended"
@@ -910,6 +951,7 @@ fn run() -> anyhow::Result<()> {
                 let profile = store
                     .get_partner_profile(&partner_id)?
                     .ok_or_else(|| anyhow::anyhow!("partner not found: {}", partner_id))?;
+                let latest_scorecard = store.latest_partner_scorecard(&partner_id)?;
 
                 let model_ids = parse_string_list(&profile.model_ids_json);
                 let recommended_roles = parse_string_list(&profile.recommended_roles_json);
@@ -933,6 +975,9 @@ fn run() -> anyhow::Result<()> {
                     format_string_list(&recommended_roles)
                 );
                 println!("Avoid roles: {}", format_string_list(&avoid_roles));
+                if let Some(warning) = synthetic_scorecard_warning(latest_scorecard.as_ref()) {
+                    println!("{}", warning);
+                }
                 println!("Metadata: {}", profile.metadata_json);
             }
             PartnerAction::Scorecards { partner_id } => {
@@ -994,15 +1039,23 @@ fn run() -> anyhow::Result<()> {
 
                 if let Some(scorecard) = latest_scorecard.as_ref() {
                     let dimensions = effective_score_dimensions(scorecard);
+                    if let Some(warning) = synthetic_scorecard_warning(Some(scorecard)) {
+                        println!("{}", warning);
+                    }
                     println!(
                         "Recommendation: {} ({:.2} on {})",
                         score_recommendation_label(scorecard.overall_score),
                         scorecard.overall_score,
                         scorecard.suite_id,
                     );
+                    println!(
+                        "Recommendation confidence: {}",
+                        recommendation_confidence(Some(scorecard))
+                    );
                     println!("Dimensions: {}", format_score_dimensions(&dimensions));
                 } else {
-                    println!("Recommendation: profile_only (no scorecards yet)");
+                    println!("Recommendation: needs_benchmark");
+                    println!("Recommendation confidence: low");
                 }
             }
         },
@@ -1244,10 +1297,14 @@ fn run() -> anyhow::Result<()> {
                     Some(cost),
                     Some(reliability),
                     Some("synthetic dev seed"),
-                    "synthetic_seed",
+                    "synthetic_dev",
                     &serde_json::json!({"task_success": overall}).to_string(),
-                    &serde_json::json!({"synthetic": true, "seeded_by": "cortex arena seed-scorecard"})
-                        .to_string(),
+                    &serde_json::json!({
+                        "synthetic": true,
+                        "not_real_benchmark": true,
+                        "created_by": "cortex arena seed-scorecard"
+                    })
+                    .to_string(),
                 )?;
 
                 println!("seeded_scorecard: {}", partner_id);
@@ -1497,5 +1554,34 @@ mod tests {
         assert_eq!(dimensions.task_success, Some(0.84));
         assert_eq!(dimensions.tool_use, Some(0.61));
         assert_eq!(dimensions.safety, Some(0.91));
+    }
+
+    #[test]
+    fn test_synthetic_scorecard_warning_and_low_confidence() {
+        let mut scorecard = test_scorecard_row("{\"task_success\":0.75}");
+        scorecard.source = "synthetic_dev".to_string();
+        scorecard.metadata_json =
+            "{\"synthetic\":true,\"not_real_benchmark\":true}".to_string();
+
+        assert_eq!(
+            synthetic_scorecard_warning(Some(&scorecard)).as_deref(),
+            Some("Scorecard source: synthetic_dev (not a real benchmark)")
+        );
+        assert_eq!(recommendation_confidence(Some(&scorecard)), "low");
+    }
+
+    #[test]
+    fn test_no_scorecard_needs_benchmark() {
+        assert_eq!(recommendation_confidence(None), "low");
+        assert!(synthetic_scorecard_warning(None).is_none());
+    }
+
+    #[test]
+    fn test_real_scorecard_has_no_synthetic_warning() {
+        let mut scorecard = test_scorecard_row("{\"task_success\":0.92,\"tool_use\":0.91}");
+        scorecard.source = "arena_eval_v1".to_string();
+
+        assert!(synthetic_scorecard_warning(Some(&scorecard)).is_none());
+        assert_eq!(recommendation_confidence(Some(&scorecard)), "high");
     }
 }
