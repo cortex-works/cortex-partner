@@ -103,6 +103,8 @@ pub mod cortex_handlers {
     const RESOURCE_LIST_JOB_LIMIT: usize = RESOURCE_LIST_MAX_ITEMS / 3;
     const RESOURCE_EVENTS_LIMIT: usize = 50;
     const RESOURCE_PROJECT_BRIEF_LIMIT: usize = 800;
+    const BATCH_MAX_ITEMS: usize = 20;
+    const BATCH_SUMMARY_LIMIT: usize = 20;
 
     impl Default for CortexHandlers {
         fn default() -> Self {
@@ -488,9 +490,6 @@ pub mod cortex_handlers {
                 return McpResponse::error(request.id.clone(), -32603, &e);
             }
 
-            let input_hash = hash_input(text);
-            let job_id = cortex_core::types::JobId::new();
-            let job_id_str = job_id.to_string();
             let route_policy = args
                 .get("route_policy")
                 .and_then(|v| v.as_str())
@@ -500,40 +499,11 @@ pub mod cortex_handlers {
                 .and_then(|v| v.as_str())
                 .unwrap_or("mcp-session");
 
-            let submit_result = self.with_db(|db| {
-                let store = JobStore::new(db.conn());
-
-                store
-                    .insert_job(
-                        &job_id_str,
-                        project_id,
-                        tool,
-                        &input_hash,
-                        "queued",
-                        "normal",
-                        None,
-                        None,
-                        Some(route_policy),
-                        Some(&serde_json::json!({"input": text}).to_string()),
-                    )
-                    .map_err(|e| e.to_string())?;
-
-                store
-                    .insert_job_event(
-                        &uuid::Uuid::new_v4().to_string(),
-                        &job_id_str,
-                        "queued",
-                        "Job submitted",
-                        None,
-                    )
-                    .map_err(|e| e.to_string())?;
-
-                Ok(())
-            });
-
-            if let Err(e) = submit_result {
-                return e;
-            }
+            let job_id_str =
+                match self.create_queued_job(tool, text, project_id, route_policy, None) {
+                    Ok(job_id) => job_id,
+                    Err(err) => return McpResponse::error(request.id.clone(), -32603, &err),
+                };
 
             if let Err(err) = self.dispatch_scheduler_job(job_id_str.clone()) {
                 return McpResponse::error(request.id.clone(), -32603, &err);
@@ -797,42 +767,324 @@ pub mod cortex_handlers {
         }
 
         fn handle_cortex_batch(&self, request: &McpRequest, args: &Value) -> McpResponse {
-            let jobs = args.get("jobs").and_then(|v| v.as_array());
+            if let Some(batch_id) = args.get("batch_id").and_then(|value| value.as_str()) {
+                if let Err(e) = self.ensure_db() {
+                    return McpResponse::error(request.id.clone(), -32603, &e);
+                }
 
-            match jobs {
-                Some(items) => {
-                    let mut job_ids = Vec::new();
-                    for job in items {
-                        let tool = job
-                            .get("tool")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("worker.answer_simple");
-                        let text = job.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                match self.with_db(|db| Self::read_batch_aggregate(db, batch_id)) {
+                    Ok(payload) => return McpResponse::success(request.id.clone(), payload),
+                    Err(e) => return e,
+                }
+            }
 
-                        if text.is_empty() {
-                            continue;
-                        }
+            let jobs = match args.get("jobs").and_then(|v| v.as_array()) {
+                Some(items) => items,
+                None => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "jobs array is required",
+                    );
+                }
+            };
 
-                        let batch_args = serde_json::json!({"tool": tool, "text": text});
-                        let result = self.handle_cortex_submit(request, &batch_args);
-                        if let Some(ref r) = result.result
-                            && let Some(jid) = r.get("job_id").and_then(|v| v.as_str())
-                        {
-                            job_ids.push(jid.to_string());
-                        }
+            if jobs.is_empty() {
+                return McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    "jobs array cannot be empty",
+                );
+            }
+
+            if jobs.len() > BATCH_MAX_ITEMS {
+                return McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    &format!("batch size exceeds cap of {}", BATCH_MAX_ITEMS),
+                );
+            }
+
+            if let Err(e) = self.ensure_db() {
+                return McpResponse::error(request.id.clone(), -32603, &e);
+            }
+
+            let project_id = args
+                .get("project_id")
+                .and_then(|value| value.as_str())
+                .unwrap_or("mcp-session");
+            let route_policy = args
+                .get("route_policy")
+                .and_then(|value| value.as_str())
+                .unwrap_or("auto");
+            let batch_id = cortex_core::types::JobId::new().to_string();
+            let mut child_job_ids = Vec::new();
+
+            for (index, job) in jobs.iter().enumerate() {
+                let tool = job
+                    .get("tool")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("worker.answer_simple");
+                let text = job
+                    .get("text")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("");
+
+                if text.is_empty() {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        &format!("batch job {} text is required", index),
+                    );
+                }
+
+                let job_id = match self.create_queued_job(
+                    tool,
+                    text,
+                    project_id,
+                    route_policy,
+                    Some(serde_json::json!({
+                        "batch_id": batch_id,
+                        "batch_index": index,
+                    })),
+                ) {
+                    Ok(job_id) => job_id,
+                    Err(err) => return McpResponse::error(request.id.clone(), -32603, &err),
+                };
+                child_job_ids.push(job_id);
+            }
+
+            let parent_insert = self.with_db(|db| {
+                let store = JobStore::new(db.conn());
+                let metadata = serde_json::json!({
+                    "kind": "batch_parent",
+                    "batch_id": batch_id,
+                    "project_id": project_id,
+                    "child_job_ids": child_job_ids,
+                });
+                store
+                    .insert_job(
+                        &batch_id,
+                        project_id,
+                        "worker.batch",
+                        &hash_input(&batch_id),
+                        "batch_queued",
+                        "normal",
+                        None,
+                        None,
+                        Some(route_policy),
+                        Some(&metadata.to_string()),
+                    )
+                    .map_err(|e| e.to_string())?;
+                store
+                    .update_job_compact_summary(
+                        &batch_id,
+                        &format!("Batch accepted with {} child jobs", jobs.len()),
+                    )
+                    .map_err(|e| e.to_string())?;
+                store
+                    .insert_job_event(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &batch_id,
+                        "queued",
+                        &format!("Batch submitted with {} child jobs", jobs.len()),
+                        None,
+                    )
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            });
+
+            if let Err(e) = parent_insert {
+                return e;
+            }
+
+            let aggregate = match self.with_db(|db| Self::read_batch_aggregate(db, &batch_id)) {
+                Ok(payload) => payload,
+                Err(e) => return e,
+            };
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "batch_id": batch_id,
+                    "child_job_ids": aggregate["child_job_ids"],
+                    "total": aggregate["total"],
+                    "poll_after_ms": 250,
+                    "status": aggregate["status"],
+                    "queued_count": aggregate["queued_count"],
+                    "failed_count": aggregate["failed_count"],
+                    "done_count": aggregate["done_count"],
+                    "compact_summaries": aggregate["compact_summaries"],
+                }),
+            )
+        }
+
+        fn create_queued_job(
+            &self,
+            tool: &str,
+            text: &str,
+            project_id: &str,
+            route_policy: &str,
+            metadata_extra: Option<Value>,
+        ) -> Result<String, String> {
+            let job_id = cortex_core::types::JobId::new().to_string();
+            let input_hash = hash_input(text);
+            let metadata = match metadata_extra {
+                Some(Value::Object(mut object)) => {
+                    object.insert("input".to_string(), serde_json::json!(text));
+                    Value::Object(object)
+                }
+                _ => serde_json::json!({"input": text}),
+            };
+
+            self.with_db(|db| {
+                let store = JobStore::new(db.conn());
+                store
+                    .insert_job(
+                        &job_id,
+                        project_id,
+                        tool,
+                        &input_hash,
+                        "queued",
+                        "normal",
+                        None,
+                        None,
+                        Some(route_policy),
+                        Some(&metadata.to_string()),
+                    )
+                    .map_err(|e| e.to_string())?;
+                store
+                    .insert_job_event(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &job_id,
+                        "queued",
+                        "Job submitted",
+                        None,
+                    )
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            })
+            .map_err(|response| {
+                response
+                    .error
+                    .as_ref()
+                    .map(|err| err.message.clone())
+                    .unwrap_or_else(|| "failed to insert job".to_string())
+            })?;
+
+            self.dispatch_scheduler_job(job_id.clone())?;
+
+            Ok(job_id)
+        }
+
+        fn read_batch_aggregate(db: &Database, batch_id: &str) -> Result<Value, String> {
+            let store = JobStore::new(db.conn());
+            let parent = store
+                .get_job(batch_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("batch not found: {}", batch_id))?;
+            let metadata = parent
+                .metadata
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .ok_or_else(|| format!("batch metadata missing: {}", batch_id))?;
+            if metadata
+                .get("kind")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                != "batch_parent"
+            {
+                return Err(format!("job is not a batch parent: {}", batch_id));
+            }
+
+            let child_job_ids: Vec<String> = metadata
+                .get("child_job_ids")
+                .and_then(|value| value.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|value| value.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let mut done_count = 0usize;
+            let mut failed_count = 0usize;
+            let mut queued_count = 0usize;
+            let mut compact_summaries = Vec::new();
+
+            for child_job_id in &child_job_ids {
+                if let Some(child) = store.get_job(child_job_id).map_err(|e| e.to_string())? {
+                    match child.state.as_str() {
+                        "done" => done_count += 1,
+                        "failed" => failed_count += 1,
+                        _ => queued_count += 1,
                     }
 
-                    McpResponse::success(
-                        request.id.clone(),
-                        serde_json::json!({
-                            "batch_job_ids": job_ids,
-                            "count": job_ids.len(),
-                            "status": "submitted",
-                        }),
-                    )
+                    if compact_summaries.len() < BATCH_SUMMARY_LIMIT {
+                        let summary = child
+                            .compact_summary
+                            .clone()
+                            .filter(|value| !value.trim().is_empty())
+                            .unwrap_or_else(|| {
+                                child
+                                    .metadata
+                                    .as_deref()
+                                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                                    .and_then(|json| {
+                                        json.get("input")
+                                            .and_then(|value| value.as_str())
+                                            .map(str::to_string)
+                                    })
+                                    .unwrap_or_else(|| "(no summary)".to_string())
+                            });
+                        compact_summaries.push(serde_json::json!({
+                            "job_id": child.job_id,
+                            "state": child.state,
+                            "summary": ContextFitter::compact_result(&summary, 120),
+                        }));
+                    }
                 }
-                None => McpResponse::error(request.id.clone(), -32602, "jobs array is required"),
             }
+
+            let status = if queued_count == child_job_ids.len() {
+                "queued"
+            } else if queued_count > 0 {
+                "running"
+            } else if failed_count > 0 {
+                "failed"
+            } else {
+                "done"
+            };
+
+            let parent_state = match status {
+                "queued" => "batch_queued",
+                "running" => "batch_running",
+                "failed" => "failed",
+                _ => "done",
+            };
+            let summary = format!(
+                "batch {}: done={} failed={} queued={}",
+                batch_id, done_count, failed_count, queued_count
+            );
+            let _ = store.update_job_state(batch_id, parent_state);
+            let _ = store.update_job_compact_summary(
+                batch_id,
+                &ContextFitter::compact_result(&summary, 250),
+            );
+
+            Ok(serde_json::json!({
+                "batch_id": batch_id,
+                "child_job_ids": child_job_ids,
+                "total": child_job_ids.len(),
+                "poll_after_ms": 250,
+                "do_not_retry": true,
+                "status": status,
+                "done_count": done_count,
+                "failed_count": failed_count,
+                "queued_count": queued_count,
+                "compact_summaries": compact_summaries,
+            }))
         }
 
         fn handle_cortex_resume_context(&self, request: &McpRequest, args: &Value) -> McpResponse {
@@ -1108,6 +1360,18 @@ pub mod cortex_handlers {
                 params: uri
                     .map(|value| serde_json::json!({ "uri": value }))
                     .unwrap_or_else(|| serde_json::json!({})),
+            }
+        }
+
+        fn tool_call_request(id: i64, name: &str, arguments: Value) -> McpRequest {
+            McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(id),
+                method: "tools/call".to_string(),
+                params: serde_json::json!({
+                    "name": name,
+                    "arguments": arguments,
+                }),
             }
         }
 
@@ -1453,6 +1717,147 @@ pub mod cortex_handlers {
             let text = result["contents"][0]["text"].as_str().unwrap();
             let payload: serde_json::Value = serde_json::from_str(text).unwrap();
             assert_eq!(payload["provider_chain"], serde_json::json!([]));
+        }
+
+        #[test]
+        fn test_batch_empty_jobs_returns_clean_error() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path);
+
+            let response = handlers.handle(&tool_call_request(
+                30,
+                "cortex.batch",
+                serde_json::json!({"jobs": []}),
+            ));
+
+            assert!(response.result.is_none());
+            let error = response.error.unwrap();
+            assert_eq!(error.code, -32602);
+            assert!(error.message.contains("cannot be empty"));
+        }
+
+        #[test]
+        fn test_batch_size_cap_enforced() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let jobs: Vec<Value> = (0..(BATCH_MAX_ITEMS + 1))
+                .map(|index| {
+                    serde_json::json!({
+                        "tool": "worker.answer_simple",
+                        "text": format!("job {index}"),
+                    })
+                })
+                .collect();
+
+            let response = handlers.handle(&tool_call_request(
+                31,
+                "cortex.batch",
+                serde_json::json!({"jobs": jobs}),
+            ));
+
+            assert!(response.result.is_none());
+            let error = response.error.unwrap();
+            assert_eq!(error.code, -32602);
+            assert!(error.message.contains("exceeds cap"));
+        }
+
+        #[test]
+        fn test_batch_creates_children_and_scopes_project() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
+
+            let response = handlers.handle(&tool_call_request(
+                32,
+                "cortex.batch",
+                serde_json::json!({
+                    "project_id": "batch-proj",
+                    "jobs": [
+                        {"tool": "worker.answer_simple", "text": "one"},
+                        {"tool": "worker.answer_simple", "text": "two"}
+                    ]
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let result = response.result.unwrap();
+            let batch_id = result["batch_id"].as_str().unwrap().to_string();
+            let child_job_ids = result["child_job_ids"].as_array().unwrap().clone();
+            assert_eq!(child_job_ids.len(), 2);
+            assert_eq!(result["total"], 2);
+            assert_eq!(result["status"], "queued");
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let scoped = store.list_jobs_by_project("batch-proj", None, 20).unwrap();
+            assert!(scoped.iter().any(|job| job.job_id == batch_id));
+            let child_count = scoped
+                .iter()
+                .filter(|job| {
+                    if job.job_id == batch_id {
+                        return false;
+                    }
+                    job.metadata
+                        .as_deref()
+                        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                        .and_then(|json| {
+                            json.get("batch_id")
+                                .and_then(|value| value.as_str())
+                                .map(str::to_string)
+                        })
+                        .map(|value| value == batch_id)
+                        .unwrap_or(false)
+                })
+                .count();
+            assert_eq!(child_count, 2);
+        }
+
+        #[test]
+        fn test_batch_aggregation_is_compact_after_scheduler_drain() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
+
+            let submit = handlers.handle(&tool_call_request(
+                33,
+                "cortex.batch",
+                serde_json::json!({
+                    "project_id": "batch-proj",
+                    "jobs": [
+                        {"tool": "worker.answer_simple", "text": "alpha"},
+                        {"tool": "worker.answer_simple", "text": "beta"}
+                    ]
+                }),
+            ));
+            assert!(submit.error.is_none());
+            let batch_id = submit.result.as_ref().unwrap()["batch_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+
+            let mut payload = Value::Null;
+            for _ in 0..40 {
+                let status = handlers.handle(&tool_call_request(
+                    34,
+                    "cortex.batch",
+                    serde_json::json!({"batch_id": batch_id}),
+                ));
+                assert!(status.error.is_none());
+                payload = status.result.unwrap();
+                if payload["status"] == "done" || payload["status"] == "failed" {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+
+            assert_eq!(payload["done_count"], 2);
+            assert_eq!(payload["failed_count"], 0);
+            assert_eq!(payload["queued_count"], 0);
+            assert_eq!(payload["status"], "done");
+            assert!(payload["compact_summaries"].as_array().unwrap().len() <= BATCH_SUMMARY_LIMIT);
         }
     }
 }

@@ -189,5 +189,60 @@ assert len(result.get("recent_jobs", [])) == 0
 ' <<<"$RESUME_OTHER"
 echo "PASS: unknown project returns empty brief and 0 jobs"
 
+echo "--- Step 12: batch submit and compact aggregation ---"
+BATCH_SUBMIT=$(run_mcp '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"cortex.batch","arguments":{"project_id":"batch-smoke","jobs":[{"tool":"worker.answer_simple","text":"batch smoke one"},{"tool":"worker.answer_simple","text":"batch smoke two"}]}}}')
+echo "$BATCH_SUBMIT"
+BATCH_ID=$(echo "$BATCH_SUBMIT" | python3 -c "import sys,json; print(json.load(sys.stdin)['result']['batch_id'])")
+export BATCH_ID
+python3 -c '
+import json, sys
+result = json.load(sys.stdin)["result"]
+assert result["status"] == "queued"
+assert result["total"] == 2
+assert len(result.get("child_job_ids", [])) == 2
+' <<<"$BATCH_SUBMIT"
+
+BATCH_RECOVERY=$(run_mcp '{"jsonrpc":"2.0","id":14,"method":"initialize","params":{}}')
+echo "$BATCH_RECOVERY"
+python3 -c 'import json, sys; payload = json.load(sys.stdin); assert payload["result"]["serverInfo"]["name"] == "cortex-partner"' <<<"$BATCH_RECOVERY"
+
+MAX_BATCH_POLLS=40
+BATCH_POLL=0
+while [ $BATCH_POLL -lt $MAX_BATCH_POLLS ]; do
+    # Each MCP invocation is a fresh process in this smoke test, so trigger
+    # recovery before polling to ensure queued children continue progressing.
+    run_mcp '{"jsonrpc":"2.0","id":114,"method":"initialize","params":{}}' >/dev/null
+    BATCH_STATUS=$(run_mcp "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/call\",\"params\":{\"name\":\"cortex.batch\",\"arguments\":{\"batch_id\":\"$BATCH_ID\"}}}")
+    BATCH_STATE=$(echo "$BATCH_STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin)['result'].get('status',''))")
+    echo "  batch poll $((BATCH_POLL+1)): status=$BATCH_STATE"
+
+    if [ "$BATCH_STATE" = "done" ] || [ "$BATCH_STATE" = "failed" ]; then
+        break
+    fi
+
+    BATCH_POLL=$((BATCH_POLL+1))
+    sleep 0.1
+done
+
+if [ $BATCH_POLL -ge $MAX_BATCH_POLLS ]; then
+    echo "FAIL: batch did not reach terminal state after $MAX_BATCH_POLLS polls"
+    echo "$BATCH_STATUS"
+    exit 1
+fi
+
+python3 -c '
+import json, sys
+result = json.load(sys.stdin)["result"]
+assert result["status"] == "done", result
+assert result["done_count"] == 2, result
+assert result["failed_count"] == 0, result
+assert result["queued_count"] == 0, result
+assert len(result.get("compact_summaries", [])) <= 20
+for item in result.get("compact_summaries", []):
+    assert "summary" in item
+    assert "state" in item
+' <<<"$BATCH_STATUS"
+echo "PASS: batch aggregation"
+
 echo ""
 echo "=== All MCP smoke tests passed (recovery to DONE verified) ==="
