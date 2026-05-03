@@ -12,8 +12,8 @@ use cortex_core::{
 use cortex_storage::{
     arena_runner::ArenaRunner,
     db::{
-        ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaRunRow, ArenaStore, Database,
-        JobStore, PartnerStore, ResultStore,
+        ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, Database, JobStore,
+        PartnerStore, ResultStore,
     },
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
@@ -2037,7 +2037,7 @@ mod tests {
         let long_prompt = "LONG_PROMPT_".repeat(120);
         let long_output_preview = "LONG_OUTPUT_PREVIEW_".repeat(120);
         ArenaRunReport {
-            run: ArenaRunRow {
+            run: cortex_storage::db::ArenaRunRow {
                 arena_run_id: "run-1".to_string(),
                 suite_id: "coding_basic_v1".to_string(),
                 status: "done".to_string(),
