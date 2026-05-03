@@ -103,7 +103,7 @@ impl ModelAdapter for OpenAICompatibleAdapter {
 
     async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError> {
         let start = Instant::now();
-        let url = format!("{}/v1/chat/completions", self.base_url);
+        let url = format!("{}/chat/completions", self.base_url);
 
         let mut messages = Vec::new();
         if let Some(system) = &request.system {

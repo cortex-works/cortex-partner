@@ -1,4 +1,4 @@
-use cortex_core::valve::{hash_input, ContextFitter};
+use cortex_core::valve::{ContextFitter, hash_input};
 
 use crate::db::{Database, JobStore, ResultStore};
 

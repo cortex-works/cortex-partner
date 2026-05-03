@@ -75,10 +75,14 @@ pub mod cortex_handlers {
         sync::{Arc, Mutex},
     };
 
-    use cortex_core::contracts::mcp_tools;
-    use cortex_core::valve::{hash_input, ContextFitter};
-    use cortex_storage::db::{Database, JobStore, ResultStore};
-    use cortex_storage::worker::WorkerRuntime;
+    use cortex_core::{
+        contracts::mcp_tools,
+        valve::{ContextFitter, hash_input},
+    };
+    use cortex_storage::{
+        db::{Database, JobStore, ResultStore},
+        worker::WorkerRuntime,
+    };
     use serde_json::Value;
 
     use super::{McpRequest, McpResponse};
@@ -183,10 +187,8 @@ pub mod cortex_handlers {
         }
 
         fn handle_tools_list(&self, request: &McpRequest) -> McpResponse {
-            let tools: Vec<serde_json::Value> = mcp_tools()
-                .iter()
-                .map(|t| t.to_mcp_tool())
-                .collect();
+            let tools: Vec<serde_json::Value> =
+                mcp_tools().iter().map(|t| t.to_mcp_tool()).collect();
 
             McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
         }

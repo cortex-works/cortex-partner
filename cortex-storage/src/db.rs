@@ -232,26 +232,32 @@ impl<'a> JobStore<'a> {
     ) -> Result<Vec<JobRow>, rusqlite::Error> {
         let limit = limit.min(100);
 
-        let (sql, params): (&str, Vec<Box<dyn rusqlite::types::ToSql>>) = if let Some(state) = state_filter {
-            (
-                "SELECT job_id, project_id, tool_id, input_hash, state, priority,
+        let (sql, params): (&str, Vec<Box<dyn rusqlite::types::ToSql>>) =
+            if let Some(state) = state_filter {
+                (
+                    "SELECT job_id, project_id, tool_id, input_hash, state, priority,
                  created_at, updated_at, lease_until, compact_summary, result_id,
                  route_policy, attempts_count, provider_id, model_id, metadata
                  FROM jobs WHERE project_id = ?1 AND state = ?2 ORDER BY created_at DESC LIMIT ?3",
-                vec![Box::new(project_id.to_string()), Box::new(state.to_string()), Box::new(limit as i64)],
-            )
-        } else {
-            (
-                "SELECT job_id, project_id, tool_id, input_hash, state, priority,
+                    vec![
+                        Box::new(project_id.to_string()),
+                        Box::new(state.to_string()),
+                        Box::new(limit as i64),
+                    ],
+                )
+            } else {
+                (
+                    "SELECT job_id, project_id, tool_id, input_hash, state, priority,
                  created_at, updated_at, lease_until, compact_summary, result_id,
                  route_policy, attempts_count, provider_id, model_id, metadata
                  FROM jobs WHERE project_id = ?1 ORDER BY created_at DESC LIMIT ?2",
-                vec![Box::new(project_id.to_string()), Box::new(limit as i64)],
-            )
-        };
+                    vec![Box::new(project_id.to_string()), Box::new(limit as i64)],
+                )
+            };
 
         let mut stmt = self.conn.prepare(sql)?;
-        let param_refs: Vec<&dyn rusqlite::types::ToSql> = params.iter().map(|p| p.as_ref()).collect();
+        let param_refs: Vec<&dyn rusqlite::types::ToSql> =
+            params.iter().map(|p| p.as_ref()).collect();
         let rows = stmt.query_map(param_refs.as_slice(), |row| {
             Ok(JobRow {
                 job_id: row.get(0)?,
@@ -737,13 +743,46 @@ mod tests {
         let store = JobStore::new(db.conn());
 
         store
-            .insert_job("j1", "project-a", "tool-1", "h1", "done", "normal", None, None, None, None)
+            .insert_job(
+                "j1",
+                "project-a",
+                "tool-1",
+                "h1",
+                "done",
+                "normal",
+                None,
+                None,
+                None,
+                None,
+            )
             .unwrap();
         store
-            .insert_job("j2", "project-b", "tool-2", "h2", "queued", "normal", None, None, None, None)
+            .insert_job(
+                "j2",
+                "project-b",
+                "tool-2",
+                "h2",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                None,
+            )
             .unwrap();
         store
-            .insert_job("j3", "project-a", "tool-3", "h3", "queued", "normal", None, None, None, None)
+            .insert_job(
+                "j3",
+                "project-a",
+                "tool-3",
+                "h3",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                None,
+            )
             .unwrap();
 
         // project A has 2 jobs
@@ -760,7 +799,9 @@ mod tests {
         assert_eq!(jobs_c.len(), 0);
 
         // project A with state filter
-        let queued_a = store.list_jobs_by_project("project-a", Some("queued"), 10).unwrap();
+        let queued_a = store
+            .list_jobs_by_project("project-a", Some("queued"), 10)
+            .unwrap();
         assert_eq!(queued_a.len(), 1);
     }
 

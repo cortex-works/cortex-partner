@@ -79,7 +79,12 @@ fn complete_job_sync(db: &Database, job_id: &str) -> anyhow::Result<cortex_stora
     )?;
 
     use cortex_storage::worker::WorkerRuntime;
-    WorkerRuntime::complete_single(db, job_id, "cli-tool", &Some("{\"input\":\"cli\"}".to_string()));
+    WorkerRuntime::complete_single(
+        db,
+        job_id,
+        "cli-tool",
+        &Some("{\"input\":\"cli\"}".to_string()),
+    );
 
     match store.get_job(job_id)? {
         Some(row) => Ok(row),
@@ -225,9 +230,18 @@ fn run() -> anyhow::Result<()> {
                     return Ok(());
                 }
 
+                let mut unhealthy = 0usize;
+
                 for p in providers {
+                    let mut provider_unhealthy = false;
                     println!("--- {} ---", p.display_name);
                     println!("  provider_id: {}", p.provider_id);
+
+                    if p.models.is_empty() {
+                        println!("  WARNING: no models configured");
+                        provider_unhealthy = true;
+                    }
+
                     println!("  class: {:?}", p.class);
                     println!("  kind: {:?}", p.kind);
 
@@ -238,6 +252,7 @@ fn run() -> anyhow::Result<()> {
                             }
                             Err(_) => {
                                 println!("  api_key_env {}: NOT SET (auth_missing)", key_env);
+                                provider_unhealthy = true;
                             }
                         }
                     } else {
@@ -247,7 +262,6 @@ fn run() -> anyhow::Result<()> {
                     if p.kind == cortex_core::types::ProviderKind::LocalOllama {
                         if let Some(ref base_url) = p.base_url {
                             println!("  local endpoint: {}", base_url);
-                            // Probe /api/tags
                             match reqwest::blocking::get(format!(
                                 "{}/api/tags",
                                 base_url.trim_end_matches('/')
@@ -260,9 +274,11 @@ fn run() -> anyhow::Result<()> {
                                         "  ollama_status: HTTP {} (unreachable)",
                                         resp.status()
                                     );
+                                    provider_unhealthy = true;
                                 }
                                 Err(e) => {
                                     println!("  ollama_status: unreachable ({})", e);
+                                    provider_unhealthy = true;
                                 }
                             }
                         }
@@ -294,6 +310,14 @@ fn run() -> anyhow::Result<()> {
                             .unwrap_or_else(|| "default".to_string());
                         println!("    - {} (context: {})", model.model_id, ctx);
                     }
+
+                    if provider_unhealthy {
+                        unhealthy += 1;
+                    }
+                }
+
+                if unhealthy > 0 {
+                    anyhow::bail!("{} provider(s) unhealthy", unhealthy);
                 }
             }
         },
