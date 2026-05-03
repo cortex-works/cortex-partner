@@ -464,3 +464,246 @@ pub struct RuntimeRow {
     pub cooldown_until: Option<String>,
     pub last_429_at: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn test_db_open_and_migrate() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+    }
+
+    #[test]
+    fn test_job_lifecycle() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let store = JobStore::new(db.conn());
+
+        // Insert queued
+        store
+            .insert_job(
+                "job-1",
+                "proj-1",
+                "worker.answer_simple",
+                "abc123",
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+
+        // Insert event
+        store
+            .insert_job_event("evt-1", "job-1", "queued", "Job created", None)
+            .unwrap();
+
+        // Verify job exists and is queued
+        let job = store.get_job("job-1").unwrap().unwrap();
+        assert_eq!(job.state, "queued");
+        assert_eq!(job.tool_id, "worker.answer_simple");
+
+        // Transition to running
+        store.update_job_state("job-1", "running").unwrap();
+        store
+            .insert_job_event("evt-2", "job-1", "running", "Worker started", None)
+            .unwrap();
+
+        let job = store.get_job("job-1").unwrap().unwrap();
+        assert_eq!(job.state, "running");
+
+        // Transition to done
+        store.update_job_state("job-1", "done").unwrap();
+        store
+            .update_job_compact_summary("job-1", "Task completed")
+            .unwrap();
+        store
+            .insert_job_event("evt-3", "job-1", "done", "Worker finished", None)
+            .unwrap();
+
+        let jstore = ResultStore::new(db.conn());
+        jstore
+            .insert_result(
+                "res-1",
+                "job-1",
+                "OK",
+                Some("Full result"),
+                "signal",
+                Some(10),
+                "[]",
+            )
+            .unwrap();
+        store.set_job_result_id("job-1", "res-1").unwrap();
+
+        let job = store.get_job("job-1").unwrap().unwrap();
+        assert_eq!(job.state, "done");
+        assert_eq!(job.compact_summary, Some("Task completed".to_string()));
+        assert_eq!(job.result_id, Some("res-1".to_string()));
+
+        // Read result
+        let result = jstore.get_result("res-1").unwrap().unwrap();
+        assert_eq!(result.output_mode, "signal");
+        assert_eq!(result.compact_output, "OK");
+        assert_eq!(result.full_output, Some("Full result".to_string()));
+    }
+
+    #[test]
+    fn test_list_jobs_with_filter() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+
+        store
+            .insert_job(
+                "j1", "p1", "tool-a", "h1", "queued", "normal", None, None, None, None,
+            )
+            .unwrap();
+        store
+            .insert_job(
+                "j2", "p1", "tool-b", "h2", "done", "normal", None, None, None, None,
+            )
+            .unwrap();
+        store
+            .insert_job(
+                "j3", "p1", "tool-c", "h3", "queued", "normal", None, None, None, None,
+            )
+            .unwrap();
+
+        // Without filter
+        let all = store.list_jobs(None, 10).unwrap();
+        assert_eq!(all.len(), 3);
+
+        // With filter
+        let queued = store.list_jobs(Some("queued"), 10).unwrap();
+        assert_eq!(queued.len(), 2);
+
+        let done = store.list_jobs(Some("done"), 10).unwrap();
+        assert_eq!(done.len(), 1);
+    }
+
+    #[test]
+    fn test_list_jobs_clamps_limit() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+
+        for i in 0..5 {
+            store
+                .insert_job(
+                    &format!("j{}", i),
+                    "p1",
+                    "tool",
+                    "h",
+                    "queued",
+                    "normal",
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+        }
+
+        let result = store.list_jobs(None, 200).unwrap();
+        // Limit clamped to 100, but we only have 5
+        assert_eq!(result.len(), 5);
+    }
+
+    #[test]
+    fn test_db_persistence_across_restarts() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("test.db");
+
+        // First "process" - open, migrate, insert
+        {
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            store
+                .insert_job(
+                    "persist-1",
+                    "proj",
+                    "worker.answer_simple",
+                    "hash-abc",
+                    "queued",
+                    "normal",
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+            store
+                .insert_job_event("pevt-1", "persist-1", "queued", "Created", None)
+                .unwrap();
+            // DB closed when `db` goes out of scope
+        }
+
+        // Second "process" - reopen, read
+        {
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+
+            let job = store.get_job("persist-1").unwrap().unwrap();
+            assert_eq!(job.job_id, "persist-1");
+            assert_eq!(job.state, "queued");
+            assert_eq!(job.tool_id, "worker.answer_simple");
+            assert_eq!(job.project_id, "proj");
+
+            // Update state (after restart)
+            store.update_job_state("persist-1", "running").unwrap();
+            let job = store.get_job("persist-1").unwrap().unwrap();
+            assert_eq!(job.state, "running");
+        }
+
+        // Third "process" - verify update persisted
+        {
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let job = store.get_job("persist-1").unwrap().unwrap();
+            assert_eq!(job.state, "running");
+        }
+    }
+
+    #[test]
+    fn test_runtime_store_upsert() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = RuntimeStore::new(db.conn());
+
+        store
+            .upsert_provider_runtime("prov-1", 10, 50, 1000, 5000, 0, None, None)
+            .unwrap();
+
+        let runtime = store.get_provider_runtime("prov-1").unwrap().unwrap();
+        assert_eq!(runtime.rpm_usage, 10);
+        assert_eq!(runtime.rpd_usage, 50);
+
+        // Upsert same provider
+        store
+            .upsert_provider_runtime(
+                "prov-1",
+                20,
+                60,
+                2000,
+                6000,
+                1,
+                Some("2026-01-01"),
+                Some("2026-01-01"),
+            )
+            .unwrap();
+
+        let runtime = store.get_provider_runtime("prov-1").unwrap().unwrap();
+        assert_eq!(runtime.rpm_usage, 20);
+        assert_eq!(runtime.consecutive_failures, 1);
+    }
+}

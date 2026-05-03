@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a research-driven project designed to build a hybrid "worker layer" for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLMs. The system routes tasks, enforces provider rate limits, compacts inputs/outputs, executes dynamic tools on behalf of local engines, and returns results through the Model Context Protocol (MCP). The goal is to reduce token usage on expensive models while preserving privacy, reliability, and speed.
 
-Status: Phase 1 complete. Core infrastructure compiles, all 35 tests pass, CLI and MCP server functional (mock adapters).
+Status: Phase 1.1 QC Fix complete. Core infrastructure compiles, 46 tests pass, CLI and MCP server functional (mock adapters, durable SQLite).
 
 Core ideas
 
@@ -68,6 +68,7 @@ Key dependencies (actual resolved versions):
 - serde 1.0.228, serde_json 1.0.149
 - thiserror 2.0.18, anyhow 1.0
 - clap 4.6.1, chrono 0.4.44, uuid 1.23.1
+- sha2 0.10.9
 - tracing 0.1.44, tracing-subscriber 0.3.23
 
 API keys (env vars):

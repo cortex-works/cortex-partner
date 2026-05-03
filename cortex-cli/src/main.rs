@@ -267,6 +267,24 @@ fn run() -> anyhow::Result<()> {
                     if p.kind == cortex_core::types::ProviderKind::LocalOllama {
                         if let Some(ref base_url) = p.base_url {
                             println!("  local endpoint: {}", base_url);
+                            // Probe /api/tags
+                            match reqwest::blocking::get(format!(
+                                "{}/api/tags",
+                                base_url.trim_end_matches('/')
+                            )) {
+                                Ok(resp) if resp.status().is_success() => {
+                                    println!("  ollama_status: reachable");
+                                }
+                                Ok(resp) => {
+                                    println!(
+                                        "  ollama_status: HTTP {} (unreachable)",
+                                        resp.status()
+                                    );
+                                }
+                                Err(e) => {
+                                    println!("  ollama_status: unreachable ({})", e);
+                                }
+                            }
                         }
                     }
 
