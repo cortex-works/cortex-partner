@@ -1,7 +1,7 @@
 use cortex_core::{
     registry::ProviderRegistry,
     types::{ProviderId, ProviderRuntime, RuntimeObservedLimits},
-    valve::{hash_input, ContextFitter},
+    valve::{ContextFitter, hash_input},
 };
 
 use crate::db::{Database, JobStore, ResultStore, RuntimeStore};
@@ -133,13 +133,11 @@ pub fn load_runtime_into_registry(db: &Database, registry: &mut ProviderRegistry
                             .ok()
                             .map(|dt| dt.with_timezone(&chrono::Utc))
                     }),
-                    last_429_at: row
-                        .last_429_at
-                        .and_then(|s| {
-                            chrono::DateTime::parse_from_rfc3339(&s)
-                                .ok()
-                                .map(|dt| dt.with_timezone(&chrono::Utc))
-                        }),
+                    last_429_at: row.last_429_at.and_then(|s| {
+                        chrono::DateTime::parse_from_rfc3339(&s)
+                            .ok()
+                            .map(|dt| dt.with_timezone(&chrono::Utc))
+                    }),
                     last_reset: None,
                 },
                 user_override: None,
@@ -165,10 +163,7 @@ pub fn persist_runtime_from_registry(db: &Database, registry: &ProviderRegistry)
                     .cooldown_until
                     .map(|dt| dt.to_rfc3339())
                     .as_deref(),
-                rt.observed
-                    .last_429_at
-                    .map(|dt| dt.to_rfc3339())
-                    .as_deref(),
+                rt.observed.last_429_at.map(|dt| dt.to_rfc3339()).as_deref(),
             );
         }
     }
