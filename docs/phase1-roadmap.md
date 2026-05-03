@@ -16,6 +16,9 @@
 - Built-in suites, deterministic judging, persisted run reports, and `source=arena_deterministic` scorecards are in place
 - Phase 1.7-QC is complete and `source=arena_deterministic` scorecards remain deterministic benchmark evidence
 - Phase 1.8 starts deterministic Matchmaker ranking and Council dry-run planning groundwork
+- Deterministic task-role classifier is implemented (hint override + keyword/risk fallback)
+- `cortex matchmaker rank|suggest|explain` CLI commands are implemented
+- `cortex council dry-run` planning and deterministic synthesis preview are implemented
 - Real Council execution is not implemented yet in Phase 1.8
 - LLM-as-judge remains out of scope for this phase
 - Council/Mixed mode remains out of scope for this phase
@@ -105,6 +108,10 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex arena list-suites` — List deterministic Arena MVP suites
 - `cortex arena run --suite <suite_id> --partner <partner_id> --seed <seed>` — Persist a deterministic Arena run
 - `cortex arena report <run_id>` — Read a compact persisted Arena report
+- `cortex matchmaker rank --role <role>` — Deterministically rank partners for a role
+- `cortex matchmaker suggest --task|--task-file` — Classify role/complexity and rank partners
+- `cortex matchmaker explain <partner_id> --role <role>` — Show deterministic score basis for one partner
+- `cortex council dry-run --task|--task-file` — Build a council plan and deterministic synthesis preview (no real execution)
 - `cortex config validate` — Validate config files
 
 ### 5. cortex-mcp

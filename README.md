@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.8 Cortex Matchmaker + Council MVP Groundwork has started on top of completed Phase 1.7-QC Arena MVP evidence and storage semantics. Phase 1.5 Scheduler QC is complete: bounded scheduler queueing, provider reservations, rate-limit deferral, project fairness, orphan-safe parent-first batch flow, compact telemetry, and QC regression coverage are in place. Core infrastructure compiles, tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
+Status: Phase 1.8 Cortex Matchmaker + Council MVP Groundwork is now implemented on top of completed Phase 1.7-QC Arena MVP evidence and storage semantics. Deterministic task classification, matchmaker ranking (`rank`, `suggest`, `explain`), council dry-run planning, and deterministic synthesis preview are in place. Real multi-partner council execution remains out of scope for this phase.
 
 Core ideas
 
@@ -16,7 +16,7 @@ Core ideas
 
 Near-term roadmap
 
-- Phase 1.8 - Matchmaker partner ranking + Council dry-run planning groundwork (no real council execution yet)
+- Phase 1.8 - Matchmaker partner ranking + Council dry-run planning groundwork (implemented; no real council execution yet)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -28,7 +28,7 @@ Remaining planned stubs
 - Playwright / tauri-mcp tests
 - Cortex Arena Council mode
 
-Phase 1.6-QC is complete. Phase 1.7-QC now delivers deterministic, seeded Arena MVP execution with built-in suites, persisted run reports, and benchmark scorecards using `source=arena_deterministic`. Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control, while scheduler-backed Arena execution is future work. Phase 1.8 starts Matchmaker ranking and Council dry-run planning groundwork only; real Council execution remains out of scope. LLM-as-judge is out of scope for this phase and Tauri UI remains Phase 2+.
+Phase 1.6-QC is complete. Phase 1.7-QC now delivers deterministic, seeded Arena MVP execution with built-in suites, persisted run reports, and benchmark scorecards using `source=arena_deterministic`. Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control, while scheduler-backed Arena execution is future work. Phase 1.8 now includes deterministic Matchmaker ranking, deterministic task-role classification, and council dry-run planning with deterministic synthesis preview only; real Council execution remains out of scope. LLM-as-judge is out of scope for this phase and Tauri UI remains Phase 2+.
 Partner profiles are now model-level: `partner_id = provider_id:model_id_sanitized`.
 Scorecards now use standardized Arena dimensions: `task_success`, `tool_use`, `schema_compliance`, `compactness`, `safety`, `latency`, and `cost_efficiency`.
 Arena cases store safer payload policy fields: `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`.

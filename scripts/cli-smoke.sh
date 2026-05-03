@@ -89,6 +89,39 @@ echo "$PARTNER_RECOMMEND_OUTPUT" | grep -q "^Recommendation: usable_with_guardra
 echo "$PARTNER_RECOMMEND_OUTPUT" | grep -q "^Recommendation confidence: low$"
 echo "PASS: partner recommend"
 
+echo "--- matchmaker rank ---"
+MATCHMAKER_RANK_OUTPUT=$($BIN matchmaker rank --role review_diff --max 2)
+echo "$MATCHMAKER_RANK_OUTPUT"
+echo "$MATCHMAKER_RANK_OUTPUT" | grep -q "^selected_role: ReviewDiff$"
+echo "$MATCHMAKER_RANK_OUTPUT" | grep -q "^recommended_partner: "
+echo "$MATCHMAKER_RANK_OUTPUT" | grep -q "^rank.1 partner="
+echo "PASS: matchmaker rank"
+
+echo "--- matchmaker suggest ---"
+MATCHMAKER_SUGGEST_OUTPUT=$($BIN matchmaker suggest --task "review this pr diff for regressions" --max 2)
+echo "$MATCHMAKER_SUGGEST_OUTPUT"
+echo "$MATCHMAKER_SUGGEST_OUTPUT" | grep -q "^selected_role: ReviewDiff$"
+echo "$MATCHMAKER_SUGGEST_OUTPUT" | grep -q "^complexity: "
+echo "$MATCHMAKER_SUGGEST_OUTPUT" | grep -q "^recommended_partner: "
+echo "PASS: matchmaker suggest"
+
+echo "--- matchmaker explain ---"
+MATCHMAKER_EXPLAIN_OUTPUT=$($BIN matchmaker explain "$PARTNER_ID" --role summarize_logs)
+echo "$MATCHMAKER_EXPLAIN_OUTPUT"
+echo "$MATCHMAKER_EXPLAIN_OUTPUT" | grep -q "^partner: $PARTNER_ID$"
+echo "$MATCHMAKER_EXPLAIN_OUTPUT" | grep -q "^score: "
+echo "$MATCHMAKER_EXPLAIN_OUTPUT" | grep -q "^confidence: "
+echo "PASS: matchmaker explain"
+
+echo "--- council dry-run ---"
+COUNCIL_DRY_RUN_OUTPUT=$($BIN council dry-run --task "review this pr diff and summarize risks" --max-partners 2)
+echo "$COUNCIL_DRY_RUN_OUTPUT"
+echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^plan_id: "
+echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^status: Planned$"
+echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^assignments: "
+echo "$COUNCIL_DRY_RUN_OUTPUT" | grep -q "^synthesis_confidence: "
+echo "PASS: council dry-run"
+
 echo "--- arena list-suites ---"
 ARENA_SUITES_OUTPUT=$($BIN arena list-suites)
 echo "$ARENA_SUITES_OUTPUT"

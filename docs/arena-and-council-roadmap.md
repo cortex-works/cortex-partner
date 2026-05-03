@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1.8 builds on completed Phase 1.7-QC Arena MVP evidence and starts Matchmaker + Council MVP groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, and real deterministic benchmark scorecards via `source=arena_deterministic`, while Council remains dry-run planning only in this phase.
+Phase 1.8 builds on completed Phase 1.7-QC Arena MVP evidence and implements Matchmaker + Council MVP groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, deterministic task classification, deterministic matchmaker ranking/explain commands, and real deterministic benchmark scorecards via `source=arena_deterministic`, while Council remains dry-run planning only in this phase.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
 ## Modules
@@ -107,6 +107,10 @@ The current CLI flow is intentionally compact and operator-driven:
    Inspect stored scorecards.
 8. `cortex partner recommend <partner_id>`
    Read the latest scorecard and print a usage recommendation.
+9. `cortex matchmaker rank|suggest|explain`
+   Deterministically rank partners by role, classify tasks, and explain a single partner score basis.
+10. `cortex council dry-run --task|--task-file`
+   Build a deterministic council plan and synthesis preview without executing multi-partner jobs.
 
 ## Guardrails
 
