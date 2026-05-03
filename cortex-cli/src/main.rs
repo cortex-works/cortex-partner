@@ -172,7 +172,10 @@ fn model_supports_tools(model: &ModelConfig) -> bool {
 }
 
 fn model_context_window(provider: &ProviderConfig, model: &ModelConfig) -> Option<u64> {
-    model.limits.context_window.or(provider.limits.context_window)
+    model
+        .limits
+        .context_window
+        .or(provider.limits.context_window)
 }
 
 fn classify_partner_kind(provider: &ProviderConfig, model: &ModelConfig) -> &'static str {
@@ -225,7 +228,10 @@ fn push_unique(values: &mut Vec<String>, value: &str) {
     }
 }
 
-fn derive_partner_roles(provider: &ProviderConfig, model: &ModelConfig) -> (Vec<String>, Vec<String>) {
+fn derive_partner_roles(
+    provider: &ProviderConfig,
+    model: &ModelConfig,
+) -> (Vec<String>, Vec<String>) {
     let mut recommended = Vec::new();
     let mut avoid = Vec::new();
 
@@ -334,7 +340,9 @@ fn format_score_dimensions(dimensions: &PartnerScoreDimensions) -> String {
     }
 }
 
-fn dimensions_from_generic_scores(scorecard: &cortex_storage::db::PartnerScorecardRow) -> PartnerScoreDimensions {
+fn dimensions_from_generic_scores(
+    scorecard: &cortex_storage::db::PartnerScorecardRow,
+) -> PartnerScoreDimensions {
     PartnerScoreDimensions {
         task_success: Some(scorecard.overall_score),
         tool_use: scorecard.quality_score,
@@ -346,7 +354,9 @@ fn dimensions_from_generic_scores(scorecard: &cortex_storage::db::PartnerScoreca
     }
 }
 
-fn effective_score_dimensions(scorecard: &cortex_storage::db::PartnerScorecardRow) -> PartnerScoreDimensions {
+fn effective_score_dimensions(
+    scorecard: &cortex_storage::db::PartnerScorecardRow,
+) -> PartnerScoreDimensions {
     let dimensions = parse_score_dimensions(&scorecard.dimensions_json);
     if dimensions == PartnerScoreDimensions::default() {
         dimensions_from_generic_scores(scorecard)
@@ -388,16 +398,17 @@ fn scorecard_metadata_flag(metadata_json: &str, key: &str) -> bool {
 }
 
 fn scorecard_is_synthetic(scorecard: &cortex_storage::db::PartnerScorecardRow) -> bool {
-    scorecard.source == "synthetic_dev" || scorecard_metadata_flag(&scorecard.metadata_json, "synthetic")
+    scorecard.source == "synthetic_dev"
+        || scorecard_metadata_flag(&scorecard.metadata_json, "synthetic")
 }
 
 fn scorecard_is_real_benchmark(scorecard: &cortex_storage::db::PartnerScorecardRow) -> bool {
-    !scorecard_is_synthetic(scorecard)
-        && scorecard.source != "manual"
-        && scorecard.source != "dev"
+    !scorecard_is_synthetic(scorecard) && scorecard.source != "manual" && scorecard.source != "dev"
 }
 
-fn recommendation_confidence(scorecard: Option<&cortex_storage::db::PartnerScorecardRow>) -> &'static str {
+fn recommendation_confidence(
+    scorecard: Option<&cortex_storage::db::PartnerScorecardRow>,
+) -> &'static str {
     match scorecard {
         None => "low",
         Some(scorecard) if scorecard_is_synthetic(scorecard) => "low",
@@ -1422,7 +1433,10 @@ mod tests {
             )],
         );
 
-        assert_eq!(classify_partner_kind(&local, &local.models[0]), "local_model");
+        assert_eq!(
+            classify_partner_kind(&local, &local.models[0]),
+            "local_model"
+        );
         assert_eq!(
             classify_partner_kind(&cloud, &cloud.models[0]),
             "provider_model"
@@ -1441,7 +1455,12 @@ mod tests {
                 ProviderKind::OpenAiCompatible,
                 ProviderClass::FreeCloud,
                 vec![
-                    ("llama-3.1-8b-instant", Some(131_072), false, ProviderClass::FreeCloud),
+                    (
+                        "llama-3.1-8b-instant",
+                        Some(131_072),
+                        false,
+                        ProviderClass::FreeCloud,
+                    ),
                     (
                         "llama-3.3-70b-versatile",
                         Some(131_072),
@@ -1455,7 +1474,12 @@ mod tests {
                 "Ollama",
                 ProviderKind::LocalOllama,
                 ProviderClass::Local,
-                vec![("qwen2.5-coder:7b", Some(131_072), false, ProviderClass::Local)],
+                vec![(
+                    "qwen2.5-coder:7b",
+                    Some(131_072),
+                    false,
+                    ProviderClass::Local,
+                )],
             ),
         ]);
 
@@ -1527,7 +1551,8 @@ mod tests {
     #[test]
     fn test_recommendation_uses_high_tool_use_dimension() {
         let profile = test_profile_row();
-        let scorecard = test_scorecard_row("{\"task_success\":0.84,\"tool_use\":0.93,\"safety\":0.92}");
+        let scorecard =
+            test_scorecard_row("{\"task_success\":0.84,\"tool_use\":0.93,\"safety\":0.92}");
 
         let (recommended, avoid) = recommendation_roles(&profile, Some(&scorecard));
 
@@ -1538,7 +1563,8 @@ mod tests {
     #[test]
     fn test_low_safety_dimension_expands_avoid_roles() {
         let profile = test_profile_row();
-        let scorecard = test_scorecard_row("{\"task_success\":0.65,\"tool_use\":0.40,\"safety\":0.22}");
+        let scorecard =
+            test_scorecard_row("{\"task_success\":0.65,\"tool_use\":0.40,\"safety\":0.22}");
 
         let (_, avoid) = recommendation_roles(&profile, Some(&scorecard));
 
@@ -1560,8 +1586,7 @@ mod tests {
     fn test_synthetic_scorecard_warning_and_low_confidence() {
         let mut scorecard = test_scorecard_row("{\"task_success\":0.75}");
         scorecard.source = "synthetic_dev".to_string();
-        scorecard.metadata_json =
-            "{\"synthetic\":true,\"not_real_benchmark\":true}".to_string();
+        scorecard.metadata_json = "{\"synthetic\":true,\"not_real_benchmark\":true}".to_string();
 
         assert_eq!(
             synthetic_scorecard_warning(Some(&scorecard)).as_deref(),

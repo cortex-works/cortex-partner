@@ -2068,8 +2068,16 @@ mod tests {
         let columns = db.table_columns("arena_cases").unwrap();
         assert!(columns.iter().any(|column| column == "input_hash"));
         assert!(columns.iter().any(|column| column == "input_preview"));
-        assert!(columns.iter().any(|column| column == "expected_output_hash"));
-        assert!(columns.iter().any(|column| column == "expected_output_preview"));
+        assert!(
+            columns
+                .iter()
+                .any(|column| column == "expected_output_hash")
+        );
+        assert!(
+            columns
+                .iter()
+                .any(|column| column == "expected_output_preview")
+        );
         assert!(columns.iter().any(|column| column == "redaction_status"));
     }
 
@@ -2167,7 +2175,10 @@ mod tests {
             .latest_partner_scorecard("ollama_local:qwen3")
             .unwrap()
             .unwrap();
-        assert_eq!(latest.dimensions_json, "{\"task_success\":0.75,\"tool_use\":0.92}");
+        assert_eq!(
+            latest.dimensions_json,
+            "{\"task_success\":0.75,\"tool_use\":0.92}"
+        );
     }
 
     #[test]

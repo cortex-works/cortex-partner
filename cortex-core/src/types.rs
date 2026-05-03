@@ -584,8 +584,7 @@ pub struct PartnerProfile {
     pub metadata: HashMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[derive(Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct PartnerScoreDimensions {
     pub task_success: Option<f64>,
     pub tool_use: Option<f64>,
