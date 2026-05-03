@@ -165,13 +165,14 @@ pub mod cortex_handlers {
                 return McpResponse::error(request.id.clone(), -32603, &e);
             }
 
-            // Recover pending jobs from previous session
-            let recovered = self.with_db(|db| Ok(WorkerRuntime::process_pending(db)));
-            if let Ok(report) = recovered {
-                eprintln!(
-                    "[cortex-mcp] recovery: recovered={} completed={} skipped={} failed={}",
-                    report.recovered, report.completed, report.skipped, report.failed,
-                );
+            if recover_on_init_enabled() {
+                let recovered = self.with_db(|db| Ok(WorkerRuntime::process_pending(db)));
+                if let Ok(report) = recovered {
+                    eprintln!(
+                        "[cortex-mcp] recovery: recovered={} completed={} skipped={} failed={}",
+                        report.recovered, report.completed, report.skipped, report.failed,
+                    );
+                }
             }
 
             McpResponse::success(
@@ -627,6 +628,109 @@ pub mod cortex_handlers {
                     }),
                 ),
                 Err(e) => e,
+            }
+        }
+    }
+
+    fn recover_on_init_enabled() -> bool {
+        std::env::var("CORTEX_MCP_RECOVER_ON_INIT")
+            .map(|value| {
+                !matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
+            .unwrap_or(true)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::sync::{Mutex, OnceLock};
+
+        use tempfile::tempdir;
+
+        use super::*;
+
+        fn env_lock() -> &'static Mutex<()> {
+            static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+            LOCK.get_or_init(|| Mutex::new(()))
+        }
+
+        fn initialize_request() -> McpRequest {
+            McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(1),
+                method: "initialize".to_string(),
+                params: serde_json::json!({}),
+            }
+        }
+
+        fn seed_queued_job(db_path: &std::path::Path) {
+            let db = Database::open(db_path).unwrap();
+            db.migrate().unwrap();
+            JobStore::new(db.conn())
+                .insert_job(
+                    "job-1",
+                    "proj",
+                    "worker.answer_simple",
+                    "hash",
+                    "queued",
+                    "normal",
+                    None,
+                    None,
+                    None,
+                    Some(&serde_json::json!({"input": "resume me"}).to_string()),
+                )
+                .unwrap();
+        }
+
+        #[test]
+        fn test_recover_on_init_defaults_true() {
+            let _guard = env_lock().lock().unwrap();
+            unsafe {
+                std::env::remove_var("CORTEX_MCP_RECOVER_ON_INIT");
+            }
+
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_queued_job(&db_path);
+
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
+            let response = handlers.handle(&initialize_request());
+            assert!(response.error.is_none());
+
+            let reopened = Database::open(&db_path).unwrap();
+            let job = JobStore::new(reopened.conn())
+                .get_job("job-1")
+                .unwrap()
+                .unwrap();
+            assert_eq!(job.state, "done");
+        }
+
+        #[test]
+        fn test_recover_on_init_can_be_disabled() {
+            let _guard = env_lock().lock().unwrap();
+            unsafe {
+                std::env::set_var("CORTEX_MCP_RECOVER_ON_INIT", "false");
+            }
+
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_queued_job(&db_path);
+
+            let handlers = CortexHandlers::with_db_path(db_path.clone());
+            let response = handlers.handle(&initialize_request());
+            assert!(response.error.is_none());
+
+            let reopened = Database::open(&db_path).unwrap();
+            let job = JobStore::new(reopened.conn())
+                .get_job("job-1")
+                .unwrap()
+                .unwrap();
+            assert_eq!(job.state, "queued");
+
+            unsafe {
+                std::env::remove_var("CORTEX_MCP_RECOVER_ON_INIT");
             }
         }
     }
