@@ -261,27 +261,24 @@ fn run() -> anyhow::Result<()> {
                         println!("  api_key_env: none required");
                     }
 
-                    if p.kind == cortex_core::types::ProviderKind::LocalOllama {
-                        if let Some(ref base_url) = p.base_url {
-                            println!("  local endpoint: {}", base_url);
-                            match reqwest::blocking::get(format!(
-                                "{}/api/tags",
-                                base_url.trim_end_matches('/')
-                            )) {
-                                Ok(resp) if resp.status().is_success() => {
-                                    println!("  ollama_status: reachable");
-                                }
-                                Ok(resp) => {
-                                    println!(
-                                        "  ollama_status: HTTP {} (unreachable)",
-                                        resp.status()
-                                    );
-                                    provider_unhealthy = true;
-                                }
-                                Err(e) => {
-                                    println!("  ollama_status: unreachable ({})", e);
-                                    provider_unhealthy = true;
-                                }
+                    if p.kind == cortex_core::types::ProviderKind::LocalOllama
+                        && let Some(ref base_url) = p.base_url
+                    {
+                        println!("  local endpoint: {}", base_url);
+                        match reqwest::blocking::get(format!(
+                            "{}/api/tags",
+                            base_url.trim_end_matches('/')
+                        )) {
+                            Ok(resp) if resp.status().is_success() => {
+                                println!("  ollama_status: reachable");
+                            }
+                            Ok(resp) => {
+                                println!("  ollama_status: HTTP {} (unreachable)", resp.status());
+                                provider_unhealthy = true;
+                            }
+                            Err(e) => {
+                                println!("  ollama_status: unreachable ({})", e);
+                                provider_unhealthy = true;
                             }
                         }
                     }

@@ -235,6 +235,7 @@ pub mod cortex_handlers {
             Ok(())
         }
 
+        #[allow(clippy::result_large_err)]
         fn with_db<F, R>(&self, f: F) -> Result<R, McpResponse>
         where
             F: FnOnce(&Database) -> Result<R, String>,

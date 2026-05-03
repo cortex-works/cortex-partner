@@ -53,6 +53,7 @@ impl<'a> JobStore<'a> {
         Self { conn }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_job(
         &self,
         job_id: &str,
@@ -312,6 +313,7 @@ impl<'a> ResultStore<'a> {
         Self { conn }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_result(
         &self,
         result_id: &str,
@@ -401,6 +403,7 @@ impl<'a> RuntimeStore<'a> {
         Self { conn }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn upsert_provider_runtime(
         &self,
         provider_id: &str,

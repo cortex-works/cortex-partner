@@ -141,17 +141,18 @@ pub enum LimitSource {
     CommunityDocsOrUserVerifiedRequired,
 }
 
-impl ToString for LimitSource {
-    fn to_string(&self) -> String {
-        match self {
-            LimitSource::DocsDefault => "docs_default".to_string(),
-            LimitSource::UserOverride => "user_override".to_string(),
-            LimitSource::RuntimeObserved => "runtime_observed".to_string(),
-            LimitSource::Estimated => "estimated".to_string(),
+impl std::fmt::Display for LimitSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let label = match self {
+            LimitSource::DocsDefault => "docs_default",
+            LimitSource::UserOverride => "user_override",
+            LimitSource::RuntimeObserved => "runtime_observed",
+            LimitSource::Estimated => "estimated",
             LimitSource::CommunityDocsOrUserVerifiedRequired => {
-                "community_docs_or_user_verified_required".to_string()
+                "community_docs_or_user_verified_required"
             }
-        }
+        };
+        write!(f, "{}", label)
     }
 }
 

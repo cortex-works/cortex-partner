@@ -199,7 +199,7 @@ mod tests {
             models: vec![ModelConfig {
                 model_id: ModelId::new("test-model"),
                 kind: ProviderKind::OpenAiCompatible,
-                class: class,
+                class,
                 limits: LimitConfig {
                     requests_per_minute: Some(30),
                     requests_per_day: Some(100),

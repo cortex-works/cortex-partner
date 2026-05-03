@@ -66,21 +66,20 @@ impl LimitOracle {
         }
 
         // Auth check
-        if provider.api_key_env.is_some() {
-            let key_var = provider.api_key_env.as_ref().unwrap();
-            if std::env::var(key_var).is_err() {
-                return DispatchDecision {
-                    allowed: false,
-                    deny_reason: Some(DenyReason::AuthMissing),
-                    recommended_retry_after_ms: None,
-                    alternative_providers: registry
-                        .enabled_providers()
-                        .iter()
-                        .filter(|p| p.provider_id != *provider_id)
-                        .map(|p| p.provider_id.clone())
-                        .collect(),
-                };
-            }
+        if let Some(key_var) = &provider.api_key_env
+            && std::env::var(key_var).is_err()
+        {
+            return DispatchDecision {
+                allowed: false,
+                deny_reason: Some(DenyReason::AuthMissing),
+                recommended_retry_after_ms: None,
+                alternative_providers: registry
+                    .enabled_providers()
+                    .iter()
+                    .filter(|p| p.provider_id != *provider_id)
+                    .map(|p| p.provider_id.clone())
+                    .collect(),
+            };
         }
 
         // Check active reservations count vs max_parallel
@@ -414,7 +413,7 @@ mod tests {
 
     #[test]
     fn test_denies_max_parallel() {
-        let mut reg = setup_registry();
+        let reg = setup_registry();
         let mut oracle = LimitOracle::new();
         // Reserve one to use up max_parallel=1
         oracle.reserve_capacity(JobId::new(), ProviderId::new("test-prov"), 10, 20);
