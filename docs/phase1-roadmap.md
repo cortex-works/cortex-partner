@@ -6,7 +6,7 @@
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
-- Tests: 176 (35 adapters + 10 CLI + 53 core + 22 MCP + 56 storage)
+- Tests: 179 (35 adapters + 13 CLI + 53 core + 22 MCP + 56 storage)
 - Partner profiles are model-level: one provider/model pair per profile
 - Scorecards store standardized dimensions via `dimensions_json`
 - Arena cases store hash/preview/redaction policy fields for safer benchmark payload handling
@@ -115,7 +115,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (176 tests)
+- [x] `cargo test` passes (179 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
