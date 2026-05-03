@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.4-QC Complete and Phase 1.5 Started — real/local adapter execution, persisted runtime observations, canonical provider-chain metadata, explicit mock fallback policy, classified provider failure events, capped MCP resources, and smoke guardrails are in place. The next execution milestone is the bounded Tokio worker queue plus provider scheduler. Core infrastructure compiles, 128 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
+Status: Phase 1.5 Scheduler Complete — bounded scheduler queueing, provider reservations, rate-limit deferral, project fairness, batch MVP aggregation, compact telemetry, and stress coverage are in place. Core infrastructure compiles, 149 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
 
 Core ideas
 
@@ -16,7 +16,6 @@ Core ideas
 
 Near-term roadmap
 
-- Phase 1.5 - Start bounded Tokio worker queue + provider scheduler
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs

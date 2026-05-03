@@ -26,7 +26,7 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
                      cortex.submit -> Job stored in SQLite (~/.cortex/cortex.db)
                         returns: {job_id, status: "queued", poll_after_ms: 100}
                           |
-                     [Background thread completes mock job in ~50ms]
+                     [Bounded scheduler queue dispatches jobs with provider reservations]
                           |
                      cortex.status -> Read Job from SQLite
                         returns: {job_id, state, progress}
@@ -46,7 +46,7 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
 6. **Model-level context** is authoritative over provider-level defaults
 7. **Explicit signal detection**: only OK, NO_ISSUE, NEED_FRONTIER, ERR:* = Signal mode
 8. **Unicode-safe truncation**: trims by char count, not byte count
-9. **WorkerRuntime is durable but not scheduled**: real/local/mock adapter execution works, SQLite-backed recovery exists, but this is not a bounded production scheduler yet
+9. **WorkerRuntime is now scheduler-backed**: bounded queue dispatch, provider reservations, rate-limit waiting events, fairness caps, and shared CLI/MCP recovery paths are in place
 
 ### No-Bloat Rules
 1. Do NOT implement Tauri UI yet (Phase 2)
@@ -98,9 +98,7 @@ cortex job result <job_id>
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
 ### Next Steps (Phase 1.5+)
-1. Start the bounded Tokio worker queue and provider scheduler described in `docs/phase1.5-scheduler-plan.md`
-2. Wire cancellation, retry/backoff, fairness, and reservation recovery into the shared worker runtime
-3. Add Local Tool Broker
-4. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
-5. Add HeatMap/MAB routing (Phase 2)
-6. Add Tauri UI (Phase 2)
+1. Add Local Tool Broker
+2. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
+3. Add HeatMap/MAB routing (Phase 2)
+4. Add Tauri UI (Phase 2)

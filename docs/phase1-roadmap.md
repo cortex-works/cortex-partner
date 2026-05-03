@@ -1,13 +1,13 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.4-QC Complete; Phase 1.5 Started
+## Status: Phase 1.5 Scheduler Complete
 
-- WorkerRuntime: real/local/mock adapter dispatch with persisted runtime observations, canonical provider-chain metadata, explicit mock fallback control, and classified provider failure events, still not a production scheduler
+- WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
-- Tests: 128 (35 adapters + 2 CLI + 49 core + 9 MCP + 33 storage)
-- Next execution milestone: Phase 1.5 bounded Tokio worker queue + provider scheduler
+- Tests: 149 (35 adapters + 2 CLI + 49 core + 16 MCP + 47 storage)
+- Next execution milestone: Phase 2 surfaces and advanced routing
 - Tauri UI remains Phase 2+
 
 ## Scope (Phase 1)
@@ -79,7 +79,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - `cortex.status` — Poll job status (max 250 chars progress)
 - `cortex.result` — Get result (not_ready if pending, compact by default, full via detail=true)
 - `cortex.run` — Synchronous run with immediate mock result
-- `cortex.batch` — Batch submit (placeholder)
+- `cortex.batch` — Batch submit + compact aggregation polling (`batch_id`, child counts, capped summaries)
 - `cortex.resume_context` — Get a compact project-scoped brief and recent job history across restarts
 
 **MCP Resources:**
@@ -99,7 +99,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (128 tests)
+- [x] `cargo test` passes (149 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
@@ -124,12 +124,11 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - [x] Canonical provider-chain metadata for direct and routed completions
 - [x] Mock fallback is explicit in auto mode and forbidden in real mode
 - [x] Route/fallback behavior is covered by a provider-mode x fallback matrix test
-- [ ] Robust async job dispatch loop (Tokio tasks + channels)
+- [x] Robust async job dispatch loop (bounded scheduler queue + dispatcher)
 - [x] Common rate limit header parsing (Retry-After, x-ratelimit-\*)
 
-## Remaining Stubs After Phase 1.4-QC
+## Remaining Stubs After Phase 1.5
 
-- Bounded Tokio worker queue
 - Advanced provider health scoring
 - HeatMap/MAB routing
 - Local Tool Broker
