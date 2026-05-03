@@ -918,12 +918,137 @@ fn load_matchmaker_inputs(
     Ok((profiles, scorecards))
 }
 
+fn ensure_matchmaker_profiles(profiles: &[PartnerProfile]) -> anyhow::Result<()> {
+    if profiles.is_empty() {
+        anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
+    }
+    Ok(())
+}
+
 fn list_or_dash(values: &[String]) -> String {
     if values.is_empty() {
         "-".to_string()
     } else {
         values.join("|")
     }
+}
+
+#[derive(Debug, Clone)]
+struct CouncilDryRunReport {
+    plan_id: String,
+    status: String,
+    detected_role: MatchmakerRole,
+    complexity: TaskComplexity,
+    strategy: String,
+    assignments: usize,
+    selected_partners: Vec<String>,
+    budget_summary: String,
+    warnings: Vec<String>,
+    synthesis_confidence: f64,
+    needs_frontier_judge: bool,
+    synthesis_conflicts: Vec<String>,
+    synthesis_preview: String,
+}
+
+impl CouncilDryRunReport {
+    fn render_lines(&self) -> Vec<String> {
+        vec![
+            format!("plan_id: {}", self.plan_id),
+            "dry_run: true".to_string(),
+            "partner_jobs_executed: 0".to_string(),
+            "no_partner_jobs_executed: true".to_string(),
+            format!("status: {}", self.status),
+            format!("detected_role: {:?}", self.detected_role),
+            format!("complexity: {:?}", self.complexity),
+            format!("strategy: {}", self.strategy),
+            format!("assignments: {}", self.assignments),
+            format!(
+                "selected_partners: {}",
+                if self.selected_partners.is_empty() {
+                    "-".to_string()
+                } else {
+                    self.selected_partners.join(",")
+                }
+            ),
+            format!("budget: {}", self.budget_summary),
+            format!("warnings: {}", list_or_dash(&self.warnings)),
+            format!("synthesis_confidence: {:.3}", self.synthesis_confidence),
+            format!("needs_frontier_judge: {}", self.needs_frontier_judge),
+            format!(
+                "synthesis_conflicts: {}",
+                list_or_dash(&self.synthesis_conflicts)
+            ),
+            format!("synthesis_preview: {}", self.synthesis_preview),
+        ]
+    }
+}
+
+fn build_council_dry_run_report(
+    db: &Database,
+    task_text: &str,
+    role_hint: Option<&str>,
+    max_partners: usize,
+    budget_mode: BudgetMode,
+    privacy_mode: PrivacyMode,
+) -> anyhow::Result<CouncilDryRunReport> {
+    let (profiles, scorecards) = load_matchmaker_inputs(db)?;
+    if profiles.is_empty() {
+        anyhow::bail!("no partners available; run cortex partner sync and cortex arena run first");
+    }
+
+    let classification = classify_task(task_text, role_hint);
+    let budget = budget_for_mode(budget_mode, max_partners.max(1));
+    let plan = build_council_dry_run_plan(CouncilPlanningContext {
+        task_id: "cli-council-task",
+        project_id: "cli",
+        prompt_preview: task_text,
+        role_hint,
+        budget: budget.clone(),
+        privacy_mode,
+        profiles: &profiles,
+        scorecards: &scorecards,
+    });
+
+    let simulated_outputs = plan
+        .assignments
+        .iter()
+        .enumerate()
+        .map(|(idx, assignment)| CouncilWorkerOutput {
+            assignment_id: assignment.assignment_id.clone(),
+            partner_id: assignment.partner_id.clone(),
+            text: format!("dry-run output {} for role {:?}", idx + 1, assignment.role),
+            confidence: (0.75 - idx as f64 * 0.05).max(0.4),
+        })
+        .collect::<Vec<_>>();
+    let synthesis = synthesize_deterministic(&plan, &simulated_outputs);
+    let selected_partners = plan
+        .assignments
+        .iter()
+        .map(|assignment| assignment.partner_id.clone())
+        .collect::<Vec<_>>();
+
+    Ok(CouncilDryRunReport {
+        plan_id: plan.plan_id,
+        status: format!("{:?}", plan.status),
+        detected_role: classification.role,
+        complexity: classification.complexity,
+        strategy: format!("{:?}", plan.synthesis_strategy),
+        assignments: plan.assignments.len(),
+        selected_partners,
+        budget_summary: format!(
+            "mode={:?} max_partners={} max_parallel_jobs={} max_total_worker_tokens={} max_synthesis_chars={}",
+            budget.mode,
+            budget.max_partners,
+            budget.max_parallel_jobs,
+            budget.max_total_worker_tokens,
+            budget.max_synthesis_chars,
+        ),
+        warnings: plan.warnings,
+        synthesis_confidence: synthesis.confidence,
+        needs_frontier_judge: synthesis.needs_frontier_judge,
+        synthesis_conflicts: synthesis.conflicts,
+        synthesis_preview: synthesis.merged_text,
+    })
 }
 
 fn score_recommendation_label(overall_score: f64) -> &'static str {
@@ -1281,7 +1406,10 @@ enum MatchmakerAction {
 
 #[derive(Subcommand)]
 enum CouncilAction {
-    #[command(about = "Build a council plan and deterministic synthesis preview (dry-run only)")]
+    #[command(
+        about = "Build a non-executing council plan and deterministic synthesis preview",
+        visible_alias = "plan"
+    )]
     DryRun {
         #[arg(long)]
         task: Option<String>,
@@ -1938,10 +2066,7 @@ fn run() -> anyhow::Result<()> {
                 let selected_role = parse_matchmaker_role(&role)?;
                 let budget_mode = parse_budget_mode(&budget)?;
                 let privacy_mode = parse_privacy_mode(&privacy)?;
-
-                if profiles.is_empty() {
-                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
-                }
+                ensure_matchmaker_profiles(&profiles)?;
 
                 let request = MatchmakerRequest {
                     task_id: "cli-rank".to_string(),
@@ -2033,9 +2158,7 @@ fn run() -> anyhow::Result<()> {
 
                 let db = open_db()?;
                 let (profiles, scorecards) = load_matchmaker_inputs(&db)?;
-                if profiles.is_empty() {
-                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
-                }
+                ensure_matchmaker_profiles(&profiles)?;
 
                 let request = MatchmakerRequest {
                     task_id: "cli-suggest".to_string(),
@@ -2096,9 +2219,7 @@ fn run() -> anyhow::Result<()> {
             } => {
                 let db = open_db()?;
                 let (profiles, scorecards) = load_matchmaker_inputs(&db)?;
-                if profiles.is_empty() {
-                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
-                }
+                ensure_matchmaker_profiles(&profiles)?;
                 let selected_role = parse_matchmaker_role(&role)?;
                 let request = MatchmakerRequest {
                     task_id: "cli-explain".to_string(),
@@ -2170,63 +2291,18 @@ fn run() -> anyhow::Result<()> {
 
                 let budget_mode = parse_budget_mode(&budget)?;
                 let privacy_mode = parse_privacy_mode(&privacy)?;
-                let hint = role.as_deref();
-
                 let db = open_db()?;
-                let (profiles, scorecards) = load_matchmaker_inputs(&db)?;
-                if profiles.is_empty() {
-                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
-                }
-
-                let plan = build_council_dry_run_plan(CouncilPlanningContext {
-                    task_id: "cli-council-task",
-                    project_id: "cli",
-                    prompt_preview: &task_text,
-                    role_hint: hint,
-                    budget: budget_for_mode(budget_mode, max_partners.max(1)),
+                let report = build_council_dry_run_report(
+                    &db,
+                    &task_text,
+                    role.as_deref(),
+                    max_partners,
+                    budget_mode,
                     privacy_mode,
-                    profiles: &profiles,
-                    scorecards: &scorecards,
-                });
-
-                println!("plan_id: {}", plan.plan_id);
-                println!("status: {:?}", plan.status);
-                println!("strategy: {:?}", plan.synthesis_strategy);
-                println!("assignments: {}", plan.assignments.len());
-                if !plan.warnings.is_empty() {
-                    println!("warnings: {}", plan.warnings.join("|"));
+                )?;
+                for line in report.render_lines() {
+                    println!("{}", line);
                 }
-
-                for assignment in &plan.assignments {
-                    println!(
-                        "assignment {} partner={} role={:?} max_output_chars={} basis={}",
-                        assignment.assignment_id,
-                        assignment.partner_id,
-                        assignment.role,
-                        assignment.max_output_chars,
-                        assignment.score_basis,
-                    );
-                }
-
-                let simulated_outputs = plan
-                    .assignments
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, assignment)| CouncilWorkerOutput {
-                        assignment_id: assignment.assignment_id.clone(),
-                        partner_id: assignment.partner_id.clone(),
-                        text: format!("dry-run output {} for role {:?}", idx + 1, assignment.role),
-                        confidence: (0.75 - idx as f64 * 0.05).max(0.4),
-                    })
-                    .collect::<Vec<_>>();
-                let synthesis = synthesize_deterministic(&plan, &simulated_outputs);
-                println!("synthesis_confidence: {:.3}", synthesis.confidence);
-                println!("needs_frontier_judge: {}", synthesis.needs_frontier_judge);
-                println!(
-                    "synthesis_conflicts: {}",
-                    list_or_dash(&synthesis.conflicts)
-                );
-                println!("synthesis_preview: {}", synthesis.merged_text);
             }
         },
     }
@@ -2954,5 +3030,252 @@ mod tests {
 
         let explain = summarize_judgment_explainability(&judgment);
         assert!(explain.contains("tool_use_summary=below_target(0.000)"));
+    }
+
+    fn seed_partner_with_optional_scorecard(db: &Database, include_scorecard: bool) {
+        let store = PartnerStore::new(db.conn());
+        store
+            .upsert_partner_profile(
+                "groq_free:llama-3-1-8b-instant",
+                "groq_free",
+                Some("llama-3.1-8b-instant"),
+                "Groq / llama-3.1-8b-instant",
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                true,
+                "[\"llama-3.1-8b-instant\"]",
+                "[\"fast_iteration\"]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+        if include_scorecard {
+            store
+                .upsert_partner_scorecard(
+                    "groq_free:llama-3-1-8b-instant",
+                    "coding_basic_v1",
+                    0.82,
+                    Some(0.81),
+                    Some(0.70),
+                    Some(0.75),
+                    Some(0.88),
+                    Some("seed"),
+                    "arena_deterministic",
+                    "{\"task_success\":0.82,\"safety\":0.88}",
+                    "{}",
+                )
+                .unwrap();
+        }
+    }
+
+    fn job_count(db: &Database) -> i64 {
+        db.conn()
+            .query_row("SELECT COUNT(*) FROM jobs", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn test_council_alias_plan_parses_to_dry_run() {
+        let cli =
+            Cli::try_parse_from(["cortex", "council", "plan", "--task", "debug CI log"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Council {
+                action: CouncilAction::DryRun { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_council_dry_run_parses_to_same_path() {
+        let cli = Cli::try_parse_from(["cortex", "council", "dry-run", "--task", "debug CI log"])
+            .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Council {
+                action: CouncilAction::DryRun { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_council_dry_run_report_contains_guardrail_fields() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let report = build_council_dry_run_report(
+            &db,
+            "debug CI log and summarize risks",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+        let output = report.render_lines().join("\n");
+
+        assert!(output.contains("dry_run: true"));
+        assert!(output.contains("partner_jobs_executed: 0"));
+        assert!(output.contains("no_partner_jobs_executed: true"));
+        assert!(output.contains("plan_id: "));
+        assert!(output.contains("status: "));
+        assert!(output.contains("detected_role: "));
+        assert!(output.contains("complexity: "));
+        assert!(output.contains("strategy: "));
+        assert!(output.contains("assignments: "));
+        assert!(output.contains("selected_partners: "));
+        assert!(output.contains("budget: "));
+        assert!(output.contains("warnings: "));
+        assert!(output.contains("synthesis_preview: "));
+    }
+
+    #[test]
+    fn test_council_dry_run_creates_no_worker_jobs() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+        let before = job_count(&db);
+
+        let _ = build_council_dry_run_report(
+            &db,
+            "debug CI log",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+
+        assert_eq!(before, job_count(&db));
+    }
+
+    #[test]
+    fn test_council_dry_run_no_partners_gives_clean_instruction() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let err = build_council_dry_run_report(
+            &db,
+            "debug CI log",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("run cortex partner sync and cortex arena run first")
+        );
+    }
+
+    #[test]
+    fn test_council_dry_run_respects_max_partners() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = PartnerStore::new(db.conn());
+        for idx in 1..=3 {
+            let partner_id = format!("groq_free:model-{idx}");
+            let model_id = format!("model-{idx}");
+            store
+                .upsert_partner_profile(
+                    &partner_id,
+                    "groq_free",
+                    Some(&model_id),
+                    &format!("Groq / {model_id}"),
+                    "provider_model",
+                    "open_ai_compatible",
+                    "free_cloud",
+                    true,
+                    true,
+                    &format!("[\"{model_id}\"]"),
+                    "[]",
+                    "[]",
+                    "{}",
+                )
+                .unwrap();
+            store
+                .upsert_partner_scorecard(
+                    &partner_id,
+                    "coding_basic_v1",
+                    0.9 - (idx as f64 * 0.1),
+                    Some(0.8),
+                    Some(0.7),
+                    Some(0.8),
+                    Some(0.9),
+                    None,
+                    "arena_deterministic",
+                    "{\"task_success\":0.9,\"safety\":0.9}",
+                    "{}",
+                )
+                .unwrap();
+        }
+
+        let report = build_council_dry_run_report(
+            &db,
+            "review this PR diff",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+        assert_eq!(report.assignments, 2);
+        assert_eq!(report.selected_partners.len(), 2);
+    }
+
+    #[test]
+    fn test_invalid_budget_mode_returns_clean_error() {
+        let err = parse_budget_mode("invalid").unwrap_err();
+        assert_eq!(err.to_string(), "unknown budget mode: invalid");
+    }
+
+    #[test]
+    fn test_invalid_privacy_mode_returns_clean_error() {
+        let err = parse_privacy_mode("invalid").unwrap_err();
+        assert_eq!(err.to_string(), "unknown privacy mode: invalid");
+    }
+
+    #[test]
+    fn test_matchmaker_no_profiles_returns_sync_instruction() {
+        let err = ensure_matchmaker_profiles(&[]).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "no partner profiles found; run `cortex partner sync` first"
+        );
+    }
+
+    #[test]
+    fn test_matchmaker_without_scorecards_keeps_low_confidence_and_warning() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, false);
+        let (profiles, scorecards) = load_matchmaker_inputs(&db).unwrap();
+
+        let request = MatchmakerRequest {
+            task_id: "t1".to_string(),
+            project_id: "p1".to_string(),
+            prompt_preview: "review diff".to_string(),
+            role_hint: Some(MatchmakerRole::ReviewDiff),
+            complexity_hint: Some(TaskComplexity::Simple),
+            max_partners: 2,
+            budget_mode: BudgetMode::Balanced,
+            privacy_mode: PrivacyMode::Standard,
+            required_capabilities: vec![],
+            forbidden_capabilities: vec![],
+        };
+
+        let result = score_matchmaker_request("req-1", &request, &profiles, &scorecards);
+        let first = result.ranked_partners.first().unwrap();
+        assert!(first.confidence <= 0.25);
+        assert!(
+            first
+                .warnings
+                .iter()
+                .any(|warning| warning == "needs_benchmark")
+        );
     }
 }
