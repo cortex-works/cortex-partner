@@ -1,12 +1,22 @@
-use std::{collections::HashSet, path::PathBuf, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::Instant,
+};
 
 use clap::{Parser, Subcommand};
 use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
 use cortex_core::{
     arena::list_builtin_suites,
+    classifier::classify_task,
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
+    matchmaker::score_matchmaker_request,
     registry::ProviderRegistry,
-    types::{ModelConfig, PartnerScoreDimensions, ProviderClass, ProviderConfig, ProviderKind},
+    types::{
+        BudgetMode, MatchmakerRequest, MatchmakerRole, ModelConfig, ModelId, PartnerId,
+        PartnerKind, PartnerProfile, PartnerScoreDimensions, PartnerScorecard, PrivacyMode,
+        ProviderClass, ProviderConfig, ProviderId, ProviderKind, TaskComplexity,
+    },
     valve::hash_input,
 };
 use cortex_storage::{
@@ -782,6 +792,138 @@ fn seed_synthetic_scorecard(
     Ok(())
 }
 
+fn parse_matchmaker_role(role: &str) -> anyhow::Result<MatchmakerRole> {
+    let parsed = MatchmakerRole::from_hint(role);
+    if matches!(parsed, MatchmakerRole::Unknown) {
+        anyhow::bail!("unknown role: {}", role);
+    }
+    Ok(parsed)
+}
+
+fn parse_budget_mode(mode: &str) -> anyhow::Result<BudgetMode> {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "low" => Ok(BudgetMode::Low),
+        "balanced" => Ok(BudgetMode::Balanced),
+        "quality" => Ok(BudgetMode::Quality),
+        _ => anyhow::bail!("unknown budget mode: {}", mode),
+    }
+}
+
+fn parse_privacy_mode(mode: &str) -> anyhow::Result<PrivacyMode> {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "standard" => Ok(PrivacyMode::Standard),
+        "local_only" | "local-only" | "local" => Ok(PrivacyMode::LocalOnly),
+        _ => anyhow::bail!("unknown privacy mode: {}", mode),
+    }
+}
+
+fn parse_provider_kind(kind: &str) -> ProviderKind {
+    match kind {
+        "mock" => ProviderKind::Mock,
+        "open_ai_compatible" => ProviderKind::OpenAiCompatible,
+        "local_ollama" => ProviderKind::LocalOllama,
+        "local_lm_studio" => ProviderKind::LocalLmStudio,
+        "local_llama_cpp" => ProviderKind::LocalLlamaCpp,
+        "local_vllm" => ProviderKind::LocalVllm,
+        "cli" => ProviderKind::Cli,
+        _ => ProviderKind::OpenAiCompatible,
+    }
+}
+
+fn parse_provider_class(class: &str) -> ProviderClass {
+    match class {
+        "free_cloud" => ProviderClass::FreeCloud,
+        "cheap_cloud" => ProviderClass::CheapCloud,
+        "local" => ProviderClass::Local,
+        "cli" => ProviderClass::Cli,
+        "premium" => ProviderClass::Premium,
+        _ => ProviderClass::FreeCloud,
+    }
+}
+
+fn parse_partner_kind(kind: &str) -> PartnerKind {
+    match kind {
+        "mock" => PartnerKind::Mock,
+        "cli_agent" => PartnerKind::CliAgent,
+        "local_model" => PartnerKind::LocalModel,
+        _ => PartnerKind::ProviderModel,
+    }
+}
+
+fn row_to_partner_profile(row: &cortex_storage::db::PartnerProfileRow) -> PartnerProfile {
+    let model_ids = parse_string_list(&row.model_ids_json)
+        .into_iter()
+        .map(ModelId::new)
+        .collect::<Vec<_>>();
+    let metadata = serde_json::from_str::<HashMap<String, serde_json::Value>>(&row.metadata_json)
+        .unwrap_or_default();
+
+    PartnerProfile {
+        partner_id: PartnerId::new(row.partner_id.clone()),
+        provider_id: ProviderId::new(row.provider_id.clone()),
+        model_id: row.model_id.clone().map(ModelId::new),
+        display_name: row.display_name.clone(),
+        partner_kind: parse_partner_kind(&row.partner_kind),
+        provider_kind: parse_provider_kind(&row.provider_kind),
+        provider_class: parse_provider_class(&row.provider_class),
+        enabled: row.enabled,
+        supports_tools: row.supports_tools,
+        model_ids,
+        recommended_roles: parse_string_list(&row.recommended_roles_json),
+        avoid_roles: parse_string_list(&row.avoid_roles_json),
+        metadata,
+    }
+}
+
+fn row_to_scorecard(row: &cortex_storage::db::PartnerScorecardRow) -> PartnerScorecard {
+    let dimensions = effective_score_dimensions(row);
+    let mut metadata =
+        serde_json::from_str::<HashMap<String, serde_json::Value>>(&row.metadata_json)
+            .unwrap_or_default();
+    metadata.insert("scorecard_id".to_string(), serde_json::json!(row.id));
+
+    PartnerScorecard {
+        partner_id: PartnerId::new(row.partner_id.clone()),
+        suite_id: row.suite_id.clone(),
+        overall_score: row.overall_score,
+        quality_score: row.quality_score,
+        latency_score: row.latency_score,
+        cost_score: row.cost_score,
+        reliability_score: row.reliability_score,
+        notes: row.notes.clone(),
+        source: row.source.clone(),
+        dimensions,
+        metadata,
+        updated_at: None,
+    }
+}
+
+fn load_matchmaker_inputs(
+    db: &Database,
+) -> anyhow::Result<(Vec<PartnerProfile>, Vec<PartnerScorecard>)> {
+    let store = PartnerStore::new(db.conn());
+    let profile_rows = store.list_partner_profiles(500)?;
+    let mut profiles = Vec::with_capacity(profile_rows.len());
+    let mut scorecards = Vec::new();
+
+    for row in &profile_rows {
+        profiles.push(row_to_partner_profile(row));
+        if let Some(card) = store.latest_partner_scorecard(&row.partner_id)? {
+            scorecards.push(row_to_scorecard(&card));
+        }
+    }
+
+    Ok((profiles, scorecards))
+}
+
+fn list_or_dash(values: &[String]) -> String {
+    if values.is_empty() {
+        "-".to_string()
+    } else {
+        values.join("|")
+    }
+}
+
 fn score_recommendation_label(overall_score: f64) -> &'static str {
     if overall_score >= 0.85 {
         "recommended"
@@ -955,6 +1097,11 @@ enum Commands {
         #[command(subcommand)]
         action: ArenaAction,
     },
+    #[command(about = "Deterministic matchmaker commands")]
+    Matchmaker {
+        #[command(subcommand)]
+        action: MatchmakerAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1082,6 +1229,46 @@ enum ArenaAction {
         suite: String,
         #[arg(long)]
         overall: f64,
+    },
+}
+
+#[derive(Subcommand)]
+enum MatchmakerAction {
+    #[command(about = "Rank partners for a specific role")]
+    Rank {
+        #[arg(long)]
+        role: String,
+        #[arg(long, default_value_t = 5)]
+        max: usize,
+        #[arg(long, default_value = "balanced")]
+        budget: String,
+        #[arg(long, default_value = "standard")]
+        privacy: String,
+    },
+    #[command(about = "Suggest role and partner ranking from task text")]
+    Suggest {
+        #[arg(long)]
+        task: Option<String>,
+        #[arg(long)]
+        task_file: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long, default_value_t = 3)]
+        max: usize,
+        #[arg(long, default_value = "balanced")]
+        budget: String,
+        #[arg(long, default_value = "standard")]
+        privacy: String,
+    },
+    #[command(about = "Explain one partner score for a role")]
+    Explain {
+        partner_id: String,
+        #[arg(long)]
+        role: String,
+        #[arg(long, default_value = "balanced")]
+        budget: String,
+        #[arg(long, default_value = "standard")]
+        privacy: String,
     },
 }
 
@@ -1711,6 +1898,225 @@ fn run() -> anyhow::Result<()> {
                 println!("seeded_scorecard: {}", partner_id);
                 println!("suite: {}", suite);
                 println!("overall: {:.2}", overall);
+            }
+        },
+        Commands::Matchmaker { action } => match action {
+            MatchmakerAction::Rank {
+                role,
+                max,
+                budget,
+                privacy,
+            } => {
+                let db = open_db()?;
+                let (profiles, scorecards) = load_matchmaker_inputs(&db)?;
+                let selected_role = parse_matchmaker_role(&role)?;
+                let budget_mode = parse_budget_mode(&budget)?;
+                let privacy_mode = parse_privacy_mode(&privacy)?;
+
+                if profiles.is_empty() {
+                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
+                }
+
+                let request = MatchmakerRequest {
+                    task_id: "cli-rank".to_string(),
+                    project_id: "cli".to_string(),
+                    prompt_preview: format!("role={role}"),
+                    role_hint: Some(selected_role.clone()),
+                    complexity_hint: Some(TaskComplexity::Simple),
+                    max_partners: max.max(1),
+                    budget_mode,
+                    privacy_mode,
+                    required_capabilities: vec![],
+                    forbidden_capabilities: vec![],
+                };
+
+                let result = score_matchmaker_request(
+                    &format!("mm-{}", uuid::Uuid::new_v4()),
+                    &request,
+                    &profiles,
+                    &scorecards,
+                );
+
+                println!("request_id: {}", result.request_id);
+                println!("selected_role: {:?}", result.selected_role);
+                println!(
+                    "recommended_partner: {}",
+                    result.recommended_partner_id.as_deref().unwrap_or("none")
+                );
+                println!(
+                    "fallbacks: {}",
+                    if result.fallback_partner_ids.is_empty() {
+                        "-".to_string()
+                    } else {
+                        result.fallback_partner_ids.join(",")
+                    }
+                );
+                if !result.warnings.is_empty() {
+                    println!("warnings: {}", result.warnings.join("|"));
+                }
+
+                for (idx, rank) in result.ranked_partners.iter().take(max.max(1)).enumerate() {
+                    println!(
+                        "rank.{} partner={} score={:.3} confidence={:.2} reasons={} warnings={}",
+                        idx + 1,
+                        rank.partner_id,
+                        rank.score,
+                        rank.confidence,
+                        list_or_dash(&rank.reasons),
+                        list_or_dash(&rank.warnings),
+                    );
+                }
+            }
+            MatchmakerAction::Suggest {
+                task,
+                task_file,
+                role,
+                max,
+                budget,
+                privacy,
+            } => {
+                let task_text = match (task, task_file) {
+                    (Some(_), Some(_)) => {
+                        anyhow::bail!("use either --task or --task-file, not both")
+                    }
+                    (Some(task_text), None) => task_text,
+                    (None, Some(path)) => std::fs::read_to_string(&path).map_err(|error| {
+                        anyhow::anyhow!("failed to read task file '{}': {}", path, error)
+                    })?,
+                    (None, None) => anyhow::bail!("provide --task or --task-file"),
+                };
+                if task_text.trim().is_empty() {
+                    anyhow::bail!("task input must not be empty");
+                }
+
+                let role_hint = role.as_deref().map(parse_matchmaker_role).transpose()?;
+                let classification = classify_task(
+                    &task_text,
+                    role_hint.as_ref().map(|parsed| match parsed {
+                        MatchmakerRole::AnswerSimple => "answer_simple",
+                        MatchmakerRole::SummarizeLogs => "summarize_logs",
+                        MatchmakerRole::ExtractErrors => "extract_errors",
+                        MatchmakerRole::RankFiles => "rank_files",
+                        MatchmakerRole::ReviewDiff => "review_diff",
+                        MatchmakerRole::CompressContext => "compress_context",
+                        MatchmakerRole::SafetyCheck => "safety_check",
+                        MatchmakerRole::SchemaRepair => "schema_repair",
+                        MatchmakerRole::Unknown => "unknown",
+                    }),
+                );
+
+                let db = open_db()?;
+                let (profiles, scorecards) = load_matchmaker_inputs(&db)?;
+                if profiles.is_empty() {
+                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
+                }
+
+                let request = MatchmakerRequest {
+                    task_id: "cli-suggest".to_string(),
+                    project_id: "cli".to_string(),
+                    prompt_preview: task_text.chars().take(240).collect(),
+                    role_hint: Some(classification.role.clone()),
+                    complexity_hint: Some(classification.complexity.clone()),
+                    max_partners: max.max(1),
+                    budget_mode: parse_budget_mode(&budget)?,
+                    privacy_mode: parse_privacy_mode(&privacy)?,
+                    required_capabilities: vec![],
+                    forbidden_capabilities: vec![],
+                };
+
+                let result = score_matchmaker_request(
+                    &format!("mm-{}", uuid::Uuid::new_v4()),
+                    &request,
+                    &profiles,
+                    &scorecards,
+                );
+
+                println!("request_id: {}", result.request_id);
+                println!("selected_role: {:?}", classification.role);
+                println!("complexity: {:?}", classification.complexity);
+                println!("classifier_confidence: {:.2}", classification.confidence);
+                println!(
+                    "classifier_signals: {}",
+                    list_or_dash(&classification.signals)
+                );
+                println!(
+                    "recommended_partner: {}",
+                    result.recommended_partner_id.as_deref().unwrap_or("none")
+                );
+                if !result.fallback_partner_ids.is_empty() {
+                    println!("fallbacks: {}", result.fallback_partner_ids.join(","));
+                }
+                if !result.warnings.is_empty() {
+                    println!("warnings: {}", result.warnings.join("|"));
+                }
+
+                for (idx, rank) in result.ranked_partners.iter().take(max.max(1)).enumerate() {
+                    println!(
+                        "rank.{} partner={} score={:.3} confidence={:.2} reasons={} warnings={}",
+                        idx + 1,
+                        rank.partner_id,
+                        rank.score,
+                        rank.confidence,
+                        list_or_dash(&rank.reasons),
+                        list_or_dash(&rank.warnings),
+                    );
+                }
+            }
+            MatchmakerAction::Explain {
+                partner_id,
+                role,
+                budget,
+                privacy,
+            } => {
+                let db = open_db()?;
+                let (profiles, scorecards) = load_matchmaker_inputs(&db)?;
+                if profiles.is_empty() {
+                    anyhow::bail!("no partner profiles found; run `cortex partner sync` first");
+                }
+                let selected_role = parse_matchmaker_role(&role)?;
+                let request = MatchmakerRequest {
+                    task_id: "cli-explain".to_string(),
+                    project_id: "cli".to_string(),
+                    prompt_preview: format!("explain partner={partner_id} role={role}"),
+                    role_hint: Some(selected_role.clone()),
+                    complexity_hint: Some(TaskComplexity::Simple),
+                    max_partners: profiles.len().max(1),
+                    budget_mode: parse_budget_mode(&budget)?,
+                    privacy_mode: parse_privacy_mode(&privacy)?,
+                    required_capabilities: vec![],
+                    forbidden_capabilities: vec![],
+                };
+                let result = score_matchmaker_request(
+                    &format!("mm-{}", uuid::Uuid::new_v4()),
+                    &request,
+                    &profiles,
+                    &scorecards,
+                );
+
+                let rank = result
+                    .ranked_partners
+                    .iter()
+                    .find(|rank| rank.partner_id == partner_id)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("partner not found in ranked results: {}", partner_id)
+                    })?;
+
+                println!("partner: {}", rank.partner_id);
+                println!("role: {:?}", rank.role);
+                println!("score: {:.3}", rank.score);
+                println!("confidence: {:.2}", rank.confidence);
+                println!("reasons: {}", list_or_dash(&rank.reasons));
+                println!("warnings: {}", list_or_dash(&rank.warnings));
+                println!(
+                    "source_scorecard_id: {}",
+                    rank.source_scorecard_id
+                        .map(|id| id.to_string())
+                        .unwrap_or_else(|| "none".to_string())
+                );
+                println!(
+                    "source_suite_id: {}",
+                    rank.source_suite_id.as_deref().unwrap_or("none")
+                );
             }
         },
     }
