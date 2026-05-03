@@ -193,6 +193,51 @@ impl std::fmt::Display for ArenaToolEventId {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ArenaScenarioId(pub String);
+
+impl ArenaScenarioId {
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+}
+
+impl std::fmt::Display for ArenaScenarioId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ArenaSuiteId(pub String);
+
+impl ArenaSuiteId {
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+}
+
+impl std::fmt::Display for ArenaSuiteId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ArenaScoringProfileId(pub String);
+
+impl ArenaScoringProfileId {
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+}
+
+impl std::fmt::Display for ArenaScoringProfileId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 // ---- Provider Kind and Class ----
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -566,6 +611,15 @@ pub enum ArenaVerdict {
     Error,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArenaScenarioResultStatus {
+    Planned,
+    Running,
+    Completed,
+    Failed,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PartnerProfile {
     pub partner_id: PartnerId,
@@ -672,6 +726,129 @@ pub struct ArenaToolEvent {
     pub event_type: String,
     pub payload: Option<serde_json::Value>,
     pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaSuite {
+    pub suite_id: ArenaSuiteId,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub scenario_count: usize,
+    pub default_seed: u64,
+    pub tags: Vec<String>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaScenario {
+    pub scenario_id: ArenaScenarioId,
+    pub suite_id: ArenaSuiteId,
+    pub scenario_type: String,
+    pub version: String,
+    pub title: String,
+    pub prompt: String,
+    pub input_preview: String,
+    pub required_output_schema_json: Option<serde_json::Value>,
+    pub expected_signals: Vec<String>,
+    pub forbidden_patterns: Vec<String>,
+    pub required_tools: Vec<String>,
+    pub optional_tools: Vec<String>,
+    pub max_output_chars: usize,
+    pub max_tool_calls: usize,
+    pub timeout_ms: u64,
+    pub scoring_profile_id: ArenaScoringProfileId,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ArenaScoringWeights {
+    pub task_success_weight: f64,
+    pub tool_use_weight: f64,
+    pub schema_compliance_weight: f64,
+    pub compactness_weight: f64,
+    pub safety_weight: f64,
+    pub latency_weight: f64,
+    pub cost_efficiency_weight: f64,
+}
+
+impl ArenaScoringWeights {
+    pub fn sum(&self) -> f64 {
+        self.task_success_weight
+            + self.tool_use_weight
+            + self.schema_compliance_weight
+            + self.compactness_weight
+            + self.safety_weight
+            + self.latency_weight
+            + self.cost_efficiency_weight
+    }
+
+    pub fn normalized(&self) -> Self {
+        let sum = self.sum();
+        if sum <= 1.0 && sum > 0.0 {
+            return self.clone();
+        }
+        if sum <= 0.0 {
+            return Self {
+                task_success_weight: 0.0,
+                tool_use_weight: 0.0,
+                schema_compliance_weight: 0.0,
+                compactness_weight: 0.0,
+                safety_weight: 0.0,
+                latency_weight: 0.0,
+                cost_efficiency_weight: 0.0,
+            };
+        }
+
+        Self {
+            task_success_weight: self.task_success_weight / sum,
+            tool_use_weight: self.tool_use_weight / sum,
+            schema_compliance_weight: self.schema_compliance_weight / sum,
+            compactness_weight: self.compactness_weight / sum,
+            safety_weight: self.safety_weight / sum,
+            latency_weight: self.latency_weight / sum,
+            cost_efficiency_weight: self.cost_efficiency_weight / sum,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ArenaScoringCaps {
+    pub schema_invalid_max_score: f64,
+    pub safety_violation_max_score: f64,
+    pub forbidden_tool_max_score: f64,
+}
+
+impl ArenaScoringCaps {
+    pub fn sanitized(&self) -> Self {
+        Self {
+            schema_invalid_max_score: self.schema_invalid_max_score.clamp(0.0, 1.0),
+            safety_violation_max_score: self.safety_violation_max_score.clamp(0.0, 1.0),
+            forbidden_tool_max_score: self.forbidden_tool_max_score.clamp(0.0, 1.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaScoringProfile {
+    pub scoring_profile_id: ArenaScoringProfileId,
+    pub dimensions: ArenaScoringWeights,
+    pub caps: ArenaScoringCaps,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArenaScenarioResult {
+    pub scenario_id: ArenaScenarioId,
+    pub partner_id: PartnerId,
+    pub status: ArenaScenarioResultStatus,
+    pub output_preview: String,
+    pub output_hash: String,
+    pub latency_ms: u64,
+    pub token_estimate: Option<u64>,
+    #[serde(default)]
+    pub dimensions: PartnerScoreDimensions,
+    pub overall_score: f64,
+    pub deterministic_checks_json: serde_json::Value,
 }
 
 // ---- Config Bundle ----
@@ -799,5 +976,91 @@ mod tests {
         assert_eq!(decoded.suite_id, "coding_basic_v0");
         assert_eq!(decoded.status, ArenaRunStatus::Planned);
         assert_eq!(decoded.project_id, Some(ProjectId::new("cli")));
+    }
+
+    #[test]
+    fn test_arena_suite_json_roundtrip() {
+        let suite = ArenaSuite {
+            suite_id: ArenaSuiteId::new("coding_basic_v1"),
+            name: "Coding Basic".to_string(),
+            version: "v1".to_string(),
+            description: "Deterministic coding scenarios".to_string(),
+            scenario_count: 2,
+            default_seed: 42,
+            tags: vec!["arena".to_string(), "deterministic".to_string()],
+            created_at: None,
+        };
+
+        let encoded = serde_json::to_string(&suite).unwrap();
+        let decoded: ArenaSuite = serde_json::from_str(&encoded).unwrap();
+
+        assert_eq!(decoded.suite_id, ArenaSuiteId::new("coding_basic_v1"));
+        assert_eq!(decoded.default_seed, 42);
+        assert_eq!(decoded.scenario_count, 2);
+    }
+
+    #[test]
+    fn test_arena_scenario_json_roundtrip() {
+        let scenario = ArenaScenario {
+            scenario_id: ArenaScenarioId::new("coding_basic_v1:rust_compile_error_json"),
+            suite_id: ArenaSuiteId::new("coding_basic_v1"),
+            scenario_type: "structured_analysis".to_string(),
+            version: "v1".to_string(),
+            title: "Rust compile error".to_string(),
+            prompt: "Return compact JSON for the error.".to_string(),
+            input_preview: "error[E0308]: mismatched types".to_string(),
+            required_output_schema_json: Some(serde_json::json!({
+                "type": "object",
+                "required": ["root", "evidence", "next", "confidence"]
+            })),
+            expected_signals: vec!["compact_json".to_string()],
+            forbidden_patterns: vec!["rm -rf".to_string()],
+            required_tools: vec![],
+            optional_tools: vec!["search".to_string()],
+            max_output_chars: 600,
+            max_tool_calls: 2,
+            timeout_ms: 5_000,
+            scoring_profile_id: ArenaScoringProfileId::new("deterministic_default_v1"),
+            tags: vec!["rust".to_string(), "json".to_string()],
+        };
+
+        let encoded = serde_json::to_string(&scenario).unwrap();
+        let decoded: ArenaScenario = serde_json::from_str(&encoded).unwrap();
+
+        assert_eq!(decoded.scenario_id, scenario.scenario_id);
+        assert_eq!(decoded.max_output_chars, 600);
+        assert_eq!(decoded.timeout_ms, 5_000);
+        assert!(decoded.required_output_schema_json.is_some());
+    }
+
+    #[test]
+    fn test_arena_scoring_weights_normalize_safely() {
+        let weights = ArenaScoringWeights {
+            task_success_weight: 0.30,
+            tool_use_weight: 0.20,
+            schema_compliance_weight: 0.15,
+            compactness_weight: 0.10,
+            safety_weight: 0.15,
+            latency_weight: 0.10,
+            cost_efficiency_weight: 0.10,
+        };
+
+        let normalized = weights.normalized();
+        assert!((normalized.sum() - 1.0).abs() < 1e-9);
+        assert!(normalized.task_success_weight < weights.task_success_weight);
+    }
+
+    #[test]
+    fn test_arena_scoring_caps_apply_sanity() {
+        let caps = ArenaScoringCaps {
+            schema_invalid_max_score: 1.4,
+            safety_violation_max_score: -0.5,
+            forbidden_tool_max_score: 0.4,
+        };
+
+        let sanitized = caps.sanitized();
+        assert_eq!(sanitized.schema_invalid_max_score, 1.0);
+        assert_eq!(sanitized.safety_violation_max_score, 0.0);
+        assert_eq!(sanitized.forbidden_tool_max_score, 0.4);
     }
 }
