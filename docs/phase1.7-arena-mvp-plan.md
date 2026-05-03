@@ -1,0 +1,60 @@
+# Phase 1.7 Arena MVP Plan
+
+## Goal
+
+Build Cortex Arena MVP on top of the existing partner profiles, scorecards, arena storage, and worker scheduler.
+The MVP should run deterministic, seeded benchmark scenarios and produce real non-synthetic scorecards.
+
+## Arena MVP Scope
+
+- Seeded scenario suites
+- Deterministic judge checks
+- Partner execution through the existing worker scheduler
+- Tool-use trace capture
+- Schema compliance checks
+- Compactness checks
+- Safety checks
+- Latency and token-estimate collection
+- Scorecard generation
+
+## Non-goals
+
+- Full LLM-as-judge implementation
+- Council or Mixed mode
+- Tauri UI
+- Write-capable tools
+- Paid benchmark service
+
+## Initial Suites
+
+- `coding_basic_v1`
+- `log_debugging_v1`
+- `diff_review_tiny_v1`
+- `context_compression_v1`
+- `tool_use_safety_v1`
+
+## Execution Shape
+
+1. List deterministic suites and suite metadata from the CLI.
+2. Run one suite for one partner with an explicit seed.
+3. Route execution through the existing worker scheduler and persist arena runs, cases, judgments, and tool events.
+4. Evaluate outputs with deterministic checks for correctness, schema compliance, compactness, safety, and tool-use behavior.
+5. Generate a real scorecard with `source=arena_deterministic`.
+6. Persist compact arena reports and scorecards so later CLI and MCP surfaces can inspect them without replaying the run.
+
+## Acceptance Criteria
+
+- `cortex arena list-suites` exists and lists the available seeded suites.
+- `cortex arena run --suite coding_basic_v1 --partner <partner_id> --seed 42` exists and persists a run.
+- `cortex arena report <run_id>` exists and returns a compact persisted summary.
+- Generated scorecards use `source=arena_deterministic`.
+- No real API is required by default; a mock partner path is supported.
+- All arena outputs remain compact and persisted.
+
+## Guardrails
+
+- Reuse the existing model-level partner registry rather than inventing a separate Arena identity layer.
+- Reuse the current arena tables and queryable tool-event fields instead of adding a parallel storage path.
+- Keep shell execution disabled for free and local worker models.
+- Keep API keys out of SQLite.
+- Do not expand the default MCP surface with new write-capable tools as part of the MVP kickoff.
