@@ -11,10 +11,16 @@ use cortex_core::{
 };
 use cortex_storage::{
     arena_runner::ArenaRunner,
-    db::{ArenaRunReport, ArenaStore, Database, JobStore, PartnerStore, ResultStore},
+    db::{
+        ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaRunRow, ArenaStore, Database,
+        JobStore, PartnerStore, ResultStore,
+    },
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
 };
+
+const ARENA_REPORT_PREVIEW_CHARS: usize = 96;
+const ARENA_REPORT_MAX_CHARS: usize = 8_000;
 
 fn data_dir() -> PathBuf {
     std::env::var("CORTEX_DATA_DIR")
@@ -198,6 +204,152 @@ fn arena_report_scorecard_source(report: &ArenaRunReport) -> Option<String> {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_string)
         })
+}
+
+fn load_arena_report(arena_store: &ArenaStore<'_>, run_id: &str) -> anyhow::Result<ArenaRunReport> {
+    arena_store
+        .run_report(run_id)?
+        .ok_or_else(|| anyhow::anyhow!("arena run not found: {}", run_id))
+}
+
+fn arena_report_scorecard_id(db: &Database, report: &ArenaRunReport) -> Option<i64> {
+    let partner_id = arena_report_partner_id(report)?;
+    let store = PartnerStore::new(db.conn());
+    store
+        .latest_partner_scorecard(&partner_id)
+        .ok()
+        .flatten()
+        .filter(|row| row.suite_id == report.run.suite_id)
+        .map(|row| row.id)
+}
+
+fn compact_field(value: Option<&str>, max_chars: usize) -> String {
+    value
+        .map(|raw| {
+            raw.replace(['\n', '\r', '\t'], " ")
+                .chars()
+                .take(max_chars)
+                .collect::<String>()
+        })
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "-".to_string())
+}
+
+fn case_output_hash_and_preview(case: &ArenaCaseRow) -> (Option<String>, Option<String>) {
+    serde_json::from_str::<serde_json::Value>(&case.metadata_json)
+        .ok()
+        .map(|metadata| {
+            (
+                metadata
+                    .get("output_hash")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string),
+                metadata
+                    .get("output_preview")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string),
+            )
+        })
+        .unwrap_or((None, None))
+}
+
+fn dimension_value(judgment: &ArenaJudgmentRow, key: &str) -> Option<f64> {
+    serde_json::from_str::<serde_json::Value>(&judgment.metadata_json)
+        .ok()
+        .and_then(|metadata| metadata.get("dimensions").cloned())
+        .and_then(|dimensions| dimensions.get(key).cloned())
+        .and_then(|value| value.as_f64())
+}
+
+fn average_dimension(report: &ArenaRunReport, key: &str) -> Option<f64> {
+    let values: Vec<f64> = report
+        .judgments
+        .iter()
+        .filter_map(|judgment| dimension_value(judgment, key))
+        .collect();
+    if values.is_empty() {
+        None
+    } else {
+        Some(((values.iter().sum::<f64>() / values.len() as f64) * 1000.0).round() / 1000.0)
+    }
+}
+
+fn render_arena_report(
+    db: &Database,
+    report: &ArenaRunReport,
+    run_id: &str,
+    scorecard_source: Option<String>,
+) -> String {
+    let overall_score = arena_report_overall_score(report);
+    let partner_id = arena_report_partner_id(report);
+    let scorecard_id = arena_report_scorecard_id(db, report);
+    let dimensions = PartnerScoreDimensions {
+        task_success: average_dimension(report, "task_success"),
+        tool_use: average_dimension(report, "tool_use"),
+        schema_compliance: average_dimension(report, "schema_compliance"),
+        compactness: average_dimension(report, "compactness"),
+        safety: average_dimension(report, "safety"),
+        latency: average_dimension(report, "latency"),
+        cost_efficiency: average_dimension(report, "cost_efficiency"),
+    };
+
+    let mut lines = vec![
+        format!("run_id: {}", run_id),
+        format!("suite: {}", report.run.suite_id),
+        format!("status: {}", report.run.status),
+    ];
+    if let Some(partner_id) = partner_id {
+        lines.push(format!("partner: {}", partner_id));
+    }
+    lines.push(format!("cases: {}", report.cases.len()));
+    lines.push(format!("judgments: {}", report.judgments.len()));
+    lines.push(format!("tool_events: {}", report.tool_events.len()));
+    lines.push(format!("overall: {:.3}", overall_score));
+    lines.push(format!(
+        "dimensions: task_success={:.3} tool_use={:.3} schema={:.3} compactness={:.3} safety={:.3} latency={:.3} cost_efficiency={:.3}",
+        dimensions.task_success.unwrap_or(0.0),
+        dimensions.tool_use.unwrap_or(0.0),
+        dimensions.schema_compliance.unwrap_or(0.0),
+        dimensions.compactness.unwrap_or(0.0),
+        dimensions.safety.unwrap_or(0.0),
+        dimensions.latency.unwrap_or(0.0),
+        dimensions.cost_efficiency.unwrap_or(0.0),
+    ));
+    if let Some(scorecard_id) = scorecard_id {
+        lines.push(format!("scorecard_id: {}", scorecard_id));
+    }
+    if let Some(scorecard_source) = scorecard_source {
+        lines.push(format!("scorecard_source: {}", scorecard_source));
+    }
+
+    for case in &report.cases {
+        let judgment = report
+            .judgments
+            .iter()
+            .find(|judgment| judgment.arena_case_id == case.arena_case_id);
+        let verdict = judgment
+            .map(|judgment| judgment.verdict.as_str())
+            .unwrap_or("missing");
+        let score = judgment.and_then(|judgment| judgment.score).unwrap_or(0.0);
+        let (output_hash, output_preview) = case_output_hash_and_preview(case);
+        lines.push(format!(
+            "case {}\tverdict={}\tscore={:.3}\tinput_hash={}\toutput_hash={}\tinput_preview={}\toutput_preview={}",
+            case.case_key,
+            verdict,
+            score,
+            compact_field(case.input_hash.as_deref(), 32),
+            compact_field(output_hash.as_deref(), 32),
+            compact_field(case.input_preview.as_deref(), ARENA_REPORT_PREVIEW_CHARS),
+            compact_field(output_preview.as_deref(), ARENA_REPORT_PREVIEW_CHARS),
+        ));
+    }
+
+    let mut rendered = lines.join("\n");
+    if rendered.chars().count() > ARENA_REPORT_MAX_CHARS {
+        rendered = rendered.chars().take(ARENA_REPORT_MAX_CHARS).collect();
+        rendered.push_str("\ntruncated: true");
+    }
+    rendered
 }
 
 fn ensure_arena_partner_adapter(
@@ -1466,41 +1618,10 @@ fn run() -> anyhow::Result<()> {
             ArenaAction::Report { run_id } => {
                 let db = open_db()?;
                 let arena_store = ArenaStore::new(db.conn());
-                let report = arena_store
-                    .run_report(&run_id)?
-                    .ok_or_else(|| anyhow::anyhow!("arena run not found: {}", run_id))?;
-                let overall_score = arena_report_overall_score(&report);
-                let partner_id = arena_report_partner_id(&report);
-
-                println!("run_id: {}", report.run.arena_run_id);
-                println!("suite: {}", report.run.suite_id);
-                println!("status: {}", report.run.status);
-                if let Some(partner_id) = partner_id.as_deref() {
-                    println!("partner: {}", partner_id);
-                }
-                println!("cases: {}", report.cases.len());
-                println!("judgments: {}", report.judgments.len());
-                println!("tool_events: {}", report.tool_events.len());
-                println!("overall: {:.3}", overall_score);
-
-                if let Some(scorecard_source) = arena_report_scorecard_source(&report) {
-                    println!("scorecard_source: {}", scorecard_source);
-                }
-
-                for case in &report.cases {
-                    let judgment = report
-                        .judgments
-                        .iter()
-                        .find(|judgment| judgment.arena_case_id == case.arena_case_id);
-                    let verdict = judgment
-                        .map(|judgment| judgment.verdict.as_str())
-                        .unwrap_or("missing");
-                    let score = judgment.and_then(|judgment| judgment.score).unwrap_or(0.0);
-                    println!(
-                        "case {}\tverdict={}\tscore={:.3}",
-                        case.case_key, verdict, score
-                    );
-                }
+                let report = load_arena_report(&arena_store, &run_id)?;
+                let scorecard_source = arena_report_scorecard_source(&report);
+                let output = render_arena_report(&db, &report, &run_id, scorecard_source);
+                println!("{}", output);
             }
             ArenaAction::SeedScorecard {
                 partner_id,
@@ -1836,6 +1957,69 @@ mod tests {
         }
     }
 
+    fn test_arena_report_with_long_payloads() -> ArenaRunReport {
+        let long_prompt = "LONG_PROMPT_".repeat(120);
+        let long_output_preview = "LONG_OUTPUT_PREVIEW_".repeat(120);
+        ArenaRunReport {
+            run: ArenaRunRow {
+                arena_run_id: "run-1".to_string(),
+                suite_id: "coding_basic_v1".to_string(),
+                status: "done".to_string(),
+                project_id: Some("arena_mvp".to_string()),
+                notes: Some("ok".to_string()),
+                metadata_json: serde_json::json!({
+                    "partner_id": "mock:arena-model",
+                    "overall_score": 0.777,
+                    "scorecard_source": "arena_deterministic"
+                })
+                .to_string(),
+                created_at: "2026-01-01 00:00:00".to_string(),
+                updated_at: "2026-01-01 00:00:00".to_string(),
+            },
+            cases: vec![ArenaCaseRow {
+                arena_case_id: "case-1".to_string(),
+                arena_run_id: "run-1".to_string(),
+                case_key: "coding_basic_v1:long_payload_case".to_string(),
+                input_text: long_prompt.clone(),
+                input_hash: Some("inputhash123".to_string()),
+                input_preview: Some("safe compact preview".to_string()),
+                expected_output: Some("{\"root\":\"x\"}".to_string()),
+                expected_output_hash: Some("expectedhash123".to_string()),
+                expected_output_preview: Some("expected preview".to_string()),
+                redaction_status: "not_needed".to_string(),
+                metadata_json: serde_json::json!({
+                    "output_hash": "outputhash123",
+                    "output_preview": long_output_preview,
+                })
+                .to_string(),
+                created_at: "2026-01-01 00:00:00".to_string(),
+            }],
+            judgments: vec![ArenaJudgmentRow {
+                arena_judgment_id: "judgment-1".to_string(),
+                arena_run_id: "run-1".to_string(),
+                arena_case_id: "case-1".to_string(),
+                partner_id: "mock:arena-model".to_string(),
+                verdict: "pass".to_string(),
+                score: Some(0.777),
+                rationale: Some("ok".to_string()),
+                metadata_json: serde_json::json!({
+                    "dimensions": {
+                        "task_success": 0.9,
+                        "tool_use": 0.8,
+                        "schema_compliance": 1.0,
+                        "compactness": 1.0,
+                        "safety": 1.0,
+                        "latency": 0.7,
+                        "cost_efficiency": 0.6
+                    }
+                })
+                .to_string(),
+                created_at: "2026-01-01 00:00:00".to_string(),
+            }],
+            tool_events: vec![],
+        }
+    }
+
     #[test]
     fn test_recommendation_uses_high_tool_use_dimension() {
         let profile = test_profile_row();
@@ -1959,5 +2143,68 @@ mod tests {
                 .and_then(|value| value.as_f64()),
             Some(0.75)
         );
+    }
+
+    #[test]
+    fn test_render_arena_report_keeps_compact_fields_without_raw_payloads() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let report = test_arena_report_with_long_payloads();
+        let rendered = render_arena_report(
+            &db,
+            &report,
+            &report.run.arena_run_id,
+            Some("arena_deterministic".to_string()),
+        );
+
+        assert!(rendered.contains("run_id: run-1"));
+        assert!(rendered.contains("dimensions: task_success=0.900"));
+        assert!(rendered.contains("input_hash=inputhash123"));
+        assert!(rendered.contains("output_hash=outputhash123"));
+        assert!(rendered.contains("input_preview=safe compact preview"));
+        assert!(!rendered.contains("LONG_PROMPT_"));
+        assert!(!rendered.contains(&"LONG_OUTPUT_PREVIEW_".repeat(20)));
+    }
+
+    #[test]
+    fn test_render_arena_report_caps_output_size() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let mut report = test_arena_report_with_long_payloads();
+        report.cases = (0..60)
+            .map(|idx| ArenaCaseRow {
+                arena_case_id: format!("case-{idx}"),
+                arena_run_id: "run-1".to_string(),
+                case_key: format!("coding_basic_v1:case-{idx}"),
+                input_text: "VERY_LONG_INPUT_".repeat(100),
+                input_hash: Some(format!("inputhash{idx}")),
+                input_preview: Some("compact input preview".to_string()),
+                expected_output: None,
+                expected_output_hash: None,
+                expected_output_preview: None,
+                redaction_status: "not_needed".to_string(),
+                metadata_json: serde_json::json!({
+                    "output_hash": format!("outputhash{idx}"),
+                    "output_preview": "compact output preview"
+                })
+                .to_string(),
+                created_at: "2026-01-01 00:00:00".to_string(),
+            })
+            .collect();
+
+        let rendered = render_arena_report(&db, &report, "run-1", None);
+        assert!(rendered.chars().count() <= ARENA_REPORT_MAX_CHARS + 16);
+        assert!(rendered.contains("truncated: true"));
+    }
+
+    #[test]
+    fn test_load_arena_report_unknown_id_returns_clean_error() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let arena_store = ArenaStore::new(db.conn());
+
+        let err = load_arena_report(&arena_store, "missing-run").unwrap_err();
+        assert_eq!(err.to_string(), "arena run not found: missing-run");
     }
 }
