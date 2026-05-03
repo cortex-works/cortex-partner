@@ -40,6 +40,7 @@ free, cheap, CLI, or local LLM workers.
 - Built-in suite registry, deterministic judge, CLI run/report flow, and persisted `arena_deterministic` scorecards are implemented
 - Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control
 - Scheduler-backed Arena execution is future work
+- Partner scorecards are latest rollups per partner/suite, while `arena_runs` remain full historical execution records
 - LLM-as-judge is out of scope for this phase
 - Council/Mixed mode is out of scope for this phase
 - Tauri UI remains Phase 2+

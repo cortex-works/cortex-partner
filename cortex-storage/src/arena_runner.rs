@@ -702,4 +702,63 @@ mod tests {
 
         assert_eq!(first_cases, second_cases);
     }
+
+    #[test]
+    fn test_runner_updates_latest_scorecard_and_keeps_run_history() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut high_registry = AdapterRegistry::new();
+        high_registry.register(
+            MockAdapter::new("mock", "arena-model").with_response(
+                r#"{"root":"mismatched types","evidence":"&str vs String","next":"convert with to_string","confidence":"high","compact_json":true}"#,
+            ),
+        );
+
+        let first_summary = ArenaRunner::new(&db, &high_registry)
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        let mut low_registry = AdapterRegistry::new();
+        low_registry.register(MockAdapter::new("mock", "arena-model").with_response("not-json"));
+        let second_summary = ArenaRunner::new(&db, &low_registry)
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        let arena_store = ArenaStore::new(db.conn());
+        let first_report = arena_store
+            .run_report(&first_summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+        let second_report = arena_store
+            .run_report(&second_summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+        assert_ne!(
+            first_report.run.arena_run_id,
+            second_report.run.arena_run_id
+        );
+
+        let runs = arena_store.list_runs(10).unwrap();
+        assert!(
+            runs.iter()
+                .any(|run| run.arena_run_id == first_summary.arena_run_id)
+        );
+        assert!(
+            runs.iter()
+                .any(|run| run.arena_run_id == second_summary.arena_run_id)
+        );
+
+        let partner_store = PartnerStore::new(db.conn());
+        let latest_scorecard = partner_store
+            .latest_partner_scorecard("mock:arena-model")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(latest_scorecard.suite_id, "coding_basic_v1");
+        assert_eq!(latest_scorecard.source, "arena_deterministic");
+        assert_eq!(latest_scorecard.overall_score, second_summary.overall_score);
+        assert!(first_summary.overall_score > second_summary.overall_score);
+    }
 }

@@ -10,7 +10,7 @@ Arena MVP executes partner calls through `AdapterRegistry` directly for determin
 1. Partner profile registry
    Sync configured providers into durable model-level partner profiles with derived kind, model identity, recommended roles, and avoid roles.
 2. Scorecard registry
-   Store suite-level partner scores with standardized Arena dimensions that can be synthetic during development and later replaced by real benchmark outputs.
+   Store latest suite-level partner score rollups with standardized Arena dimensions that can be synthetic during development and later replaced by real benchmark outputs.
 3. Arena run store
    Persist arena runs, cases, judgments, and tool events so future runners and judges reuse one schema.
 4. Recommendation layer
@@ -28,6 +28,7 @@ Arena MVP executes partner calls through `AdapterRegistry` directly for determin
 - Judging is deterministic only; there is no LLM judge in this phase.
 - `source=arena_deterministic` is real deterministic benchmark evidence for this phase.
 - `source=synthetic_dev` remains development-only and must not be treated as benchmark truth.
+- `partner_scorecards` keeps latest partner/suite rollups while `arena_runs` keeps full historical benchmark runs.
 - Council/Mixed mode remains future work.
 - Tauri UI remains Phase 2+.
 
