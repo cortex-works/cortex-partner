@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.1 QC Fix Complete
+## Status: Phase 1.2 Integrity Fix Complete
 
 ## Scope (Phase 1)
 Establish a compiling Rust workspace with core infrastructure for
@@ -83,7 +83,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (46 tests)
+- [x] `cargo test` passes (65 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
