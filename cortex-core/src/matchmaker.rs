@@ -549,4 +549,20 @@ mod tests {
                 .any(|warning| warning == "no_partners_after_filters")
         );
     }
+
+    #[test]
+    fn test_no_scorecard_rank_has_low_confidence_and_needs_benchmark() {
+        let profiles = vec![profile("no-score", ProviderClass::FreeCloud)];
+        let req = request(MatchmakerRole::ReviewDiff);
+        let result = score_matchmaker_request("req", &req, &profiles, &[]);
+
+        assert_eq!(result.ranked_partners.len(), 1);
+        let rank = &result.ranked_partners[0];
+        assert!(rank.confidence <= 0.25);
+        assert!(
+            rank.warnings
+                .iter()
+                .any(|warning| warning == "needs_benchmark")
+        );
+    }
 }

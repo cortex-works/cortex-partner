@@ -3250,6 +3250,91 @@ mod tests {
     }
 
     #[test]
+    fn test_council_dry_run_local_only_excludes_cloud_partners() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = PartnerStore::new(db.conn());
+
+        store
+            .upsert_partner_profile(
+                "cloud:model-a",
+                "cloud",
+                Some("model-a"),
+                "Cloud / model-a",
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                true,
+                "[\"model-a\"]",
+                "[]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+        store
+            .upsert_partner_profile(
+                "local:model-b",
+                "local",
+                Some("model-b"),
+                "Local / model-b",
+                "local_model",
+                "local_ollama",
+                "local",
+                true,
+                true,
+                "[\"model-b\"]",
+                "[]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        store
+            .upsert_partner_scorecard(
+                "cloud:model-a",
+                "coding_basic_v1",
+                0.95,
+                Some(0.95),
+                Some(0.80),
+                Some(0.80),
+                Some(0.90),
+                None,
+                "arena_deterministic",
+                "{\"task_success\":0.95,\"safety\":0.90}",
+                "{}",
+            )
+            .unwrap();
+        store
+            .upsert_partner_scorecard(
+                "local:model-b",
+                "coding_basic_v1",
+                0.70,
+                Some(0.70),
+                Some(0.80),
+                Some(0.80),
+                Some(0.90),
+                None,
+                "arena_deterministic",
+                "{\"task_success\":0.70,\"safety\":0.90}",
+                "{}",
+            )
+            .unwrap();
+
+        let report = build_council_dry_run_report(
+            &db,
+            "review this diff",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::LocalOnly,
+        )
+        .unwrap();
+
+        assert_eq!(report.selected_partners, vec!["local:model-b".to_string()]);
+    }
+
+    #[test]
     fn test_invalid_budget_mode_returns_clean_error() {
         let err = parse_budget_mode("invalid").unwrap_err();
         assert_eq!(err.to_string(), "unknown budget mode: invalid");

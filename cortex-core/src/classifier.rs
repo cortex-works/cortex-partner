@@ -158,4 +158,16 @@ mod tests {
         assert!(matches!(result.role, MatchmakerRole::AnswerSimple));
         assert!(matches!(result.complexity, TaskComplexity::Trivial));
     }
+
+    #[test]
+    fn test_unknown_hint_falls_back_to_prompt_classification() {
+        let result = classify_task("Review this PR diff for regressions", Some("not_a_role"));
+        assert!(matches!(result.role, MatchmakerRole::ReviewDiff));
+        assert!(
+            result
+                .signals
+                .iter()
+                .any(|signal| signal == "diff_keywords")
+        );
+    }
 }
