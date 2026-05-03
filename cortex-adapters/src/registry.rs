@@ -1,38 +1,17 @@
 use std::{collections::HashMap, sync::Arc};
 
-use async_trait::async_trait;
 use cortex_core::types::*;
 
-use crate::traits::{AdapterError, ModelAdapter};
+use crate::traits::ModelAdapter;
 
-#[async_trait]
-pub trait AsyncModelAdapter: Send + Sync {
-    fn provider_id(&self) -> ProviderId;
-    fn model_id(&self) -> ModelId;
-    async fn health_check(&self) -> AdapterHealth;
-    async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError>;
+pub type RegisteredAdapter = Arc<dyn ModelAdapter>;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("adapter not found: {provider_id}/{model_id}")]
+pub struct AdapterRegistryError {
+    pub provider_id: String,
+    pub model_id: String,
 }
-
-#[async_trait]
-impl<T: ModelAdapter> AsyncModelAdapter for T {
-    fn provider_id(&self) -> ProviderId {
-        ModelAdapter::provider_id(self)
-    }
-
-    fn model_id(&self) -> ModelId {
-        ModelAdapter::model_id(self)
-    }
-
-    async fn health_check(&self) -> AdapterHealth {
-        ModelAdapter::health_check(self).await
-    }
-
-    async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError> {
-        ModelAdapter::complete(self, request).await
-    }
-}
-
-pub type RegisteredAdapter = Arc<dyn AsyncModelAdapter>;
 
 #[derive(Default)]
 pub struct AdapterRegistry {
@@ -44,7 +23,14 @@ impl AdapterRegistry {
         Self::default()
     }
 
-    pub fn register(&mut self, adapter: RegisteredAdapter) {
+    pub fn register<A>(&mut self, adapter: A)
+    where
+        A: ModelAdapter + 'static,
+    {
+        self.register_arc(Arc::new(adapter));
+    }
+
+    pub fn register_arc(&mut self, adapter: RegisteredAdapter) {
         let key = (
             adapter.provider_id().to_string(),
             adapter.model_id().to_string(),
@@ -56,31 +42,31 @@ impl AdapterRegistry {
         &self,
         provider_id: &str,
         model_id: &str,
-    ) -> Option<&RegisteredAdapter> {
-        self.adapters.get(&(provider_id.to_string(), model_id.to_string()))
+    ) -> Result<RegisteredAdapter, AdapterRegistryError> {
+        self.adapters
+            .get(&(provider_id.to_string(), model_id.to_string()))
+            .cloned()
+            .ok_or_else(|| AdapterRegistryError {
+                provider_id: provider_id.to_string(),
+                model_id: model_id.to_string(),
+            })
     }
 
     pub fn list(&self) -> Vec<(String, String)> {
-        self.adapters.keys().cloned().collect()
+        let mut registered: Vec<_> = self.adapters.keys().cloned().collect();
+        registered.sort();
+        registered
     }
 
     pub async fn health_check_all(&self) -> Vec<AdapterHealth> {
         let mut results = Vec::new();
-        for adapter in self.adapters.values() {
+        for (provider_id, model_id) in self.list() {
+            let adapter = self
+                .get(&provider_id, &model_id)
+                .expect("registered adapter should be retrievable");
             results.push(adapter.health_check().await);
         }
         results
-    }
-}
-
-pub struct AdapterNotFound {
-    pub provider: String,
-    pub model: String,
-}
-
-impl std::fmt::Display for AdapterNotFound {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "adapter not found: {}/{}", self.provider, self.model)
     }
 }
 
@@ -89,40 +75,53 @@ mod tests {
     use super::*;
     use crate::mock::MockAdapter;
 
-    fn mock_adapter(provider: &str, model: &str) -> RegisteredAdapter {
-        Arc::new(MockAdapter::new(provider, model))
-    }
-
     #[tokio::test]
     async fn test_register_and_lookup() {
         let mut reg = AdapterRegistry::new();
-        reg.register(mock_adapter("openrouter", "test-model"));
+        reg.register(MockAdapter::new("openrouter", "test-model"));
 
         let found = reg.get("openrouter", "test-model");
-        assert!(found.is_some());
+        assert!(found.is_ok());
     }
 
     #[tokio::test]
     async fn test_missing_adapter() {
         let reg = AdapterRegistry::new();
-        assert!(reg.get("nonexistent", "model").is_none());
+        let err = reg
+            .get("nonexistent", "model")
+            .err()
+            .expect("missing adapter should return an error");
+        assert_eq!(
+            err,
+            AdapterRegistryError {
+                provider_id: "nonexistent".to_string(),
+                model_id: "model".to_string(),
+            }
+        );
     }
 
     #[tokio::test]
     async fn test_list_adapters() {
         let mut reg = AdapterRegistry::new();
-        reg.register(mock_adapter("a", "m1"));
-        reg.register(mock_adapter("b", "m2"));
+        reg.register(MockAdapter::new("b", "m2"));
+        reg.register(MockAdapter::new("a", "m1"));
         let list = reg.list();
-        assert_eq!(list.len(), 2);
+        assert_eq!(
+            list,
+            vec![
+                ("a".to_string(), "m1".to_string()),
+                ("b".to_string(), "m2".to_string())
+            ]
+        );
     }
 
     #[tokio::test]
     async fn test_health_check_all() {
         let mut reg = AdapterRegistry::new();
-        reg.register(mock_adapter("mock", "healthy"));
+        reg.register(MockAdapter::new("mock", "healthy"));
         let health = reg.health_check_all().await;
         assert_eq!(health.len(), 1);
         assert!(health[0].healthy);
+        assert_eq!(health[0].provider_id, ProviderId::new("mock"));
     }
 }
