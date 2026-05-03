@@ -633,7 +633,12 @@ pub struct ArenaCase {
     pub arena_run_id: ArenaRunId,
     pub case_key: String,
     pub input_text: String,
+    pub input_hash: Option<String>,
+    pub input_preview: Option<String>,
     pub expected_output: Option<String>,
+    pub expected_output_hash: Option<String>,
+    pub expected_output_preview: Option<String>,
+    pub redaction_status: String,
     #[serde(default)]
     pub metadata: HashMap<String, serde_json::Value>,
     pub created_at: Option<DateTime<Utc>>,

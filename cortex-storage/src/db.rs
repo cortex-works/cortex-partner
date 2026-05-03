@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use cortex_core::valve::ContextFitter;
+use cortex_core::valve::{ContextFitter, hash_input};
 use rusqlite::{Connection, params};
 
 pub struct Database {
@@ -44,7 +44,8 @@ impl Database {
         self.conn.execute_batch(crate::schema::MIGRATIONS)?;
         self.ensure_provider_runtime_columns()?;
         self.ensure_partner_profile_columns()?;
-        self.ensure_partner_scorecard_columns()
+        self.ensure_partner_scorecard_columns()?;
+        self.ensure_arena_case_columns()
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -88,6 +89,25 @@ impl Database {
                 "ALTER TABLE partner_scorecards ADD COLUMN dimensions_json TEXT NOT NULL DEFAULT '{}'",
                 [],
             )?;
+        }
+        Ok(())
+    }
+
+    fn ensure_arena_case_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("arena_cases")?;
+        for (column, sql_type) in [
+            ("input_hash", "TEXT"),
+            ("input_preview", "TEXT"),
+            ("expected_output_hash", "TEXT"),
+            ("expected_output_preview", "TEXT"),
+            ("redaction_status", "TEXT NOT NULL DEFAULT 'unknown'"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                self.conn.execute(
+                    &format!("ALTER TABLE arena_cases ADD COLUMN {column} {sql_type}"),
+                    [],
+                )?;
+            }
         }
         Ok(())
     }
@@ -1030,6 +1050,10 @@ impl<'a> ArenaStore<'a> {
         Self { conn }
     }
 
+    fn compact_preview(text: &str) -> String {
+        ContextFitter::compact_result(text, 1000)
+    }
+
     pub fn upsert_arena_run(
         &self,
         arena_run_id: &str,
@@ -1093,17 +1117,48 @@ impl<'a> ArenaStore<'a> {
         expected_output: Option<&str>,
         metadata_json: &str,
     ) -> Result<(), rusqlite::Error> {
+        self.insert_arena_case_with_redaction(
+            arena_case_id,
+            arena_run_id,
+            case_key,
+            input_text,
+            expected_output,
+            metadata_json,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_arena_case_with_redaction(
+        &self,
+        arena_case_id: &str,
+        arena_run_id: &str,
+        case_key: &str,
+        input_text: &str,
+        expected_output: Option<&str>,
+        metadata_json: &str,
+        redaction_status: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        let input_preview = Self::compact_preview(input_text);
+        let expected_output_preview = expected_output.map(Self::compact_preview);
         self.conn.execute(
             "INSERT INTO arena_cases (
-                arena_case_id, arena_run_id, case_key, input_text, expected_output, metadata_json, created_at
+                arena_case_id, arena_run_id, case_key, input_text, input_hash, input_preview,
+                expected_output, expected_output_hash, expected_output_preview, redaction_status,
+                metadata_json, created_at
              )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))",
             params![
                 arena_case_id,
                 arena_run_id,
                 case_key,
                 input_text,
+                hash_input(input_text),
+                input_preview,
                 expected_output,
+                expected_output.map(hash_input),
+                expected_output_preview,
+                redaction_status.unwrap_or("unknown"),
                 metadata_json,
             ],
         )?;
@@ -1115,7 +1170,9 @@ impl<'a> ArenaStore<'a> {
         arena_run_id: &str,
     ) -> Result<Vec<ArenaCaseRow>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT arena_case_id, arena_run_id, case_key, input_text, expected_output, metadata_json, created_at
+            "SELECT arena_case_id, arena_run_id, case_key, input_text, input_hash, input_preview,
+             expected_output, expected_output_hash, expected_output_preview, redaction_status,
+             metadata_json, created_at
              FROM arena_cases WHERE arena_run_id = ?1 ORDER BY case_key ASC",
         )?;
 
@@ -1125,9 +1182,14 @@ impl<'a> ArenaStore<'a> {
                 arena_run_id: row.get(1)?,
                 case_key: row.get(2)?,
                 input_text: row.get(3)?,
-                expected_output: row.get(4)?,
-                metadata_json: row.get(5)?,
-                created_at: row.get(6)?,
+                input_hash: row.get(4)?,
+                input_preview: row.get(5)?,
+                expected_output: row.get(6)?,
+                expected_output_hash: row.get(7)?,
+                expected_output_preview: row.get(8)?,
+                redaction_status: row.get(9)?,
+                metadata_json: row.get(10)?,
+                created_at: row.get(11)?,
             })
         })?;
 
@@ -1374,7 +1436,12 @@ pub struct ArenaCaseRow {
     pub arena_run_id: String,
     pub case_key: String,
     pub input_text: String,
+    pub input_hash: Option<String>,
+    pub input_preview: Option<String>,
     pub expected_output: Option<String>,
+    pub expected_output_hash: Option<String>,
+    pub expected_output_preview: Option<String>,
+    pub redaction_status: String,
     pub metadata_json: String,
     pub created_at: String,
 }
@@ -1938,6 +2005,34 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_adds_missing_arena_case_policy_columns() {
+        let db = Database::open_in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TABLE arena_cases (
+                    arena_case_id TEXT PRIMARY KEY,
+                    arena_run_id TEXT NOT NULL,
+                    case_key TEXT NOT NULL,
+                    input_text TEXT NOT NULL,
+                    expected_output TEXT,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(arena_run_id, case_key)
+                );",
+            )
+            .unwrap();
+
+        db.migrate().unwrap();
+
+        let columns = db.table_columns("arena_cases").unwrap();
+        assert!(columns.iter().any(|column| column == "input_hash"));
+        assert!(columns.iter().any(|column| column == "input_preview"));
+        assert!(columns.iter().any(|column| column == "expected_output_hash"));
+        assert!(columns.iter().any(|column| column == "expected_output_preview"));
+        assert!(columns.iter().any(|column| column == "redaction_status"));
+    }
+
+    #[test]
     fn test_partner_store_profile_and_scorecard_roundtrip() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
@@ -2111,6 +2206,9 @@ mod tests {
         let cases = store.list_arena_cases("run-1").unwrap();
         assert_eq!(cases.len(), 1);
         assert_eq!(cases[0].case_key, "hello-world");
+        assert_eq!(cases[0].redaction_status, "unknown");
+        assert_eq!(cases[0].input_hash, Some(hash_input("write hello world")));
+        assert_eq!(cases[0].input_preview.as_deref(), Some("write hello world"));
 
         let judgments = store.list_arena_judgments("run-1").unwrap();
         assert_eq!(judgments.len(), 1);
@@ -2121,5 +2219,35 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].tool_id, "worker.answer_simple");
         assert_eq!(events[0].event_type, "tool_called");
+    }
+
+    #[test]
+    fn test_arena_case_preview_is_capped_and_redaction_persists() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = ArenaStore::new(db.conn());
+        store
+            .upsert_arena_run("run-1", "coding_basic_v0", "planned", None, None, "{}")
+            .unwrap();
+
+        let long_input = "x".repeat(1400);
+        store
+            .insert_arena_case_with_redaction(
+                "case-1",
+                "run-1",
+                "large-input",
+                &long_input,
+                Some("expected"),
+                "{}",
+                Some("redacted"),
+            )
+            .unwrap();
+
+        let cases = store.list_arena_cases("run-1").unwrap();
+        assert_eq!(cases.len(), 1);
+        assert_eq!(cases[0].input_hash, Some(hash_input(&long_input)));
+        assert!(cases[0].input_preview.as_ref().unwrap().chars().count() <= 1003);
+        assert_eq!(cases[0].redaction_status, "redacted");
+        assert_eq!(cases[0].expected_output_hash, Some(hash_input("expected")));
     }
 }
