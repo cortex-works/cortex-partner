@@ -258,4 +258,81 @@ mod tests {
         assert_eq!(adapter.provider_id(), ProviderId::new("openrouter"));
         assert_eq!(adapter.model_id(), ModelId::new("test-model"));
     }
+
+    impl OpenAICompatibleAdapter {
+        fn health_url(&self) -> String {
+            format!("{}/models", self.base_url)
+        }
+
+        fn completion_url(&self) -> String {
+            format!("{}/chat/completions", self.base_url)
+        }
+    }
+
+    #[test]
+    fn test_url_construction_with_v1() {
+        let adapter = OpenAICompatibleAdapter::new_with_key(
+            "openrouter",
+            "test-model",
+            "https://openrouter.ai/api/v1",
+            "sk-key",
+        )
+        .unwrap();
+        assert_eq!(adapter.health_url(), "https://openrouter.ai/api/v1/models");
+        assert_eq!(
+            adapter.completion_url(),
+            "https://openrouter.ai/api/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn test_url_construction_groq() {
+        let adapter = OpenAICompatibleAdapter::new_with_key(
+            "groq",
+            "test-model",
+            "https://api.groq.com/openai/v1",
+            "sk-key",
+        )
+        .unwrap();
+        assert_eq!(
+            adapter.health_url(),
+            "https://api.groq.com/openai/v1/models"
+        );
+        assert_eq!(
+            adapter.completion_url(),
+            "https://api.groq.com/openai/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn test_url_construction_cerebras() {
+        let adapter = OpenAICompatibleAdapter::new_with_key(
+            "cerebras",
+            "test-model",
+            "https://api.cerebras.ai/v1",
+            "sk-key",
+        )
+        .unwrap();
+        assert_eq!(adapter.health_url(), "https://api.cerebras.ai/v1/models");
+        assert_eq!(
+            adapter.completion_url(),
+            "https://api.cerebras.ai/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn test_url_no_trailing_slash() {
+        let adapter = OpenAICompatibleAdapter::new_with_key(
+            "test",
+            "model",
+            "https://example.com/api/v1/",
+            "sk-key",
+        )
+        .unwrap();
+        assert_eq!(adapter.health_url(), "https://example.com/api/v1/models");
+        assert_eq!(
+            adapter.completion_url(),
+            "https://example.com/api/v1/chat/completions"
+        );
+    }
 }

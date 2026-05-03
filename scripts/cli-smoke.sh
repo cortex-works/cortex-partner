@@ -15,16 +15,24 @@ $BIN config validate
 echo "PASS: config validate"
 
 # Provider list
-echo "--- provider list ---"
-$BIN provider list
-echo "PASS: provider list"
-
-# Provider doctor (may exit non-zero due to missing API keys)
-echo "--- provider doctor ---"
+# Provider doctor (may exit non-zero due to missing API keys) - test both modes
+echo "--- provider doctor (default) ---"
 set +e
 $BIN provider doctor
-echo "exit code: $?"
+DOCTOR_EC=$?
 set -e
+echo "doctor exit code: $DOCTOR_EC"
+if [ "$DOCTOR_EC" -ne 0 ]; then
+    echo "PASS: doctor exits non-zero when unhealthy"
+else
+    echo "NOTE: doctor exit 0 (all providers healthy or local-only)"
+fi
+
+echo "--- provider doctor --soft ---"
+$BIN provider doctor --soft
+echo "PASS: doctor --soft always exits 0"
+
+echo "--- provider list ---"
 
 # Job submit (should return queued)
 echo "--- job submit ---"

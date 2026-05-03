@@ -135,6 +135,8 @@ enum ProviderAction {
     Doctor {
         #[arg(long)]
         provider: Option<String>,
+        #[arg(long, default_value_t = false)]
+        soft: bool,
     },
 }
 
@@ -210,7 +212,7 @@ fn run() -> anyhow::Result<()> {
                     }
                 }
             }
-            ProviderAction::Doctor { provider } => {
+            ProviderAction::Doctor { provider, soft } => {
                 let registry = load_registry().unwrap_or_else(|e| {
                     eprintln!("Warning: could not load config: {}", e);
                     ProviderRegistry::new()
@@ -317,7 +319,14 @@ fn run() -> anyhow::Result<()> {
                 }
 
                 if unhealthy > 0 {
-                    anyhow::bail!("{} provider(s) unhealthy", unhealthy);
+                    if soft {
+                        eprintln!(
+                            "Warning: {} provider(s) unhealthy, --soft mode continues",
+                            unhealthy
+                        );
+                    } else {
+                        anyhow::bail!("{} provider(s) unhealthy", unhealthy);
+                    }
                 }
             }
         },
