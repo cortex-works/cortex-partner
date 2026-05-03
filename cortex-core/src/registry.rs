@@ -56,6 +56,10 @@ impl ProviderRegistry {
         self.runtime.get_mut(provider)
     }
 
+    pub fn runtime_entries(&self) -> Vec<&ProviderRuntime> {
+        self.runtime.values().collect()
+    }
+
     pub fn get_runtime_entry_or_default(
         &mut self,
         provider_id: &ProviderId,

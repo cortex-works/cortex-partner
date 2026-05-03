@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use cortex_adapters::{
     mock::MockAdapter,
+    rate_limits::parse_model_response_rate_limits,
     registry::{AdapterRegistry, RegisteredAdapter},
     traits::{AdapterError, ModelAdapter},
 };
@@ -236,10 +237,18 @@ impl WorkerRuntime {
         request.user = Self::job_input_text(job.metadata.as_deref());
         request.metadata = Some(Self::request_metadata(request.metadata, &job));
         request.system = Some(Self::request_system_prompt(request.system, &job.tool_id));
+        let estimated_input_tokens = Self::estimate_request_tokens(&request);
+        let provider_id = adapter.provider_id();
 
         let response = match Self::run_completion(adapter, request) {
             Ok(response) => response,
             Err(err) => {
+                if let AdapterError::RateLimited {
+                    retry_after_secs, ..
+                } = &err
+                {
+                    Self::observe_rate_limited_response(db, &provider_id, *retry_after_secs);
+                }
                 Self::mark_job_failed(&store, job_id, &err.to_string());
                 return Err(err);
             }
@@ -248,7 +257,7 @@ impl WorkerRuntime {
         let response_text = if response.text.trim().is_empty() {
             "OK".to_string()
         } else {
-            response.text
+            response.text.clone()
         };
         let compact_output = ContextFitter::compact_result(&response_text, 800);
         let summary = ContextFitter::compact_result(&response_text, 250);
@@ -258,6 +267,18 @@ impl WorkerRuntime {
             .as_ref()
             .and_then(|usage| usage.total_tokens)
             .unwrap_or_else(|| ContextFitter::estimate_tokens(&response_text));
+        let input_tokens = response
+            .usage
+            .as_ref()
+            .and_then(|usage| usage.prompt_tokens)
+            .unwrap_or(estimated_input_tokens);
+        let output_tokens = response
+            .usage
+            .as_ref()
+            .and_then(|usage| usage.completion_tokens)
+            .unwrap_or_else(|| ContextFitter::estimate_tokens(&response_text));
+
+        Self::observe_successful_response(db, &provider_id, input_tokens, output_tokens, &response);
 
         let _ = store.update_job_state(job_id, "done");
         let _ = store.update_job_compact_summary(job_id, &summary);
@@ -401,6 +422,46 @@ impl WorkerRuntime {
         }
     }
 
+    fn estimate_request_tokens(request: &ModelRequest) -> u64 {
+        let mut tokens = ContextFitter::estimate_tokens(&request.user);
+        if let Some(system) = request.system.as_deref() {
+            tokens += ContextFitter::estimate_tokens(system);
+        }
+        tokens
+    }
+
+    fn observe_successful_response(
+        db: &Database,
+        provider_id: &ProviderId,
+        input_tokens: u64,
+        output_tokens: u64,
+        response: &ModelResponse,
+    ) {
+        let _ = parse_model_response_rate_limits(response);
+
+        let mut registry = ProviderRegistry::new();
+        load_runtime_into_registry(db, &mut registry);
+
+        let mut oracle = LimitOracle::new();
+        oracle.observe_success(&mut registry, provider_id, input_tokens, output_tokens);
+
+        persist_runtime_from_registry(db, &registry);
+    }
+
+    fn observe_rate_limited_response(
+        db: &Database,
+        provider_id: &ProviderId,
+        retry_after_secs: Option<u64>,
+    ) {
+        let mut registry = ProviderRegistry::new();
+        load_runtime_into_registry(db, &mut registry);
+
+        let mut oracle = LimitOracle::new();
+        oracle.observe_rate_limit(&mut registry, provider_id, retry_after_secs);
+
+        persist_runtime_from_registry(db, &registry);
+    }
+
     fn route_policy_for_job(route_policy: Option<&str>) -> RoutePolicy {
         match route_policy
             .unwrap_or("auto")
@@ -486,23 +547,25 @@ pub fn load_runtime_into_registry(db: &Database, registry: &mut ProviderRegistry
 
 pub fn persist_runtime_from_registry(db: &Database, registry: &ProviderRegistry) {
     let store = RuntimeStore::new(db.conn());
-    for provider_id in registry.enabled_providers() {
-        let pid = &provider_id.provider_id;
-        if let Some(rt) = registry.get_runtime(pid) {
-            let _ = store.upsert_provider_runtime(
-                &pid.to_string(),
-                rt.observed.rpm_usage as i64,
-                rt.observed.rpd_usage as i64,
-                rt.observed.tpm_usage as i64,
-                rt.observed.tpd_usage as i64,
-                rt.observed.consecutive_failures as i64,
-                rt.observed
-                    .cooldown_until
-                    .map(|dt| dt.to_rfc3339())
-                    .as_deref(),
-                rt.observed.last_429_at.map(|dt| dt.to_rfc3339()).as_deref(),
-            );
-        }
+    for runtime in registry.runtime_entries() {
+        let _ = store.upsert_provider_runtime(
+            &runtime.provider_id.to_string(),
+            runtime.observed.rpm_usage as i64,
+            runtime.observed.rpd_usage as i64,
+            runtime.observed.tpm_usage as i64,
+            runtime.observed.tpd_usage as i64,
+            runtime.observed.consecutive_failures as i64,
+            runtime
+                .observed
+                .cooldown_until
+                .map(|dt| dt.to_rfc3339())
+                .as_deref(),
+            runtime
+                .observed
+                .last_429_at
+                .map(|dt| dt.to_rfc3339())
+                .as_deref(),
+        );
     }
 }
 
@@ -511,11 +574,86 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use cortex_adapters::mock::MockAdapter;
+    use async_trait::async_trait;
+    use cortex_adapters::{
+        mock::MockAdapter,
+        rate_limits::RateLimitHeaders,
+        traits::{AdapterError, ModelAdapter},
+    };
     use cortex_core::{
         execution::ProviderExecutionPolicy,
-        types::{LimitConfig, ModelConfig, ModelId, ProviderClass, ProviderConfig, ProviderKind},
+        types::{
+            AdapterHealth, LimitConfig, ModelConfig, ModelId, ModelUsage, ProviderClass,
+            ProviderConfig, ProviderKind,
+        },
     };
+    use tempfile::tempdir;
+
+    struct SuccessAdapter {
+        provider_id: ProviderId,
+        model_id: ModelId,
+        response: ModelResponse,
+    }
+
+    #[async_trait]
+    impl ModelAdapter for SuccessAdapter {
+        fn provider_id(&self) -> ProviderId {
+            self.provider_id.clone()
+        }
+
+        fn model_id(&self) -> ModelId {
+            self.model_id.clone()
+        }
+
+        async fn health_check(&self) -> AdapterHealth {
+            AdapterHealth {
+                provider_id: self.provider_id.clone(),
+                healthy: true,
+                message: "ok".to_string(),
+                latency_ms: 1,
+            }
+        }
+
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+            Ok(self.response.clone())
+        }
+    }
+
+    struct RateLimitedAdapter {
+        provider_id: ProviderId,
+        model_id: ModelId,
+        retry_after_secs: Option<u64>,
+    }
+
+    #[async_trait]
+    impl ModelAdapter for RateLimitedAdapter {
+        fn provider_id(&self) -> ProviderId {
+            self.provider_id.clone()
+        }
+
+        fn model_id(&self) -> ModelId {
+            self.model_id.clone()
+        }
+
+        async fn health_check(&self) -> AdapterHealth {
+            AdapterHealth {
+                provider_id: self.provider_id.clone(),
+                healthy: false,
+                message: "rate limited".to_string(),
+                latency_ms: 1,
+            }
+        }
+
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+            Err(AdapterError::RateLimited {
+                retry_after_secs: self.retry_after_secs,
+                rate_limits: Some(Box::new(RateLimitHeaders {
+                    retry_after_secs: self.retry_after_secs,
+                    ..Default::default()
+                })),
+            })
+        }
+    }
 
     fn route_model(model_id: &str, kind: ProviderKind, class: ProviderClass) -> ModelConfig {
         ModelConfig {
@@ -783,6 +921,136 @@ mod tests {
 
         let remaining = store.list_jobs(Some("queued"), 10).unwrap();
         assert_eq!(remaining.len(), 1);
+    }
+
+    #[test]
+    fn test_simulated_response_headers_update_runtime() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "runtime-success", Some("auto"));
+
+        let adapter = SuccessAdapter {
+            provider_id: ProviderId::new("observed-provider"),
+            model_id: ModelId::new("observed-model"),
+            response: ModelResponse {
+                text: "runtime observed".to_string(),
+                tool_calls: None,
+                usage: Some(ModelUsage {
+                    prompt_tokens: Some(11),
+                    completion_tokens: Some(7),
+                    total_tokens: Some(18),
+                }),
+                raw_headers: Some(HashMap::from([(
+                    "x-ratelimit-remaining-requests".to_string(),
+                    "9".to_string(),
+                )])),
+                finish_reason: Some("stop".to_string()),
+                latency_ms: 25,
+            },
+        };
+
+        let completed = WorkerRuntime::complete_with_adapter(
+            &db,
+            "runtime-success",
+            &adapter,
+            ModelRequest::default(),
+        )
+        .unwrap();
+
+        assert!(completed);
+
+        let runtime = RuntimeStore::new(db.conn())
+            .get_provider_runtime("observed-provider")
+            .unwrap()
+            .unwrap();
+        assert_eq!(runtime.rpm_usage, 1);
+        assert_eq!(runtime.rpd_usage, 1);
+        assert_eq!(runtime.tpm_usage, 18);
+        assert_eq!(runtime.tpd_usage, 18);
+        assert_eq!(runtime.consecutive_failures, 0);
+    }
+
+    #[test]
+    fn test_rate_limit_retry_after_sets_cooldown() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "runtime-429", Some("auto"));
+
+        let adapter = RateLimitedAdapter {
+            provider_id: ProviderId::new("rate-limited-provider"),
+            model_id: ModelId::new("rate-limited-model"),
+            retry_after_secs: Some(30),
+        };
+
+        let err = WorkerRuntime::complete_with_adapter(
+            &db,
+            "runtime-429",
+            &adapter,
+            ModelRequest::default(),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, AdapterError::RateLimited { .. }));
+
+        let runtime = RuntimeStore::new(db.conn())
+            .get_provider_runtime("rate-limited-provider")
+            .unwrap()
+            .unwrap();
+        assert_eq!(runtime.consecutive_failures, 1);
+        assert!(runtime.last_429_at.is_some());
+        assert!(runtime.cooldown_until.is_some());
+    }
+
+    #[test]
+    fn test_persisted_runtime_survives_db_reopen() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("runtime.db");
+
+        {
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            insert_route_job(&store, "runtime-persist", Some("auto"));
+
+            let adapter = SuccessAdapter {
+                provider_id: ProviderId::new("persisted-provider"),
+                model_id: ModelId::new("persisted-model"),
+                response: ModelResponse {
+                    text: "persist runtime".to_string(),
+                    tool_calls: None,
+                    usage: Some(ModelUsage {
+                        prompt_tokens: Some(9),
+                        completion_tokens: Some(6),
+                        total_tokens: Some(15),
+                    }),
+                    raw_headers: Some(HashMap::new()),
+                    finish_reason: Some("stop".to_string()),
+                    latency_ms: 10,
+                },
+            };
+
+            let completed = WorkerRuntime::complete_with_adapter(
+                &db,
+                "runtime-persist",
+                &adapter,
+                ModelRequest::default(),
+            )
+            .unwrap();
+            assert!(completed);
+        }
+
+        let reopened = Database::open(&db_path).unwrap();
+        reopened.migrate().unwrap();
+        let runtime = RuntimeStore::new(reopened.conn())
+            .get_provider_runtime("persisted-provider")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(runtime.rpm_usage, 1);
+        assert_eq!(runtime.tpm_usage, 15);
+        assert_eq!(runtime.consecutive_failures, 0);
     }
 
     #[test]
