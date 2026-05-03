@@ -32,8 +32,8 @@ If any of these fail, fix before committing.
 - This avoids `__MACOSX`, `.DS_Store`, `target/`, and untracked junk.
 
 ## Code Style
-- Edition 2024, Rust stable 1.96+.
-- Use nightly only when explicitly required and documented.
+- Edition 2024, Rust stable.
+- Prefer current stable via rustup. Do not require nightly/beta unless documented.
 - Follow existing patterns in each crate.
 - No comments unless asked.
 - English for code, commit messages, docs.

@@ -1,6 +1,10 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.2 Integrity Fix Complete
+## Status: Phase 1.3 Prep — Adapter Dispatch
+
+- Mock durable WorkerRuntime, real adapters (skeletons)
+- Scripts: cli-smoke.sh PASS, mcp-smoke.sh PASS recovery to DONE
+- Tests: 65 (11 adapters + 43 core + 11 storage)
 
 ## Scope (Phase 1)
 Establish a compiling Rust workspace with core infrastructure for
