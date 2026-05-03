@@ -42,7 +42,8 @@ impl Database {
 
     pub fn migrate(&self) -> Result<(), rusqlite::Error> {
         self.conn.execute_batch(crate::schema::MIGRATIONS)?;
-        self.ensure_provider_runtime_columns()
+        self.ensure_provider_runtime_columns()?;
+        self.ensure_partner_profile_columns()
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -62,6 +63,20 @@ impl Database {
                 )?;
             }
         }
+        Ok(())
+    }
+
+    fn ensure_partner_profile_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("partner_profiles")?;
+        if !existing.iter().any(|name| name == "model_id") {
+            self.conn
+                .execute("ALTER TABLE partner_profiles ADD COLUMN model_id TEXT", [])?;
+        }
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_partner_profiles_provider_model
+             ON partner_profiles(provider_id, model_id)",
+            [],
+        )?;
         Ok(())
     }
 
@@ -735,6 +750,7 @@ impl<'a> PartnerStore<'a> {
         &self,
         partner_id: &str,
         provider_id: &str,
+        model_id: Option<&str>,
         display_name: &str,
         partner_kind: &str,
         provider_kind: &str,
@@ -748,13 +764,14 @@ impl<'a> PartnerStore<'a> {
     ) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO partner_profiles (
-                partner_id, provider_id, display_name, partner_kind, provider_kind, provider_class,
+                     partner_id, provider_id, model_id, display_name, partner_kind, provider_kind, provider_class,
                 enabled, supports_tools, model_ids_json, recommended_roles_json, avoid_roles_json,
                 metadata_json, created_at, updated_at
              )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, datetime('now'), datetime('now'))
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, datetime('now'), datetime('now'))
              ON CONFLICT(partner_id) DO UPDATE SET
                 provider_id = excluded.provider_id,
+                     model_id = excluded.model_id,
                 display_name = excluded.display_name,
                 partner_kind = excluded.partner_kind,
                 provider_kind = excluded.provider_kind,
@@ -769,6 +786,7 @@ impl<'a> PartnerStore<'a> {
             params![
                 partner_id,
                 provider_id,
+                model_id,
                 display_name,
                 partner_kind,
                 provider_kind,
@@ -789,7 +807,7 @@ impl<'a> PartnerStore<'a> {
         partner_id: &str,
     ) -> Result<Option<PartnerProfileRow>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT partner_id, provider_id, display_name, partner_kind, provider_kind, provider_class,
+            "SELECT partner_id, provider_id, model_id, display_name, partner_kind, provider_kind, provider_class,
              enabled, supports_tools, model_ids_json, recommended_roles_json, avoid_roles_json,
              metadata_json, created_at, updated_at
              FROM partner_profiles WHERE partner_id = ?1",
@@ -799,18 +817,19 @@ impl<'a> PartnerStore<'a> {
             Ok(PartnerProfileRow {
                 partner_id: row.get(0)?,
                 provider_id: row.get(1)?,
-                display_name: row.get(2)?,
-                partner_kind: row.get(3)?,
-                provider_kind: row.get(4)?,
-                provider_class: row.get(5)?,
-                enabled: row.get(6)?,
-                supports_tools: row.get(7)?,
-                model_ids_json: row.get(8)?,
-                recommended_roles_json: row.get(9)?,
-                avoid_roles_json: row.get(10)?,
-                metadata_json: row.get(11)?,
-                created_at: row.get(12)?,
-                updated_at: row.get(13)?,
+                model_id: row.get(2)?,
+                display_name: row.get(3)?,
+                partner_kind: row.get(4)?,
+                provider_kind: row.get(5)?,
+                provider_class: row.get(6)?,
+                enabled: row.get(7)?,
+                supports_tools: row.get(8)?,
+                model_ids_json: row.get(9)?,
+                recommended_roles_json: row.get(10)?,
+                avoid_roles_json: row.get(11)?,
+                metadata_json: row.get(12)?,
+                created_at: row.get(13)?,
+                updated_at: row.get(14)?,
             })
         })?;
 
@@ -826,7 +845,7 @@ impl<'a> PartnerStore<'a> {
     ) -> Result<Vec<PartnerProfileRow>, rusqlite::Error> {
         let limit = limit.min(100);
         let mut stmt = self.conn.prepare(
-            "SELECT partner_id, provider_id, display_name, partner_kind, provider_kind, provider_class,
+            "SELECT partner_id, provider_id, model_id, display_name, partner_kind, provider_kind, provider_class,
              enabled, supports_tools, model_ids_json, recommended_roles_json, avoid_roles_json,
              metadata_json, created_at, updated_at
              FROM partner_profiles
@@ -838,18 +857,19 @@ impl<'a> PartnerStore<'a> {
             Ok(PartnerProfileRow {
                 partner_id: row.get(0)?,
                 provider_id: row.get(1)?,
-                display_name: row.get(2)?,
-                partner_kind: row.get(3)?,
-                provider_kind: row.get(4)?,
-                provider_class: row.get(5)?,
-                enabled: row.get(6)?,
-                supports_tools: row.get(7)?,
-                model_ids_json: row.get(8)?,
-                recommended_roles_json: row.get(9)?,
-                avoid_roles_json: row.get(10)?,
-                metadata_json: row.get(11)?,
-                created_at: row.get(12)?,
-                updated_at: row.get(13)?,
+                model_id: row.get(2)?,
+                display_name: row.get(3)?,
+                partner_kind: row.get(4)?,
+                provider_kind: row.get(5)?,
+                provider_class: row.get(6)?,
+                enabled: row.get(7)?,
+                supports_tools: row.get(8)?,
+                model_ids_json: row.get(9)?,
+                recommended_roles_json: row.get(10)?,
+                avoid_roles_json: row.get(11)?,
+                metadata_json: row.get(12)?,
+                created_at: row.get(13)?,
+                updated_at: row.get(14)?,
             })
         })?;
 
@@ -1249,6 +1269,7 @@ pub struct RuntimeRow {
 pub struct PartnerProfileRow {
     pub partner_id: String,
     pub provider_id: String,
+    pub model_id: Option<String>,
     pub display_name: String,
     pub partner_kind: String,
     pub provider_kind: String,
@@ -1802,6 +1823,36 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_adds_missing_partner_profile_model_id_column() {
+        let db = Database::open_in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TABLE partner_profiles (
+                    partner_id TEXT PRIMARY KEY,
+                    provider_id TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    partner_kind TEXT NOT NULL,
+                    provider_kind TEXT NOT NULL,
+                    provider_class TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    supports_tools INTEGER NOT NULL DEFAULT 0,
+                    model_ids_json TEXT NOT NULL DEFAULT '[]',
+                    recommended_roles_json TEXT NOT NULL DEFAULT '[]',
+                    avoid_roles_json TEXT NOT NULL DEFAULT '[]',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );",
+            )
+            .unwrap();
+
+        db.migrate().unwrap();
+
+        let columns = db.table_columns("partner_profiles").unwrap();
+        assert!(columns.iter().any(|column| column == "model_id"));
+    }
+
+    #[test]
     fn test_partner_store_profile_and_scorecard_roundtrip() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
@@ -1809,15 +1860,16 @@ mod tests {
 
         store
             .upsert_partner_profile(
+                "ollama_local:qwen3",
                 "ollama_local",
-                "ollama_local",
-                "Ollama (Local)",
-                "local_open_weights",
+                Some("qwen3"),
+                "Ollama (Local) / qwen3",
+                "local_model",
                 "local_ollama",
                 "local",
                 true,
                 false,
-                "[\"llama3.2\",\"qwen3\"]",
+                "[\"qwen3\"]",
                 "[\"offline_coding\"]",
                 "[\"cloud_parity\"]",
                 "{\"source\":\"sync\"}",
@@ -1826,7 +1878,7 @@ mod tests {
 
         store
             .upsert_partner_scorecard(
-                "ollama_local",
+                "ollama_local:qwen3",
                 "coding_basic_v0",
                 0.75,
                 Some(0.8),
@@ -1839,13 +1891,19 @@ mod tests {
             )
             .unwrap();
 
-        let profile = store.get_partner_profile("ollama_local").unwrap().unwrap();
-        assert_eq!(profile.display_name, "Ollama (Local)");
-        assert_eq!(profile.partner_kind, "local_open_weights");
+        let profile = store
+            .get_partner_profile("ollama_local:qwen3")
+            .unwrap()
+            .unwrap();
+        assert_eq!(profile.display_name, "Ollama (Local) / qwen3");
+        assert_eq!(profile.partner_kind, "local_model");
         assert!(profile.enabled);
-        assert_eq!(profile.model_ids_json, "[\"llama3.2\",\"qwen3\"]");
+        assert_eq!(profile.model_id.as_deref(), Some("qwen3"));
+        assert_eq!(profile.model_ids_json, "[\"qwen3\"]");
 
-        let scorecards = store.list_partner_scorecards("ollama_local", 10).unwrap();
+        let scorecards = store
+            .list_partner_scorecards("ollama_local:qwen3", 10)
+            .unwrap();
         assert_eq!(scorecards.len(), 1);
         assert_eq!(scorecards[0].suite_id, "coding_basic_v0");
         assert_eq!(scorecards[0].overall_score, 0.75);
@@ -1863,8 +1921,9 @@ mod tests {
                 .upsert_partner_profile(
                     &format!("partner-{index}"),
                     &format!("provider-{index}"),
+                    Some(&format!("model-{index}")),
                     &format!("Partner {index}"),
-                    "budget_cloud",
+                    "provider_model",
                     "open_ai_compatible",
                     "free_cloud",
                     true,
@@ -1888,10 +1947,11 @@ mod tests {
         let partner_store = PartnerStore::new(db.conn());
         partner_store
             .upsert_partner_profile(
+                "groq_free:llama-3.1-8b-instant",
                 "groq_free",
-                "groq_free",
-                "Groq (Free)",
-                "budget_cloud",
+                Some("llama-3.1-8b-instant"),
+                "Groq (Free) / llama-3.1-8b-instant",
+                "provider_model",
                 "open_ai_compatible",
                 "free_cloud",
                 true,
@@ -1929,7 +1989,7 @@ mod tests {
                 "judgment-1",
                 "run-1",
                 "case-1",
-                "groq_free",
+                "groq_free:llama-3.1-8b-instant",
                 "pass",
                 Some(0.9),
                 Some("fast enough"),
@@ -1958,7 +2018,7 @@ mod tests {
 
         let judgments = store.list_arena_judgments("run-1").unwrap();
         assert_eq!(judgments.len(), 1);
-        assert_eq!(judgments[0].partner_id, "groq_free");
+        assert_eq!(judgments[0].partner_id, "groq_free:llama-3.1-8b-instant");
         assert_eq!(judgments[0].verdict, "pass");
 
         let events = store.list_arena_tool_events("run-1").unwrap();

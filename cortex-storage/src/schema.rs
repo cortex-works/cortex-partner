@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS project_memory (
 CREATE TABLE IF NOT EXISTS partner_profiles (
     partner_id TEXT PRIMARY KEY,
     provider_id TEXT NOT NULL,
+    model_id TEXT,
     display_name TEXT NOT NULL,
     partner_kind TEXT NOT NULL,
     provider_kind TEXT NOT NULL,

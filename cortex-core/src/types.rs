@@ -543,9 +543,8 @@ pub struct ProviderScore {
 #[serde(rename_all = "snake_case")]
 pub enum PartnerKind {
     Mock,
-    FrontierCloud,
-    BudgetCloud,
-    LocalOpenWeights,
+    ProviderModel,
+    LocalModel,
     CliAgent,
 }
 
@@ -571,6 +570,7 @@ pub enum ArenaVerdict {
 pub struct PartnerProfile {
     pub partner_id: PartnerId,
     pub provider_id: ProviderId,
+    pub model_id: Option<ModelId>,
     pub display_name: String,
     pub partner_kind: PartnerKind,
     pub provider_kind: ProviderKind,
@@ -683,15 +683,16 @@ mod tests {
     #[test]
     fn test_partner_profile_json_roundtrip() {
         let profile = PartnerProfile {
-            partner_id: PartnerId::new("ollama_local"),
+            partner_id: PartnerId::new("ollama_local:qwen3"),
             provider_id: ProviderId::new("ollama_local"),
-            display_name: "Ollama (Local)".to_string(),
-            partner_kind: PartnerKind::LocalOpenWeights,
+            model_id: Some(ModelId::new("qwen3")),
+            display_name: "Ollama (Local) / qwen3".to_string(),
+            partner_kind: PartnerKind::LocalModel,
             provider_kind: ProviderKind::LocalOllama,
             provider_class: ProviderClass::Local,
             enabled: true,
             supports_tools: false,
-            model_ids: vec![ModelId::new("llama3.2"), ModelId::new("qwen3")],
+            model_ids: vec![ModelId::new("qwen3")],
             recommended_roles: vec![
                 "offline_coding".to_string(),
                 "privacy_sensitive".to_string(),
@@ -706,9 +707,10 @@ mod tests {
         let encoded = serde_json::to_string(&profile).unwrap();
         let decoded: PartnerProfile = serde_json::from_str(&encoded).unwrap();
 
-        assert_eq!(decoded.partner_id, PartnerId::new("ollama_local"));
-        assert_eq!(decoded.partner_kind, PartnerKind::LocalOpenWeights);
-        assert_eq!(decoded.model_ids.len(), 2);
+        assert_eq!(decoded.partner_id, PartnerId::new("ollama_local:qwen3"));
+        assert_eq!(decoded.partner_kind, PartnerKind::LocalModel);
+        assert_eq!(decoded.model_id, Some(ModelId::new("qwen3")));
+        assert_eq!(decoded.model_ids.len(), 1);
         assert_eq!(
             decoded.metadata.get("source"),
             Some(&serde_json::json!("config/default-providers.json"))

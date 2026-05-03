@@ -167,36 +167,30 @@ fn verify_configured_models(
         .collect()
 }
 
-fn provider_supports_tools(provider: &ProviderConfig) -> bool {
-    provider.models.iter().any(|model| model.supports_tools)
+fn model_supports_tools(model: &ModelConfig) -> bool {
+    model.supports_tools
 }
 
-fn provider_max_context_window(provider: &ProviderConfig) -> Option<u64> {
-    provider
-        .models
-        .iter()
-        .filter_map(|model| model.limits.context_window)
-        .max()
-        .or(provider.limits.context_window)
+fn model_context_window(provider: &ProviderConfig, model: &ModelConfig) -> Option<u64> {
+    model.limits.context_window.or(provider.limits.context_window)
 }
 
-fn classify_partner_kind(provider: &ProviderConfig) -> &'static str {
+fn classify_partner_kind(provider: &ProviderConfig, model: &ModelConfig) -> &'static str {
     match provider.kind {
         ProviderKind::Mock => "mock",
         ProviderKind::Cli => "cli_agent",
         ProviderKind::LocalOllama
         | ProviderKind::LocalLmStudio
         | ProviderKind::LocalLlamaCpp
-        | ProviderKind::LocalVllm => "local_open_weights",
+        | ProviderKind::LocalVllm => "local_model",
         ProviderKind::OpenAiCompatible => match provider.class {
-            ProviderClass::Premium => "frontier_cloud",
-            ProviderClass::Local => "local_open_weights",
+            ProviderClass::Local => "local_model",
             ProviderClass::Cli => "cli_agent",
-            ProviderClass::FreeCloud | ProviderClass::CheapCloud => {
-                if provider_max_context_window(provider).unwrap_or_default() >= 200_000 {
-                    "frontier_cloud"
+            ProviderClass::FreeCloud | ProviderClass::CheapCloud | ProviderClass::Premium => {
+                if matches!(model.class, ProviderClass::Local) {
+                    "local_model"
                 } else {
-                    "budget_cloud"
+                    "provider_model"
                 }
             }
         },
@@ -231,11 +225,11 @@ fn push_unique(values: &mut Vec<String>, value: &str) {
     }
 }
 
-fn derive_partner_roles(provider: &ProviderConfig) -> (Vec<String>, Vec<String>) {
+fn derive_partner_roles(provider: &ProviderConfig, model: &ModelConfig) -> (Vec<String>, Vec<String>) {
     let mut recommended = Vec::new();
     let mut avoid = Vec::new();
 
-    match classify_partner_kind(provider) {
+    match classify_partner_kind(provider, model) {
         "mock" => {
             push_unique(&mut recommended, "tests_only");
             push_unique(&mut avoid, "production_eval");
@@ -244,14 +238,14 @@ fn derive_partner_roles(provider: &ProviderConfig) -> (Vec<String>, Vec<String>)
         "cli_agent" => {
             push_unique(&mut recommended, "delegated_flows");
         }
-        "local_open_weights" => {
+        "local_model" => {
             push_unique(&mut recommended, "offline_coding");
             push_unique(&mut recommended, "privacy_sensitive");
             push_unique(&mut avoid, "cloud_parity");
         }
-        "frontier_cloud" => {
+        "provider_model" => {
             push_unique(&mut recommended, "large_context");
-            push_unique(&mut recommended, "frontier_fallback");
+            push_unique(&mut recommended, "provider_backed");
         }
         _ => {
             push_unique(&mut recommended, "cost_sensitive");
@@ -259,13 +253,13 @@ fn derive_partner_roles(provider: &ProviderConfig) -> (Vec<String>, Vec<String>)
         }
     }
 
-    if provider_supports_tools(provider) {
+    if model_supports_tools(model) {
         push_unique(&mut recommended, "tool_use");
     } else {
         push_unique(&mut avoid, "tool_heavy");
     }
 
-    if provider_max_context_window(provider).unwrap_or_default() >= 128_000 {
+    if model_context_window(provider, model).unwrap_or_default() >= 128_000 {
         push_unique(&mut recommended, "large_context");
     }
 
@@ -277,6 +271,27 @@ fn derive_partner_roles(provider: &ProviderConfig) -> (Vec<String>, Vec<String>)
     }
 
     (recommended, avoid)
+}
+
+fn sanitize_model_id(model_id: &str) -> String {
+    let mut sanitized = String::new();
+    let mut previous_was_dash = false;
+
+    for ch in model_id.chars() {
+        if ch.is_ascii_alphanumeric() {
+            sanitized.push(ch.to_ascii_lowercase());
+            previous_was_dash = false;
+        } else if !previous_was_dash {
+            sanitized.push('-');
+            previous_was_dash = true;
+        }
+    }
+
+    sanitized.trim_matches('-').to_string()
+}
+
+fn make_partner_id(provider_id: &str, model_id: &str) -> String {
+    format!("{}:{}", provider_id, sanitize_model_id(model_id))
 }
 
 fn parse_string_list(json: &str) -> Vec<String> {
@@ -304,40 +319,41 @@ fn score_recommendation_label(overall_score: f64) -> &'static str {
 fn sync_partner_profiles(db: &Database, registry: &ProviderRegistry) -> anyhow::Result<usize> {
     let store = PartnerStore::new(db.conn());
     let cards = registry.list_provider_cards();
+    let mut synced = 0usize;
 
     for card in &cards {
         let provider = &card.provider;
-        let (recommended_roles, avoid_roles) = derive_partner_roles(provider);
-        let model_ids: Vec<String> = provider
-            .models
-            .iter()
-            .map(|model| model.model_id.to_string())
-            .collect();
-        let metadata = serde_json::json!({
-            "base_url": provider.base_url,
-            "privacy_tags": provider.privacy_tags,
-            "model_count": provider.models.len(),
-            "user_configurable": provider.user_configurable,
-            "provider_metadata": provider.metadata,
-        });
+        for model in &provider.models {
+            let (recommended_roles, avoid_roles) = derive_partner_roles(provider, model);
+            let model_id = model.model_id.to_string();
+            let metadata = serde_json::json!({
+                "base_url": provider.base_url,
+                "privacy_tags": provider.privacy_tags,
+                "provider_metadata": provider.metadata,
+                "model_metadata": model.metadata,
+                "user_configurable": provider.user_configurable,
+            });
 
-        store.upsert_partner_profile(
-            &provider.provider_id.to_string(),
-            &provider.provider_id.to_string(),
-            &provider.display_name,
-            classify_partner_kind(provider),
-            provider_kind_label(&provider.kind),
-            provider_class_label(provider.class),
-            card.effective_limits.enabled,
-            provider_supports_tools(provider),
-            &serde_json::to_string(&model_ids)?,
-            &serde_json::to_string(&recommended_roles)?,
-            &serde_json::to_string(&avoid_roles)?,
-            &metadata.to_string(),
-        )?;
+            store.upsert_partner_profile(
+                &make_partner_id(&provider.provider_id.to_string(), &model_id),
+                &provider.provider_id.to_string(),
+                Some(&model_id),
+                &format!("{} / {}", provider.display_name, model_id),
+                classify_partner_kind(provider, model),
+                provider_kind_label(&provider.kind),
+                provider_class_label(model.class),
+                card.effective_limits.enabled,
+                model_supports_tools(model),
+                &serde_json::to_string(&vec![model_id.clone()])?,
+                &serde_json::to_string(&recommended_roles)?,
+                &serde_json::to_string(&avoid_roles)?,
+                &metadata.to_string(),
+            )?;
+            synced += 1;
+        }
     }
 
-    Ok(cards.len())
+    Ok(synced)
 }
 
 fn fetch_provider_model_ids(
@@ -802,15 +818,15 @@ fn run() -> anyhow::Result<()> {
                 }
 
                 for profile in &profiles {
-                    let model_ids = parse_string_list(&profile.model_ids_json);
+                    let model_label = profile.model_id.as_deref().unwrap_or("unknown");
                     println!(
-                        "{} ({}) [{} / {}] enabled={} models={}",
+                        "{} ({}) [{} / {}] enabled={} model={}",
                         profile.display_name,
                         profile.partner_id,
                         profile.partner_kind,
                         profile.provider_class,
                         profile.enabled,
-                        model_ids.len(),
+                        model_label,
                     );
                 }
             }
@@ -829,6 +845,10 @@ fn run() -> anyhow::Result<()> {
                 println!("Display: {}", profile.display_name);
                 println!("Kind: {}", profile.partner_kind);
                 println!("Provider: {}", profile.provider_id);
+                println!(
+                    "Model: {}",
+                    profile.model_id.as_deref().unwrap_or("unknown")
+                );
                 println!("Provider kind: {}", profile.provider_kind);
                 println!("Provider class: {}", profile.provider_class);
                 println!("Enabled: {}", profile.enabled);
@@ -889,6 +909,10 @@ fn run() -> anyhow::Result<()> {
                 let avoid_roles = parse_string_list(&profile.avoid_roles_json);
 
                 println!("Partner: {}", profile.display_name);
+                println!(
+                    "Model: {}",
+                    profile.model_id.as_deref().unwrap_or("unknown")
+                );
                 println!("Use for: {}", format_string_list(&recommended_roles));
                 println!("Avoid for: {}", format_string_list(&avoid_roles));
 
@@ -1178,14 +1202,19 @@ mod tests {
         display_name: &str,
         kind: ProviderKind,
         class: ProviderClass,
-        context_window: Option<u64>,
-        supports_tools: bool,
+        models: Vec<(&str, Option<u64>, bool, ProviderClass)>,
     ) -> ProviderConfig {
-        let mut model = test_model("test-model");
-        model.kind = kind.clone();
-        model.class = class;
-        model.limits.context_window = context_window;
-        model.supports_tools = supports_tools;
+        let models = models
+            .into_iter()
+            .map(|(model_id, context_window, supports_tools, model_class)| {
+                let mut model = test_model(model_id);
+                model.kind = kind.clone();
+                model.class = model_class;
+                model.limits.context_window = context_window;
+                model.supports_tools = supports_tools;
+                model
+            })
+            .collect();
 
         ProviderConfig {
             provider_id: cortex_core::types::ProviderId::new(provider_id),
@@ -1194,7 +1223,7 @@ mod tests {
             display_name: display_name.to_string(),
             base_url: None,
             api_key_env: None,
-            models: vec![model],
+            models,
             limits: Default::default(),
             privacy_tags: vec![],
             enabled: true,
@@ -1242,42 +1271,81 @@ mod tests {
             "Ollama",
             ProviderKind::LocalOllama,
             ProviderClass::Local,
-            Some(131_072),
-            false,
+            vec![("qwen3", Some(131_072), false, ProviderClass::Local)],
         );
-        let frontier = test_provider(
+        let cloud = test_provider(
             "openrouter_free",
             "OpenRouter",
             ProviderKind::OpenAiCompatible,
             ProviderClass::FreeCloud,
-            Some(1_048_576),
-            true,
+            vec![(
+                "deepseek-r1/free",
+                Some(1_048_576),
+                true,
+                ProviderClass::FreeCloud,
+            )],
         );
 
-        assert_eq!(classify_partner_kind(&local), "local_open_weights");
-        assert_eq!(classify_partner_kind(&frontier), "frontier_cloud");
+        assert_eq!(classify_partner_kind(&local, &local.models[0]), "local_model");
+        assert_eq!(
+            classify_partner_kind(&cloud, &cloud.models[0]),
+            "provider_model"
+        );
     }
 
     #[test]
-    fn test_sync_partner_profiles_persists_registry_cards() {
+    fn test_sync_partner_profiles_creates_model_level_idempotent_profiles() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let mut registry = ProviderRegistry::new();
-        registry.load_configs(vec![test_provider(
-            "groq_free",
-            "Groq",
-            ProviderKind::OpenAiCompatible,
-            ProviderClass::FreeCloud,
-            Some(131_072),
-            false,
-        )]);
+        registry.load_configs(vec![
+            test_provider(
+                "groq_free",
+                "Groq",
+                ProviderKind::OpenAiCompatible,
+                ProviderClass::FreeCloud,
+                vec![
+                    ("llama-3.1-8b-instant", Some(131_072), false, ProviderClass::FreeCloud),
+                    (
+                        "llama-3.3-70b-versatile",
+                        Some(131_072),
+                        true,
+                        ProviderClass::FreeCloud,
+                    ),
+                ],
+            ),
+            test_provider(
+                "ollama_local",
+                "Ollama",
+                ProviderKind::LocalOllama,
+                ProviderClass::Local,
+                vec![("qwen2.5-coder:7b", Some(131_072), false, ProviderClass::Local)],
+            ),
+        ]);
 
         let synced = sync_partner_profiles(&db, &registry).unwrap();
-        assert_eq!(synced, 1);
+        assert_eq!(synced, 3);
+
+        let synced_again = sync_partner_profiles(&db, &registry).unwrap();
+        assert_eq!(synced_again, 3);
 
         let store = PartnerStore::new(db.conn());
-        let profile = store.get_partner_profile("groq_free").unwrap().unwrap();
+        let profiles = store.list_partner_profiles(20).unwrap();
+        assert_eq!(profiles.len(), 3);
+
+        let profile = store
+            .get_partner_profile("groq_free:llama-3-3-70b-versatile")
+            .unwrap()
+            .unwrap();
         assert_eq!(profile.provider_id, "groq_free");
-        assert_eq!(profile.partner_kind, "budget_cloud");
+        assert_eq!(profile.model_id.as_deref(), Some("llama-3.3-70b-versatile"));
+        assert_eq!(profile.partner_kind, "provider_model");
+
+        let local_profile = store
+            .get_partner_profile("ollama_local:qwen2-5-coder-7b")
+            .unwrap()
+            .unwrap();
+        assert_eq!(local_profile.partner_kind, "local_model");
+        assert_eq!(local_profile.model_id.as_deref(), Some("qwen2.5-coder:7b"));
     }
 }
