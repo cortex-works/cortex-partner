@@ -545,6 +545,7 @@ pub mod cortex_handlers {
                             "state": job.state,
                             "progress": truncated,
                             "poll_after_ms": 250,
+                            "do_not_retry": true,
                             "created_at": job.created_at,
                         }),
                     )
@@ -651,6 +652,8 @@ pub mod cortex_handlers {
                             serde_json::json!({
                                 "status": "not_ready",
                                 "state": job_state,
+                                "poll_after_ms": 250,
+                                "do_not_retry": true,
                                 "message": "Job is done but no result yet. Poll again shortly.",
                             }),
                         )
@@ -1858,6 +1861,35 @@ pub mod cortex_handlers {
             assert_eq!(payload["queued_count"], 0);
             assert_eq!(payload["status"], "done");
             assert!(payload["compact_summaries"].as_array().unwrap().len() <= BATCH_SUMMARY_LIMIT);
+        }
+
+        #[test]
+        fn test_status_and_result_not_ready_include_poll_hints() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_queued_job(&db_path);
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let status = handlers.handle(&tool_call_request(
+                35,
+                "cortex.status",
+                serde_json::json!({"job_id": "job-1"}),
+            ));
+            assert!(status.error.is_none());
+            let status_payload = status.result.unwrap();
+            assert_eq!(status_payload["poll_after_ms"], 250);
+            assert_eq!(status_payload["do_not_retry"], true);
+
+            let result = handlers.handle(&tool_call_request(
+                36,
+                "cortex.result",
+                serde_json::json!({"job_id": "job-1"}),
+            ));
+            assert!(result.error.is_none());
+            let result_payload = result.result.unwrap();
+            assert_eq!(result_payload["status"], "not_ready");
+            assert_eq!(result_payload["poll_after_ms"], 250);
+            assert_eq!(result_payload["do_not_retry"], true);
         }
     }
 }

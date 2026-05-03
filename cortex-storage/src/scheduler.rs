@@ -99,6 +99,7 @@ pub struct SchedulerReport {
     pub failed: usize,
     pub skipped: usize,
     pub rate_limited: usize,
+    pub waiting_rate_limit: usize,
 }
 
 impl SchedulerReport {
@@ -120,6 +121,20 @@ impl SchedulerReport {
         self.failed += other.failed;
         self.skipped += other.skipped;
         self.rate_limited += other.rate_limited;
+        self.waiting_rate_limit += other.waiting_rate_limit;
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "recovered": self.recovered,
+            "queued": self.queued,
+            "started": self.started,
+            "completed": self.completed,
+            "failed": self.failed,
+            "skipped": self.skipped,
+            "rate_limited": self.rate_limited,
+            "waiting_rate_limit": self.waiting_rate_limit,
+        })
     }
 }
 
@@ -251,6 +266,9 @@ impl WorkerScheduler {
                 }
                 let mut report = SchedulerReport::default();
                 report.record_outcome(&backoff.outcome);
+                if backoff.retry_after_ms.is_some() {
+                    report.waiting_rate_limit += 1;
+                }
                 return report;
             }
         };
@@ -317,7 +335,8 @@ impl WorkerScheduler {
                 && report.completed == 0
                 && report.failed == 0
                 && report.skipped == 0
-                && report.rate_limited == 0;
+                && report.rate_limited == 0
+                && report.waiting_rate_limit == 0;
             aggregate.absorb(&report);
             if report.started == 0 {
                 if idle {
@@ -581,6 +600,11 @@ mod tests {
         assert_eq!(left.recovered, 0);
         assert_eq!(left.skipped, 1);
         assert_eq!(left.rate_limited, 1);
+        assert_eq!(left.waiting_rate_limit, 0);
+        assert_eq!(
+            left.to_json()["rate_limited"],
+            serde_json::json!(left.rate_limited)
+        );
     }
 
     #[test]
@@ -785,6 +809,7 @@ mod tests {
         let report = scheduler.run_until_idle(1);
 
         assert_eq!(report.rate_limited, 1);
+        assert_eq!(report.waiting_rate_limit, 1);
         assert!(scheduler.is_backing_off("job-1"));
         assert_eq!(scheduler.enqueue_pending(1).unwrap(), 0);
         assert_eq!(

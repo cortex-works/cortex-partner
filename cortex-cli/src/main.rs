@@ -127,16 +127,24 @@ fn complete_job_sync(
 
 fn print_worker_report(report: &SchedulerReport) {
     println!("recovered: {}", report.recovered);
+    println!("queued: {}", report.queued);
+    println!("started: {}", report.started);
     println!("completed: {}", report.completed);
     println!("skipped: {}", report.skipped);
     println!("failed: {}", report.failed);
+    println!("rate_limited: {}", report.rate_limited);
+    println!("waiting_rate_limit: {}", report.waiting_rate_limit);
 }
 
 fn accumulate_worker_report(target: &mut SchedulerReport, delta: SchedulerReport) {
     target.recovered += delta.recovered;
+    target.queued += delta.queued;
+    target.started += delta.started;
     target.completed += delta.completed;
     target.skipped += delta.skipped;
     target.failed += delta.failed;
+    target.rate_limited += delta.rate_limited;
+    target.waiting_rate_limit += delta.waiting_rate_limit;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

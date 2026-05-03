@@ -346,11 +346,38 @@ impl<'a> JobStore<'a> {
             return Ok(String::new());
         }
 
-        let brief = jobs
+        let mut done_count = 0usize;
+        let mut failed_count = 0usize;
+        let mut queued_count = 0usize;
+        let mut waiting_rate_limit_count = 0usize;
+        for job in &jobs {
+            match job.state.as_str() {
+                "done" => done_count += 1,
+                "failed" => failed_count += 1,
+                "waiting_rate_limit" => {
+                    waiting_rate_limit_count += 1;
+                    queued_count += 1;
+                }
+                _ => queued_count += 1,
+            }
+        }
+
+        let header = format!(
+            "counts: total={} done={} failed={} queued={} waiting_rate_limit={}",
+            jobs.len(),
+            done_count,
+            failed_count,
+            queued_count,
+            waiting_rate_limit_count
+        );
+
+        let details = jobs
             .iter()
             .map(Self::project_brief_line)
             .collect::<Vec<_>>()
             .join("\n");
+
+        let brief = format!("{}\n{}", header, details);
         Ok(ContextFitter::compact_result(&brief, max_chars))
     }
 
@@ -1059,6 +1086,7 @@ mod tests {
         let brief = store.project_brief("project-a", 10, 800).unwrap();
         let jobs = store.list_jobs_by_project("project-a", None, 10).unwrap();
         assert!(brief.chars().count() <= 803);
+        assert!(brief.contains("counts: total=10 done=10 failed=0 queued=0 waiting_rate_limit=0"));
         assert_eq!(jobs.len(), 10);
     }
 
@@ -1098,8 +1126,34 @@ mod tests {
             .unwrap();
 
         let brief_a = store.project_brief("project-a", 10, 800).unwrap();
+        assert!(brief_a.contains("counts: total=1 done=1 failed=0 queued=0 waiting_rate_limit=0"));
         assert!(brief_a.contains("alpha context"));
         assert!(!brief_a.contains("beta context"));
+    }
+
+    #[test]
+    fn test_project_brief_counts_waiting_rate_limit_jobs() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+
+        store
+            .insert_job(
+                "job-waiting",
+                "project-a",
+                "worker.answer_simple",
+                "hash-waiting",
+                "waiting_rate_limit",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&serde_json::json!({"input": "waiting job"}).to_string()),
+            )
+            .unwrap();
+
+        let brief = store.project_brief("project-a", 10, 800).unwrap();
+        assert!(brief.contains("counts: total=1 done=0 failed=0 queued=1 waiting_rate_limit=1"));
     }
 
     #[test]
