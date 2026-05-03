@@ -1,7 +1,14 @@
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use chrono::{DateTime, Utc};
+use cortex_core::{execution::ProviderExecutionPolicy, registry::ProviderRegistry};
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
 
 use crate::db::JobRow;
+use crate::db::{Database, JobStore};
+use crate::worker::WorkerRuntime;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkerJob {
@@ -119,6 +126,105 @@ pub enum WorkerOutcome {
     Skipped,
 }
 
+pub struct WorkerScheduler {
+    config: SchedulerConfig,
+    db: Database,
+    provider_registry: ProviderRegistry,
+    policy: ProviderExecutionPolicy,
+    sender: mpsc::Sender<WorkerJob>,
+    receiver: Mutex<mpsc::Receiver<WorkerJob>>,
+    is_shutdown: AtomicBool,
+}
+
+impl WorkerScheduler {
+    pub fn new(
+        config: SchedulerConfig,
+        db: Database,
+        provider_registry: ProviderRegistry,
+        policy: ProviderExecutionPolicy,
+    ) -> Result<Self, SchedulerConfigError> {
+        config.validate()?;
+        let (sender, receiver) = mpsc::channel(config.queue_capacity);
+        Ok(Self {
+            config,
+            db,
+            provider_registry,
+            policy,
+            sender,
+            receiver: Mutex::new(receiver),
+            is_shutdown: AtomicBool::new(false),
+        })
+    }
+
+    pub fn enqueue(&self, job_id: &str) -> Result<(), SchedulerError> {
+        if self.is_shutdown.load(Ordering::SeqCst) {
+            return Err(SchedulerError::Shutdown);
+        }
+
+        let store = JobStore::new(self.db.conn());
+        let job = store
+            .get_job(job_id)?
+            .ok_or_else(|| SchedulerError::JobNotFound(job_id.to_string()))?;
+        let job = WorkerJob::try_from(&job)?;
+
+        self.sender.try_send(job).map_err(|err| match err {
+            mpsc::error::TrySendError::Full(job) => SchedulerError::QueueFull(job.job_id),
+            mpsc::error::TrySendError::Closed(job) => SchedulerError::QueueClosed(job.job_id),
+        })
+    }
+
+    pub fn run_once(&self) -> SchedulerReport {
+        let maybe_job = {
+            let mut receiver = self.receiver.lock().expect("scheduler receiver poisoned");
+            receiver.try_recv().ok()
+        };
+
+        let Some(job) = maybe_job else {
+            return SchedulerReport::default();
+        };
+
+        let mut report = SchedulerReport {
+            queued: 1,
+            started: 1,
+            ..SchedulerReport::default()
+        };
+
+        if WorkerRuntime::complete_single_with_registry(
+            &self.db,
+            &job.job_id,
+            &self.provider_registry,
+            &self.policy,
+        ) {
+            report.record_outcome(&WorkerOutcome::Done);
+        } else {
+            report.record_outcome(&WorkerOutcome::Skipped);
+        }
+
+        report
+    }
+
+    pub fn run_until_idle(&self, max_iterations: usize) -> SchedulerReport {
+        let mut aggregate = SchedulerReport::default();
+        let max_iterations = max_iterations.min(self.config.queue_capacity.max(1));
+
+        for _ in 0..max_iterations {
+            let report = self.run_once();
+            if report.started == 0 {
+                break;
+            }
+            aggregate.absorb(&report);
+        }
+
+        aggregate
+    }
+
+    pub fn shutdown(&self) {
+        self.is_shutdown.store(true, Ordering::SeqCst);
+        let mut receiver = self.receiver.lock().expect("scheduler receiver poisoned");
+        receiver.close();
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SchedulerConfigError {
     #[error("queue_capacity must be greater than zero")]
@@ -131,6 +237,22 @@ pub enum SchedulerConfigError {
     ZeroMaxAttempts,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum SchedulerError {
+    #[error(transparent)]
+    Db(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Timestamp(#[from] chrono::ParseError),
+    #[error("job not found: {0}")]
+    JobNotFound(String),
+    #[error("scheduler queue is full for job {0}")]
+    QueueFull(String),
+    #[error("scheduler queue is closed for job {0}")]
+    QueueClosed(String),
+    #[error("scheduler is shut down")]
+    Shutdown,
+}
+
 fn parse_sqlite_timestamp(value: &str) -> Result<DateTime<Utc>, chrono::ParseError> {
     let with_timezone = format!("{}Z", value.replace(' ', "T"));
     DateTime::parse_from_rfc3339(&with_timezone).map(|ts| ts.with_timezone(&Utc))
@@ -138,6 +260,12 @@ fn parse_sqlite_timestamp(value: &str) -> Result<DateTime<Utc>, chrono::ParseErr
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use cortex_core::types::{
+        LimitConfig, ModelConfig, ModelId, ProviderClass, ProviderConfig, ProviderId, ProviderKind,
+    };
+
     use super::*;
 
     #[test]
@@ -191,5 +319,145 @@ mod tests {
         assert_eq!(left.failed, 1);
         assert_eq!(left.skipped, 1);
         assert_eq!(left.rate_limited, 1);
+    }
+
+    #[test]
+    fn test_scheduler_enqueue_respects_bounded_capacity() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "job-1");
+        insert_route_job(&store, "job-2");
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig {
+                queue_capacity: 1,
+                ..SchedulerConfig::default()
+            },
+            db,
+            ProviderRegistry::new(),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        scheduler.enqueue("job-1").unwrap();
+
+        let err = scheduler.enqueue("job-2").unwrap_err();
+        assert!(matches!(err, SchedulerError::QueueFull(job_id) if job_id == "job-2"));
+    }
+
+    #[test]
+    fn test_scheduler_run_until_idle_completes_mock_job() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "job-1");
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig::default(),
+            db,
+            route_registry(vec![route_provider(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        scheduler.enqueue("job-1").unwrap();
+        let report = scheduler.run_until_idle(4);
+
+        assert_eq!(report.started, 1);
+        assert_eq!(report.completed, 1);
+        assert_eq!(report.failed, 0);
+        assert_eq!(report.skipped, 0);
+    }
+
+    #[test]
+    fn test_scheduler_shutdown_rejects_new_work() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_route_job(&store, "job-1");
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig::default(),
+            db,
+            ProviderRegistry::new(),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        scheduler.shutdown();
+
+        assert!(matches!(
+            scheduler.enqueue("job-1"),
+            Err(SchedulerError::Shutdown)
+        ));
+    }
+
+    fn insert_route_job(store: &JobStore, job_id: &str) {
+        store
+            .insert_job(
+                job_id,
+                "proj",
+                "worker.answer_simple",
+                "hash",
+                "queued",
+                "normal",
+                None,
+                None,
+                Some("auto"),
+                Some(&serde_json::json!({"input": "route test input"}).to_string()),
+            )
+            .unwrap();
+    }
+
+    fn route_registry(providers: Vec<ProviderConfig>) -> ProviderRegistry {
+        let mut registry = ProviderRegistry::new();
+        registry.load_configs(providers);
+        registry
+    }
+
+    fn route_provider(
+        provider_id: &str,
+        model_id: &str,
+        kind: ProviderKind,
+        class: ProviderClass,
+    ) -> ProviderConfig {
+        ProviderConfig {
+            provider_id: ProviderId::new(provider_id),
+            kind: kind.clone(),
+            class,
+            display_name: provider_id.to_string(),
+            base_url: None,
+            api_key_env: None,
+            models: vec![ModelConfig {
+                model_id: ModelId::new(model_id),
+                kind: kind.clone(),
+                class,
+                limits: LimitConfig {
+                    context_window: Some(65_536),
+                    max_output_tokens: Some(2_048),
+                    max_parallel: Some(1),
+                    ..Default::default()
+                },
+                supports_tools: false,
+                tags: vec![],
+                metadata: HashMap::new(),
+            }],
+            limits: LimitConfig {
+                context_window: Some(65_536),
+                max_output_tokens: Some(2_048),
+                max_parallel: Some(1),
+                ..Default::default()
+            },
+            privacy_tags: vec![],
+            enabled: true,
+            user_configurable: true,
+            metadata: HashMap::new(),
+        }
     }
 }
