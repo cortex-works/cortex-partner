@@ -1844,6 +1844,63 @@ mod tests {
     }
 
     #[test]
+    fn test_provider_mode_mock_fallback_matrix() {
+        let cases = [
+            (ProviderExecutionMode::MockOnly, false, true),
+            (ProviderExecutionMode::MockOnly, true, true),
+            (ProviderExecutionMode::Auto, false, false),
+            (ProviderExecutionMode::Auto, true, true),
+            (ProviderExecutionMode::RealOnly, false, false),
+            (ProviderExecutionMode::RealOnly, true, false),
+        ];
+
+        for (index, (mode, allow_mock_fallback, should_complete)) in cases.into_iter().enumerate() {
+            let db = Database::open_in_memory().unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let job_id = format!("matrix-{index}");
+            insert_route_job(&store, &job_id, Some("auto"));
+
+            let registry = route_registry(vec![route_provider(
+                "local-only",
+                "llama3",
+                ProviderKind::LocalOllama,
+                ProviderClass::Local,
+                Some("http://127.0.0.1:11434"),
+                None,
+            )]);
+
+            let policy = ProviderExecutionPolicy::default()
+                .with_mode(mode)
+                .with_mock_fallback(allow_mock_fallback);
+            let completed =
+                WorkerRuntime::complete_single_with_registry(&db, &job_id, &registry, &policy);
+
+            assert_eq!(
+                completed, should_complete,
+                "mode={mode:?} allow_mock_fallback={allow_mock_fallback}"
+            );
+
+            let result = ResultStore::new(db.conn())
+                .get_result_by_job_id(&job_id)
+                .unwrap();
+            let job = store.get_job(&job_id).unwrap().unwrap();
+
+            if should_complete {
+                let result = result.unwrap();
+                let provider_chain = parse_provider_chain(&result.provider_chain);
+                assert_eq!(job.state, "done");
+                assert_eq!(provider_chain.len(), 1);
+                assert_eq!(provider_chain[0]["provider"], "mock");
+                assert_eq!(provider_chain[0]["status"], "done");
+            } else {
+                assert_eq!(job.state, "failed");
+                assert!(result.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn test_route_skips_missing_adapter() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
