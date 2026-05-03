@@ -29,7 +29,11 @@ Remaining planned stubs
 - Cortex Arena / Council mode
 
 Arena/Council are not implemented yet. Tauri UI remains Phase 2+.
-Partner profiles are now model-level, scorecards use standardized Arena dimensions, arena cases store hash/preview/redaction fields, arena tool events store hashes plus latency/allowed metrics, and synthetic_dev scorecards are explicitly development-only rather than benchmark evidence.
+Partner profiles are now model-level: `partner_id = provider_id:model_id_sanitized`.
+Scorecards now use standardized Arena dimensions: `task_success`, `tool_use`, `schema_compliance`, `compactness`, `safety`, `latency`, and `cost_efficiency`.
+Arena cases store safer payload policy fields: `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`.
+Arena tool events store queryable metrics: `tool_name`, `args_hash`, `result_hash`, `allowed`, and `latency_ms`.
+Synthetic_dev scorecards are explicitly development-only rather than benchmark evidence: `source=synthetic_dev`, `metadata.synthetic=true`, `metadata.not_real_benchmark=true`, and recommendation output warns that the scorecard is not a real benchmark.
 There is still no real benchmark runner yet.
 
 Repository structure

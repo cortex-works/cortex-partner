@@ -46,6 +46,30 @@ Phase 1.6-QC creates and corrects these durable tables in SQLite WAL:
 
 These tables are designed so future Arena MVP work can focus on execution and judgment logic instead of reworking persistence.
 
+## Arena Case Safety Fields
+
+Arena case records persist both the original payload columns and the safer policy-oriented fields used for inspection and redaction:
+
+- `input_hash`
+- `input_preview`
+- `expected_output_hash`
+- `expected_output_preview`
+- `redaction_status`
+
+Future Arena work should rely on these fields for operator-facing inspection rather than assuming raw payloads are safe to display.
+
+## Arena Tool Event Metrics
+
+Arena tool events now expose queryable metrics alongside the existing event payload:
+
+- `tool_name`
+- `args_hash`
+- `result_hash`
+- `allowed`
+- `latency_ms`
+
+These metrics are intended to support future reports and safety audits without requiring full raw tool argument dumps.
+
 ## CLI Flows
 
 The current CLI flow is intentionally simple and operator-driven:
@@ -70,6 +94,7 @@ The current CLI flow is intentionally simple and operator-driven:
 - No real benchmark runner yet.
 - No automated council voting or synthesis yet.
 - Synthetic_dev scorecards are allowed; they are not benchmark truth and must be labeled as such.
+- Synthetic_dev scorecards use `source=synthetic_dev`, store `metadata.synthetic=true` and `metadata.not_real_benchmark=true`, and recommendation output must warn operators that the result is not a real benchmark.
 - Arena case payload storage should prefer hashes and capped previews over full sensitive content.
 - Arena tool metrics should prefer hashes and compact metadata over raw args/results.
 - No new MCP tool surface is required for this groundwork.

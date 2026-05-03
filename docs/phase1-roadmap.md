@@ -23,6 +23,14 @@ Establish a compiling Rust workspace with core infrastructure for
 delegating routine/token-heavy tasks from a frontier coding agent to
 free, cheap, CLI, or local LLM workers.
 
+## Phase 1.6-QC Data Model
+
+- Model-level partner IDs use `partner_id = provider_id:model_id_sanitized`
+- Standardized score dimensions are `task_success`, `tool_use`, `schema_compliance`, `compactness`, `safety`, `latency`, and `cost_efficiency`
+- Arena case policy fields are `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`
+- Arena tool event metrics are `tool_name`, `args_hash`, `result_hash`, `allowed`, and `latency_ms`
+- Synthetic scorecards use `source=synthetic_dev`, store `metadata.synthetic=true` and `metadata.not_real_benchmark=true`, and must warn operators that the result is not real benchmark evidence
+
 ## Non-goals
 - Tauri desktop/mobile UI (Phase 2+)
 - Full autonomous editing tools
@@ -107,7 +115,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (149 tests)
+- [x] `cargo test` passes (176 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
