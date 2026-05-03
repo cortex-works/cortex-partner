@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.4 Real Provider Integration Complete; Phase 1.4-QC In Progress — real/local adapter execution, runtime observation persistence, provider fallback, and capped MCP resources are in place. Core infrastructure compiles, 116 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
+Status: Phase 1.4-QC Complete — real/local adapter execution, persisted runtime observations, canonical provider-chain metadata, explicit mock fallback policy, classified provider failure events, capped MCP resources, and smoke guardrails are in place. Core infrastructure compiles, 128 tests pass, the CLI and MCP smoke scripts pass, and real-provider smoke remains optional behind explicit env gates.
 
 Core ideas
 
@@ -16,7 +16,6 @@ Core ideas
 
 Near-term roadmap
 
-- Phase 1.4-QC - Provider runtime correctness hardening
 - Phase 1.5 - Bounded Tokio worker queue + provider scheduler
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
@@ -36,6 +35,7 @@ Repository structure
 ├── docs/
 │   ├── phase1-roadmap.md   - Phase 1 scope and acceptance criteria
 │   └── agent-kickoff.md    - Instructions for future agents
+│   └── phase1.5-scheduler-plan.md - Design plan for the bounded scheduler
 ├── cortex-core/            - Domain types, registry, limits, routing, contracts, valve
 ├── cortex-storage/         - SQLite persistence (WAL), job/results stores, durable mock WorkerRuntime
 ├── cortex-adapters/        - ModelAdapter trait + Mock, OpenAI-compatible, Ollama adapters

@@ -1,12 +1,12 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.4 Real Provider Integration Complete; Phase 1.4-QC In Progress
+## Status: Phase 1.4-QC Complete
 
-- WorkerRuntime: real/local/mock adapter dispatch with persisted runtime observations and fallback policy, still not a production scheduler
+- WorkerRuntime: real/local/mock adapter dispatch with persisted runtime observations, canonical provider-chain metadata, explicit mock fallback control, and classified provider failure events, still not a production scheduler
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
-- Tests: 116 (35 adapters + 2 CLI + 48 core + 5 MCP + 26 storage)
+- Tests: 128 (35 adapters + 2 CLI + 49 core + 9 MCP + 33 storage)
 - Next execution milestone: Phase 1.5 bounded Tokio worker queue
 - Tauri UI remains Phase 2+
 
@@ -99,7 +99,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (116 tests)
+- [x] `cargo test` passes (128 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
@@ -119,7 +119,11 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - [x] SHA-256 hash_input replaces DefaultHasher
 - [x] `docs/phase1-roadmap.md` exists (this file)
 - [x] `docs/agent-kickoff.md` exists
+- [x] `docs/phase1.5-scheduler-plan.md` exists
 - [x] Real HTTP adapter integration (Phase 1.4, requires explicit enablement and valid API keys)
+- [x] Canonical provider-chain metadata for direct and routed completions
+- [x] Mock fallback is explicit in auto mode and forbidden in real mode
+- [x] Route/fallback behavior is covered by a provider-mode x fallback matrix test
 - [ ] Robust async job dispatch loop (Tokio tasks + channels)
 - [x] Common rate limit header parsing (Retry-After, x-ratelimit-\*)
 

@@ -5,6 +5,7 @@
 ### Source of Truth
 - `README.md` — Product vision and quickstart
 - `docs/phase1-roadmap.md` — Phase 1 scope, acceptance criteria, commands, changelog
+- `docs/phase1.5-scheduler-plan.md` — Phase 1.5 bounded scheduler design
 - `config/default-providers.json` — Provider configuration (editable defaults with metadata)
 - `Cargo.toml` (root) — Workspace dependency versions (actual resolved versions)
 - All `cortex-*/src/` — Source code is the definitive behavior
@@ -96,9 +97,9 @@ cortex job result <job_id>
 - OpenRouter free smoke should stay tiny because the unfunded default note is 50 requests/day and 20 requests/minute.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Phase 1.4-QC and Phase 1.5)
-1. Harden provider runtime correctness: parsed header persistence, canonical provider_chain metadata, explicit mock fallback policy, and capped MCP resources
-2. Implement bounded Tokio worker queue and provider scheduler
+### Next Steps (Phase 1.5+)
+1. Implement the bounded Tokio worker queue and provider scheduler described in `docs/phase1.5-scheduler-plan.md`
+2. Wire cancellation, retry/backoff, fairness, and reservation recovery into the shared worker runtime
 3. Add Local Tool Broker
 4. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 5. Add HeatMap/MAB routing (Phase 2)
