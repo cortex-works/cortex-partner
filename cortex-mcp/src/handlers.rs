@@ -71,6 +71,7 @@ impl McpResponse {
 
 pub mod cortex_handlers {
     use std::{
+        collections::BTreeSet,
         path::PathBuf,
         sync::{Arc, Mutex},
     };
@@ -189,6 +190,8 @@ pub mod cortex_handlers {
                 "initialize" => self.handle_initialize(request),
                 "tools/list" => self.handle_tools_list(request),
                 "tools/call" => self.handle_tools_call(request),
+                "resources/list" => self.handle_resources_list(request),
+                "resources/read" => self.handle_resources_read(request),
                 _ => McpResponse::error(
                     request.id.clone(),
                     -32601,
@@ -224,6 +227,7 @@ pub mod cortex_handlers {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {
                         "tools": {},
+                        "resources": {},
                     },
                     "serverInfo": {
                         "name": "cortex-partner",
@@ -238,6 +242,90 @@ pub mod cortex_handlers {
                 mcp_tools().iter().map(|t| t.to_mcp_tool()).collect();
 
             McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
+        }
+
+        fn handle_resources_list(&self, request: &McpRequest) -> McpResponse {
+            if let Err(e) = self.ensure_db() {
+                return McpResponse::error(request.id.clone(), -32603, &e);
+            }
+
+            match self.with_db(|db| {
+                let store = JobStore::new(db.conn());
+                let jobs = store.list_jobs(None, 20).map_err(|e| e.to_string())?;
+                let mut resources = Vec::new();
+                let mut project_ids = BTreeSet::new();
+
+                for job in jobs {
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://job/{}/result", job.job_id),
+                        "name": format!("Job {} result", job.job_id),
+                        "description": format!("{} [{}]", job.tool_id, job.state),
+                        "mimeType": "application/json",
+                    }));
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://job/{}/events", job.job_id),
+                        "name": format!("Job {} events", job.job_id),
+                        "description": format!("Execution events for {}", job.job_id),
+                        "mimeType": "application/json",
+                    }));
+                    project_ids.insert(job.project_id);
+                }
+
+                for project_id in project_ids {
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://project/{}/brief", project_id),
+                        "name": format!("Project {} brief", project_id),
+                        "description": format!("Recent summary for project {}", project_id),
+                        "mimeType": "text/plain",
+                    }));
+                }
+
+                Ok(resources)
+            }) {
+                Ok(resources) => McpResponse::success(
+                    request.id.clone(),
+                    serde_json::json!({ "resources": resources }),
+                ),
+                Err(e) => e,
+            }
+        }
+
+        fn handle_resources_read(&self, request: &McpRequest) -> McpResponse {
+            let uri = request
+                .params
+                .get("uri")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+
+            if uri.is_empty() {
+                return McpResponse::error(request.id.clone(), -32602, "uri is required");
+            }
+
+            if let Err(e) = self.ensure_db() {
+                return McpResponse::error(request.id.clone(), -32603, &e);
+            }
+
+            let resource = match Self::parse_resource_uri(uri) {
+                Some(resource) => resource,
+                None => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        &format!("Unknown resource: {}", uri),
+                    );
+                }
+            };
+
+            match self.with_db(|db| match resource {
+                ResourceUri::JobResult(job_id) => Self::read_job_result_resource(db, &job_id, uri),
+                ResourceUri::JobEvents(job_id) => Self::read_job_events_resource(db, &job_id, uri),
+                ResourceUri::ProjectBrief(project_id) => {
+                    Self::read_project_brief_resource(db, &project_id, uri)
+                }
+            }) {
+                Ok(result) => McpResponse::success(request.id.clone(), result),
+                Err(e) => e,
+            }
         }
 
         fn handle_tools_call(&self, request: &McpRequest) -> McpResponse {
@@ -745,6 +833,135 @@ pub mod cortex_handlers {
                 Err(e) => e,
             }
         }
+
+        fn parse_resource_uri(uri: &str) -> Option<ResourceUri> {
+            if let Some(path) = uri.strip_prefix("cortex://job/") {
+                if let Some(job_id) = path.strip_suffix("/result") {
+                    return Some(ResourceUri::JobResult(job_id.to_string()));
+                }
+                if let Some(job_id) = path.strip_suffix("/events") {
+                    return Some(ResourceUri::JobEvents(job_id.to_string()));
+                }
+            }
+
+            if let Some(path) = uri.strip_prefix("cortex://project/")
+                && let Some(project_id) = path.strip_suffix("/brief")
+            {
+                return Some(ResourceUri::ProjectBrief(project_id.to_string()));
+            }
+
+            None
+        }
+
+        fn read_job_result_resource(
+            db: &Database,
+            job_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = JobStore::new(db.conn());
+            let job = store
+                .get_job(job_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("job not found: {}", job_id))?;
+            let result = ResultStore::new(db.conn())
+                .get_result_by_job_id(job_id)
+                .map_err(|e| e.to_string())?;
+
+            let payload = match result {
+                Some(result) => serde_json::json!({
+                    "job_id": result.job_id,
+                    "result_id": result.result_id,
+                    "state": job.state,
+                    "output": result.full_output.unwrap_or(result.compact_output),
+                    "output_mode": result.output_mode,
+                    "token_estimate": result.token_estimate,
+                    "provider_chain": serde_json::from_str::<Value>(&result.provider_chain)
+                        .unwrap_or(Value::String(result.provider_chain)),
+                    "created_at": result.created_at,
+                }),
+                None => serde_json::json!({
+                    "job_id": job.job_id,
+                    "state": job.state,
+                    "message": job.compact_summary.unwrap_or_else(|| "No result available".to_string()),
+                }),
+            };
+
+            let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": text,
+                }]
+            }))
+        }
+
+        fn read_job_events_resource(
+            db: &Database,
+            job_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = JobStore::new(db.conn());
+            let events = store
+                .list_job_events(job_id, 100)
+                .map_err(|e| e.to_string())?;
+            if events.is_empty() {
+                return Err(format!("no events found for job: {}", job_id));
+            }
+
+            let payload: Vec<Value> = events
+                .into_iter()
+                .map(|event| {
+                    serde_json::json!({
+                        "event_id": event.event_id,
+                        "job_id": event.job_id,
+                        "timestamp": event.timestamp,
+                        "event_type": event.event_type,
+                        "message": event.compact_message,
+                        "metadata": event
+                            .metadata_json
+                            .as_deref()
+                            .and_then(|raw| serde_json::from_str::<Value>(raw).ok()),
+                    })
+                })
+                .collect();
+
+            let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": text,
+                }]
+            }))
+        }
+
+        fn read_project_brief_resource(
+            db: &Database,
+            project_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let brief = JobStore::new(db.conn())
+                .project_brief(project_id, 10, 800)
+                .map_err(|e| e.to_string())?;
+            if brief.is_empty() {
+                return Err(format!("project brief not found: {}", project_id));
+            }
+
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "text/plain",
+                    "text": brief,
+                }]
+            }))
+        }
+    }
+
+    enum ResourceUri {
+        JobResult(String),
+        JobEvents(String),
+        ProjectBrief(String),
     }
 
     fn recover_on_init_enabled() -> bool {
@@ -780,6 +997,17 @@ pub mod cortex_handlers {
             }
         }
 
+        fn resource_request(id: i64, method: &str, uri: Option<&str>) -> McpRequest {
+            McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(id),
+                method: method.to_string(),
+                params: uri
+                    .map(|value| serde_json::json!({ "uri": value }))
+                    .unwrap_or_else(|| serde_json::json!({})),
+            }
+        }
+
         fn seed_queued_job(db_path: &std::path::Path) {
             let db = Database::open(db_path).unwrap();
             db.migrate().unwrap();
@@ -797,6 +1025,54 @@ pub mod cortex_handlers {
                     Some(&serde_json::json!({"input": "resume me"}).to_string()),
                 )
                 .unwrap();
+        }
+
+        fn seed_done_job_with_result(db_path: &std::path::Path) {
+            let db = Database::open(db_path).unwrap();
+            db.migrate().unwrap();
+            let store = JobStore::new(db.conn());
+            let rstore = ResultStore::new(db.conn());
+
+            store
+                .insert_job(
+                    "job-1",
+                    "proj",
+                    "worker.answer_simple",
+                    "hash",
+                    "done",
+                    "normal",
+                    Some("mock"),
+                    Some("mock-model"),
+                    Some("auto"),
+                    Some(&serde_json::json!({"input": "summarize this"}).to_string()),
+                )
+                .unwrap();
+            store
+                .update_job_compact_summary("job-1", "completed successfully")
+                .unwrap();
+            store
+                .insert_job_event("evt-1", "job-1", "queued", "Job created", None)
+                .unwrap();
+            store
+                .insert_job_event("evt-2", "job-1", "done", "Job finished", None)
+                .unwrap();
+            rstore
+                .insert_result(
+                    "res-1",
+                    "job-1",
+                    "compact output",
+                    Some("full output"),
+                    "text",
+                    Some(42),
+                    &serde_json::json!([{
+                        "provider": "mock",
+                        "model": "mock-model",
+                        "status": "done"
+                    }])
+                    .to_string(),
+                )
+                .unwrap();
+            store.set_job_result_id("job-1", "res-1").unwrap();
         }
 
         #[test]
@@ -847,6 +1123,104 @@ pub mod cortex_handlers {
             unsafe {
                 std::env::remove_var("CORTEX_MCP_RECOVER_ON_INIT");
             }
+        }
+
+        #[test]
+        fn test_initialize_advertises_resources_capability() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&initialize_request());
+
+            assert!(response.error.is_none());
+            let result = response.result.unwrap();
+            assert!(
+                result
+                    .get("capabilities")
+                    .and_then(|value| value.get("resources"))
+                    .is_some()
+            );
+        }
+
+        #[test]
+        fn test_resources_list_and_read_job_and_project_resources() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_done_job_with_result(&db_path);
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+
+            let list_response = handlers.handle(&resource_request(2, "resources/list", None));
+            assert!(list_response.error.is_none());
+            let resources = list_response.result.unwrap()["resources"]
+                .as_array()
+                .unwrap()
+                .clone();
+            let uris: Vec<String> = resources
+                .iter()
+                .filter_map(|resource| resource["uri"].as_str().map(str::to_string))
+                .collect();
+            assert!(uris.contains(&"cortex://job/job-1/result".to_string()));
+            assert!(uris.contains(&"cortex://job/job-1/events".to_string()));
+            assert!(uris.contains(&"cortex://project/proj/brief".to_string()));
+
+            let result_response = handlers.handle(&resource_request(
+                3,
+                "resources/read",
+                Some("cortex://job/job-1/result"),
+            ));
+            assert!(result_response.error.is_none());
+            let result_text = result_response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(result_text.contains("full output"));
+            assert!(result_text.contains("mock-model"));
+
+            let events_response = handlers.handle(&resource_request(
+                4,
+                "resources/read",
+                Some("cortex://job/job-1/events"),
+            ));
+            assert!(events_response.error.is_none());
+            let events_text = events_response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(events_text.contains("Job created"));
+            assert!(events_text.contains("Job finished"));
+
+            let brief_response = handlers.handle(&resource_request(
+                5,
+                "resources/read",
+                Some("cortex://project/proj/brief"),
+            ));
+            assert!(brief_response.error.is_none());
+            let brief_text = brief_response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(brief_text.contains("worker.answer_simple"));
+        }
+
+        #[test]
+        fn test_resources_read_unknown_uri_returns_error() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            seed_done_job_with_result(&db_path);
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(
+                6,
+                "resources/read",
+                Some("cortex://unknown/resource"),
+            ));
+
+            assert!(response.result.is_none());
+            let error = response.error.unwrap();
+            assert_eq!(error.code, -32602);
+            assert!(error.message.contains("Unknown resource"));
         }
     }
 }

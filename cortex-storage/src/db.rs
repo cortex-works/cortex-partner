@@ -357,6 +357,45 @@ impl<'a> JobStore<'a> {
         )?;
         Ok(())
     }
+
+    pub fn list_job_events(
+        &self,
+        job_id: &str,
+        limit: usize,
+    ) -> Result<Vec<JobEventRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT event_id, job_id, timestamp, event_type, compact_message, metadata_json
+             FROM job_events WHERE job_id = ?1 ORDER BY timestamp ASC LIMIT ?2",
+        )?;
+
+        let rows = stmt.query_map(params![job_id, limit as i64], |row| {
+            Ok(JobEventRow {
+                event_id: row.get(0)?,
+                job_id: row.get(1)?,
+                timestamp: row.get(2)?,
+                event_type: row.get(3)?,
+                compact_message: row.get(4)?,
+                metadata_json: row.get(5)?,
+            })
+        })?;
+
+        let mut events = Vec::new();
+        for row in rows {
+            events.push(row?);
+        }
+        Ok(events)
+    }
+}
+
+#[derive(Debug)]
+pub struct JobEventRow {
+    pub event_id: String,
+    pub job_id: String,
+    pub timestamp: String,
+    pub event_type: String,
+    pub compact_message: String,
+    pub metadata_json: Option<String>,
 }
 
 pub struct ResultStore<'a> {
