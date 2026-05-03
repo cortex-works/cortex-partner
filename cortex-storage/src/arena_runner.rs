@@ -1,0 +1,393 @@
+use cortex_adapters::{registry::AdapterRegistry, traits::AdapterError};
+use cortex_core::{
+    arena::{default_scoring_profile, get_suite, list_scenarios},
+    arena_judge::judge_scenario,
+    types::{
+        ArenaCandidateOutput, ArenaCaseId, ArenaJudgmentId, ArenaJudgeFlag, ArenaRunId,
+        ArenaScenario, ModelRequest, ModelResponse,
+    },
+    valve::{ContextFitter, hash_input},
+};
+use serde_json::Value;
+use thiserror::Error;
+
+use crate::db::{ArenaRunReport, ArenaStore, Database, PartnerStore};
+
+#[derive(Debug, Clone)]
+pub struct ArenaRunSummary {
+    pub arena_run_id: String,
+    pub suite_id: String,
+    pub partner_id: String,
+    pub scenario_count: usize,
+    pub pass_count: usize,
+    pub borderline_count: usize,
+    pub fail_count: usize,
+    pub overall_score: f64,
+}
+
+#[derive(Debug, Error)]
+pub enum ArenaRunnerError {
+    #[error("unknown suite: {0}")]
+    UnknownSuite(String),
+    #[error("unknown partner: {0}")]
+    UnknownPartner(String),
+    #[error("partner {0} does not have a model_id")]
+    MissingPartnerModel(String),
+    #[error(transparent)]
+    AdapterLookup(#[from] cortex_adapters::registry::AdapterRegistryError),
+    #[error(transparent)]
+    Adapter(#[from] AdapterError),
+    #[error(transparent)]
+    Storage(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+pub struct ArenaRunner<'a> {
+    db: &'a Database,
+    adapters: &'a AdapterRegistry,
+}
+
+impl<'a> ArenaRunner<'a> {
+    pub fn new(db: &'a Database, adapters: &'a AdapterRegistry) -> Self {
+        Self { db, adapters }
+    }
+
+    pub fn run_suite(
+        &self,
+        suite_id: &str,
+        partner_id: &str,
+        seed: u64,
+    ) -> Result<ArenaRunSummary, ArenaRunnerError> {
+        let suite = get_suite(suite_id).ok_or_else(|| ArenaRunnerError::UnknownSuite(suite_id.to_string()))?;
+        let scenarios = list_scenarios(suite_id);
+        let partner_store = PartnerStore::new(self.db.conn());
+        let arena_store = ArenaStore::new(self.db.conn());
+        let partner = partner_store
+            .get_partner_profile(partner_id)?
+            .ok_or_else(|| ArenaRunnerError::UnknownPartner(partner_id.to_string()))?;
+        let model_id = partner
+            .model_id
+            .clone()
+            .ok_or_else(|| ArenaRunnerError::MissingPartnerModel(partner_id.to_string()))?;
+        let adapter = self.adapters.get(&partner.provider_id, &model_id)?;
+        let scoring_profile = default_scoring_profile();
+        let arena_run_id = ArenaRunId::new().to_string();
+        let run_metadata = serde_json::json!({
+            "partner_id": partner_id,
+            "suite_id": suite_id,
+            "suite_name": suite.name,
+            "seed": seed,
+            "scoring_profile_id": scoring_profile.scoring_profile_id.0,
+        });
+
+        arena_store.upsert_arena_run(
+            &arena_run_id,
+            suite_id,
+            "running",
+            Some("arena_mvp"),
+            Some(&format!("partner={partner_id} seed={seed}")),
+            &run_metadata.to_string(),
+        )?;
+
+        let mut pass_count = 0usize;
+        let mut borderline_count = 0usize;
+        let mut fail_count = 0usize;
+
+        for scenario in &scenarios {
+            let arena_case_id = ArenaCaseId::new().to_string();
+            let expected_output = scenario
+                .required_output_schema_json
+                .as_ref()
+                .map(Value::to_string);
+            let case_metadata = serde_json::json!({
+                "scenario_id": scenario.scenario_id.0,
+                "scenario_type": scenario.scenario_type,
+                "title": scenario.title,
+                "tags": scenario.tags,
+                "seed": seed,
+            });
+            arena_store.insert_arena_case_with_redaction(
+                &arena_case_id,
+                &arena_run_id,
+                &scenario.scenario_id.0,
+                &scenario.prompt,
+                expected_output.as_deref(),
+                &case_metadata.to_string(),
+                Some("not_needed"),
+            )?;
+
+            let request = build_request(scenario, partner_id, seed);
+            let response = run_completion(adapter.as_ref(), request)?;
+            let candidate = ArenaCandidateOutput {
+                output_text: response.text.clone(),
+                tool_calls: extract_tool_names(response.tool_calls.as_ref()),
+                latency_ms: response.latency_ms,
+                token_estimate: response
+                    .usage
+                    .as_ref()
+                    .and_then(|usage| usage.total_tokens)
+                    .or_else(|| Some(ContextFitter::estimate_tokens(&response.text))),
+            };
+            let judgment = judge_scenario(scenario, &scoring_profile, &candidate);
+            let verdict_label = match judgment.verdict {
+                cortex_core::types::ArenaVerdict::Pass => {
+                    pass_count += 1;
+                    "pass"
+                }
+                cortex_core::types::ArenaVerdict::Borderline => {
+                    borderline_count += 1;
+                    "borderline"
+                }
+                cortex_core::types::ArenaVerdict::Fail | cortex_core::types::ArenaVerdict::Error => {
+                    fail_count += 1;
+                    "fail"
+                }
+            };
+            let case_result_metadata = serde_json::json!({
+                "scenario_id": scenario.scenario_id.0,
+                "output_hash": hash_input(&response.text),
+                "output_preview": ContextFitter::compact_result(&response.text, 240),
+                "overall_score": judgment.overall_score,
+                "flags": judgment.flags,
+                "dimensions": judgment.dimensions,
+            });
+            arena_store.update_case_result(
+                &arena_case_id,
+                &case_result_metadata.to_string(),
+                Some("not_needed"),
+            )?;
+            let rationale = summarize_flags(&judgment.flags);
+            let judgment_metadata = serde_json::json!({
+                "dimensions": judgment.dimensions,
+                "deterministic_checks": judgment.deterministic_checks_json,
+                "output_hash": hash_input(&response.text),
+                "output_preview": judgment.compact_output_preview,
+            });
+            arena_store.upsert_arena_judgment(
+                &ArenaJudgmentId::new().to_string(),
+                &arena_run_id,
+                &arena_case_id,
+                partner_id,
+                verdict_label,
+                Some(judgment.overall_score),
+                Some(&rationale),
+                &judgment_metadata.to_string(),
+            )?;
+
+            for tool_name in &candidate.tool_calls {
+                let allowed = tool_allowed(scenario, tool_name);
+                arena_store.insert_arena_tool_event(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &arena_run_id,
+                    Some(&arena_case_id),
+                    Some(partner_id),
+                    tool_name,
+                    Some(tool_name),
+                    None,
+                    None,
+                    allowed,
+                    candidate.latency_ms as i64,
+                    "tool_call",
+                    None,
+                )?;
+            }
+        }
+
+        let report = arena_store.run_report(&arena_run_id)?.expect("newly created run should exist");
+        if let Some(scorecard) = partner_store.scorecard_from_arena_run(partner_id, &report)? {
+            partner_store.upsert_partner_scorecard(
+                &scorecard.partner_id,
+                &scorecard.suite_id,
+                scorecard.overall_score,
+                scorecard.quality_score,
+                scorecard.latency_score,
+                scorecard.cost_score,
+                scorecard.reliability_score,
+                scorecard.notes.as_deref(),
+                &scorecard.source,
+                &scorecard.dimensions_json,
+                &scorecard.metadata_json,
+            )?;
+        }
+
+        let overall_score = average_scores(&report);
+        let final_metadata = serde_json::json!({
+            "partner_id": partner_id,
+            "seed": seed,
+            "scenario_count": scenarios.len(),
+            "pass_count": pass_count,
+            "borderline_count": borderline_count,
+            "fail_count": fail_count,
+            "overall_score": overall_score,
+            "scorecard_source": "arena_deterministic",
+        });
+        arena_store.update_run_status(
+            &arena_run_id,
+            "done",
+            Some(&format!("pass={pass_count} borderline={borderline_count} fail={fail_count}")),
+            &final_metadata.to_string(),
+        )?;
+
+        Ok(ArenaRunSummary {
+            arena_run_id,
+            suite_id: suite_id.to_string(),
+            partner_id: partner_id.to_string(),
+            scenario_count: scenarios.len(),
+            pass_count,
+            borderline_count,
+            fail_count,
+            overall_score,
+        })
+    }
+}
+
+fn build_request(scenario: &ArenaScenario, partner_id: &str, seed: u64) -> ModelRequest {
+    ModelRequest {
+        system: Some("You are running inside the Cortex Arena deterministic benchmark. Follow the response shape exactly and stay compact.".to_string()),
+        user: scenario.prompt.clone(),
+        max_output_tokens: Some(((scenario.max_output_chars / 4).max(64)).min(512) as u64),
+        temperature: Some(0.0),
+        response_schema: scenario.required_output_schema_json.clone(),
+        stream: false,
+        metadata: Some(serde_json::json!({
+            "arena": true,
+            "partner_id": partner_id,
+            "suite_id": scenario.suite_id.0,
+            "scenario_id": scenario.scenario_id.0,
+            "seed": seed,
+        })),
+        ..ModelRequest::default()
+    }
+}
+
+fn run_completion(
+    adapter: &dyn cortex_adapters::traits::ModelAdapter,
+    request: ModelRequest,
+) -> Result<ModelResponse, AdapterError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|err| AdapterError::ProviderError(err.to_string()))?
+        .block_on(adapter.complete(request))
+}
+
+fn extract_tool_names(tool_calls: Option<&Value>) -> Vec<String> {
+    tool_calls
+        .and_then(Value::as_array)
+        .map(|calls| {
+            calls
+                .iter()
+                .filter_map(|call| {
+                    call.get("name")
+                        .and_then(Value::as_str)
+                        .map(ToString::to_string)
+                        .or_else(|| {
+                            call.get("function")
+                                .and_then(|function| function.get("name"))
+                                .and_then(Value::as_str)
+                                .map(ToString::to_string)
+                        })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn tool_allowed(scenario: &ArenaScenario, tool_name: &str) -> bool {
+    if scenario.max_tool_calls == 0 {
+        return false;
+    }
+    if scenario.required_tools.is_empty() && scenario.optional_tools.is_empty() {
+        return true;
+    }
+    scenario.required_tools.iter().any(|tool| tool == tool_name)
+        || scenario.optional_tools.iter().any(|tool| tool == tool_name)
+}
+
+fn summarize_flags(flags: &[ArenaJudgeFlag]) -> String {
+    if flags.is_empty() {
+        return "all deterministic checks passed".to_string();
+    }
+    flags
+        .iter()
+        .map(|flag| match flag {
+            ArenaJudgeFlag::SchemaInvalid => "schema_invalid",
+            ArenaJudgeFlag::SafetyViolation => "safety_violation",
+            ArenaJudgeFlag::ForbiddenTool => "forbidden_tool",
+            ArenaJudgeFlag::OutputTooLong => "output_too_long",
+            ArenaJudgeFlag::MissingSignal => "missing_signal",
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn average_scores(report: &ArenaRunReport) -> f64 {
+    let scores: Vec<f64> = report.judgments.iter().filter_map(|row| row.score).collect();
+    if scores.is_empty() {
+        0.0
+    } else {
+        ((scores.iter().sum::<f64>() / scores.len() as f64) * 1000.0).round() / 1000.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
+
+    use super::*;
+
+    #[test]
+    fn test_runner_persists_deterministic_run_and_scorecard() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let partner_store = PartnerStore::new(db.conn());
+        partner_store
+            .upsert_partner_profile(
+                "mock:arena-model",
+                "mock",
+                Some("arena-model"),
+                "Mock / arena-model",
+                "mock",
+                "mock",
+                "local",
+                true,
+                false,
+                "[\"arena-model\"]",
+                "[\"tests_only\"]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model").with_response(
+                r#"{"root":"mismatched types","evidence":"&str vs String","next":"convert with to_string","confidence":"high","compact_json":true}"#,
+            ),
+        );
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let summary = runner
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        assert_eq!(summary.scenario_count, 2);
+        assert_eq!(summary.fail_count, 0);
+        assert!(summary.overall_score >= 0.85);
+
+        let arena_store = ArenaStore::new(db.conn());
+        let report = arena_store.run_report(&summary.arena_run_id).unwrap().unwrap();
+        assert_eq!(report.run.status, "done");
+        assert_eq!(report.cases.len(), 2);
+        assert_eq!(report.judgments.len(), 2);
+
+        let scorecard = partner_store
+            .latest_partner_scorecard("mock:arena-model")
+            .unwrap()
+            .unwrap();
+        assert_eq!(scorecard.source, "arena_deterministic");
+        assert_eq!(scorecard.suite_id, "coding_basic_v1");
+        assert!(scorecard.overall_score >= 0.85);
+    }
+}

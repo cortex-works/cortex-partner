@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use cortex_core::valve::{ContextFitter, hash_input};
+use cortex_core::{
+    types::PartnerScoreDimensions,
+    valve::{ContextFitter, hash_input},
+};
 use rusqlite::{Connection, params};
 
 pub struct Database {
@@ -1059,6 +1062,125 @@ impl<'a> PartnerStore<'a> {
         }
         Ok(scorecards)
     }
+
+    pub fn scorecard_from_arena_run(
+        &self,
+        partner_id: &str,
+        report: &ArenaRunReport,
+    ) -> Result<Option<DerivedPartnerScorecard>, serde_json::Error> {
+        let judgments: Vec<&ArenaJudgmentRow> = report
+            .judgments
+            .iter()
+            .filter(|judgment| judgment.partner_id == partner_id)
+            .collect();
+        if judgments.is_empty() {
+            return Ok(None);
+        }
+
+        let overall_score = judgments.iter().filter_map(|judgment| judgment.score).sum::<f64>()
+            / judgments.len() as f64;
+        let quality_score = average_option(judgments.iter().map(|judgment| judgment.score));
+
+        let mut task_success = Vec::new();
+        let mut tool_use = Vec::new();
+        let mut schema_compliance = Vec::new();
+        let mut compactness = Vec::new();
+        let mut safety = Vec::new();
+        let mut latency = Vec::new();
+        let mut cost_efficiency = Vec::new();
+
+        for judgment in &judgments {
+            let metadata: serde_json::Value = serde_json::from_str(&judgment.metadata_json)?;
+            if let Some(dimensions) = metadata.get("dimensions") {
+                push_dimension(&mut task_success, dimensions.get("task_success"));
+                push_dimension(&mut tool_use, dimensions.get("tool_use"));
+                push_dimension(&mut schema_compliance, dimensions.get("schema_compliance"));
+                push_dimension(&mut compactness, dimensions.get("compactness"));
+                push_dimension(&mut safety, dimensions.get("safety"));
+                push_dimension(&mut latency, dimensions.get("latency"));
+                push_dimension(&mut cost_efficiency, dimensions.get("cost_efficiency"));
+            }
+        }
+
+        let dimensions = PartnerScoreDimensions {
+            task_success: average_vec(&task_success),
+            tool_use: average_vec(&tool_use),
+            schema_compliance: average_vec(&schema_compliance),
+            compactness: average_vec(&compactness),
+            safety: average_vec(&safety),
+            latency: average_vec(&latency),
+            cost_efficiency: average_vec(&cost_efficiency),
+        };
+        let pass_count = judgments.iter().filter(|judgment| judgment.verdict == "pass").count();
+        let borderline_count = judgments
+            .iter()
+            .filter(|judgment| judgment.verdict == "borderline")
+            .count();
+        let fail_count = judgments.len().saturating_sub(pass_count + borderline_count);
+        let suite_id = report.run.suite_id.clone();
+
+        Ok(Some(DerivedPartnerScorecard {
+            partner_id: partner_id.to_string(),
+            suite_id: suite_id.clone(),
+            overall_score: round_score(overall_score),
+            quality_score,
+            latency_score: dimensions.latency,
+            cost_score: dimensions.cost_efficiency,
+            reliability_score: Some(round_score((pass_count as f64) / judgments.len() as f64)),
+            notes: Some(format!(
+                "deterministic arena run {}: pass={} borderline={} fail={}",
+                report.run.arena_run_id, pass_count, borderline_count, fail_count
+            )),
+            source: "arena_deterministic".to_string(),
+            dimensions_json: serde_json::to_string(&dimensions)?,
+            metadata_json: serde_json::json!({
+                "arena_run_id": report.run.arena_run_id,
+                "partner_id": partner_id,
+                "suite_id": suite_id,
+                "judgment_count": judgments.len(),
+                "pass_count": pass_count,
+                "borderline_count": borderline_count,
+                "fail_count": fail_count,
+            })
+            .to_string(),
+        }))
+    }
+
+    pub fn list_partners_with_scores(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<PartnerWithScoreRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT p.partner_id, p.display_name, s.suite_id, s.overall_score, s.source, s.updated_at
+             FROM partner_profiles p
+             LEFT JOIN partner_scorecards s ON s.id = (
+                 SELECT id FROM partner_scorecards latest
+                 WHERE latest.partner_id = p.partner_id
+                 ORDER BY latest.updated_at DESC, latest.suite_id ASC
+                 LIMIT 1
+             )
+             ORDER BY p.display_name ASC, p.partner_id ASC
+             LIMIT ?1",
+        )?;
+
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(PartnerWithScoreRow {
+                partner_id: row.get(0)?,
+                display_name: row.get(1)?,
+                latest_suite_id: row.get(2)?,
+                overall_score: row.get(3)?,
+                source: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+
+        let mut partners = Vec::new();
+        for row in rows {
+            partners.push(row?);
+        }
+        Ok(partners)
+    }
 }
 
 pub struct ArenaStore<'a> {
@@ -1110,6 +1232,81 @@ impl<'a> ArenaStore<'a> {
         )?;
 
         let mut rows = stmt.query_map(params![arena_run_id], |row| {
+            Ok(ArenaRunRow {
+                arena_run_id: row.get(0)?,
+                suite_id: row.get(1)?,
+                status: row.get(2)?,
+                project_id: row.get(3)?,
+                notes: row.get(4)?,
+                metadata_json: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })?;
+
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn update_run_status(
+        &self,
+        arena_run_id: &str,
+        status: &str,
+        notes: Option<&str>,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE arena_runs
+             SET status = ?2, notes = ?3, metadata_json = ?4, updated_at = datetime('now')
+             WHERE arena_run_id = ?1",
+            params![arena_run_id, status, notes, metadata_json],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_runs(&self, limit: usize) -> Result<Vec<ArenaRunRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT arena_run_id, suite_id, status, project_id, notes, metadata_json, created_at, updated_at
+             FROM arena_runs ORDER BY created_at DESC, arena_run_id DESC LIMIT ?1",
+        )?;
+
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(ArenaRunRow {
+                arena_run_id: row.get(0)?,
+                suite_id: row.get(1)?,
+                status: row.get(2)?,
+                project_id: row.get(3)?,
+                notes: row.get(4)?,
+                metadata_json: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })?;
+
+        let mut runs = Vec::new();
+        for row in rows {
+            runs.push(row?);
+        }
+        Ok(runs)
+    }
+
+    pub fn latest_run_for_partner(
+        &self,
+        partner_id: &str,
+    ) -> Result<Option<ArenaRunRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.arena_run_id, r.suite_id, r.status, r.project_id, r.notes, r.metadata_json, r.created_at, r.updated_at
+             FROM arena_runs r
+             INNER JOIN arena_judgments j ON j.arena_run_id = r.arena_run_id
+             WHERE j.partner_id = ?1
+             ORDER BY r.updated_at DESC, r.arena_run_id DESC
+             LIMIT 1",
+        )?;
+
+        let mut rows = stmt.query_map(params![partner_id], |row| {
             Ok(ArenaRunRow {
                 arena_run_id: row.get(0)?,
                 suite_id: row.get(1)?,
@@ -1218,6 +1415,21 @@ impl<'a> ArenaStore<'a> {
             cases.push(row?);
         }
         Ok(cases)
+    }
+
+    pub fn update_case_result(
+        &self,
+        arena_case_id: &str,
+        metadata_json: &str,
+        redaction_status: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE arena_cases
+             SET metadata_json = ?2, redaction_status = COALESCE(?3, redaction_status)
+             WHERE arena_case_id = ?1",
+            params![arena_case_id, metadata_json, redaction_status],
+        )?;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1365,6 +1577,21 @@ impl<'a> ArenaStore<'a> {
         }
         Ok(events)
     }
+
+    pub fn run_report(
+        &self,
+        arena_run_id: &str,
+    ) -> Result<Option<ArenaRunReport>, rusqlite::Error> {
+        let Some(run) = self.get_arena_run(arena_run_id)? else {
+            return Ok(None);
+        };
+        Ok(Some(ArenaRunReport {
+            cases: self.list_arena_cases(arena_run_id)?,
+            judgments: self.list_arena_judgments(arena_run_id)?,
+            run,
+            tool_events: self.list_arena_tool_events(arena_run_id)?,
+        }))
+    }
 }
 
 #[derive(Debug)]
@@ -1510,6 +1737,62 @@ pub struct ArenaToolEventRow {
     pub event_type: String,
     pub payload_json: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Debug)]
+pub struct ArenaRunReport {
+    pub run: ArenaRunRow,
+    pub cases: Vec<ArenaCaseRow>,
+    pub judgments: Vec<ArenaJudgmentRow>,
+    pub tool_events: Vec<ArenaToolEventRow>,
+}
+
+#[derive(Debug)]
+pub struct DerivedPartnerScorecard {
+    pub partner_id: String,
+    pub suite_id: String,
+    pub overall_score: f64,
+    pub quality_score: Option<f64>,
+    pub latency_score: Option<f64>,
+    pub cost_score: Option<f64>,
+    pub reliability_score: Option<f64>,
+    pub notes: Option<String>,
+    pub source: String,
+    pub dimensions_json: String,
+    pub metadata_json: String,
+}
+
+#[derive(Debug)]
+pub struct PartnerWithScoreRow {
+    pub partner_id: String,
+    pub display_name: String,
+    pub latest_suite_id: Option<String>,
+    pub overall_score: Option<f64>,
+    pub source: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+fn push_dimension(target: &mut Vec<f64>, value: Option<&serde_json::Value>) {
+    if let Some(number) = value.and_then(serde_json::Value::as_f64) {
+        target.push(number);
+    }
+}
+
+fn average_vec(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        None
+    } else {
+        Some(round_score(values.iter().sum::<f64>() / values.len() as f64))
+    }
+}
+
+fn average_option(values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
+    let collected: Vec<f64> = values.flatten().collect();
+    average_vec(&collected)
+}
+
+fn round_score(score: f64) -> f64 {
+    (score * 1000.0).round() / 1000.0
 }
 
 #[cfg(test)]
