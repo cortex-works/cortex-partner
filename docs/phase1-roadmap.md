@@ -5,7 +5,7 @@
 - WorkerRuntime: mock durable runtime, not production scheduler
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE)
-- Tests: 75 (19 adapters + 44 core + 12 storage)
+- Tests: 85 (20 adapters + 2 CLI + 44 core + 2 MCP + 17 storage)
 
 ## Scope (Phase 1)
 Establish a compiling Rust workspace with core infrastructure for
@@ -59,10 +59,13 @@ Developer CLI for testing jobs, providers, and config.
 **Commands:**
 - `cortex provider list` — List configured providers
 - `cortex provider doctor` — Check provider health (API key status, limits, models)
+- `cortex provider models --provider <provider_id>` — List discovered provider/local model IDs
+- `cortex provider verify-models --provider <provider_id> [--soft]` — Compare configured models with provider/local model list
 - `cortex job submit --tool <tool_id> --text <input>` — Submit job (exits non-zero on errors)
 - `cortex job status <job_id>` — Poll job status
 - `cortex job result <job_id>` — Get job result
 - `cortex run --tool <tool_id> --text <input>` — Run and get result
+- `cortex worker tick|drain|recover` — Exercise the durable mock worker runtime without MCP
 - `cortex config validate` — Validate config files
 
 ### 5. cortex-mcp
@@ -74,7 +77,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 - `cortex.result` — Get result (not_ready if pending, compact by default, full via detail=true)
 - `cortex.run` — Synchronous run with immediate mock result
 - `cortex.batch` — Batch submit (placeholder)
-- `cortex.resume_context` — Get recent job history across restarts
+- `cortex.resume_context` — Get a compact project-scoped brief and recent job history across restarts
 
 **MCP Protocol:**
 - Handles JSON-RPC requests with id
@@ -88,7 +91,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (75 tests)
+- [x] `cargo test` passes (85 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result
@@ -110,7 +113,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 - [x] `docs/agent-kickoff.md` exists
 - [ ] Real HTTP adapter integration (requires valid API keys)
 - [ ] Robust async job dispatch loop (Tokio tasks + channels)
-- [ ] Proper rate limit header parsing (Retry-After, x-ratelimit-\*)
+- [x] Common rate limit header parsing (Retry-After, x-ratelimit-\*)
 
 ---
 

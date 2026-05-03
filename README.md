@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.3 Prep — durable mock worker runtime, adapter registry and rate-limit parsing scaffolding in place, real provider execution still skeletal. Core infrastructure compiles, 75 tests pass, CLI and MCP smoke scripts pass.
+Status: Phase 1.3 Prep — durable mock worker runtime, adapter registry, provider model verification skeleton, rate-limit parsing, and compact resume context are in place; real provider execution is still skeletal. Core infrastructure compiles, 85 tests pass, CLI and MCP smoke scripts pass.
 
 Core ideas
 

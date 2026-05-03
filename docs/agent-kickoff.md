@@ -69,7 +69,9 @@ cargo build --release
 cortex config validate
 cortex provider list
 cortex provider doctor
+cortex provider verify-models --provider ollama_local --soft
 cortex job submit --tool worker.answer_simple --text "test"
+cortex worker drain
 cortex job status <job_id>
 cortex job result <job_id>
 ```
@@ -88,7 +90,7 @@ cortex job result <job_id>
 ### Next Steps (Phase 2+)
 1. Add real adapter integration (requires API keys)
 2. Implement robust async job dispatch loop (Tokio tasks + channels)
-3. Add proper rate limit header parsing (Retry-After, x-ratelimit-\*)
+3. Wire parsed rate-limit headers into LimitOracle and runtime observations
 4. Implement ContextFitter for pre-dispatch input trimming
 5. Wire up real adapters to MCP server
 6. Add integration tests with mock providers
