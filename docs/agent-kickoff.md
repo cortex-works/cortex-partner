@@ -97,8 +97,10 @@ cortex job result <job_id>
 - OpenRouter free smoke should stay tiny because the unfunded default note is 50 requests/day and 20 requests/minute.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Phase 1.5+)
-1. Add Local Tool Broker
-2. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
-3. Add HeatMap/MAB routing (Phase 2)
-4. Add Tauri UI (Phase 2)
+### Next Steps (Phase 1.6+)
+1. Start Phase 1.6 Partner Profiles + Benchmark/Arena Storage Groundwork
+2. Add Local Tool Broker
+3. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
+4. Add HeatMap/MAB routing (Phase 2)
+5. Add Tauri UI (Phase 2)
+6. Keep Playwright / tauri-mcp and Cortex Arena / Council Mode out of the default Phase 1 path

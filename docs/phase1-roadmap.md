@@ -1,13 +1,13 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.5 Scheduler Complete
+## Status: Phase 1.5 Scheduler QC Complete
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
 - MCP smoke: PASS (recovery reaches DONE, resources capped and readable)
 - Real-provider smoke: OPTIONAL, env-gated, cleanly skips when real providers are disabled
-- Tests: 149 (35 adapters + 2 CLI + 49 core + 16 MCP + 47 storage)
-- Next execution milestone: Phase 2 surfaces and advanced routing
+- Tests: 155 (35 adapters + 2 CLI + 49 core + 22 MCP + 47 storage)
+- Next execution milestone: Phase 1.6 Partner Profiles + Benchmark/Arena Storage Groundwork
 - Tauri UI remains Phase 2+
 
 ## Scope (Phase 1)
@@ -135,6 +135,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 - Tauri desktop UI
 - Playwright / tauri-mcp tests
+- Cortex Arena / Council Mode
 
 ## Real Provider Smoke
 

@@ -1,8 +1,8 @@
 # Phase 1.5 Scheduler Plan
 
-## Status: Implemented
+## Status: Scheduler QC Complete
 
-Phase 1.5 is now implemented in the current codebase with:
+Phase 1.5 QC is now complete in the current codebase with:
 
 - shared bounded scheduler queue used by CLI and MCP paths
 - provider reservation checks before dispatch
@@ -11,6 +11,8 @@ Phase 1.5 is now implemented in the current codebase with:
 - batch MVP with durable parent/child linkage and compact aggregation polling
 - scheduler telemetry counters exposed in CLI worker reports
 - stress and cap coverage for scheduler iteration bounds, queue bounds, and MCP batch/resource paths
+
+Recommended next phase: Phase 1.6 Partner Profiles + Benchmark/Arena Storage Groundwork.
 
 ## Goal
 
