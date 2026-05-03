@@ -432,6 +432,51 @@ fn synthetic_scorecard_warning(
     })
 }
 
+fn synthetic_seed_scorecard_dimensions(overall: f64) -> String {
+    serde_json::json!({"task_success": overall}).to_string()
+}
+
+fn synthetic_seed_scorecard_metadata() -> String {
+    serde_json::json!({
+        "synthetic": true,
+        "not_real_benchmark": true,
+        "created_by": "cortex arena seed-scorecard"
+    })
+    .to_string()
+}
+
+fn seed_synthetic_scorecard(
+    partner_store: &PartnerStore<'_>,
+    partner_id: &str,
+    suite: &str,
+    overall: f64,
+) -> anyhow::Result<()> {
+    if partner_store.get_partner_profile(partner_id)?.is_none() {
+        anyhow::bail!("partner not found: {}", partner_id);
+    }
+
+    let quality = (overall + 0.05).min(1.0);
+    let latency = overall;
+    let cost = (overall + 0.1).min(1.0);
+    let reliability = (overall + 0.08).min(1.0);
+
+    partner_store.upsert_partner_scorecard(
+        partner_id,
+        suite,
+        overall,
+        Some(quality),
+        Some(latency),
+        Some(cost),
+        Some(reliability),
+        Some("synthetic dev seed"),
+        "synthetic_dev",
+        &synthetic_seed_scorecard_dimensions(overall),
+        &synthetic_seed_scorecard_metadata(),
+    )?;
+
+    Ok(())
+}
+
 fn score_recommendation_label(overall_score: f64) -> &'static str {
     if overall_score >= 0.85 {
         "recommended"
@@ -1290,33 +1335,7 @@ fn run() -> anyhow::Result<()> {
             } => {
                 let db = open_db()?;
                 let partner_store = PartnerStore::new(db.conn());
-                if partner_store.get_partner_profile(&partner_id)?.is_none() {
-                    anyhow::bail!("partner not found: {}", partner_id);
-                }
-
-                let quality = (overall + 0.05).min(1.0);
-                let latency = overall;
-                let cost = (overall + 0.1).min(1.0);
-                let reliability = (overall + 0.08).min(1.0);
-
-                partner_store.upsert_partner_scorecard(
-                    &partner_id,
-                    &suite,
-                    overall,
-                    Some(quality),
-                    Some(latency),
-                    Some(cost),
-                    Some(reliability),
-                    Some("synthetic dev seed"),
-                    "synthetic_dev",
-                    &serde_json::json!({"task_success": overall}).to_string(),
-                    &serde_json::json!({
-                        "synthetic": true,
-                        "not_real_benchmark": true,
-                        "created_by": "cortex arena seed-scorecard"
-                    })
-                    .to_string(),
-                )?;
+                seed_synthetic_scorecard(&partner_store, &partner_id, &suite, overall)?;
 
                 println!("seeded_scorecard: {}", partner_id);
                 println!("suite: {}", suite);
@@ -1697,5 +1716,62 @@ mod tests {
 
         assert!(synthetic_scorecard_warning(Some(&scorecard)).is_none());
         assert_eq!(recommendation_confidence(Some(&scorecard)), "high");
+    }
+
+    #[test]
+    fn test_seed_synthetic_scorecard_persists_expected_source_and_metadata() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = PartnerStore::new(db.conn());
+        store
+            .upsert_partner_profile(
+                "groq_free:llama-3-1-8b-instant",
+                "groq_free",
+                Some("llama-3.1-8b-instant"),
+                "Groq / llama-3.1-8b-instant",
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                true,
+                "[\"llama-3.1-8b-instant\"]",
+                "[\"tool_use\"]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        seed_synthetic_scorecard(&store, "groq_free:llama-3-1-8b-instant", "coding_basic_v0", 0.75)
+            .unwrap();
+
+        let scorecard = store
+            .latest_partner_scorecard("groq_free:llama-3-1-8b-instant")
+            .unwrap()
+            .unwrap();
+        assert_eq!(scorecard.source, "synthetic_dev");
+
+        let metadata: serde_json::Value = serde_json::from_str(&scorecard.metadata_json).unwrap();
+        assert_eq!(metadata.get("synthetic").and_then(|value| value.as_bool()), Some(true));
+        assert_eq!(
+            metadata
+                .get("not_real_benchmark")
+                .and_then(|value| value.as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            metadata
+                .get("created_by")
+                .and_then(|value| value.as_str()),
+            Some("cortex arena seed-scorecard")
+        );
+
+        let dimensions: serde_json::Value =
+            serde_json::from_str(&scorecard.dimensions_json).unwrap();
+        assert_eq!(
+            dimensions
+                .get("task_success")
+                .and_then(|value| value.as_f64()),
+            Some(0.75)
+        );
     }
 }
