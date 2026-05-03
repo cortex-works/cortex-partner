@@ -112,6 +112,8 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex matchmaker suggest --task|--task-file` — Classify role/complexity and rank partners
 - `cortex matchmaker explain <partner_id> --role <role>` — Show deterministic score basis for one partner
 - `cortex council dry-run --task|--task-file` — Build a council plan and deterministic synthesis preview (no real execution)
+- Council dry-run executes no partner jobs and persists no council plans in Phase 1.8
+- Real Council execution and council-plan persistence are Phase 1.9+ work
 - `cortex config validate` — Validate config files
 
 ### 5. cortex-mcp

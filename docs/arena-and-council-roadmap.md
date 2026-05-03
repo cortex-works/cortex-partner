@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1.8 builds on completed Phase 1.7-QC Arena MVP evidence and implements Matchmaker + Council MVP groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, deterministic task classification, deterministic matchmaker ranking/explain commands, and real deterministic benchmark scorecards via `source=arena_deterministic`, while Council remains dry-run planning only in this phase.
+Phase 1.8 builds on completed Phase 1.7-QC Arena MVP evidence and implements Matchmaker + Council MVP groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, deterministic task classification, deterministic matchmaker ranking/explain commands, and real deterministic benchmark scorecards via `source=arena_deterministic`, while Council remains dry-run planning only in this phase. Council dry-run executes no partner jobs and does not persist council plans in Phase 1.8.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
 ## Modules
@@ -32,6 +32,7 @@ Arena MVP executes partner calls through `AdapterRegistry` directly for determin
 - `source=synthetic_dev` remains development-only and must not be treated as benchmark truth.
 - `partner_scorecards` keeps latest partner/suite rollups while `arena_runs` keeps full historical benchmark runs.
 - Council execution remains future work; Phase 1.8 supports dry-run planning only.
+- Council plan persistence is future work (Phase 1.9+).
 - Tauri UI remains Phase 2+.
 
 ## Score Dimensions

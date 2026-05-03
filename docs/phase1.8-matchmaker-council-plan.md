@@ -26,6 +26,7 @@ Implement deterministic partner selection and council planning groundwork on top
 - Builds deterministic assignment plans from matchmaker rankings
 - Produces `CouncilPlan` with assignment rationale and score basis
 - Selects synthesis strategy by complexity/risk
+- Executes no partner jobs in this phase
 
 5. Deterministic synthesis MVP
 - Deterministic merge for aligned outputs
@@ -42,6 +43,7 @@ Implement deterministic partner selection and council planning groundwork on top
 ## Storage Decision
 Phase 1.8 uses existing partner profile/scorecard storage only.
 No `matchmaker_runs` or `council_runs` table was added in this groundwork phase.
+Council plans are computed in-memory for dry-run UX and are not persisted in Phase 1.8.
 
 ## Validation
 - Focused module tests for classifier, council planner, and synthesis
