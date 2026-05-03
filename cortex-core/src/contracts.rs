@@ -350,6 +350,20 @@ pub fn mcp_tools() -> Vec<ToolContract> {
 mod tests {
     use super::*;
 
+    fn required_fields(tool: &ToolContract) -> Vec<String> {
+        tool.input_schema["required"]
+            .as_array()
+            .expect("required must be an array")
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .expect("required entries must be strings")
+                    .to_string()
+            })
+            .collect()
+    }
+
     #[test]
     fn test_tool_to_mcp_schema() {
         let tool = &builtin_tools()[0];
@@ -401,12 +415,8 @@ mod tests {
     fn test_mcp_tools_have_required_fields() {
         let tools = mcp_tools();
         for tool in &tools {
-            let required = &tool.input_schema["required"];
-            assert!(
-                required.is_array(),
-                "{} should have required fields",
-                tool.tool_id.0
-            );
+            let required = required_fields(tool);
+            assert!(!required.is_empty(), "{} should require input", tool.tool_id.0);
         }
     }
 
@@ -414,12 +424,8 @@ mod tests {
     fn test_builtin_tools_have_required_fields() {
         let tools = builtin_tools();
         for tool in &tools {
-            let required = &tool.input_schema["required"];
-            assert!(
-                required.is_array(),
-                "{} should have required fields",
-                tool.tool_id.0
-            );
+            let required = required_fields(tool);
+            assert!(!required.is_empty(), "{} should require input", tool.tool_id.0);
         }
     }
 
@@ -427,26 +433,21 @@ mod tests {
     fn test_mcp_required_fields_specific() {
         let tools = mcp_tools();
 
-        fn required_of<'a>(tools: &'a [ToolContract], name: &str) -> Vec<String> {
-            tools
-                .iter()
-                .find(|t| t.tool_id.0 == name)
-                .unwrap()
-                .input_schema["required"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_str().unwrap().to_string())
-                .collect()
-        }
+        let required_of = |name: &str| {
+            required_fields(
+                tools.iter()
+                    .find(|tool| tool.tool_id.0 == name)
+                    .expect("tool must exist"),
+            )
+        };
 
-        assert_eq!(required_of(&tools, "cortex.submit"), vec!["tool", "text"]);
-        assert_eq!(required_of(&tools, "cortex.status"), vec!["job_id"]);
-        assert_eq!(required_of(&tools, "cortex.result"), vec!["job_id"]);
-        assert_eq!(required_of(&tools, "cortex.run"), vec!["tool", "text"]);
-        assert_eq!(required_of(&tools, "cortex.batch"), vec!["jobs"]);
+        assert_eq!(required_of("cortex.submit"), vec!["tool", "text"]);
+        assert_eq!(required_of("cortex.status"), vec!["job_id"]);
+        assert_eq!(required_of("cortex.result"), vec!["job_id"]);
+        assert_eq!(required_of("cortex.run"), vec!["tool", "text"]);
+        assert_eq!(required_of("cortex.batch"), vec!["jobs"]);
         assert_eq!(
-            required_of(&tools, "cortex.resume_context"),
+            required_of("cortex.resume_context"),
             vec!["project_id"]
         );
     }
@@ -455,27 +456,19 @@ mod tests {
     fn test_builtin_required_fields_specific() {
         let tools = builtin_tools();
 
-        fn required_of<'a>(tools: &'a [ToolContract], name: &str) -> Vec<String> {
-            tools
-                .iter()
-                .find(|t| t.tool_id.0 == name)
-                .unwrap()
-                .input_schema["required"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_str().unwrap().to_string())
-                .collect()
-        }
+        let required_of = |name: &str| {
+            required_fields(
+                tools.iter()
+                    .find(|tool| tool.tool_id.0 == name)
+                    .expect("tool must exist"),
+            )
+        };
 
-        assert_eq!(required_of(&tools, "worker.answer_simple"), vec!["question"]);
-        assert_eq!(required_of(&tools, "worker.summarize_logs"), vec!["logs"]);
-        assert_eq!(required_of(&tools, "worker.extract_errors"), vec!["text"]);
-        assert_eq!(
-            required_of(&tools, "worker.rank_files"),
-            vec!["task", "files"]
-        );
-        assert_eq!(required_of(&tools, "worker.review_diff_tiny"), vec!["diff"]);
-        assert_eq!(required_of(&tools, "worker.compress_context"), vec!["context"]);
+        assert_eq!(required_of("worker.answer_simple"), vec!["question"]);
+        assert_eq!(required_of("worker.summarize_logs"), vec!["logs"]);
+        assert_eq!(required_of("worker.extract_errors"), vec!["text"]);
+        assert_eq!(required_of("worker.rank_files"), vec!["task", "files"]);
+        assert_eq!(required_of("worker.review_diff_tiny"), vec!["diff"]);
+        assert_eq!(required_of("worker.compress_context"), vec!["context"]);
     }
 }
