@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use cortex_core::types::*;
 
+use crate::rate_limits::RateLimitHeaders;
+
 #[derive(Debug, thiserror::Error)]
 pub enum AdapterError {
     #[error("HTTP error: {0}")]
@@ -10,7 +12,10 @@ pub enum AdapterError {
     #[error("Authentication failed")]
     AuthError,
     #[error("Rate limited")]
-    RateLimited { retry_after_secs: Option<u64> },
+    RateLimited {
+        retry_after_secs: Option<u64>,
+        rate_limits: Option<Box<RateLimitHeaders>>,
+    },
     #[error("Model error: {0}")]
     ModelError(String),
     #[error("Serialization error: {0}")]
