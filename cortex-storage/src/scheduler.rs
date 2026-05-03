@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -151,6 +152,7 @@ pub struct WorkerScheduler {
     sender: mpsc::Sender<WorkerJob>,
     receiver: Mutex<mpsc::Receiver<WorkerJob>>,
     oracle: Mutex<LimitOracle>,
+    backoff_until: Mutex<HashMap<String, DateTime<Utc>>>,
     is_shutdown: AtomicBool,
 }
 
@@ -171,6 +173,7 @@ impl WorkerScheduler {
             sender,
             receiver: Mutex::new(receiver),
             oracle: Mutex::new(LimitOracle::new()),
+            backoff_until: Mutex::new(HashMap::new()),
             is_shutdown: AtomicBool::new(false),
         })
     }
@@ -208,6 +211,9 @@ impl WorkerScheduler {
 
             let jobs = store.list_jobs(Some(state), remaining)?;
             for job in jobs {
+                if self.is_backing_off(&job.job_id) {
+                    continue;
+                }
                 self.enqueue(&job.job_id)?;
                 enqueued += 1;
                 remaining -= 1;
@@ -232,9 +238,13 @@ impl WorkerScheduler {
 
         let reservation = match self.reserve_provider_capacity(&job) {
             Ok(reservation) => reservation,
-            Err(outcome) => {
+            Err(backoff) => {
+                if let Some(retry_after_ms) = backoff.retry_after_ms {
+                    self.defer_job(&job.job_id, retry_after_ms);
+                    self.record_waiting_rate_limit_event(&job.job_id, retry_after_ms);
+                }
                 let mut report = SchedulerReport::default();
-                report.record_outcome(&outcome);
+                report.record_outcome(&backoff.outcome);
                 return report;
             }
         };
@@ -297,10 +307,18 @@ impl WorkerScheduler {
 
         for _ in 0..max_iterations {
             let report = self.run_once();
-            if report.started == 0 {
-                break;
-            }
+            let idle = report.started == 0
+                && report.completed == 0
+                && report.failed == 0
+                && report.skipped == 0
+                && report.rate_limited == 0;
             aggregate.absorb(&report);
+            if report.started == 0 {
+                if idle {
+                    break;
+                }
+                continue;
+            }
         }
 
         aggregate
@@ -316,6 +334,12 @@ impl WorkerScheduler {
 #[derive(Debug, Clone)]
 struct ActiveReservation {
     reservation_id: uuid::Uuid,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BackoffDecision {
+    outcome: WorkerOutcome,
+    retry_after_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -355,7 +379,7 @@ impl WorkerScheduler {
     fn reserve_provider_capacity(
         &self,
         job: &WorkerJob,
-    ) -> Result<Option<ActiveReservation>, WorkerOutcome> {
+    ) -> Result<Option<ActiveReservation>, BackoffDecision> {
         let input_text = job_input_text(job.metadata.as_deref());
         let estimated_input_tokens = ContextFitter::estimate_tokens(&input_text);
         let estimated_output_tokens = 512;
@@ -371,7 +395,7 @@ impl WorkerScheduler {
                     estimated_output_tokens,
                 );
                 if !decision.allowed {
-                    return Err(outcome_for_deny_reason(decision.deny_reason));
+                    return Err(backoff_for_decision(decision));
                 }
                 Some((provider_id, ModelId::new(model_id.clone())))
             } else {
@@ -402,6 +426,37 @@ impl WorkerScheduler {
         Ok(Some(ActiveReservation {
             reservation_id: reservation.reservation_id,
         }))
+    }
+
+    fn is_backing_off(&self, job_id: &str) -> bool {
+        self.backoff_until
+            .lock()
+            .expect("scheduler backoff poisoned")
+            .get(job_id)
+            .map(|until| *until > Utc::now())
+            .unwrap_or(false)
+    }
+
+    fn defer_job(&self, job_id: &str, retry_after_ms: u64) {
+        self.backoff_until
+            .lock()
+            .expect("scheduler backoff poisoned")
+            .insert(
+                job_id.to_string(),
+                Utc::now() + chrono::Duration::milliseconds(retry_after_ms as i64),
+            );
+    }
+
+    fn record_waiting_rate_limit_event(&self, job_id: &str, retry_after_ms: u64) {
+        let message = format!("waiting for provider capacity retry_after_ms={retry_after_ms}");
+        let metadata = serde_json::json!({ "retry_after_ms": retry_after_ms }).to_string();
+        let _ = JobStore::new(self.db.conn()).insert_job_event(
+            &uuid::Uuid::new_v4().to_string(),
+            job_id,
+            "waiting_rate_limit",
+            &message,
+            Some(&metadata),
+        );
     }
 }
 
@@ -438,8 +493,8 @@ fn route_policy_for_job(route_policy: Option<&str>) -> RoutePolicy {
     }
 }
 
-fn outcome_for_deny_reason(deny_reason: Option<DenyReason>) -> WorkerOutcome {
-    match deny_reason {
+fn backoff_for_decision(decision: cortex_core::types::DispatchDecision) -> BackoffDecision {
+    match decision.deny_reason {
         Some(
             DenyReason::Cooldown
             | DenyReason::MaxParallelExhausted
@@ -447,8 +502,14 @@ fn outcome_for_deny_reason(deny_reason: Option<DenyReason>) -> WorkerOutcome {
             | DenyReason::RpdExhausted
             | DenyReason::TpmExhausted
             | DenyReason::TpdExhausted,
-        ) => WorkerOutcome::RateLimited,
-        _ => WorkerOutcome::Skipped,
+        ) => BackoffDecision {
+            outcome: WorkerOutcome::RateLimited,
+            retry_after_ms: decision.recommended_retry_after_ms.or(Some(5_000)),
+        },
+        _ => BackoffDecision {
+            outcome: WorkerOutcome::Skipped,
+            retry_after_ms: None,
+        },
     }
 }
 
@@ -661,6 +722,44 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_scheduler_records_waiting_rate_limit_and_skips_until_backoff_expires() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = JobStore::new(db.conn());
+        insert_job_with_provider(&store, "job-1", "queued", Some("mock"), Some("mock-model"));
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig::default(),
+            db,
+            route_registry(vec![route_provider_with_parallel(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+                0,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        scheduler.enqueue("job-1").unwrap();
+        let report = scheduler.run_until_idle(1);
+
+        assert_eq!(report.rate_limited, 1);
+        assert!(scheduler.is_backing_off("job-1"));
+        assert_eq!(scheduler.enqueue_pending(1).unwrap(), 0);
+        assert_eq!(
+            JobStore::new(scheduler.db.conn())
+                .list_job_events("job-1", 10)
+                .unwrap()
+                .into_iter()
+                .filter(|event| event.event_type == "waiting_rate_limit")
+                .count(),
+            1
+        );
+    }
+
     fn insert_route_job(store: &JobStore, job_id: &str) {
         insert_job(store, job_id, "queued");
     }
@@ -704,6 +803,16 @@ mod tests {
         kind: ProviderKind,
         class: ProviderClass,
     ) -> ProviderConfig {
+        route_provider_with_parallel(provider_id, model_id, kind, class, 1)
+    }
+
+    fn route_provider_with_parallel(
+        provider_id: &str,
+        model_id: &str,
+        kind: ProviderKind,
+        class: ProviderClass,
+        max_parallel: u32,
+    ) -> ProviderConfig {
         ProviderConfig {
             provider_id: ProviderId::new(provider_id),
             kind: kind.clone(),
@@ -718,7 +827,7 @@ mod tests {
                 limits: LimitConfig {
                     context_window: Some(65_536),
                     max_output_tokens: Some(2_048),
-                    max_parallel: Some(1),
+                    max_parallel: Some(max_parallel),
                     ..Default::default()
                 },
                 supports_tools: false,
@@ -728,7 +837,7 @@ mod tests {
             limits: LimitConfig {
                 context_window: Some(65_536),
                 max_output_tokens: Some(2_048),
-                max_parallel: Some(1),
+                max_parallel: Some(max_parallel),
                 ..Default::default()
             },
             privacy_tags: vec![],
