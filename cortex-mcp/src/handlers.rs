@@ -77,11 +77,13 @@ pub mod cortex_handlers {
 
     use cortex_core::{
         contracts::mcp_tools,
+        execution::ProviderExecutionPolicy,
+        registry::ProviderRegistry,
         valve::{ContextFitter, hash_input},
     };
     use cortex_storage::{
         db::{Database, JobStore, ResultStore},
-        worker::WorkerRuntime,
+        worker::{WorkerRuntime, load_runtime_into_registry},
     };
     use serde_json::Value;
 
@@ -128,6 +130,41 @@ pub mod cortex_handlers {
             Self::data_dir().join("cortex.db")
         }
 
+        fn runtime_registry(db: &Database) -> Result<ProviderRegistry, String> {
+            let mut registry = ProviderRegistry::new();
+            let config_path = std::env::var("CORTEX_CONFIG_PATH")
+                .unwrap_or_else(|_| "config/default-providers.json".into());
+
+            if std::path::Path::new(&config_path).exists() {
+                let content = std::fs::read_to_string(&config_path).map_err(|e| e.to_string())?;
+                let configs: Vec<cortex_core::types::ProviderConfig> =
+                    serde_json::from_str(&content).map_err(|e| e.to_string())?;
+                registry.load_configs(configs);
+            }
+
+            load_runtime_into_registry(db, &mut registry);
+            Ok(registry)
+        }
+
+        fn provider_execution_policy() -> Result<ProviderExecutionPolicy, String> {
+            ProviderExecutionPolicy::from_env_with_mode_var("CORTEX_MCP_PROVIDER_MODE")
+                .map_err(|e| e.to_string())
+        }
+
+        fn mark_job_failed(db: &Database, job_id: &str, message: &str) {
+            let store = JobStore::new(db.conn());
+            let summary = ContextFitter::compact_result(message, 250);
+            let _ = store.update_job_state(job_id, "failed");
+            let _ = store.update_job_compact_summary(job_id, &summary);
+            let _ = store.insert_job_event(
+                &uuid::Uuid::new_v4().to_string(),
+                job_id,
+                "failed",
+                &summary,
+                None,
+            );
+        }
+
         pub fn init_db(&self) -> Result<(), String> {
             let mut guard = self.db.lock().unwrap();
             if guard.is_some() {
@@ -166,7 +203,13 @@ pub mod cortex_handlers {
             }
 
             if recover_on_init_enabled() {
-                let recovered = self.with_db(|db| Ok(WorkerRuntime::process_pending(db)));
+                let recovered = self.with_db(|db| {
+                    let registry = Self::runtime_registry(db)?;
+                    let policy = Self::provider_execution_policy()?;
+                    Ok(WorkerRuntime::process_pending_with_registry(
+                        db, &registry, &policy,
+                    ))
+                });
                 if let Ok(report) = recovered {
                     eprintln!(
                         "[cortex-mcp] recovery: recovered={} completed={} skipped={} failed={}",
@@ -312,8 +355,6 @@ pub mod cortex_handlers {
 
             // Spawn background mock worker
             let job_id_clone = job_id_str.clone();
-            let tool_clone = tool.to_string();
-            let metadata_clone = Some(serde_json::json!({"input": text}).to_string());
             let db_arc = Arc::clone(&self.db);
 
             std::thread::spawn(move || {
@@ -327,10 +368,41 @@ pub mod cortex_handlers {
                         &uuid::Uuid::new_v4().to_string(),
                         &job_id_clone,
                         "running",
-                        "Mock worker started",
+                        "Worker started",
                         None,
                     );
-                    WorkerRuntime::complete_single(db, &job_id_clone, &tool_clone, &metadata_clone);
+                    let registry = match CortexHandlers::runtime_registry(db) {
+                        Ok(registry) => registry,
+                        Err(err) => {
+                            CortexHandlers::mark_job_failed(db, &job_id_clone, &err);
+                            return;
+                        }
+                    };
+                    let policy = match CortexHandlers::provider_execution_policy() {
+                        Ok(policy) => policy,
+                        Err(err) => {
+                            CortexHandlers::mark_job_failed(db, &job_id_clone, &err);
+                            return;
+                        }
+                    };
+                    let completed = WorkerRuntime::complete_single_with_registry(
+                        db,
+                        &job_id_clone,
+                        &registry,
+                        &policy,
+                    );
+                    if !completed {
+                        let store = JobStore::new(db.conn());
+                        if let Ok(Some(job)) = store.get_job(&job_id_clone)
+                            && job.state != "failed"
+                        {
+                            CortexHandlers::mark_job_failed(
+                                db,
+                                &job_id_clone,
+                                "job did not complete",
+                            );
+                        }
+                    }
                 }
             });
 
@@ -400,14 +472,11 @@ pub mod cortex_handlers {
                 return McpResponse::error(request.id.clone(), -32603, &e);
             }
 
-            let job_state = match self.with_db(|db| {
+            let job = match self.with_db(|db| {
                 let store = JobStore::new(db.conn());
-                store
-                    .get_job(job_id)
-                    .map_err(|e| e.to_string())
-                    .map(|j| j.map(|row| row.state))
+                store.get_job(job_id).map_err(|e| e.to_string())
             }) {
-                Ok(Some(state)) => state,
+                Ok(Some(job)) => job,
                 Ok(None) => {
                     return McpResponse::success(
                         request.id.clone(),
@@ -419,6 +488,8 @@ pub mod cortex_handlers {
                 }
                 Err(e) => return e,
             };
+
+            let job_state = job.state.clone();
 
             if job_state != "done" && job_state != "failed" {
                 return McpResponse::success(
@@ -460,14 +531,28 @@ pub mod cortex_handlers {
                         }),
                     )
                 }
-                Ok(None) => McpResponse::success(
-                    request.id.clone(),
-                    serde_json::json!({
-                        "status": "not_ready",
-                        "state": job_state,
-                        "message": "Job is done but no result yet. Poll again shortly.",
-                    }),
-                ),
+                Ok(None) => {
+                    if job_state == "failed" {
+                        McpResponse::success(
+                            request.id.clone(),
+                            serde_json::json!({
+                                "status": "failed",
+                                "state": job_state,
+                                "do_not_retry": true,
+                                "message": job.compact_summary.unwrap_or_else(|| "Job failed".to_string()),
+                            }),
+                        )
+                    } else {
+                        McpResponse::success(
+                            request.id.clone(),
+                            serde_json::json!({
+                                "status": "not_ready",
+                                "state": job_state,
+                                "message": "Job is done but no result yet. Poll again shortly.",
+                            }),
+                        )
+                    }
+                }
                 Err(e) => e,
             }
         }
@@ -495,7 +580,7 @@ pub mod cortex_handlers {
                 .and_then(|v| v.as_str())
                 .unwrap_or("mcp-session");
 
-            let submit_result = self.with_db(|db| {
+            let run_result = self.with_db(|db| {
                 let store = JobStore::new(db.conn());
                 store
                     .insert_job(
@@ -503,7 +588,7 @@ pub mod cortex_handlers {
                         project_id,
                         _tool,
                         &input_hash,
-                        "done",
+                        "running",
                         "normal",
                         None,
                         None,
@@ -516,38 +601,66 @@ pub mod cortex_handlers {
                     .insert_job_event(
                         &uuid::Uuid::new_v4().to_string(),
                         &job_id_str,
-                        "done",
-                        "Sync run completed",
+                        "running",
+                        "Sync run started",
                         None,
                     )
                     .map_err(|e| e.to_string())?;
 
-                let result_id = uuid::Uuid::new_v4();
-                let rstore = ResultStore::new(db.conn());
-                rstore
-                    .insert_result(
-                        &result_id.to_string(),
-                        &job_id_str,
-                        "OK",
-                        Some("The operation completed by synchronous run."),
-                        "signal",
-                        Some(10),
-                        "[]",
-                    )
-                    .map_err(|e| e.to_string())?;
-                store
-                    .set_job_result_id(&job_id_str, &result_id.to_string())
+                let registry = Self::runtime_registry(db)?;
+                let policy = Self::provider_execution_policy()?;
+                let completed = WorkerRuntime::complete_single_with_registry(
+                    db,
+                    &job_id_str,
+                    &registry,
+                    &policy,
+                );
+                let job = store.get_job(&job_id_str).map_err(|e| e.to_string())?;
+                let result = ResultStore::new(db.conn())
+                    .get_result_by_job_id(&job_id_str)
                     .map_err(|e| e.to_string())?;
 
-                Ok(())
+                Ok((completed, job, result))
             });
 
-            if let Err(e) = submit_result {
-                return e;
+            match run_result {
+                Err(e) => e,
+                Ok((_, Some(job), Some(result))) => McpResponse::success(
+                    request.id.clone(),
+                    serde_json::json!({
+                        "job_id": job.job_id,
+                        "output": result.compact_output,
+                        "output_mode": result.output_mode,
+                        "token_estimate": result.token_estimate,
+                        "created_at": result.created_at,
+                    }),
+                ),
+                Ok((completed, Some(job), None)) if job.state == "failed" || !completed => {
+                    McpResponse::success(
+                        request.id.clone(),
+                        serde_json::json!({
+                            "job_id": job.job_id,
+                            "status": "failed",
+                            "state": job.state,
+                            "do_not_retry": true,
+                            "message": job.compact_summary.unwrap_or_else(|| "Job failed".to_string()),
+                        }),
+                    )
+                }
+                Ok((_, Some(job), None)) => McpResponse::success(
+                    request.id.clone(),
+                    serde_json::json!({
+                        "job_id": job.job_id,
+                        "status": "not_ready",
+                        "state": job.state,
+                    }),
+                ),
+                Ok((_, None, _)) => McpResponse::error(
+                    request.id.clone(),
+                    -32603,
+                    "job disappeared during sync run",
+                ),
             }
-
-            let result_args = serde_json::json!({"job_id": job_id_str, "detail": false});
-            self.handle_cortex_result(request, &result_args)
         }
 
         fn handle_cortex_batch(&self, request: &McpRequest, args: &Value) -> McpResponse {

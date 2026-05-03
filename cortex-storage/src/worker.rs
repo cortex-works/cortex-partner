@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use cortex_adapters::{
-    factory::AdapterFactoryError,
     mock::MockAdapter,
     registry::{AdapterRegistry, RegisteredAdapter},
     traits::{AdapterError, ModelAdapter},
@@ -47,21 +46,19 @@ impl WorkerRuntime {
         let registry = ProviderRegistry::new();
         let policy = ProviderExecutionPolicy::default();
         Self::process_pending_with_limit_and_registry(db, 100, &registry, &policy)
-            .unwrap_or_default()
     }
 
     pub fn process_pending_with_limit(db: &Database, limit: usize) -> WorkerRuntimeReport {
         let registry = ProviderRegistry::new();
         let policy = ProviderExecutionPolicy::default();
         Self::process_pending_with_limit_and_registry(db, limit, &registry, &policy)
-            .unwrap_or_default()
     }
 
     pub fn process_pending_with_registry(
         db: &Database,
         provider_registry: &ProviderRegistry,
         policy: &ProviderExecutionPolicy,
-    ) -> Result<WorkerRuntimeReport, AdapterFactoryError> {
+    ) -> WorkerRuntimeReport {
         Self::process_pending_with_limit_and_registry(db, 100, provider_registry, policy)
     }
 
@@ -70,15 +67,16 @@ impl WorkerRuntime {
         limit: usize,
         provider_registry: &ProviderRegistry,
         policy: &ProviderExecutionPolicy,
-    ) -> Result<WorkerRuntimeReport, AdapterFactoryError> {
-        let adapter_registry = AdapterRegistry::from_provider_registry(provider_registry, policy)?;
-        Ok(Self::process_pending_with_limit_internal(
+    ) -> WorkerRuntimeReport {
+        let adapter_registry = AdapterRegistry::from_provider_registry(provider_registry, policy)
+            .unwrap_or_else(|_| AdapterRegistry::new());
+        Self::process_pending_with_limit_internal(
             db,
             limit,
             provider_registry,
             &adapter_registry,
             policy,
-        ))
+        )
     }
 
     fn process_pending_with_limit_internal(
@@ -170,7 +168,7 @@ impl WorkerRuntime {
     ) -> bool {
         let registry = ProviderRegistry::new();
         let policy = ProviderExecutionPolicy::default();
-        Self::complete_single_with_registry(db, job_id, &registry, &policy).unwrap_or(false)
+        Self::complete_single_with_registry(db, job_id, &registry, &policy)
     }
 
     pub fn complete_single_with_registry(
@@ -178,9 +176,10 @@ impl WorkerRuntime {
         job_id: &str,
         provider_registry: &ProviderRegistry,
         policy: &ProviderExecutionPolicy,
-    ) -> Result<bool, AdapterFactoryError> {
-        let adapter_registry = AdapterRegistry::from_provider_registry(provider_registry, policy)?;
-        Ok(matches!(
+    ) -> bool {
+        let adapter_registry = AdapterRegistry::from_provider_registry(provider_registry, policy)
+            .unwrap_or_else(|_| AdapterRegistry::new());
+        matches!(
             Self::complete_with_routing(
                 db,
                 job_id,
@@ -190,7 +189,7 @@ impl WorkerRuntime {
                 ModelRequest::default(),
             ),
             CompletionOutcome::Completed
-        ))
+        )
     }
 
     pub fn complete_with_adapter<A: ModelAdapter + ?Sized>(
@@ -807,8 +806,7 @@ mod tests {
             "j1",
             &registry,
             &ProviderExecutionPolicy::default(),
-        )
-        .unwrap();
+        );
 
         assert!(completed);
         let result = ResultStore::new(db.conn())
@@ -849,8 +847,7 @@ mod tests {
             "j1",
             &registry,
             &ProviderExecutionPolicy::default(),
-        )
-        .unwrap();
+        );
 
         assert!(completed);
         let result = ResultStore::new(db.conn())
@@ -881,8 +878,7 @@ mod tests {
             "j1",
             &registry,
             &ProviderExecutionPolicy::default(),
-        )
-        .unwrap();
+        );
 
         assert!(completed);
         let result = ResultStore::new(db.conn())
@@ -921,11 +917,9 @@ mod tests {
         let policy = ProviderExecutionPolicy::default();
 
         let local_completed =
-            WorkerRuntime::complete_single_with_registry(&db, "j-local", &registry, &policy)
-                .unwrap();
+            WorkerRuntime::complete_single_with_registry(&db, "j-local", &registry, &policy);
         let free_completed =
-            WorkerRuntime::complete_single_with_registry(&db, "j-free", &registry, &policy)
-                .unwrap();
+            WorkerRuntime::complete_single_with_registry(&db, "j-free", &registry, &policy);
 
         assert!(local_completed);
         assert!(free_completed);

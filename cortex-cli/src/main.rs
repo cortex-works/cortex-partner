@@ -103,7 +103,7 @@ fn complete_job_sync(
         None,
     )?;
 
-    let completed = WorkerRuntime::complete_single_with_registry(db, job_id, registry, policy)?;
+    let completed = WorkerRuntime::complete_single_with_registry(db, job_id, registry, policy);
 
     match store.get_job(job_id)? {
         Some(row) => {
@@ -702,7 +702,7 @@ fn run() -> anyhow::Result<()> {
                     let policy = provider_execution_policy(&provider_mode)?;
                     let report = WorkerRuntime::process_pending_with_limit_and_registry(
                         &db, max, &registry, &policy,
-                    )?;
+                    );
                     print_worker_report(&report);
                     if matches!(policy.mode, ProviderExecutionMode::RealOnly) && report.failed > 0 {
                         anyhow::bail!("worker tick failed for {} job(s)", report.failed);
@@ -719,7 +719,7 @@ fn run() -> anyhow::Result<()> {
                     for _ in 0..max_iterations {
                         let report = WorkerRuntime::process_pending_with_limit_and_registry(
                             &db, batch_size, &registry, &policy,
-                        )?;
+                        );
                         let idle = report.recovered == 0
                             && report.completed == 0
                             && report.skipped == 0
@@ -738,7 +738,7 @@ fn run() -> anyhow::Result<()> {
                     let registry = runtime_registry(&db)?;
                     let policy = provider_execution_policy(&provider_mode)?;
                     let report =
-                        WorkerRuntime::process_pending_with_registry(&db, &registry, &policy)?;
+                        WorkerRuntime::process_pending_with_registry(&db, &registry, &policy);
                     print_worker_report(&report);
                     if matches!(policy.mode, ProviderExecutionMode::RealOnly) && report.failed > 0 {
                         anyhow::bail!("worker recover failed for {} job(s)", report.failed);

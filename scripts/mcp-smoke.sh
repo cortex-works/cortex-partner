@@ -9,6 +9,7 @@ cargo build --release --bin cortex-mcp >/dev/null
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 export CORTEX_DATA_DIR="$TMPDIR"
+export CORTEX_MCP_PROVIDER_MODE=mock
 echo "CORTEX_DATA_DIR=$CORTEX_DATA_DIR"
 
 run_mcp() {

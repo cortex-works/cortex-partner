@@ -45,13 +45,17 @@ impl Default for ProviderExecutionPolicy {
 
 impl ProviderExecutionPolicy {
     pub fn from_env() -> Result<Self, ProviderExecutionPolicyError> {
-        let mode = match env::var(PROVIDER_MODE_ENV) {
+        Self::from_env_with_mode_var(PROVIDER_MODE_ENV)
+    }
+
+    pub fn from_env_with_mode_var(
+        mode_env: &'static str,
+    ) -> Result<Self, ProviderExecutionPolicyError> {
+        let mode = match env::var(mode_env) {
             Ok(value) => ProviderExecutionMode::parse(&value)?,
             Err(env::VarError::NotPresent) => ProviderExecutionMode::MockOnly,
             Err(env::VarError::NotUnicode(_)) => {
-                return Err(ProviderExecutionPolicyError::InvalidUnicode(
-                    PROVIDER_MODE_ENV,
-                ));
+                return Err(ProviderExecutionPolicyError::InvalidUnicode(mode_env));
             }
         };
 
