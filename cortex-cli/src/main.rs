@@ -843,7 +843,7 @@ enum ArenaAction {
     },
     #[command(about = "Report a persisted arena run")]
     Report {
-        #[arg(long = "run")]
+        #[arg(value_name = "run_id")]
         run_id: String,
     },
     #[command(about = "Seed a synthetic scorecard for a partner")]

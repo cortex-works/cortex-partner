@@ -110,7 +110,7 @@ fi
 echo "PASS: arena run"
 
 echo "--- arena report ---"
-ARENA_REPORT_OUTPUT=$($BIN arena report --run "$ARENA_RUN_ID")
+ARENA_REPORT_OUTPUT=$($BIN arena report "$ARENA_RUN_ID")
 echo "$ARENA_REPORT_OUTPUT"
 echo "$ARENA_REPORT_OUTPUT" | grep -q "^run_id: $ARENA_RUN_ID$"
 echo "$ARENA_REPORT_OUTPUT" | grep -q "^suite: coding_basic_v1$"
