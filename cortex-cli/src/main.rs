@@ -2146,6 +2146,76 @@ mod tests {
     }
 
     #[test]
+    fn test_arena_mock_mode_allows_missing_real_adapters() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let partner_store = PartnerStore::new(db.conn());
+        partner_store
+            .upsert_partner_profile(
+                "groq_free:llama-3-1-8b-instant",
+                "groq_free",
+                Some("llama-3.1-8b-instant"),
+                "Groq / llama-3.1-8b-instant",
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                true,
+                "[\"llama-3.1-8b-instant\"]",
+                "[\"fast_iteration\"]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        let mut adapters = AdapterRegistry::new();
+        ensure_arena_partner_adapter(&db, &mut adapters, "groq_free:llama-3-1-8b-instant", true)
+            .unwrap();
+
+        assert!(adapters.get("groq_free", "llama-3.1-8b-instant").is_ok());
+    }
+
+    #[test]
+    fn test_arena_real_mode_without_adapter_fails_cleanly() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let partner_store = PartnerStore::new(db.conn());
+        partner_store
+            .upsert_partner_profile(
+                "groq_free:llama-3-1-8b-instant",
+                "groq_free",
+                Some("llama-3.1-8b-instant"),
+                "Groq / llama-3.1-8b-instant",
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                true,
+                "[\"llama-3.1-8b-instant\"]",
+                "[\"fast_iteration\"]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        let policy = provider_execution_policy("real").unwrap();
+        assert!(matches!(policy.mode, ProviderExecutionMode::RealOnly));
+
+        let mut adapters = AdapterRegistry::new();
+        let err = ensure_arena_partner_adapter(
+            &db,
+            &mut adapters,
+            "groq_free:llama-3-1-8b-instant",
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "adapter not found: groq_free/llama-3.1-8b-instant"
+        );
+    }
+
+    #[test]
     fn test_render_arena_report_keeps_compact_fields_without_raw_payloads() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();

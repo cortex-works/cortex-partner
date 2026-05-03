@@ -583,4 +583,123 @@ mod tests {
         });
         assert!(saw_reduced_tool_use);
     }
+
+    #[test]
+    fn test_runner_unknown_suite_fails_cleanly() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(MockAdapter::new("mock", "arena-model"));
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let err = runner
+            .run_suite("missing_suite", "mock:arena-model", 42)
+            .unwrap_err();
+
+        assert!(matches!(err, ArenaRunnerError::UnknownSuite(_)));
+        assert!(err.to_string().contains("unknown suite: missing_suite"));
+    }
+
+    #[test]
+    fn test_runner_unknown_partner_fails_cleanly() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let mut registry = AdapterRegistry::new();
+        registry.register(MockAdapter::new("mock", "arena-model"));
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let err = runner
+            .run_suite("coding_basic_v1", "mock:unknown-partner", 42)
+            .unwrap_err();
+
+        assert!(matches!(err, ArenaRunnerError::UnknownPartner(_)));
+        assert!(
+            err.to_string()
+                .contains("unknown partner: mock:unknown-partner")
+        );
+    }
+
+    #[test]
+    fn test_runner_partner_without_model_id_fails_cleanly() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", None);
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(MockAdapter::new("mock", "arena-model"));
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let err = runner
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap_err();
+
+        assert!(matches!(err, ArenaRunnerError::MissingPartnerModel(_)));
+        assert!(
+            err.to_string()
+                .contains("partner mock:arena-model does not have a model_id")
+        );
+    }
+
+    #[test]
+    fn test_runner_missing_adapter_fails_cleanly() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let registry = AdapterRegistry::new();
+        let runner = ArenaRunner::new(&db, &registry);
+        let err = runner
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap_err();
+
+        assert!(matches!(err, ArenaRunnerError::AdapterLookup(_)));
+        assert!(
+            err.to_string()
+                .contains("adapter not found: mock/arena-model")
+        );
+    }
+
+    #[test]
+    fn test_runner_seed_42_keeps_stable_case_order() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model").with_response(
+                r#"{"root":"mismatched types","evidence":"&str vs String","next":"convert with to_string","confidence":"high","compact_json":true}"#,
+            ),
+        );
+
+        let runner = ArenaRunner::new(&db, &registry);
+        let first = runner
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+        let second = runner
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        let arena_store = ArenaStore::new(db.conn());
+        let first_cases = arena_store
+            .run_report(&first.arena_run_id)
+            .unwrap()
+            .unwrap()
+            .cases
+            .into_iter()
+            .map(|case| case.case_key)
+            .collect::<Vec<_>>();
+        let second_cases = arena_store
+            .run_report(&second.arena_run_id)
+            .unwrap()
+            .unwrap()
+            .cases
+            .into_iter()
+            .map(|case| case.case_key)
+            .collect::<Vec<_>>();
+
+        assert_eq!(first_cases, second_cases);
+    }
 }
