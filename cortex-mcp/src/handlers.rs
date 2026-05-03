@@ -75,6 +75,7 @@ pub mod cortex_handlers {
         sync::{Arc, Mutex},
     };
 
+    use cortex_core::contracts::mcp_tools;
     use cortex_core::valve::{hash_input, ContextFitter};
     use cortex_storage::db::{Database, JobStore, ResultStore};
     use cortex_storage::worker::WorkerRuntime;
@@ -182,88 +183,10 @@ pub mod cortex_handlers {
         }
 
         fn handle_tools_list(&self, request: &McpRequest) -> McpResponse {
-            let tools: Vec<serde_json::Value> = vec![
-                serde_json::json!({
-                    "name": "cortex.submit",
-                    "description": "Submit an async job. Returns job_id immediately. Worker completes in background.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "tool": { "type": "string", "description": "Worker tool name" },
-                            "text": { "type": "string", "description": "Input text" },
-                            "route_policy": { "type": "string", "default": "auto" },
-                        },
-                        "required": ["tool", "text"],
-                    },
-                }),
-                serde_json::json!({
-                    "name": "cortex.status",
-                    "description": "Poll job status. Returns compact progress (<= 250 chars).",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "job_id": { "type": "string" },
-                        },
-                        "required": ["job_id"],
-                    },
-                }),
-                serde_json::json!({
-                    "name": "cortex.result",
-                    "description": "Get compact result. Returns not_ready if job still pending.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "job_id": { "type": "string" },
-                            "detail": { "type": "boolean", "default": false },
-                        },
-                        "required": ["job_id"],
-                    },
-                }),
-                serde_json::json!({
-                    "name": "cortex.run",
-                    "description": "Run a task synchronously and return result immediately.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "tool": { "type": "string" },
-                            "text": { "type": "string" },
-                        },
-                        "required": ["tool", "text"],
-                    },
-                }),
-                serde_json::json!({
-                    "name": "cortex.batch",
-                    "description": "Submit a batch of jobs.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "jobs": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "tool": { "type": "string" },
-                                        "text": { "type": "string" },
-                                    },
-                                    "required": ["tool", "text"],
-                                },
-                            },
-                        },
-                        "required": ["jobs"],
-                    },
-                }),
-                serde_json::json!({
-                    "name": "cortex.resume_context",
-                    "description": "Get recent job history. Survives restarts.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "project_id": { "type": "string" },
-                        },
-                        "required": ["project_id"],
-                    },
-                }),
-            ];
+            let tools: Vec<serde_json::Value> = mcp_tools()
+                .iter()
+                .map(|t| t.to_mcp_tool())
+                .collect();
 
             McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
         }

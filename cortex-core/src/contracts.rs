@@ -216,6 +216,106 @@ pub fn builtin_tools() -> Vec<ToolContract> {
     ]
 }
 
+pub fn mcp_tools() -> Vec<ToolContract> {
+    vec![
+        SchemaForge::define(
+            "cortex.submit",
+            "Submit Job",
+            "Submit an async job to a worker. Returns job_id immediately. Worker completes in background.",
+            serde_json::json!({
+                "tool": { "type": "string", "description": "Worker tool name" },
+                "text": { "type": "string", "description": "Input text" },
+                "route_policy": { "type": "string", "default": "auto" },
+                "project_id": { "type": "string", "description": "Project identifier", "default": "mcp-session" },
+            }),
+            serde_json::json!({
+                "job_id": { "type": "string" },
+                "status": { "type": "string" },
+                "poll_after_ms": { "type": "integer" },
+            }),
+        ),
+        SchemaForge::define(
+            "cortex.status",
+            "Job Status",
+            "Poll job status. Returns compact progress (<= 250 chars).",
+            serde_json::json!({
+                "job_id": { "type": "string", "description": "The job ID returned by cortex.submit" },
+            }),
+            serde_json::json!({
+                "job_id": { "type": "string" },
+                "state": { "type": "string" },
+                "progress": { "type": "string" },
+                "created_at": { "type": "string" },
+            }),
+        ),
+        SchemaForge::define(
+            "cortex.result",
+            "Job Result",
+            "Get compact result. Returns not_ready if job still pending.",
+            serde_json::json!({
+                "job_id": { "type": "string" },
+                "detail": { "type": "boolean", "default": false },
+            }),
+            serde_json::json!({
+                "job_id": { "type": "string" },
+                "output": { "type": "string" },
+                "output_mode": { "type": "string" },
+                "status": { "type": "string" },
+            }),
+        ),
+        SchemaForge::define(
+            "cortex.run",
+            "Run Sync",
+            "Run a task synchronously and return result immediately.",
+            serde_json::json!({
+                "tool": { "type": "string" },
+                "text": { "type": "string" },
+                "project_id": { "type": "string", "default": "mcp-session" },
+            }),
+            serde_json::json!({
+                "job_id": { "type": "string" },
+                "output": { "type": "string" },
+            }),
+        ),
+        SchemaForge::define(
+            "cortex.batch",
+            "Batch Submit",
+            "Submit a batch of jobs.",
+            serde_json::json!({
+                "jobs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "tool": { "type": "string" },
+                            "text": { "type": "string" },
+                        },
+                        "required": ["tool", "text"],
+                    },
+                },
+            }),
+            serde_json::json!({
+                "batch_job_ids": { "type": "array", "items": { "type": "string" } },
+                "count": { "type": "integer" },
+                "status": { "type": "string" },
+            }),
+        ),
+        SchemaForge::define(
+            "cortex.resume_context",
+            "Resume Context",
+            "Get recent job history from previous cortex-partner sessions. Survives restarts.",
+            serde_json::json!({
+                "project_id": { "type": "string", "description": "Project identifier" },
+            }),
+            serde_json::json!({
+                "project_id": { "type": "string" },
+                "recent_jobs": { "type": "array" },
+                "message": { "type": "string" },
+            }),
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +352,18 @@ mod tests {
             assert!(tool.input_schema.is_object());
             assert!(tool.output_schema.is_object());
         }
+    }
+
+    #[test]
+    fn test_mcp_tools_count_and_names() {
+        let tools = mcp_tools();
+        assert_eq!(tools.len(), 6);
+        let names: Vec<&str> = tools.iter().map(|t| t.tool_id.0.as_str()).collect();
+        assert!(names.contains(&"cortex.submit"));
+        assert!(names.contains(&"cortex.status"));
+        assert!(names.contains(&"cortex.result"));
+        assert!(names.contains(&"cortex.run"));
+        assert!(names.contains(&"cortex.batch"));
+        assert!(names.contains(&"cortex.resume_context"));
     }
 }
