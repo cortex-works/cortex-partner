@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.5 Scheduler QC Complete
+## Status: Phase 1.6 Starts — Partner Profiles + Benchmark/Arena Storage Groundwork
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
@@ -9,6 +9,8 @@
 - Tests: 155 (35 adapters + 2 CLI + 49 core + 22 MCP + 47 storage)
 - Next execution milestone: Phase 1.6 Partner Profiles + Benchmark/Arena Storage Groundwork
 - Tauri UI remains Phase 2+
+- Phase 1.5 Scheduler QC is complete
+- Arena/Council are not implemented yet
 
 ## Scope (Phase 1)
 Establish a compiling Rust workspace with core infrastructure for

@@ -104,3 +104,5 @@ cortex job result <job_id>
 4. Add HeatMap/MAB routing (Phase 2)
 5. Add Tauri UI (Phase 2)
 6. Keep Playwright / tauri-mcp and Cortex Arena / Council Mode out of the default Phase 1 path
+
+Phase 1.5 Scheduler QC is complete. Arena/Council are not implemented yet, and Tauri UI remains Phase 2+.
