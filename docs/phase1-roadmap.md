@@ -1,10 +1,11 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.3 Prep — Adapter Dispatch
+## Status: Phase 1.2 Integrity Fix Complete
 
-- Mock durable WorkerRuntime, real adapters (skeletons)
-- Scripts: cli-smoke.sh PASS, mcp-smoke.sh PASS recovery to DONE
-- Tests: 65 (11 adapters + 43 core + 11 storage)
+- WorkerRuntime: mock durable runtime, not production scheduler
+- CLI smoke: PASS
+- MCP smoke: PASS (recovery reaches DONE)
+- Tests: 75 (19 adapters + 44 core + 12 storage)
 
 ## Scope (Phase 1)
 Establish a compiling Rust workspace with core infrastructure for
@@ -87,7 +88,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage.
 
 - [x] `cargo fmt` passes
 - [x] `cargo clippy` passes (no errors)
-- [x] `cargo test` passes (65 tests)
+- [x] `cargo test` passes (75 tests)
 - [x] CLI can validate config
 - [x] CLI can submit a job (exits non-zero on missing/empty input)
 - [x] CLI can poll status and read result

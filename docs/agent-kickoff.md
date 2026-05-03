@@ -45,6 +45,7 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
 6. **Model-level context** is authoritative over provider-level defaults
 7. **Explicit signal detection**: only OK, NO_ISSUE, NEED_FRONTIER, ERR:* = Signal mode
 8. **Unicode-safe truncation**: trims by char count, not byte count
+9. **WorkerRuntime is mock + durable**: SQLite-backed recovery exists, but this is not a production scheduler yet
 
 ### No-Bloat Rules
 1. Do NOT implement Tauri UI yet (Phase 2)
@@ -82,7 +83,7 @@ cortex job result <job_id>
 - All results stored in SQLite WAL
 - Background worker completes async (mock for Phase 1)
 - API keys via env vars: OPENROUTER_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY
-- Edition 2024, Rust nightly 1.96+
+- Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
 ### Next Steps (Phase 2+)
 1. Add real adapter integration (requires API keys)
