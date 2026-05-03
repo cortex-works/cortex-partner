@@ -19,7 +19,12 @@ run_mcp() {
 echo "--- Step 1: initialize and inspect tool schemas ---"
 INIT=$(run_mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}')
 echo "$INIT"
-python3 -c 'import json, sys; payload = json.load(sys.stdin); assert payload["result"]["serverInfo"]["name"] == "cortex-partner"' <<<"$INIT"
+python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+assert payload["result"]["serverInfo"]["name"] == "cortex-partner"
+assert "resources" in payload["result"]["capabilities"]
+' <<<"$INIT"
 echo "PASS: initialize"
 
 NOTIF=$(run_mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}')
@@ -62,6 +67,7 @@ if [ "$SUBMIT_STATUS" != "queued" ]; then
     echo "FAIL: expected queued submit status, got $SUBMIT_STATUS"
     exit 1
 fi
+export JOB_ID
 echo "PASS: submit queued JOB_ID=$JOB_ID"
 
 echo "--- Step 3: restart initialize (default recovery enabled) ---"
@@ -104,8 +110,62 @@ assert result.get("output"), result
 ' <<<"$RESULT"
 echo "PASS: result output exists"
 
-echo "--- Step 6: resume_context project scope ---"
-RESUME=$(run_mcp '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"cortex.resume_context","arguments":{"project_id":"mcp-session"}}}')
+echo "--- Step 6: resources/list ---"
+RESOURCES=$(run_mcp '{"jsonrpc":"2.0","id":7,"method":"resources/list","params":{}}')
+echo "$RESOURCES"
+python3 -c '
+import json, os, sys
+payload = json.load(sys.stdin)
+resources = payload["result"]["resources"]
+uris = {resource["uri"] for resource in resources}
+job_id = os.environ["JOB_ID"]
+assert f"cortex://job/{job_id}/result" in uris
+assert f"cortex://job/{job_id}/events" in uris
+assert "cortex://project/mcp-session/brief" in uris
+' <<<"$RESOURCES"
+echo "PASS: resources/list"
+
+echo "--- Step 7: resources/read result ---"
+RESOURCE_RESULT=$(run_mcp "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"resources/read\",\"params\":{\"uri\":\"cortex://job/$JOB_ID/result\"}}")
+echo "$RESOURCE_RESULT"
+python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+contents = payload["result"]["contents"]
+assert len(contents) == 1
+assert contents[0]["mimeType"] == "application/json"
+assert "output" in contents[0]["text"]
+' <<<"$RESOURCE_RESULT"
+echo "PASS: resources/read result"
+
+echo "--- Step 8: resources/read events ---"
+RESOURCE_EVENTS=$(run_mcp "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"resources/read\",\"params\":{\"uri\":\"cortex://job/$JOB_ID/events\"}}")
+echo "$RESOURCE_EVENTS"
+python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+contents = payload["result"]["contents"]
+assert len(contents) == 1
+assert contents[0]["mimeType"] == "application/json"
+assert "Job submitted" in contents[0]["text"]
+' <<<"$RESOURCE_EVENTS"
+echo "PASS: resources/read events"
+
+echo "--- Step 9: resources/read project brief ---"
+RESOURCE_BRIEF=$(run_mcp '{"jsonrpc":"2.0","id":10,"method":"resources/read","params":{"uri":"cortex://project/mcp-session/brief"}}')
+echo "$RESOURCE_BRIEF"
+python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+contents = payload["result"]["contents"]
+assert len(contents) == 1
+assert contents[0]["mimeType"] == "text/plain"
+assert "worker.answer_simple" in contents[0]["text"]
+' <<<"$RESOURCE_BRIEF"
+echo "PASS: resources/read project brief"
+
+echo "--- Step 10: resume_context project scope ---"
+RESUME=$(run_mcp '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"cortex.resume_context","arguments":{"project_id":"mcp-session"}}}')
 echo "$RESUME"
 python3 -c '
 import json, sys
@@ -117,8 +177,8 @@ assert len(result.get("recent_jobs", [])) >= 1
 ' <<<"$RESUME"
 echo "PASS: resume_context project scope"
 
-echo "--- Step 7: unknown project stays empty ---"
-RESUME_OTHER=$(run_mcp '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"cortex.resume_context","arguments":{"project_id":"nonexistent"}}}')
+echo "--- Step 11: unknown project stays empty ---"
+RESUME_OTHER=$(run_mcp '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"cortex.resume_context","arguments":{"project_id":"nonexistent"}}}')
 echo "$RESUME_OTHER"
 python3 -c '
 import json, sys
