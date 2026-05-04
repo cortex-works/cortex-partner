@@ -24,8 +24,8 @@ use cortex_core::{
 use cortex_storage::{
     arena_runner::ArenaRunner,
     db::{
-        ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, Database, JobStore,
-        PartnerStore, ResultStore,
+        ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CouncilStore, Database,
+        JobStore, PartnerStore, ResultStore,
     },
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
@@ -948,6 +948,7 @@ struct CouncilDryRunReport {
     needs_frontier_judge: bool,
     synthesis_conflicts: Vec<String>,
     synthesis_preview: String,
+    persisted: bool,
 }
 
 impl CouncilDryRunReport {
@@ -957,7 +958,7 @@ impl CouncilDryRunReport {
             "dry_run: true".to_string(),
             "partner_jobs_executed: 0".to_string(),
             "no_partner_jobs_executed: true".to_string(),
-            "council_plan_persisted: false".to_string(),
+            format!("council_plan_persisted: {}", self.persisted),
             format!("status: {}", self.status),
             format!("detected_role: {:?}", self.detected_role),
             format!("complexity: {:?}", self.complexity),
@@ -991,7 +992,7 @@ fn build_council_dry_run_report(
     max_partners: usize,
     budget_mode: BudgetMode,
     privacy_mode: PrivacyMode,
-) -> anyhow::Result<CouncilDryRunReport> {
+) -> anyhow::Result<(CouncilDryRunReport, cortex_core::types::CouncilPlan)> {
     let (profiles, scorecards) = load_matchmaker_inputs(db)?;
     if profiles.is_empty() {
         anyhow::bail!("no partners available; run cortex partner sync and cortex arena run first");
@@ -1028,8 +1029,8 @@ fn build_council_dry_run_report(
         .map(|assignment| assignment.partner_id.clone())
         .collect::<Vec<_>>();
 
-    Ok(CouncilDryRunReport {
-        plan_id: plan.plan_id,
+    let report = CouncilDryRunReport {
+        plan_id: plan.plan_id.clone(),
         status: format!("{:?}", plan.status),
         detected_role: classification.role,
         complexity: classification.complexity,
@@ -1044,12 +1045,69 @@ fn build_council_dry_run_report(
             budget.max_total_worker_tokens,
             budget.max_synthesis_chars,
         ),
-        warnings: plan.warnings,
+        warnings: plan.warnings.clone(),
         synthesis_confidence: synthesis.confidence,
         needs_frontier_judge: synthesis.needs_frontier_judge,
         synthesis_conflicts: synthesis.conflicts,
         synthesis_preview: synthesis.merged_text,
-    })
+        persisted: false,
+    };
+    Ok((report, plan))
+}
+
+fn persist_council_plan(
+    db: &Database,
+    report: &CouncilDryRunReport,
+    plan: &cortex_core::types::CouncilPlan,
+    task_text: &str,
+) -> anyhow::Result<()> {
+    let council = CouncilStore::new(db.conn());
+    let task_hash = hash_input(task_text);
+    let task_preview: String = task_text.chars().take(200).collect();
+    council.insert_plan(
+        &report.plan_id,
+        "cli",
+        &task_hash,
+        &task_preview,
+        &format!("{:?}", report.detected_role),
+        &format!("{:?}", report.complexity),
+        &report.budget_summary,
+        "standard",
+        &report.strategy,
+        "planned",
+        true,
+        "dry_run",
+        plan.assignments.len() as i64,
+        &serde_json::to_string(&report.warnings).unwrap_or_else(|_| "[]".to_string()),
+        "{}",
+    )?;
+    for assignment in &plan.assignments {
+        let prompt_text = format!(
+            "role={:?} partner={} task_excerpt={}",
+            assignment.role,
+            assignment.partner_id,
+            task_preview
+        );
+        let prompt_hash = hash_input(&prompt_text);
+        let prompt_preview: String = prompt_text.chars().take(200).collect();
+        council.insert_assignment(
+            &assignment.assignment_id,
+            &report.plan_id,
+            &format!("{:?}", assignment.role),
+            &assignment.partner_id,
+            None,
+            None,
+            &prompt_hash,
+            &prompt_preview,
+            "{}",
+            assignment.max_output_chars as i64,
+            "planned",
+            if assignment.reason.is_empty() { None } else { Some(assignment.reason.as_str()) },
+            "{}",
+            "{}",
+        )?;
+    }
+    Ok(())
 }
 
 fn score_recommendation_label(overall_score: f64) -> &'static str {
@@ -1424,6 +1482,8 @@ enum CouncilAction {
         budget: String,
         #[arg(long, default_value = "standard")]
         privacy: String,
+        #[arg(long)]
+        no_persist: bool,
     },
 }
 
@@ -2275,6 +2335,7 @@ fn run() -> anyhow::Result<()> {
                 max_partners,
                 budget,
                 privacy,
+                no_persist,
             } => {
                 let task_text = match (task, task_file) {
                     (Some(_), Some(_)) => {
@@ -2293,7 +2354,7 @@ fn run() -> anyhow::Result<()> {
                 let budget_mode = parse_budget_mode(&budget)?;
                 let privacy_mode = parse_privacy_mode(&privacy)?;
                 let db = open_db()?;
-                let report = build_council_dry_run_report(
+                let (mut report, plan) = build_council_dry_run_report(
                     &db,
                     &task_text,
                     role.as_deref(),
@@ -2301,6 +2362,10 @@ fn run() -> anyhow::Result<()> {
                     budget_mode,
                     privacy_mode,
                 )?;
+                if !no_persist {
+                    persist_council_plan(&db, &report, &plan, &task_text)?;
+                    report.persisted = true;
+                }
                 for line in report.render_lines() {
                     println!("{}", line);
                 }
@@ -3107,7 +3172,7 @@ mod tests {
         db.migrate().unwrap();
         seed_partner_with_optional_scorecard(&db, true);
 
-        let report = build_council_dry_run_report(
+        let (report, _plan) = build_council_dry_run_report(
             &db,
             "debug CI log and summarize risks",
             None,
@@ -3141,7 +3206,7 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
         let before = job_count(&db);
 
-        let _ = build_council_dry_run_report(
+        let _result = build_council_dry_run_report(
             &db,
             "debug CI log",
             None,
@@ -3160,7 +3225,7 @@ mod tests {
         db.migrate().unwrap();
         seed_partner_with_optional_scorecard(&db, true);
 
-        let report = build_council_dry_run_report(
+        let (report, _plan) = build_council_dry_run_report(
             &db,
             "debug CI log",
             None,
@@ -3236,7 +3301,7 @@ mod tests {
                 .unwrap();
         }
 
-        let report = build_council_dry_run_report(
+        let (report, _plan) = build_council_dry_run_report(
             &db,
             "review this PR diff",
             None,
@@ -3321,7 +3386,7 @@ mod tests {
             )
             .unwrap();
 
-        let report = build_council_dry_run_report(
+        let (report, _plan) = build_council_dry_run_report(
             &db,
             "review this diff",
             None,
@@ -3384,5 +3449,59 @@ mod tests {
                 .iter()
                 .any(|warning| warning == "needs_benchmark")
         );
+    }
+
+    #[test]
+    fn test_persist_council_plan_stores_plan_and_assignments() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db,
+            "debug CI log",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+
+        persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let persisted = council.get_plan(&report.plan_id).unwrap();
+        assert!(persisted.is_some());
+        let p = persisted.unwrap();
+        assert_eq!(p.status, "planned");
+        assert!(p.dry_run);
+
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        assert_eq!(assignments.len(), plan.assignments.len());
+        for asgn in &assignments {
+            assert!(asgn.job_id.is_none());
+            assert_eq!(asgn.status, "planned");
+        }
+    }
+
+    #[test]
+    fn test_persist_council_plan_no_worker_jobs_created() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+        let before = job_count(&db);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db,
+            "debug CI log",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
+
+        assert_eq!(before, job_count(&db));
     }
 }
