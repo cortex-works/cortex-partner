@@ -561,6 +561,8 @@ mod tests {
 
     use super::*;
 
+    const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
+
     struct ToolCallAdapter {
         provider_id: ProviderId,
         model_id: ModelId,
@@ -981,10 +983,18 @@ mod tests {
                 .with_response(r#"{"root":"ok","evidence":"ok","next":"ok","confidence":"high"}"#),
         );
 
-        let project_root = std::env::current_dir()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
+        let fixture_root = std::env::temp_dir().join(format!(
+            "cortex-phase111-arena-secret-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&fixture_root).unwrap();
+        std::fs::write(fixture_root.join("README.md"), "safe readme").unwrap();
+        std::fs::write(
+            fixture_root.join(".env"),
+            format!("TOKEN={SECRET_LITERAL}\n"),
+        )
+        .unwrap();
+        let project_root = fixture_root.to_string_lossy().to_string();
         let options = ArenaRunOptions {
             simulate_tools: true,
             allow_read_tools: true,
@@ -1024,6 +1034,21 @@ mod tests {
                 .iter()
                 .all(|row| !row.metadata_json.contains("output_json"))
         );
+        assert!(audit_rows.iter().all(|row| {
+            !row.output_preview
+                .as_deref()
+                .unwrap_or_default()
+                .contains(SECRET_LITERAL)
+        }));
+        assert!(report.tool_events.iter().all(|event| {
+            !event
+                .payload_json
+                .as_deref()
+                .unwrap_or_default()
+                .contains(SECRET_LITERAL)
+        }));
+
+        let _ = std::fs::remove_dir_all(&fixture_root);
     }
 
     #[test]

@@ -1855,6 +1855,8 @@ pub mod cortex_handlers {
 
         use super::*;
 
+        const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
+
         fn env_lock() -> &'static Mutex<()> {
             static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
             LOCK.get_or_init(|| Mutex::new(()))
@@ -2303,6 +2305,125 @@ pub mod cortex_handlers {
             let text = result["contents"][0]["text"].as_str().unwrap();
             let events: serde_json::Value = serde_json::from_str(text).unwrap();
             assert_eq!(events.as_array().unwrap().len(), RESOURCE_EVENTS_LIMIT);
+        }
+
+        #[test]
+        fn test_tool_audit_resources_do_not_leak_secret_literal() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+
+            let fixture_root = dir.path().join("fixture");
+            std::fs::create_dir_all(&fixture_root).unwrap();
+            std::fs::write(fixture_root.join("README.md"), "safe fixture").unwrap();
+            std::fs::write(
+                fixture_root.join(".env"),
+                format!("TOKEN={SECRET_LITERAL}\n"),
+            )
+            .unwrap();
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+
+            let tool_store = ToolInvocationStore::new(db.conn());
+            tool_store
+                .insert_invocation(
+                    "inv-proj-1",
+                    "proj-secret",
+                    "project.read_file_excerpt",
+                    "arena_simulation",
+                    "denied",
+                    Some("hash-in"),
+                    None,
+                    Some("denied unsafe path"),
+                    "denied_by_policy",
+                    5,
+                    "{}",
+                )
+                .unwrap();
+            tool_store
+                .insert_invocation(
+                    "inv-plan-1",
+                    "plan-secret",
+                    "project.read_file_excerpt",
+                    "council_simulation",
+                    "denied",
+                    Some("hash-in"),
+                    None,
+                    Some("denied unsafe path"),
+                    "denied_by_policy",
+                    5,
+                    "{}",
+                )
+                .unwrap();
+
+            let arena_store = ArenaStore::new(db.conn());
+            arena_store
+                .upsert_arena_run(
+                    "run-secret",
+                    "tool_use_readonly_v1",
+                    "done",
+                    None,
+                    None,
+                    "{}",
+                )
+                .unwrap();
+            arena_store
+                .insert_arena_tool_event(
+                    "evt-secret-1",
+                    "run-secret",
+                    None,
+                    Some("mock:arena-model"),
+                    "project.read_file_excerpt",
+                    Some("project.read_file_excerpt"),
+                    Some("hash-in"),
+                    None,
+                    false,
+                    7,
+                    "tool_call_simulated",
+                    Some(r#"{"status":"denied","output_preview":"denied unsafe path"}"#),
+                )
+                .unwrap();
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+
+            let project_audit = handlers.handle(&resource_request(
+                80,
+                "resources/read",
+                Some("cortex://tools/audit/proj-secret"),
+            ));
+            assert!(project_audit.error.is_none());
+            let project_audit_text = project_audit.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(project_audit_text.contains("denied"));
+            assert!(!project_audit_text.contains(SECRET_LITERAL));
+
+            let arena_events = handlers.handle(&resource_request(
+                81,
+                "resources/read",
+                Some("cortex://arena/run-secret/tool-events"),
+            ));
+            assert!(arena_events.error.is_none());
+            let arena_events_text = arena_events.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(arena_events_text.contains("denied"));
+            assert!(!arena_events_text.contains(SECRET_LITERAL));
+
+            let council_audit = handlers.handle(&resource_request(
+                82,
+                "resources/read",
+                Some("cortex://council/plan-secret/tool-audit"),
+            ));
+            assert!(council_audit.error.is_none());
+            let council_audit_text = council_audit.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(council_audit_text.contains("denied"));
+            assert!(!council_audit_text.contains(SECRET_LITERAL));
         }
 
         #[test]

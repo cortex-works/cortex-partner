@@ -2842,6 +2842,8 @@ mod tests {
     use crate::council::collector::stable_council_output_id;
     use crate::council::executor::queue_council_plan_jobs;
 
+    const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
+
     fn test_model(model_id: &str) -> ModelConfig {
         ModelConfig {
             model_id: cortex_core::types::ModelId::new(model_id),
@@ -3154,7 +3156,7 @@ mod tests {
     }
 
     fn test_arena_report_with_long_payloads() -> ArenaRunReport {
-        let long_prompt = "LONG_PROMPT_".repeat(120);
+        let long_prompt = format!("{}{}", SECRET_LITERAL, "LONG_PROMPT_".repeat(120));
         let long_output_preview = "LONG_OUTPUT_PREVIEW_".repeat(120);
         ArenaRunReport {
             run: cortex_storage::db::ArenaRunRow {
@@ -3436,6 +3438,7 @@ mod tests {
         assert!(rendered.contains("input_hash=inputhash123"));
         assert!(rendered.contains("output_hash=outputhash123"));
         assert!(rendered.contains("input_preview=safe compact preview"));
+        assert!(!rendered.contains(SECRET_LITERAL));
         assert!(!rendered.contains("LONG_PROMPT_"));
         assert!(!rendered.contains(&"LONG_OUTPUT_PREVIEW_".repeat(20)));
     }
@@ -4037,14 +4040,20 @@ mod tests {
 
         let (report, plan) = build_council_dry_run_report(
             &db,
-            "debug CI log",
+            &format!("debug CI log {SECRET_LITERAL}"),
             None,
             2,
             BudgetMode::Balanced,
             PrivacyMode::Standard,
         )
         .unwrap();
-        persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
+        persist_council_plan(
+            &db,
+            &report,
+            &plan,
+            &format!("debug CI log {SECRET_LITERAL}"),
+        )
+        .unwrap();
 
         assert_eq!(before, job_count(&db));
     }
@@ -4111,6 +4120,7 @@ mod tests {
         assert!(rendered.contains(&format!("plan_id: {}", report.plan_id)));
         assert!(!rendered.contains("task_excerpt="));
         assert!(!rendered.contains("\"forbidden_actions\""));
+        assert!(!rendered.contains(SECRET_LITERAL));
     }
 
     #[test]

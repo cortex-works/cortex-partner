@@ -238,6 +238,8 @@ mod tests {
     use crate::db::{Database, ToolInvocationStore};
     use cortex_core::tool_call_contract::{PartnerToolCallRequest, PartnerToolCallStatus};
 
+    const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
+
     fn sample_request(tool_id: &str, root: &std::path::Path) -> PartnerToolCallRequest {
         PartnerToolCallRequest {
             call_id: uuid::Uuid::new_v4().to_string(),
@@ -310,6 +312,48 @@ mod tests {
         let rows = ToolInvocationStore::new(db.conn()).list_recent(10).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, "denied");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn denied_env_read_does_not_leak_secret_to_audit_preview() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let root = make_temp_root();
+        std::fs::write(root.join("README.md"), "safe").unwrap();
+        std::fs::write(root.join(".env"), format!("API_KEY={SECRET_LITERAL}\n")).unwrap();
+
+        let controller = ToolInvocationController::new(&db);
+        let policy = ToolInvocationPolicy {
+            allowed_tools: vec!["project.read_file_excerpt".to_string()],
+            max_tool_calls: 1,
+            max_output_chars: 200,
+            require_project_root: true,
+            deny_shell: true,
+            deny_write: true,
+            audit_required: true,
+            allow_git_tools: false,
+        };
+
+        let mut request = sample_request("project.read_file_excerpt", &root);
+        request.args_json = serde_json::json!({"path": ".env"});
+        let result = controller.invoke(&request, &policy).unwrap();
+        assert_ne!(result.status, PartnerToolCallStatus::Ok);
+        assert!(!result.output_preview.contains(SECRET_LITERAL));
+
+        let rows = ToolInvocationStore::new(db.conn())
+            .list_by_project("proj-1", 10)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].status == "denied" || rows[0].status == "error");
+        assert!(rows[0].output_preview.is_some());
+        assert!(
+            !rows[0]
+                .output_preview
+                .as_deref()
+                .unwrap_or_default()
+                .contains(SECRET_LITERAL)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }
