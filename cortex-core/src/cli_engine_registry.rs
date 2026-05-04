@@ -69,6 +69,13 @@ pub fn validate_cli_engine_configs(configs: &[CliEngineConfig]) -> Result<()> {
         if config.executable.trim().is_empty() {
             bail!("cli engine '{}' has empty executable", config.engine_id);
         }
+        if config.timeout_ms < CliEngineConfig::MIN_TIMEOUT_MS {
+            bail!(
+                "cli engine '{}' has invalid timeout_ms {}",
+                config.engine_id,
+                config.timeout_ms
+            );
+        }
         if seen.insert(engine_id.to_string(), ()).is_some() {
             bail!("duplicate cli engine_id '{}'", config.engine_id);
         }
@@ -78,6 +85,8 @@ pub fn validate_cli_engine_configs(configs: &[CliEngineConfig]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::types::{CliEngineConfig, CliEngineKind, CliWorkingDirPolicy};
 
@@ -90,7 +99,7 @@ mod tests {
             args_template: vec!["--json".to_string()],
             env_var_names: vec![],
             working_dir_policy: CliWorkingDirPolicy::ProjectRootOnly,
-            timeout_ms: 1,
+            timeout_ms: CliEngineConfig::DEFAULT_TIMEOUT_MS,
             max_input_chars: 0,
             max_output_chars: 0,
             supports_stdin: true,
@@ -145,5 +154,37 @@ mod tests {
             config.max_output_chars,
             CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS
         );
+    }
+
+    #[test]
+    fn test_default_config_parses_and_is_disabled_by_default() {
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("..");
+        path.push("config");
+        path.push("default-cli-engines.json");
+        let registry = CliEngineRegistry::load_from_path(&path).unwrap();
+
+        let listed = registry.list();
+        assert_eq!(listed.len(), 3);
+        assert_eq!(registry.list_enabled().len(), 0);
+    }
+
+    #[test]
+    fn test_invalid_timeout_is_rejected() {
+        let mut config = make_engine("gemini_cli", false);
+        config.timeout_ms = 10;
+        let err = validate_cli_engine_configs(&[config]).unwrap_err();
+        assert!(err.to_string().contains("invalid timeout_ms"));
+    }
+
+    #[test]
+    fn test_missing_executable_still_loads_config() {
+        let config = CliEngineConfig {
+            executable: "definitely-not-installed-cli".to_string(),
+            ..make_engine("custom_missing_cli", false)
+        };
+        let mut registry = CliEngineRegistry::new();
+        let result = registry.load_configs(vec![config]);
+        assert!(result.is_ok());
     }
 }

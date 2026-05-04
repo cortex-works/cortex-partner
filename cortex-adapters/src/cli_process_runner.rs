@@ -9,8 +9,8 @@ use std::{
 
 use cortex_core::{
     types::{
-        CliEngineConfig, CliEngineRequest, CliEngineResponse, CliEngineResponseStatus,
-        CliWorkingDirPolicy, cap_cli_output_preview,
+        CliEngineConfig, CliEngineProbe, CliEngineRequest, CliEngineResponse,
+        CliEngineResponseStatus, CliWorkingDirPolicy, cap_cli_output_preview,
     },
     valve::hash_input,
 };
@@ -20,6 +20,51 @@ use crate::traits::AdapterError;
 const POLL_INTERVAL_MS: u64 = 10;
 const BLOCKED_SHELL_EXECUTABLES: &[&str] =
     &["sh", "bash", "zsh", "fish", "cmd", "pwsh", "powershell"];
+
+pub struct CliProcessRunner;
+
+impl CliProcessRunner {
+    pub fn probe(config: &CliEngineConfig) -> CliEngineProbe {
+        let started = Instant::now();
+
+        if is_blocked_shell_executable(&config.executable) {
+            return CliEngineProbe {
+                engine_id: config.engine_id.clone(),
+                available: false,
+                version: None,
+                path: None,
+                reason: Some("shell executable is not allowed".to_string()),
+                latency_ms: started.elapsed().as_millis() as u64,
+            };
+        }
+
+        match resolve_executable_path(&config.executable) {
+            Some(path) => CliEngineProbe {
+                engine_id: config.engine_id.clone(),
+                available: true,
+                version: None,
+                path: Some(path),
+                reason: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+            },
+            None => CliEngineProbe {
+                engine_id: config.engine_id.clone(),
+                available: false,
+                version: None,
+                path: None,
+                reason: Some("executable not found".to_string()),
+                latency_ms: started.elapsed().as_millis() as u64,
+            },
+        }
+    }
+
+    pub fn run(
+        config: &CliEngineConfig,
+        request: &CliEngineRequest,
+    ) -> Result<CliEngineResponse, AdapterError> {
+        run_cli_engine_process(config, request)
+    }
+}
 
 pub fn run_cli_engine_process(
     config: &CliEngineConfig,
@@ -165,6 +210,22 @@ fn is_blocked_shell_executable(executable: &str) -> bool {
         .any(|blocked| lowered == *blocked)
 }
 
+fn resolve_executable_path(executable: &str) -> Option<String> {
+    let executable_path = std::path::Path::new(executable);
+    if executable_path.components().count() > 1 {
+        return executable_path.exists().then(|| executable.to_string());
+    }
+
+    let path_value = env::var("PATH").ok()?;
+    for path in env::split_paths(&path_value) {
+        let candidate = path.join(executable);
+        if candidate.exists() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
 fn wait_for_child(
     child: &mut Child,
     timeout: Duration,
@@ -199,6 +260,13 @@ fn read_piped_output(child: &mut Child) -> (Vec<u8>, Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
     use super::*;
     use cortex_core::types::{CliEngineKind, CliWorkingDirPolicy};
 
@@ -233,11 +301,25 @@ mod tests {
         }
     }
 
+    fn create_temp_script(contents: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        path.push(format!("cortex-process-runner-{ts}.sh"));
+        fs::write(&path, contents).unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&path, perms).unwrap();
+        path
+    }
+
     #[test]
     fn test_shell_executable_is_blocked() {
         let config = base_config("sh");
         let request = base_request();
-        let response = run_cli_engine_process(&config, &request).unwrap();
+        let response = CliProcessRunner::run(&config, &request).unwrap();
         assert_eq!(response.status, CliEngineResponseStatus::Error);
         assert!(response.stderr_preview.contains("not allowed"));
     }
@@ -257,8 +339,67 @@ mod tests {
     fn test_missing_binary_returns_unavailable() {
         let config = base_config("definitely-not-installed-cli");
         let request = base_request();
-        let response = run_cli_engine_process(&config, &request).unwrap();
+        let response = CliProcessRunner::run(&config, &request).unwrap();
         assert_eq!(response.status, CliEngineResponseStatus::Unavailable);
         assert!(response.stderr_preview.contains("spawn failed"));
+    }
+
+    #[test]
+    fn test_probe_missing_executable_returns_unavailable() {
+        let config = base_config("definitely-not-installed-cli");
+        let probe = CliProcessRunner::probe(&config);
+        assert!(!probe.available);
+        assert_eq!(probe.reason.as_deref(), Some("executable not found"));
+    }
+
+    #[test]
+    fn test_run_fake_executable_returns_capped_output() {
+        let script = create_temp_script("#!/bin/sh\nprintf 'abcdefghijklmnopqrstuvwxyz'\n");
+        let mut config = base_config(script.to_str().unwrap());
+        config.max_output_chars = 5;
+        let mut request = base_request();
+        request.max_output_chars = 5;
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Ok);
+        assert_eq!(response.output_preview, "abcde");
+        let _ = fs::remove_file(script);
+    }
+
+    #[test]
+    fn test_timeout_kills_process() {
+        let script = create_temp_script("#!/bin/sh\nsleep 2\necho never\n");
+        let config = base_config(script.to_str().unwrap());
+        let mut request = base_request();
+        request.timeout_ms = 50;
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Timeout);
+        let _ = fs::remove_file(script);
+    }
+
+    #[test]
+    fn test_stderr_is_capped() {
+        let script = create_temp_script("#!/bin/sh\nprintf '0123456789' 1>&2\nexit 2\n");
+        let mut config = base_config(script.to_str().unwrap());
+        config.max_output_chars = 4;
+        let mut request = base_request();
+        request.max_output_chars = 4;
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Error);
+        assert_eq!(response.stderr_preview, "0123");
+        let _ = fs::remove_file(script);
+    }
+
+    #[test]
+    fn test_no_shell_metacharacter_expansion() {
+        let mut config = base_config("/bin/echo");
+        config.args_template = vec!["$HOME;echo hacked".to_string()];
+        let request = base_request();
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Ok);
+        assert!(response.output_preview.contains("$HOME;echo hacked"));
     }
 }
