@@ -1805,6 +1805,539 @@ fn round_score(score: f64) -> f64 {
     (score * 1000.0).round() / 1000.0
 }
 
+const PREVIEW_CAP: usize = 200;
+
+fn cap_preview(s: &str) -> String {
+    if s.chars().count() <= PREVIEW_CAP {
+        s.to_string()
+    } else {
+        let truncated: String = s.chars().take(PREVIEW_CAP).collect();
+        format!("{truncated}…")
+    }
+}
+
+pub struct CouncilStore<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> CouncilStore<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_plan(
+        &self,
+        plan_id: &str,
+        project_id: &str,
+        task_hash: &str,
+        task_preview: &str,
+        role: &str,
+        complexity: &str,
+        budget_mode: &str,
+        privacy_mode: &str,
+        synthesis_strategy: &str,
+        status: &str,
+        dry_run: bool,
+        execution_mode: &str,
+        max_partners: i64,
+        warnings_json: &str,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        let preview = cap_preview(task_preview);
+        self.conn.execute(
+            "INSERT INTO council_plans
+             (plan_id, project_id, task_hash, task_preview, role, complexity,
+              budget_mode, privacy_mode, synthesis_strategy, status, dry_run,
+              execution_mode, max_partners, warnings_json, metadata_json,
+              created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                     datetime('now'), datetime('now'))",
+            params![
+                plan_id,
+                project_id,
+                task_hash,
+                &preview,
+                role,
+                complexity,
+                budget_mode,
+                privacy_mode,
+                synthesis_strategy,
+                status,
+                dry_run as i64,
+                execution_mode,
+                max_partners,
+                warnings_json,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_plan_status(&self, plan_id: &str, status: &str) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE council_plans SET status = ?1, updated_at = datetime('now') WHERE plan_id = ?2",
+            params![status, plan_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_plan(&self, plan_id: &str) -> Result<Option<CouncilPlanRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT plan_id, project_id, task_hash, task_preview, role, complexity,
+             budget_mode, privacy_mode, synthesis_strategy, status, dry_run,
+             execution_mode, max_partners, warnings_json, metadata_json, created_at, updated_at
+             FROM council_plans WHERE plan_id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![plan_id], |row| {
+            Ok(CouncilPlanRow {
+                plan_id: row.get(0)?,
+                project_id: row.get(1)?,
+                task_hash: row.get(2)?,
+                task_preview: row.get(3)?,
+                role: row.get(4)?,
+                complexity: row.get(5)?,
+                budget_mode: row.get(6)?,
+                privacy_mode: row.get(7)?,
+                synthesis_strategy: row.get(8)?,
+                status: row.get(9)?,
+                dry_run: row.get::<_, i64>(10)? != 0,
+                execution_mode: row.get(11)?,
+                max_partners: row.get(12)?,
+                warnings_json: row.get(13)?,
+                metadata_json: row.get(14)?,
+                created_at: row.get(15)?,
+                updated_at: row.get(16)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_plans(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<CouncilPlanRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        if let Some(pid) = project_id {
+            let mut stmt = self.conn.prepare(
+                "SELECT plan_id, project_id, task_hash, task_preview, role, complexity,
+                 budget_mode, privacy_mode, synthesis_strategy, status, dry_run,
+                 execution_mode, max_partners, warnings_json, metadata_json, created_at, updated_at
+                 FROM council_plans WHERE project_id = ?1
+                 ORDER BY created_at DESC LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pid, limit as i64], Self::map_plan_row)?;
+            let mut plans = Vec::new();
+            for r in rows {
+                plans.push(r?);
+            }
+            Ok(plans)
+        } else {
+            let mut stmt = self.conn.prepare(
+                "SELECT plan_id, project_id, task_hash, task_preview, role, complexity,
+                 budget_mode, privacy_mode, synthesis_strategy, status, dry_run,
+                 execution_mode, max_partners, warnings_json, metadata_json, created_at, updated_at
+                 FROM council_plans ORDER BY created_at DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![limit as i64], Self::map_plan_row)?;
+            let mut plans = Vec::new();
+            for r in rows {
+                plans.push(r?);
+            }
+            Ok(plans)
+        }
+    }
+
+    fn map_plan_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CouncilPlanRow> {
+        Ok(CouncilPlanRow {
+            plan_id: row.get(0)?,
+            project_id: row.get(1)?,
+            task_hash: row.get(2)?,
+            task_preview: row.get(3)?,
+            role: row.get(4)?,
+            complexity: row.get(5)?,
+            budget_mode: row.get(6)?,
+            privacy_mode: row.get(7)?,
+            synthesis_strategy: row.get(8)?,
+            status: row.get(9)?,
+            dry_run: row.get::<_, i64>(10)? != 0,
+            execution_mode: row.get(11)?,
+            max_partners: row.get(12)?,
+            warnings_json: row.get(13)?,
+            metadata_json: row.get(14)?,
+            created_at: row.get(15)?,
+            updated_at: row.get(16)?,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_assignment(
+        &self,
+        assignment_id: &str,
+        plan_id: &str,
+        role: &str,
+        partner_id: &str,
+        provider_id: Option<&str>,
+        model_id: Option<&str>,
+        prompt_hash: &str,
+        prompt_preview: &str,
+        expected_output_schema_json: &str,
+        max_output_chars: i64,
+        status: &str,
+        reason: Option<&str>,
+        score_basis_json: &str,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        let preview = cap_preview(prompt_preview);
+        self.conn.execute(
+            "INSERT INTO council_assignments
+             (assignment_id, plan_id, role, partner_id, provider_id, model_id,
+              prompt_hash, prompt_preview, expected_output_schema_json, max_output_chars,
+              status, reason, score_basis_json, metadata_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                     datetime('now'), datetime('now'))",
+            params![
+                assignment_id,
+                plan_id,
+                role,
+                partner_id,
+                provider_id,
+                model_id,
+                prompt_hash,
+                &preview,
+                expected_output_schema_json,
+                max_output_chars,
+                status,
+                reason,
+                score_basis_json,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_assignment_status(
+        &self,
+        assignment_id: &str,
+        status: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE council_assignments SET status = ?1, updated_at = datetime('now')
+             WHERE assignment_id = ?2",
+            params![status, assignment_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_assignment_job(
+        &self,
+        assignment_id: &str,
+        job_id: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE council_assignments SET job_id = ?1, updated_at = datetime('now')
+             WHERE assignment_id = ?2",
+            params![job_id, assignment_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_assignments(
+        &self,
+        plan_id: &str,
+    ) -> Result<Vec<CouncilAssignmentRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT assignment_id, plan_id, role, partner_id, provider_id, model_id,
+             prompt_hash, prompt_preview, expected_output_schema_json, max_output_chars,
+             status, job_id, reason, score_basis_json, metadata_json, created_at, updated_at
+             FROM council_assignments WHERE plan_id = ?1 ORDER BY created_at ASC",
+        )?;
+        let rows = stmt.query_map(params![plan_id], Self::map_assignment_row)?;
+        let mut assignments = Vec::new();
+        for r in rows {
+            assignments.push(r?);
+        }
+        Ok(assignments)
+    }
+
+    fn map_assignment_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CouncilAssignmentRow> {
+        Ok(CouncilAssignmentRow {
+            assignment_id: row.get(0)?,
+            plan_id: row.get(1)?,
+            role: row.get(2)?,
+            partner_id: row.get(3)?,
+            provider_id: row.get(4)?,
+            model_id: row.get(5)?,
+            prompt_hash: row.get(6)?,
+            prompt_preview: row.get(7)?,
+            expected_output_schema_json: row.get(8)?,
+            max_output_chars: row.get(9)?,
+            status: row.get(10)?,
+            job_id: row.get(11)?,
+            reason: row.get(12)?,
+            score_basis_json: row.get(13)?,
+            metadata_json: row.get(14)?,
+            created_at: row.get(15)?,
+            updated_at: row.get(16)?,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_output(
+        &self,
+        output_id: &str,
+        assignment_id: &str,
+        plan_id: &str,
+        partner_id: &str,
+        job_id: Option<&str>,
+        status: &str,
+        output_hash: Option<&str>,
+        output_preview: Option<&str>,
+        confidence: Option<f64>,
+        evidence_json: &str,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        let capped_preview = output_preview.map(cap_preview);
+        self.conn.execute(
+            "INSERT OR REPLACE INTO council_outputs
+             (output_id, assignment_id, plan_id, partner_id, job_id, status,
+              output_hash, output_preview, confidence, evidence_json, metadata_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))",
+            params![
+                output_id,
+                assignment_id,
+                plan_id,
+                partner_id,
+                job_id,
+                status,
+                output_hash,
+                capped_preview,
+                confidence,
+                evidence_json,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_outputs(&self, plan_id: &str) -> Result<Vec<CouncilOutputRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT output_id, assignment_id, plan_id, partner_id, job_id, status,
+             output_hash, output_preview, confidence, evidence_json, metadata_json, created_at
+             FROM council_outputs WHERE plan_id = ?1 ORDER BY created_at ASC",
+        )?;
+        let rows = stmt.query_map(params![plan_id], |row| {
+            Ok(CouncilOutputRow {
+                output_id: row.get(0)?,
+                assignment_id: row.get(1)?,
+                plan_id: row.get(2)?,
+                partner_id: row.get(3)?,
+                job_id: row.get(4)?,
+                status: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                confidence: row.get(8)?,
+                evidence_json: row.get(9)?,
+                metadata_json: row.get(10)?,
+                created_at: row.get(11)?,
+            })
+        })?;
+        let mut outputs = Vec::new();
+        for r in rows {
+            outputs.push(r?);
+        }
+        Ok(outputs)
+    }
+
+    pub fn get_output_by_assignment(
+        &self,
+        assignment_id: &str,
+    ) -> Result<Option<CouncilOutputRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT output_id, assignment_id, plan_id, partner_id, job_id, status,
+             output_hash, output_preview, confidence, evidence_json, metadata_json, created_at
+             FROM council_outputs WHERE assignment_id = ?1 ORDER BY created_at DESC LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![assignment_id], |row| {
+            Ok(CouncilOutputRow {
+                output_id: row.get(0)?,
+                assignment_id: row.get(1)?,
+                plan_id: row.get(2)?,
+                partner_id: row.get(3)?,
+                job_id: row.get(4)?,
+                status: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                confidence: row.get(8)?,
+                evidence_json: row.get(9)?,
+                metadata_json: row.get(10)?,
+                created_at: row.get(11)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_synthesis(
+        &self,
+        synthesis_id: &str,
+        plan_id: &str,
+        strategy: &str,
+        status: &str,
+        root: Option<&str>,
+        evidence_json: &str,
+        next: Option<&str>,
+        confidence: Option<f64>,
+        conflicts_json: &str,
+        contributors_json: &str,
+        needs_frontier: bool,
+        compact_result: Option<&str>,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO council_syntheses
+             (synthesis_id, plan_id, strategy, status, root, evidence_json, next,
+              confidence, conflicts_json, contributors_json, needs_frontier,
+              compact_result, metadata_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, datetime('now'))",
+            params![
+                synthesis_id,
+                plan_id,
+                strategy,
+                status,
+                root,
+                evidence_json,
+                next,
+                confidence,
+                conflicts_json,
+                contributors_json,
+                needs_frontier as i64,
+                compact_result,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn latest_synthesis(
+        &self,
+        plan_id: &str,
+    ) -> Result<Option<CouncilSynthesisRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT synthesis_id, plan_id, strategy, status, root, evidence_json, next,
+             confidence, conflicts_json, contributors_json, needs_frontier,
+             compact_result, metadata_json, created_at
+             FROM council_syntheses WHERE plan_id = ?1
+             ORDER BY created_at DESC LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![plan_id], |row| {
+            Ok(CouncilSynthesisRow {
+                synthesis_id: row.get(0)?,
+                plan_id: row.get(1)?,
+                strategy: row.get(2)?,
+                status: row.get(3)?,
+                root: row.get(4)?,
+                evidence_json: row.get(5)?,
+                next: row.get(6)?,
+                confidence: row.get(7)?,
+                conflicts_json: row.get(8)?,
+                contributors_json: row.get(9)?,
+                needs_frontier: row.get::<_, i64>(10)? != 0,
+                compact_result: row.get(11)?,
+                metadata_json: row.get(12)?,
+                created_at: row.get(13)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct CouncilPlanRow {
+    pub plan_id: String,
+    pub project_id: String,
+    pub task_hash: String,
+    pub task_preview: String,
+    pub role: String,
+    pub complexity: String,
+    pub budget_mode: String,
+    pub privacy_mode: String,
+    pub synthesis_strategy: String,
+    pub status: String,
+    pub dry_run: bool,
+    pub execution_mode: String,
+    pub max_partners: i64,
+    pub warnings_json: String,
+    pub metadata_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug)]
+pub struct CouncilAssignmentRow {
+    pub assignment_id: String,
+    pub plan_id: String,
+    pub role: String,
+    pub partner_id: String,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
+    pub prompt_hash: String,
+    pub prompt_preview: String,
+    pub expected_output_schema_json: String,
+    pub max_output_chars: i64,
+    pub status: String,
+    pub job_id: Option<String>,
+    pub reason: Option<String>,
+    pub score_basis_json: String,
+    pub metadata_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug)]
+pub struct CouncilOutputRow {
+    pub output_id: String,
+    pub assignment_id: String,
+    pub plan_id: String,
+    pub partner_id: String,
+    pub job_id: Option<String>,
+    pub status: String,
+    pub output_hash: Option<String>,
+    pub output_preview: Option<String>,
+    pub confidence: Option<f64>,
+    pub evidence_json: String,
+    pub metadata_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug)]
+pub struct CouncilSynthesisRow {
+    pub synthesis_id: String,
+    pub plan_id: String,
+    pub strategy: String,
+    pub status: String,
+    pub root: Option<String>,
+    pub evidence_json: String,
+    pub next: Option<String>,
+    pub confidence: Option<f64>,
+    pub conflicts_json: String,
+    pub contributors_json: String,
+    pub needs_frontier: bool,
+    pub compact_result: Option<String>,
+    pub metadata_json: String,
+    pub created_at: String,
+}
+
 #[cfg(test)]
 mod tests {
     use tempfile::tempdir;
@@ -2667,5 +3200,279 @@ mod tests {
         assert!(cases[0].input_preview.as_ref().unwrap().chars().count() <= 1003);
         assert_eq!(cases[0].redaction_status, "redacted");
         assert_eq!(cases[0].expected_output_hash, Some(hash_input("expected")));
+    }
+
+    #[test]
+    fn test_council_schema_migrations_apply() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+        assert!(store.list_plans(None, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_council_plan_insert_get_list() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        store
+            .insert_plan(
+                "plan-1",
+                "proj-1",
+                &hash_input("debug ci log"),
+                "debug ci log",
+                "debugger",
+                "routine",
+                "low",
+                "standard",
+                "consensus",
+                "planned",
+                true,
+                "dry_run",
+                3,
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        let plan = store.get_plan("plan-1").unwrap().unwrap();
+        assert_eq!(plan.plan_id, "plan-1");
+        assert_eq!(plan.project_id, "proj-1");
+        assert_eq!(plan.status, "planned");
+        assert!(plan.dry_run);
+        assert_eq!(plan.max_partners, 3);
+
+        let plans = store.list_plans(Some("proj-1"), 10).unwrap();
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].plan_id, "plan-1");
+
+        let all = store.list_plans(None, 10).unwrap();
+        assert_eq!(all.len(), 1);
+    }
+
+    #[test]
+    fn test_council_plan_status_update() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        store
+            .insert_plan(
+                "plan-2", "proj-2", "hash", "preview", "coder", "complex", "balanced",
+                "standard", "consensus", "planned", true, "dry_run", 2, "[]", "{}",
+            )
+            .unwrap();
+
+        store.update_plan_status("plan-2", "running").unwrap();
+        let plan = store.get_plan("plan-2").unwrap().unwrap();
+        assert_eq!(plan.status, "running");
+    }
+
+    #[test]
+    fn test_council_assignments_insert_list() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        store
+            .insert_plan(
+                "plan-3", "proj-3", "hash", "debug this", "debugger", "routine",
+                "low", "standard", "consensus", "planned", true, "dry_run", 2, "[]", "{}",
+            )
+            .unwrap();
+        store
+            .insert_assignment(
+                "asgn-1",
+                "plan-3",
+                "debugger",
+                "mock:mock-model",
+                Some("mock"),
+                Some("mock-model"),
+                &hash_input("debug this"),
+                "debug this",
+                "{}",
+                800,
+                "planned",
+                Some("best score"),
+                "{}",
+                "{}",
+            )
+            .unwrap();
+
+        let assignments = store.list_assignments("plan-3").unwrap();
+        assert_eq!(assignments.len(), 1);
+        assert_eq!(assignments[0].assignment_id, "asgn-1");
+        assert_eq!(assignments[0].status, "planned");
+        assert!(assignments[0].job_id.is_none());
+    }
+
+    #[test]
+    fn test_council_assignment_set_job_and_status() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        store
+            .insert_plan(
+                "plan-4", "proj-4", "hash", "preview", "coder", "routine",
+                "low", "standard", "consensus", "planned", true, "dry_run", 1, "[]", "{}",
+            )
+            .unwrap();
+        store
+            .insert_assignment(
+                "asgn-2", "plan-4", "coder", "mock:mock-model", None, None,
+                "hash", "preview", "{}", 800, "planned", None, "{}", "{}",
+            )
+            .unwrap();
+
+        store.set_assignment_job("asgn-2", "job-99").unwrap();
+        store.update_assignment_status("asgn-2", "running").unwrap();
+
+        let assignments = store.list_assignments("plan-4").unwrap();
+        assert_eq!(assignments[0].job_id.as_deref(), Some("job-99"));
+        assert_eq!(assignments[0].status, "running");
+    }
+
+    #[test]
+    fn test_council_outputs_insert_list() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        store
+            .insert_plan(
+                "plan-5", "proj-5", "hash", "preview", "coder", "routine",
+                "low", "standard", "consensus", "running", false, "execute", 1, "[]", "{}",
+            )
+            .unwrap();
+        store
+            .insert_assignment(
+                "asgn-5", "plan-5", "coder", "mock:mock-model", None, None,
+                "hash", "preview", "{}", 800, "done", None, "{}", "{}",
+            )
+            .unwrap();
+        store
+            .insert_output(
+                "out-1",
+                "asgn-5",
+                "plan-5",
+                "mock:mock-model",
+                Some("job-5"),
+                "done",
+                Some(&hash_input("answer")),
+                Some("answer preview"),
+                Some(0.9),
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        let outputs = store.list_outputs("plan-5").unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0].output_id, "out-1");
+        assert_eq!(outputs[0].status, "done");
+        assert!(outputs[0].confidence.is_some());
+
+        let by_asgn = store.get_output_by_assignment("asgn-5").unwrap();
+        assert!(by_asgn.is_some());
+    }
+
+    #[test]
+    fn test_council_output_idempotent_upsert() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        store
+            .insert_plan(
+                "plan-6", "proj-6", "hash", "preview", "coder", "routine",
+                "low", "standard", "consensus", "running", false, "execute", 1, "[]", "{}",
+            )
+            .unwrap();
+        store
+            .insert_assignment(
+                "asgn-6", "plan-6", "coder", "mock:mock-model", None, None,
+                "hash", "preview", "{}", 800, "done", None, "{}", "{}",
+            )
+            .unwrap();
+
+        store
+            .insert_output("out-2", "asgn-6", "plan-6", "mock:mock-model", None, "done", None, None, None, "[]", "{}")
+            .unwrap();
+        store
+            .insert_output("out-2", "asgn-6", "plan-6", "mock:mock-model", None, "done", None, Some("updated"), None, "[]", "{}")
+            .unwrap();
+
+        let outputs = store.list_outputs("plan-6").unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0].output_preview.as_deref(), Some("updated"));
+    }
+
+    #[test]
+    fn test_council_synthesis_insert_latest() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        store
+            .insert_plan(
+                "plan-7", "proj-7", "hash", "preview", "coder", "complex",
+                "balanced", "standard", "consensus", "done", false, "execute", 2, "[]", "{}",
+            )
+            .unwrap();
+        store
+            .insert_synthesis(
+                "syn-1", "plan-7", "consensus", "done",
+                Some("The answer is 42"), "[]", None, Some(0.95),
+                "[]", "[\"mock:mock-model\"]", false, Some("compact output"), "{}",
+            )
+            .unwrap();
+
+        let syn = store.latest_synthesis("plan-7").unwrap().unwrap();
+        assert_eq!(syn.synthesis_id, "syn-1");
+        assert_eq!(syn.status, "done");
+        assert!(!syn.needs_frontier);
+        assert_eq!(syn.confidence, Some(0.95));
+
+        assert!(store.latest_synthesis("nonexistent").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_council_preview_capped() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        let long_task = "x".repeat(500);
+        store
+            .insert_plan(
+                "plan-8", "proj-8", "hash", &long_task, "coder", "routine",
+                "low", "standard", "consensus", "planned", true, "dry_run", 1, "[]", "{}",
+            )
+            .unwrap();
+
+        let plan = store.get_plan("plan-8").unwrap().unwrap();
+        assert!(plan.task_preview.chars().count() <= 201);
+    }
+
+    #[test]
+    fn test_council_list_limit_clamped() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CouncilStore::new(db.conn());
+
+        for i in 0..5 {
+            store
+                .insert_plan(
+                    &format!("plan-lim-{i}"), "proj-lim", "hash", "preview", "coder",
+                    "routine", "low", "standard", "consensus", "planned", true,
+                    "dry_run", 1, "[]", "{}",
+                )
+                .unwrap();
+        }
+
+        let plans = store.list_plans(Some("proj-lim"), 200).unwrap();
+        assert_eq!(plans.len(), 5);
     }
 }

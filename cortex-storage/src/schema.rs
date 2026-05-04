@@ -200,4 +200,90 @@ CREATE TABLE IF NOT EXISTS arena_tool_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_arena_tool_events_run ON arena_tool_events(arena_run_id);
+
+CREATE TABLE IF NOT EXISTS council_plans (
+    plan_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    task_hash TEXT NOT NULL,
+    task_preview TEXT NOT NULL,
+    role TEXT NOT NULL,
+    complexity TEXT NOT NULL,
+    budget_mode TEXT NOT NULL,
+    privacy_mode TEXT NOT NULL,
+    synthesis_strategy TEXT NOT NULL,
+    status TEXT NOT NULL,
+    dry_run INTEGER NOT NULL DEFAULT 1,
+    execution_mode TEXT NOT NULL,
+    max_partners INTEGER NOT NULL,
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_council_plans_project ON council_plans(project_id);
+CREATE INDEX IF NOT EXISTS idx_council_plans_status ON council_plans(status);
+
+CREATE TABLE IF NOT EXISTS council_assignments (
+    assignment_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    partner_id TEXT NOT NULL,
+    provider_id TEXT,
+    model_id TEXT,
+    prompt_hash TEXT NOT NULL,
+    prompt_preview TEXT NOT NULL,
+    expected_output_schema_json TEXT NOT NULL DEFAULT '{}',
+    max_output_chars INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    job_id TEXT,
+    reason TEXT,
+    score_basis_json TEXT NOT NULL DEFAULT '{}',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (plan_id) REFERENCES council_plans(plan_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_council_assignments_plan ON council_assignments(plan_id);
+
+CREATE TABLE IF NOT EXISTS council_outputs (
+    output_id TEXT PRIMARY KEY,
+    assignment_id TEXT NOT NULL,
+    plan_id TEXT NOT NULL,
+    partner_id TEXT NOT NULL,
+    job_id TEXT,
+    status TEXT NOT NULL,
+    output_hash TEXT,
+    output_preview TEXT,
+    confidence REAL,
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (plan_id) REFERENCES council_plans(plan_id),
+    FOREIGN KEY (assignment_id) REFERENCES council_assignments(assignment_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_council_outputs_plan ON council_outputs(plan_id);
+CREATE INDEX IF NOT EXISTS idx_council_outputs_assignment ON council_outputs(assignment_id);
+
+CREATE TABLE IF NOT EXISTS council_syntheses (
+    synthesis_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    strategy TEXT NOT NULL,
+    status TEXT NOT NULL,
+    root TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    next TEXT,
+    confidence REAL,
+    conflicts_json TEXT NOT NULL DEFAULT '[]',
+    contributors_json TEXT NOT NULL DEFAULT '[]',
+    needs_frontier INTEGER NOT NULL DEFAULT 0,
+    compact_result TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (plan_id) REFERENCES council_plans(plan_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_council_syntheses_plan ON council_syntheses(plan_id);
 ";
