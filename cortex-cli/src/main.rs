@@ -3447,10 +3447,7 @@ fn run() -> anyhow::Result<()> {
                     .enable_all()
                     .build()?;
                 runtime.block_on(dashboard_api::serve_dashboard(
-                    db_path,
-                    host,
-                    port,
-                    allow_lan,
+                    db_path, host, port, allow_lan,
                 ))?;
             }
             DashboardAction::Routes => {
