@@ -335,7 +335,10 @@ fn mcp_resources_impl() -> Result<Vec<String>, String> {
 }
 
 fn mcp_snippet_impl(client: Option<String>, mcp_path: Option<String>) -> Result<McpConfigSnippet, String> {
-    let client = client.unwrap_or_else(|| "claude_desktop".to_string());
+    let client = client
+        .unwrap_or_else(|| "claude_desktop".to_string())
+        .trim()
+        .to_ascii_lowercase();
     let command_path = mcp_path
         .or_else(detect_cortex_mcp_path)
         .unwrap_or_else(|| "<path-to-cortex-mcp>".to_string());
@@ -458,6 +461,34 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&snippet.snippet_json).unwrap();
         assert!(parsed.get("mcpServers").is_some());
         assert!(!snippet.snippet_json.contains(SECRET_LITERAL));
+    }
+
+    #[test]
+    fn test_mcp_snippet_generic_stdio_shape() {
+        let snippet = mcp_snippet_impl(
+            Some("generic_stdio".to_string()),
+            Some("<path-to-cortex-mcp>".to_string()),
+        )
+        .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&snippet.snippet_json).unwrap();
+        assert!(parsed.get("server").is_some());
+        assert_eq!(parsed["server"]["name"], "cortex-partner");
+        assert_eq!(snippet.command_path, "<path-to-cortex-mcp>");
+        assert!(!snippet.snippet_json.contains(SECRET_LITERAL));
+    }
+
+    #[test]
+    fn test_mcp_snippet_placeholder_path_round_trip() {
+        let snippet = mcp_snippet_impl(
+            Some("claude_desktop".to_string()),
+            Some("<path-to-cortex-mcp>".to_string()),
+        )
+        .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&snippet.snippet_json).unwrap();
+        assert_eq!(
+            parsed["mcpServers"]["cortex-partner"]["command"],
+            "<path-to-cortex-mcp>"
+        );
     }
 
     #[test]
