@@ -573,6 +573,10 @@ pub struct CliEngineInvocationStore<'a> {
     conn: &'a Connection,
 }
 
+pub struct CliEngineValidationStore<'a> {
+    conn: &'a Connection,
+}
+
 impl<'a> ToolInvocationStore<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
@@ -785,6 +789,84 @@ impl<'a> CliEngineInvocationStore<'a> {
     }
 }
 
+impl<'a> CliEngineValidationStore<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_cli_engine_validation(
+        &self,
+        validation_id: &str,
+        engine_id: &str,
+        validation_level: &str,
+        executable_available: bool,
+        version: Option<&str>,
+        probe_status: &str,
+        prompt_status: &str,
+        mutation_guard_status: &str,
+        latency_ms: i64,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO cli_engine_validations (
+                validation_id, engine_id, validation_level, executable_available,
+                version, probe_status, prompt_status, mutation_guard_status,
+                latency_ms, metadata_json, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'))",
+            params![
+                validation_id,
+                engine_id,
+                validation_level,
+                executable_available as i64,
+                version,
+                probe_status,
+                prompt_status,
+                mutation_guard_status,
+                latency_ms,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn latest_cli_engine_validation(
+        &self,
+        engine_id: &str,
+    ) -> Result<Option<CliEngineValidationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT validation_id, engine_id, validation_level, executable_available,
+             version, probe_status, prompt_status, mutation_guard_status,
+             latency_ms, metadata_json, created_at
+             FROM cli_engine_validations WHERE engine_id = ?1
+             ORDER BY created_at DESC, validation_id DESC LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![engine_id], map_cli_engine_validation_row)?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_cli_engine_validations(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<CliEngineValidationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT validation_id, engine_id, validation_level, executable_available,
+             version, probe_status, prompt_status, mutation_guard_status,
+             latency_ms, metadata_json, created_at
+             FROM cli_engine_validations ORDER BY created_at DESC, validation_id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 500)], map_cli_engine_validation_row)?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+}
+
 fn map_cli_engine_invocation_row(
     row: &rusqlite::Row<'_>,
 ) -> Result<CliEngineInvocationRow, rusqlite::Error> {
@@ -801,6 +883,24 @@ fn map_cli_engine_invocation_row(
         exit_code: row.get(9)?,
         metadata_json: row.get(10)?,
         created_at: row.get(11)?,
+    })
+}
+
+fn map_cli_engine_validation_row(
+    row: &rusqlite::Row<'_>,
+) -> Result<CliEngineValidationRow, rusqlite::Error> {
+    Ok(CliEngineValidationRow {
+        validation_id: row.get(0)?,
+        engine_id: row.get(1)?,
+        validation_level: row.get(2)?,
+        executable_available: row.get::<_, i64>(3)? != 0,
+        version: row.get(4)?,
+        probe_status: row.get(5)?,
+        prompt_status: row.get(6)?,
+        mutation_guard_status: row.get(7)?,
+        latency_ms: row.get(8)?,
+        metadata_json: row.get(9)?,
+        created_at: row.get(10)?,
     })
 }
 
@@ -1929,6 +2029,21 @@ pub struct CliEngineInvocationRow {
     pub stderr_preview: Option<String>,
     pub latency_ms: i64,
     pub exit_code: Option<i32>,
+    pub metadata_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug)]
+pub struct CliEngineValidationRow {
+    pub validation_id: String,
+    pub engine_id: String,
+    pub validation_level: String,
+    pub executable_available: bool,
+    pub version: Option<String>,
+    pub probe_status: String,
+    pub prompt_status: String,
+    pub mutation_guard_status: String,
+    pub latency_ms: i64,
     pub metadata_json: String,
     pub created_at: String,
 }
@@ -3951,6 +4066,112 @@ mod tests {
         assert_eq!(row.stderr_preview.as_deref().unwrap_or_default().len(), 256);
         assert_eq!(row.input_hash.as_deref(), Some("prompt-hash-only"));
         assert!(!row.metadata_json.contains("prompt"));
+    }
+
+    #[test]
+    fn test_cli_engine_validation_store_insert_latest_and_list() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CliEngineValidationStore::new(db.conn());
+
+        store
+            .insert_cli_engine_validation(
+                "val-1",
+                "gemini_cli",
+                "probe_only",
+                true,
+                Some("1.2.3"),
+                "ok",
+                "not_run",
+                "not_run",
+                12,
+                "{}",
+            )
+            .unwrap();
+        store
+            .insert_cli_engine_validation(
+                "val-2",
+                "gemini_cli",
+                "prompt_validated",
+                true,
+                Some("1.2.4"),
+                "ok",
+                "ok",
+                "not_run",
+                20,
+                "{}",
+            )
+            .unwrap();
+
+        let latest = store
+            .latest_cli_engine_validation("gemini_cli")
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.validation_id, "val-2");
+        assert_eq!(latest.validation_level, "prompt_validated");
+
+        let rows = store.list_cli_engine_validations(10).unwrap();
+        assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn test_cli_engine_validation_store_limit_is_clamped() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CliEngineValidationStore::new(db.conn());
+
+        for idx in 0..3 {
+            store
+                .insert_cli_engine_validation(
+                    &format!("val-{}", idx),
+                    "opencode_cli",
+                    "probe_only",
+                    true,
+                    None,
+                    "ok",
+                    "not_run",
+                    "not_run",
+                    idx,
+                    "{}",
+                )
+                .unwrap();
+        }
+
+        let one = store.list_cli_engine_validations(0).unwrap();
+        assert_eq!(one.len(), 1);
+    }
+
+    #[test]
+    fn test_cli_engine_validation_store_does_not_persist_raw_prompt_or_output() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CliEngineValidationStore::new(db.conn());
+        let secret_literal = "SECRET_PROMPT_LITERAL";
+
+        store
+            .insert_cli_engine_validation(
+                "val-safe",
+                "aider_cli",
+                "failed",
+                true,
+                Some("0.1.0"),
+                "ok",
+                "failed",
+                "not_run",
+                99,
+                "{}",
+            )
+            .unwrap();
+
+        let row = store
+            .latest_cli_engine_validation("aider_cli")
+            .unwrap()
+            .unwrap();
+        assert!(!row.metadata_json.contains(secret_literal));
+        assert!(!row.validation_level.contains(secret_literal));
+        assert!(!row.probe_status.contains(secret_literal));
+        assert!(!row.prompt_status.contains(secret_literal));
+        assert!(!row.mutation_guard_status.contains(secret_literal));
     }
 
     #[test]

@@ -322,4 +322,21 @@ CREATE TABLE IF NOT EXISTS cli_engine_invocations (
 
 CREATE INDEX IF NOT EXISTS idx_cli_engine_invocations_engine_id ON cli_engine_invocations(engine_id);
 CREATE INDEX IF NOT EXISTS idx_cli_engine_invocations_created_at ON cli_engine_invocations(created_at);
+
+CREATE TABLE IF NOT EXISTS cli_engine_validations (
+    validation_id TEXT PRIMARY KEY,
+    engine_id TEXT NOT NULL,
+    validation_level TEXT NOT NULL,
+    executable_available INTEGER NOT NULL DEFAULT 0,
+    version TEXT,
+    probe_status TEXT NOT NULL,
+    prompt_status TEXT NOT NULL,
+    mutation_guard_status TEXT NOT NULL,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cli_engine_validations_engine_id ON cli_engine_validations(engine_id);
+CREATE INDEX IF NOT EXISTS idx_cli_engine_validations_created_at ON cli_engine_validations(created_at);
 ";
