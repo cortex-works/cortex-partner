@@ -4270,4 +4270,83 @@ mod tests {
             assert!(asgn.job_id.is_none());
         }
     }
+
+    #[test]
+    fn test_council_output_preview_is_capped_not_raw() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "regression check", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "regression check").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+
+        let long_output = "x".repeat(500);
+        let hash = cortex_core::valve::hash_input(&long_output);
+        let output_id = cortex_core::types::JobId::new().to_string();
+        council.insert_output(
+            &output_id, &assignments[0].assignment_id, &report.plan_id,
+            &assignments[0].partner_id, None, "done",
+            Some(&hash), Some(&long_output), None, "[]", "{}",
+        ).unwrap();
+
+        let outputs = council.list_outputs(&report.plan_id).unwrap();
+        assert_eq!(outputs.len(), 1);
+        let preview = outputs[0].output_preview.as_deref().unwrap_or("");
+        assert!(preview.len() <= 205, "output_preview must be capped, got len={}", preview.len());
+        assert!(!outputs[0].output_hash.as_deref().unwrap_or("").is_empty());
+    }
+
+    #[test]
+    fn test_council_output_collect_is_idempotent() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "idempotent collect", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "idempotent collect").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        let output_id = "fixed-output-id-for-idempotency";
+
+        for _ in 0..3 {
+            council.insert_output(
+                output_id, &assignments[0].assignment_id, &report.plan_id,
+                &assignments[0].partner_id, None, "done",
+                Some("abc"), Some("the answer"), None, "[]", "{}",
+            ).unwrap();
+        }
+
+        let outputs = council.list_outputs(&report.plan_id).unwrap();
+        assert_eq!(outputs.len(), 1, "INSERT OR REPLACE should keep exactly 1 output");
+    }
+
+    #[test]
+    fn test_council_plan_review_commands_do_not_expose_full_prompts() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "security regression check", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "security regression check").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        for asgn in &assignments {
+            assert!(asgn.prompt_preview.chars().count() <= 201, "prompt_preview must be capped");
+            assert!(!asgn.prompt_hash.is_empty(), "prompt_hash must be stored");
+        }
+    }
 }
