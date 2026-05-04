@@ -82,10 +82,11 @@ pub mod cortex_handlers {
         contracts::mcp_tools,
         execution::ProviderExecutionPolicy,
         registry::ProviderRegistry,
+        tool_broker::local_readonly_tools,
         valve::{ContextFitter, hash_input},
     };
     use cortex_storage::{
-        db::{Database, JobStore, ResultStore},
+        db::{CouncilStore, Database, JobStore, ResultStore, ToolInvocationStore},
         scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
         worker::{WorkerRuntime, load_runtime_into_registry},
     };
@@ -103,6 +104,7 @@ pub mod cortex_handlers {
     const RESOURCE_LIST_JOB_LIMIT: usize = RESOURCE_LIST_MAX_ITEMS / 3;
     const RESOURCE_EVENTS_LIMIT: usize = 50;
     const RESOURCE_PROJECT_BRIEF_LIMIT: usize = 800;
+    const RESOURCE_TOOL_AUDIT_LIMIT: usize = 50;
     const BATCH_MAX_ITEMS: usize = 20;
     const BATCH_SUMMARY_LIMIT: usize = 20;
 
@@ -415,6 +417,30 @@ pub mod cortex_handlers {
                     }));
                 }
 
+                resources.push(serde_json::json!({
+                    "uri": "cortex://capabilities/local-readonly-tools",
+                    "name": "Local Read-Only Tool Capabilities",
+                    "description": "Catalog of local.readonly.* tools",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
+                    "uri": "cortex://tools/audit/recent",
+                    "name": "Recent Tool Invocation Audit",
+                    "description": "Recent local tool invocations captured in storage",
+                    "mimeType": "application/json",
+                }));
+
+                let council = CouncilStore::new(db.conn());
+                let plans = council.list_plans(None, 10).map_err(|e| e.to_string())?;
+                for plan in plans {
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://council/{}/summary", plan.plan_id),
+                        "name": format!("Council {} summary", plan.plan_id),
+                        "description": format!("Council plan {} [{}]", plan.plan_id, plan.status),
+                        "mimeType": "application/json",
+                    }));
+                }
+
                 resources.truncate(RESOURCE_LIST_MAX_ITEMS);
                 Ok(resources)
             }) {
@@ -460,6 +486,13 @@ pub mod cortex_handlers {
                 ResourceUri::JobEvents(job_id) => Self::read_job_events_resource(db, &job_id, uri),
                 ResourceUri::ProjectBrief(project_id) => {
                     Self::read_project_brief_resource(db, &project_id, uri)
+                }
+                ResourceUri::CapabilitiesLocalReadonlyTools => {
+                    Self::read_local_readonly_capabilities_resource(uri)
+                }
+                ResourceUri::ToolAuditRecent => Self::read_tool_audit_recent_resource(db, uri),
+                ResourceUri::CouncilSummary(plan_id) => {
+                    Self::read_council_summary_resource(db, &plan_id, uri)
                 }
             }) {
                 Ok(result) => McpResponse::success(request.id.clone(), result),
@@ -1317,7 +1350,136 @@ pub mod cortex_handlers {
                 return Some(ResourceUri::ProjectBrief(project_id.to_string()));
             }
 
+            if uri == "cortex://capabilities/local-readonly-tools" {
+                return Some(ResourceUri::CapabilitiesLocalReadonlyTools);
+            }
+
+            if uri == "cortex://tools/audit/recent" {
+                return Some(ResourceUri::ToolAuditRecent);
+            }
+
+            if let Some(path) = uri.strip_prefix("cortex://council/")
+                && let Some(plan_id) = path.strip_suffix("/summary")
+            {
+                return Some(ResourceUri::CouncilSummary(plan_id.to_string()));
+            }
+
             None
+        }
+
+        fn read_local_readonly_capabilities_resource(uri: &str) -> Result<Value, String> {
+            let tools = local_readonly_tools();
+            let payload: Vec<Value> = tools
+                .into_iter()
+                .map(|tool| {
+                    serde_json::json!({
+                        "tool_id": tool.tool_id,
+                        "description": tool.description,
+                        "input_schema": tool.input_schema,
+                    })
+                })
+                .collect();
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
+        }
+
+        fn read_tool_audit_recent_resource(db: &Database, uri: &str) -> Result<Value, String> {
+            let store = ToolInvocationStore::new(db.conn());
+            let rows = store
+                .list_recent(RESOURCE_TOOL_AUDIT_LIMIT as i64)
+                .map_err(|e| e.to_string())?;
+            let payload: Vec<Value> = rows
+                .into_iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "invocation_id": row.invocation_id,
+                        "plan_id": row.plan_id,
+                        "assignment_id": row.assignment_id,
+                        "tool_id": row.tool_id,
+                        "allowed": row.allowed,
+                        "status": row.status,
+                        "latency_ms": row.latency_ms,
+                        "args_hash": row.args_hash,
+                        "output_hash": row.output_hash,
+                        "compact_output": row.compact_output,
+                        "metadata_json": row.metadata_json,
+                        "created_at": row.created_at,
+                    })
+                })
+                .collect();
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
+        }
+
+        fn read_council_summary_resource(
+            db: &Database,
+            plan_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let council = CouncilStore::new(db.conn());
+            let plan = council
+                .get_plan(plan_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("plan not found: {plan_id}"))?;
+            let assignments = council
+                .list_assignments(plan_id)
+                .map_err(|e| e.to_string())?;
+            let outputs = council.list_outputs(plan_id).map_err(|e| e.to_string())?;
+            let synthesis = council
+                .latest_synthesis(plan_id)
+                .map_err(|e| e.to_string())?;
+            let payload = serde_json::json!({
+                "plan": {
+                    "plan_id": plan.plan_id,
+                    "status": plan.status,
+                    "role": plan.role,
+                    "complexity": plan.complexity,
+                    "strategy": plan.synthesis_strategy,
+                    "created_at": plan.created_at,
+                    "updated_at": plan.updated_at,
+                },
+                "assignments": assignments
+                    .iter()
+                    .map(|a| serde_json::json!({
+                        "assignment_id": a.assignment_id,
+                        "partner_id": a.partner_id,
+                        "status": a.status,
+                        "job_id": a.job_id,
+                    }))
+                    .collect::<Vec<_>>(),
+                "outputs": outputs
+                    .iter()
+                    .map(|o| serde_json::json!({
+                        "output_id": o.output_id,
+                        "assignment_id": o.assignment_id,
+                        "status": o.status,
+                        "confidence": o.confidence,
+                    }))
+                    .collect::<Vec<_>>(),
+                "synthesis": synthesis.map(|s| serde_json::json!({
+                    "synthesis_id": s.synthesis_id,
+                    "status": s.status,
+                    "confidence": s.confidence,
+                    "needs_frontier": s.needs_frontier,
+                })),
+            });
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
         }
 
         fn read_job_result_resource(
@@ -1487,6 +1649,9 @@ pub mod cortex_handlers {
         JobResult(String),
         JobEvents(String),
         ProjectBrief(String),
+        CapabilitiesLocalReadonlyTools,
+        ToolAuditRecent,
+        CouncilSummary(String),
     }
 
     fn recover_on_init_enabled() -> bool {
@@ -1768,6 +1933,8 @@ pub mod cortex_handlers {
             assert!(uris.contains(&"cortex://job/job-1/result".to_string()));
             assert!(uris.contains(&"cortex://job/job-1/events".to_string()));
             assert!(uris.contains(&"cortex://project/proj/brief".to_string()));
+            assert!(uris.contains(&"cortex://capabilities/local-readonly-tools".to_string()));
+            assert!(uris.contains(&"cortex://tools/audit/recent".to_string()));
 
             let result_response = handlers.handle(&resource_request(
                 3,
@@ -1813,6 +1980,74 @@ pub mod cortex_handlers {
                 .unwrap()
                 .to_string();
             assert!(brief_text.contains("worker.answer_simple"));
+
+            let caps_response = handlers.handle(&resource_request(
+                6,
+                "resources/read",
+                Some("cortex://capabilities/local-readonly-tools"),
+            ));
+            assert!(caps_response.error.is_none());
+            let caps_text = caps_response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(caps_text.contains("local.readonly.fs.read"));
+
+            let audit_response = handlers.handle(&resource_request(
+                7,
+                "resources/read",
+                Some("cortex://tools/audit/recent"),
+            ));
+            assert!(audit_response.error.is_none());
+            let audit_text = audit_response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(audit_text, "[]");
+        }
+
+        #[test]
+        fn test_resources_read_council_summary() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let council = CouncilStore::new(db.conn());
+            council
+                .insert_plan(
+                    "plan-mcp-1",
+                    "proj",
+                    "hash",
+                    "preview",
+                    "review_diff",
+                    "routine",
+                    "balanced",
+                    "standard",
+                    "deterministic_merge",
+                    "planned",
+                    true,
+                    "dry_run",
+                    1,
+                    "[]",
+                    "{}",
+                )
+                .unwrap();
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(
+                71,
+                "resources/read",
+                Some("cortex://council/plan-mcp-1/summary"),
+            ));
+            assert!(response.error.is_none());
+            let text = response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(text.contains("plan-mcp-1"));
+            assert!(text.contains("\"assignments\""));
+            assert!(text.contains("\"outputs\""));
         }
 
         #[test]
