@@ -12,7 +12,10 @@ use cortex_core::{
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     matchmaker::score_matchmaker_request,
     registry::ProviderRegistry,
-    tool_broker::local_readonly_tools,
+    tool_broker::{
+        ProjectRoot, ToolBrokerConfig, ToolId, ToolRequest, execute_local_readonly_tool_request,
+        local_readonly_tools,
+    },
     types::{
         BudgetMode, MatchmakerRequest, MatchmakerRole, ModelConfig, ModelId, PartnerId,
         PartnerKind, PartnerProfile, PartnerScoreDimensions, PartnerScorecard, PrivacyMode,
@@ -1133,8 +1136,8 @@ enum Commands {
         #[command(subcommand)]
         action: CouncilAction,
     },
-    #[command(about = "Local tool broker inspection commands")]
-    Tool {
+    #[command(about = "Local tool broker commands", visible_alias = "tool")]
+    Tools {
         #[command(subcommand)]
         action: ToolAction,
     },
@@ -1384,12 +1387,24 @@ enum CouncilAction {
 
 #[derive(Subcommand)]
 enum ToolAction {
-    #[command(about = "List local read-only tools")]
-    ListReadonly,
+    #[command(about = "List local read-only tools", visible_alias = "list-readonly")]
+    List,
+    #[command(about = "Inspect a single local read-only tool by id")]
+    Inspect { tool_id: String },
+    #[command(about = "Execute a local read-only tool with JSON args")]
+    Run {
+        tool_id: String,
+        #[arg(long)]
+        project_root: String,
+        #[arg(long)]
+        args_json: String,
+        #[arg(long, default_value_t = 1200)]
+        max_output_chars: usize,
+    },
     #[command(about = "List recent tool invocation audit entries")]
     Audit {
         #[arg(long)]
-        plan_id: Option<String>,
+        project_id: Option<String>,
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
@@ -2485,21 +2500,56 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         },
-        Commands::Tool { action } => match action {
-            ToolAction::ListReadonly => {
+        Commands::Tools { action } => match action {
+            ToolAction::List => {
                 let tools = local_readonly_tools();
                 for tool in tools {
                     println!("tool_id: {}", tool.tool_id);
                     println!("description: {}", tool.description);
                     println!("input_schema: {}", tool.input_schema);
+                    println!("output_schema: {}", tool.output_schema);
+                    println!("safety_class: {:?}", tool.safety_class);
                     println!("---");
                 }
             }
-            ToolAction::Audit { plan_id, limit } => {
+            ToolAction::Inspect { tool_id } => {
+                let tool = local_readonly_tools()
+                    .into_iter()
+                    .find(|tool| tool.tool_id == tool_id)
+                    .ok_or_else(|| anyhow::anyhow!("unknown tool id: {tool_id}"))?;
+                println!("tool_id: {}", tool.tool_id);
+                println!("description: {}", tool.description);
+                println!("input_schema: {}", tool.input_schema);
+                println!("output_schema: {}", tool.output_schema);
+                println!("safety_class: {:?}", tool.safety_class);
+            }
+            ToolAction::Run {
+                tool_id,
+                project_root,
+                args_json,
+                max_output_chars,
+            } => {
+                let args_json: serde_json::Value = serde_json::from_str(&args_json)
+                    .map_err(|error| anyhow::anyhow!("invalid --args-json payload: {error}"))?;
+
+                let request = ToolRequest {
+                    request_id: uuid::Uuid::new_v4().to_string(),
+                    tool_id: ToolId(tool_id),
+                    project_id: "cli-local".to_string(),
+                    project_root: ProjectRoot(project_root),
+                    caller: "cli.tools.run".to_string(),
+                    args_json,
+                    max_output_chars,
+                };
+                let result =
+                    execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default())?;
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            }
+            ToolAction::Audit { project_id, limit } => {
                 let db = open_db()?;
                 let store = ToolInvocationStore::new(db.conn());
-                let rows = if let Some(plan_id) = plan_id {
-                    store.list_by_plan(&plan_id, limit.min(200) as i64)?
+                let rows = if let Some(project_id) = project_id {
+                    store.list_by_plan(&project_id, limit.min(200) as i64)?
                 } else {
                     store.list_recent(limit.min(200) as i64)?
                 };
@@ -3330,31 +3380,31 @@ mod tests {
     }
 
     #[test]
-    fn test_tool_list_readonly_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tool", "list-readonly"]).unwrap();
+    fn test_tools_list_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "list"]).unwrap();
         assert!(matches!(
             cli.command,
-            Commands::Tool {
-                action: ToolAction::ListReadonly
+            Commands::Tools {
+                action: ToolAction::List
             }
         ));
     }
 
     #[test]
-    fn test_tool_audit_parses_with_plan_filter() {
+    fn test_tools_audit_parses_with_project_filter() {
         let cli = Cli::try_parse_from([
             "cortex",
-            "tool",
+            "tools",
             "audit",
-            "--plan-id",
-            "plan-1",
+            "--project-id",
+            "project-1",
             "--limit",
             "5",
         ])
         .unwrap();
         assert!(matches!(
             cli.command,
-            Commands::Tool {
+            Commands::Tools {
                 action: ToolAction::Audit { .. }
             }
         ));
@@ -3615,7 +3665,23 @@ mod tests {
         assert!(
             enabled
                 .iter()
-                .all(|tool_id| tool_id.starts_with("local.readonly."))
+                .any(|tool_id| tool_id == "project.list_files")
+        );
+        assert!(
+            enabled
+                .iter()
+                .any(|tool_id| tool_id == "project.read_file_excerpt")
+        );
+        assert!(
+            enabled
+                .iter()
+                .any(|tool_id| tool_id == "project.search_text")
+        );
+        assert!(enabled.iter().any(|tool_id| tool_id == "git.diff_summary"));
+        assert!(
+            enabled
+                .iter()
+                .any(|tool_id| tool_id == "log.extract_errors")
         );
     }
 
