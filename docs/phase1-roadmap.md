@@ -1,6 +1,20 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.9 In Progress — Council Execution MVP
+## Status: Phase 1.9 Complete — Council Execution MVP
+
+### Phase 1.9 Complete — Council Execution MVP
+
+- Council plan persistence: `cortex council dry-run` now stores council_plans and council_assignments in SQLite (idempotent, hash+preview, no raw prompts)
+- Council plan review: `cortex council list`, `status`, `report`, `assignments` commands
+- Explicit execution: `cortex council execute <plan_id> --execute` submits worker jobs per assignment
+- Output collection: `cortex council collect <plan_id>` reads job results and writes council_outputs (INSERT OR REPLACE idempotency)
+- Deterministic synthesis: `cortex council synthesize <plan_id>` maps outputs to CouncilWorkerOutput, calls synthesize_deterministic, persists to council_syntheses
+- End-to-end run: `cortex council run --task "..." [--execute]` combines plan+persist+(optionally execute)
+- Assignment IDs are now UUID-based to prevent UNIQUE constraint collisions on repeated plan creation
+- Tests: 269 (35 adapters + 45 CLI + 91 core + 22 MCP + 76 storage)
+- Council dry-run remains the default; `--execute` is required for real execution
+- No write tools, no shell execution from partner models, no LLM judge
+- CLI smoke: PASS (all council execution sections pass)
 
 ### Phase 1.8-QC Complete — Matchmaker + Council MVP Groundwork
 

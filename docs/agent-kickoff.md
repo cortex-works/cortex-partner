@@ -1,5 +1,20 @@
 # Agent Kickoff Guide
 
+## Current Phase: 1.9 Complete (Council Execution MVP)
+
+Phase 1.9 is complete. The next recommended phase is **Phase 1.10 — Council Execution QC + Local Tool Broker Groundwork**.
+
+Council execution commands now available:
+- `cortex council dry-run --task "..." [--no-persist]` — plan and optionally persist
+- `cortex council list [--project X] [--limit N]` — list recent plans
+- `cortex council status <plan_id>` — plan status and assignment counts
+- `cortex council assignments <plan_id>` — list assignments with job linkage
+- `cortex council report <plan_id>` — compact plan+assignments+outputs+synthesis report
+- `cortex council execute <plan_id> --execute` — submit worker jobs (requires `--execute`)
+- `cortex council collect <plan_id>` — collect job results into council_outputs
+- `cortex council synthesize <plan_id>` — deterministic synthesis and persist result
+- `cortex council run --task "..." [--execute] [--max-partners N]` — end-to-end
+
 ## How Future Agents Should Continue This Project
 
 ### Source of Truth
