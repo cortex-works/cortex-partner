@@ -961,6 +961,8 @@ pub enum CouncilExecutionMode {
 pub enum CouncilExecutionStatus {
     Planned,
     Running,
+    ReadyToSynthesize,
+    Synthesizing,
     Done,
     Failed,
     NeedsFrontier,

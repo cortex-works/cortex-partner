@@ -1121,11 +1121,11 @@ struct CouncilCollectSummary {
 
 impl CouncilCollectSummary {
     fn plan_status(self) -> &'static str {
-        let all_done = self.pending == 0 && self.failed == 0 && self.collected > 0;
-        let any_failed = self.failed > 0 && self.pending == 0;
-        if all_done {
-            "done"
-        } else if any_failed {
+        if self.pending > 0 {
+            "running"
+        } else if self.collected > 0 {
+            "ready_to_synthesize"
+        } else if self.failed > 0 {
             "failed"
         } else {
             "running"
@@ -1193,6 +1193,128 @@ fn collect_council_outputs(db: &Database, plan_id: &str) -> anyhow::Result<Counc
 
     council.update_plan_status(plan_id, summary.plan_status())?;
     Ok(summary)
+}
+
+#[derive(Debug, Clone)]
+struct CouncilSynthesizeSummary {
+    synthesis_id: String,
+    plan_status: String,
+    confidence: f64,
+    needs_frontier: bool,
+    contributors_json: String,
+}
+
+fn synthesize_council_plan(
+    db: &Database,
+    plan_id: &str,
+) -> anyhow::Result<CouncilSynthesizeSummary> {
+    let council = CouncilStore::new(db.conn());
+    let plan_row = council
+        .get_plan(plan_id)?
+        .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+    let assignments = council.list_assignments(plan_id)?;
+    let outputs = council.list_outputs(plan_id)?;
+
+    if outputs.is_empty() {
+        anyhow::bail!("no outputs collected yet; run `council collect {plan_id}` first");
+    }
+
+    council.update_plan_status(plan_id, "synthesizing")?;
+
+    let strategy = match plan_row.synthesis_strategy.as_str() {
+        "verifier_then_merge" => cortex_core::types::CouncilSynthesisStrategy::VerifierThenMerge,
+        "need_frontier_if_conflict" => {
+            cortex_core::types::CouncilSynthesisStrategy::NeedFrontierIfConflict
+        }
+        _ => cortex_core::types::CouncilSynthesisStrategy::DeterministicMerge,
+    };
+    let budget = match plan_row.budget_mode.as_str() {
+        "low" => cortex_core::types::BudgetMode::Low,
+        "quality" => cortex_core::types::BudgetMode::Quality,
+        _ => cortex_core::types::BudgetMode::Balanced,
+    };
+    let core_assignments: Vec<cortex_core::types::CouncilAssignment> = assignments
+        .iter()
+        .map(|a| cortex_core::types::CouncilAssignment {
+            assignment_id: a.assignment_id.clone(),
+            role: cortex_core::types::MatchmakerRole::from_hint(&a.role),
+            partner_id: a.partner_id.clone(),
+            prompt_packet: serde_json::json!({}),
+            expected_output_schema: None,
+            max_output_chars: a.max_output_chars as usize,
+            reason: a.reason.clone().unwrap_or_default(),
+            score_basis: a.score_basis_json.clone(),
+        })
+        .collect();
+    let core_plan = cortex_core::types::CouncilPlan {
+        plan_id: plan_row.plan_id.clone(),
+        task_id: plan_row.task_hash.clone(),
+        project_id: plan_row.project_id.clone(),
+        mode: budget,
+        assignments: core_assignments,
+        synthesis_strategy: strategy,
+        budget: cortex_core::types::CouncilBudget::default(),
+        warnings: vec![],
+        status: cortex_core::types::CouncilPlanStatus::Planned,
+    };
+    let worker_outputs: Vec<cortex_core::synthesis::CouncilWorkerOutput> = outputs
+        .iter()
+        .map(|o| cortex_core::synthesis::CouncilWorkerOutput {
+            assignment_id: o.assignment_id.clone(),
+            partner_id: o.partner_id.clone(),
+            text: o.output_preview.clone().unwrap_or_default(),
+            confidence: o.confidence.unwrap_or(0.5),
+        })
+        .collect();
+
+    let result = synthesize_deterministic(&core_plan, &worker_outputs);
+    let synthesis_id = cortex_core::types::JobId::new().to_string();
+    let needs_frontier = result.needs_frontier_judge;
+    let conflicts_json = serde_json::to_string(&result.conflicts).unwrap_or_default();
+    let contributors_json = serde_json::to_string(&result.used_assignments).unwrap_or_default();
+    let syn_status = if needs_frontier {
+        "needs_frontier"
+    } else {
+        "done"
+    };
+    let final_plan_status = if needs_frontier {
+        "needs_frontier"
+    } else {
+        "done"
+    };
+
+    let persist_result = (|| -> anyhow::Result<()> {
+        council.insert_synthesis(
+            &synthesis_id,
+            plan_id,
+            &plan_row.synthesis_strategy,
+            syn_status,
+            Some(result.merged_text.as_str()),
+            "[]",
+            None,
+            Some(result.confidence),
+            &conflicts_json,
+            &contributors_json,
+            needs_frontier,
+            Some(result.merged_text.as_str()),
+            "{}",
+        )?;
+        council.update_plan_status(plan_id, final_plan_status)?;
+        Ok(())
+    })();
+
+    if let Err(error) = persist_result {
+        let _ = council.update_plan_status(plan_id, "failed");
+        return Err(error);
+    }
+
+    Ok(CouncilSynthesizeSummary {
+        synthesis_id,
+        plan_status: final_plan_status.to_string(),
+        confidence: result.confidence,
+        needs_frontier,
+        contributors_json,
+    })
 }
 
 fn score_recommendation_label(overall_score: f64) -> &'static str {
@@ -2700,104 +2822,12 @@ fn run() -> anyhow::Result<()> {
             }
             CouncilAction::Synthesize { plan_id } => {
                 let db = open_db()?;
-                let council = CouncilStore::new(db.conn());
-                let plan_row = council
-                    .get_plan(&plan_id)?
-                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
-                let assignments = council.list_assignments(&plan_id)?;
-                let outputs = council.list_outputs(&plan_id)?;
-
-                if outputs.is_empty() {
-                    anyhow::bail!(
-                        "no outputs collected yet; run `council collect {plan_id}` first"
-                    );
-                }
-
-                let strategy = match plan_row.synthesis_strategy.as_str() {
-                    "verifier_then_merge" => {
-                        cortex_core::types::CouncilSynthesisStrategy::VerifierThenMerge
-                    }
-                    "need_frontier_if_conflict" => {
-                        cortex_core::types::CouncilSynthesisStrategy::NeedFrontierIfConflict
-                    }
-                    _ => cortex_core::types::CouncilSynthesisStrategy::DeterministicMerge,
-                };
-                let budget = match plan_row.budget_mode.as_str() {
-                    "low" => cortex_core::types::BudgetMode::Low,
-                    "quality" => cortex_core::types::BudgetMode::Quality,
-                    _ => cortex_core::types::BudgetMode::Balanced,
-                };
-                let core_assignments: Vec<cortex_core::types::CouncilAssignment> = assignments
-                    .iter()
-                    .map(|a| cortex_core::types::CouncilAssignment {
-                        assignment_id: a.assignment_id.clone(),
-                        role: cortex_core::types::MatchmakerRole::from_hint(&a.role),
-                        partner_id: a.partner_id.clone(),
-                        prompt_packet: serde_json::json!({}),
-                        expected_output_schema: None,
-                        max_output_chars: a.max_output_chars as usize,
-                        reason: a.reason.clone().unwrap_or_default(),
-                        score_basis: a.score_basis_json.clone(),
-                    })
-                    .collect();
-                let core_plan = cortex_core::types::CouncilPlan {
-                    plan_id: plan_row.plan_id.clone(),
-                    task_id: plan_row.task_hash.clone(),
-                    project_id: plan_row.project_id.clone(),
-                    mode: budget,
-                    assignments: core_assignments,
-                    synthesis_strategy: strategy,
-                    budget: cortex_core::types::CouncilBudget::default(),
-                    warnings: vec![],
-                    status: cortex_core::types::CouncilPlanStatus::Planned,
-                };
-                let worker_outputs: Vec<cortex_core::synthesis::CouncilWorkerOutput> = outputs
-                    .iter()
-                    .map(|o| cortex_core::synthesis::CouncilWorkerOutput {
-                        assignment_id: o.assignment_id.clone(),
-                        partner_id: o.partner_id.clone(),
-                        text: o.output_preview.clone().unwrap_or_default(),
-                        confidence: o.confidence.unwrap_or(0.5),
-                    })
-                    .collect();
-
-                let result = synthesize_deterministic(&core_plan, &worker_outputs);
-                let synthesis_id = cortex_core::types::JobId::new().to_string();
-                let needs_frontier = result.needs_frontier_judge;
-                let conflicts_json = serde_json::to_string(&result.conflicts).unwrap_or_default();
-                let contributors_json =
-                    serde_json::to_string(&result.used_assignments).unwrap_or_default();
-                let syn_status = if needs_frontier {
-                    "needs_frontier"
-                } else {
-                    "done"
-                };
-                council.insert_synthesis(
-                    &synthesis_id,
-                    &plan_id,
-                    &plan_row.synthesis_strategy,
-                    syn_status,
-                    Some(result.merged_text.as_str()),
-                    "[]",
-                    None,
-                    Some(result.confidence),
-                    &conflicts_json,
-                    &contributors_json,
-                    needs_frontier,
-                    Some(result.merged_text.as_str()),
-                    "{}",
-                )?;
-                let final_plan_status = if needs_frontier {
-                    "needs_frontier"
-                } else {
-                    "done"
-                };
-                council.update_plan_status(&plan_id, final_plan_status)?;
-                println!("synthesis_id: {synthesis_id}");
-                println!("plan_status: {final_plan_status}");
-                println!("confidence: {:.3}", result.confidence);
-                println!("needs_frontier: {needs_frontier}");
-                println!("contributors: {contributors_json}");
+                let summary = synthesize_council_plan(&db, &plan_id)?;
+                println!("synthesis_id: {}", summary.synthesis_id);
+                println!("plan_status: {}", summary.plan_status);
+                println!("confidence: {:.3}", summary.confidence);
+                println!("needs_frontier: {}", summary.needs_frontier);
+                println!("contributors: {}", summary.contributors_json);
             }
             CouncilAction::Run {
                 task,
@@ -4226,8 +4256,16 @@ mod tests {
             .update_plan_status(&report.plan_id, "running")
             .unwrap();
 
+        let summary = collect_council_outputs(&db, &report.plan_id).unwrap();
+        assert_eq!(summary.collected, 0);
+        assert_eq!(summary.pending, assignments.len());
+        assert_eq!(summary.failed, 0);
+        assert_eq!(summary.plan_status(), "running");
+
         let collected_outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(collected_outputs.len(), 0);
+        let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
+        assert_eq!(plan_after.status, "running");
     }
 
     #[test]
@@ -4293,6 +4331,7 @@ mod tests {
         assert_eq!(summary.collected, 1);
         assert_eq!(summary.pending, 0);
         assert_eq!(summary.failed, 0);
+        assert_eq!(summary.plan_status(), "ready_to_synthesize");
 
         let outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(outputs.len(), 1);
@@ -4300,6 +4339,9 @@ mod tests {
         let expected_output_id =
             stable_council_output_id(&report.plan_id, &asgn.assignment_id, &job_id);
         assert_eq!(outputs[0].output_id, expected_output_id);
+
+        let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
+        assert_eq!(plan_after.status, "ready_to_synthesize");
     }
 
     #[test]
@@ -4365,6 +4407,7 @@ mod tests {
         let second = collect_council_outputs(&db, &report.plan_id).unwrap();
         assert_eq!(first.collected, 1);
         assert_eq!(second.collected, 1);
+        assert_eq!(second.plan_status(), "ready_to_synthesize");
 
         let outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(outputs.len(), 1);
@@ -4378,6 +4421,63 @@ mod tests {
             Some(hash_input(&"x".repeat(600)).as_str())
         );
         assert!(outputs[0].output_preview.as_deref().unwrap_or("").len() <= 205);
+    }
+
+    #[test]
+    fn test_council_collect_all_failed_marks_plan_failed() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db,
+            "build parser",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "build parser").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        for asgn in &assignments {
+            let job_id = cortex_core::types::JobId::new().to_string();
+            let hash = hash_input("prompt");
+            JobStore::new(db.conn())
+                .insert_job(
+                    &job_id,
+                    "cli",
+                    "worker.council_assignment",
+                    &hash,
+                    "failed",
+                    "normal",
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+            council
+                .set_assignment_job(&asgn.assignment_id, &job_id)
+                .unwrap();
+            council
+                .update_assignment_status(&asgn.assignment_id, "queued")
+                .unwrap();
+        }
+        council
+            .update_plan_status(&report.plan_id, "running")
+            .unwrap();
+
+        let summary = collect_council_outputs(&db, &report.plan_id).unwrap();
+        assert_eq!(summary.collected, 0);
+        assert_eq!(summary.pending, 0);
+        assert_eq!(summary.failed, assignments.len());
+        assert_eq!(summary.plan_status(), "failed");
+
+        let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
+        assert_eq!(plan_after.status, "failed");
     }
 
     #[test]
@@ -4422,53 +4522,59 @@ mod tests {
         let council = CouncilStore::new(db.conn());
         let assignments = council.list_assignments(&report.plan_id).unwrap();
         assert!(!assignments.is_empty());
+        let asgn = &assignments[0];
 
-        let output_id = cortex_core::types::JobId::new().to_string();
-        council
-            .insert_output(
-                &output_id,
-                &assignments[0].assignment_id,
-                &report.plan_id,
-                &assignments[0].partner_id,
-                None,
+        let job_id = cortex_core::types::JobId::new().to_string();
+        let input_hash = hash_input("prompt");
+        JobStore::new(db.conn())
+            .insert_job(
+                &job_id,
+                "cli",
+                "worker.council_assignment",
+                &input_hash,
                 "done",
-                Some("abc"),
-                Some("the answer is 42"),
-                Some(0.9),
-                "[]",
-                "{}",
+                "normal",
+                None,
+                None,
+                None,
+                None,
             )
             .unwrap();
-
-        let synthesis_id = cortex_core::types::JobId::new().to_string();
-        council
-            .insert_synthesis(
-                &synthesis_id,
-                &report.plan_id,
-                "deterministic_merge",
-                "done",
-                Some("the answer is 42"),
-                "[]",
+        ResultStore::new(db.conn())
+            .insert_result(
+                &uuid::Uuid::new_v4().to_string(),
+                &job_id,
+                "the answer is 42",
                 None,
-                Some(0.9),
-                "[]",
-                &serde_json::json!([assignments[0].assignment_id]).to_string(),
-                false,
-                Some("the answer is 42"),
-                "{}",
+                "compact",
+                None,
+                "mock",
             )
             .unwrap();
-        council.update_plan_status(&report.plan_id, "done").unwrap();
+        council
+            .set_assignment_job(&asgn.assignment_id, &job_id)
+            .unwrap();
+        council
+            .update_assignment_status(&asgn.assignment_id, "queued")
+            .unwrap();
+        council
+            .update_plan_status(&report.plan_id, "running")
+            .unwrap();
+
+        let collected = collect_council_outputs(&db, &report.plan_id).unwrap();
+        assert_eq!(collected.plan_status(), "ready_to_synthesize");
+
+        let synthesized = synthesize_council_plan(&db, &report.plan_id).unwrap();
+        assert!(!synthesized.synthesis_id.is_empty());
+        assert!(synthesized.plan_status == "done" || synthesized.plan_status == "needs_frontier");
 
         let syn = council.latest_synthesis(&report.plan_id).unwrap();
         assert!(syn.is_some());
         let syn = syn.unwrap();
-        assert_eq!(syn.status, "done");
-        assert!(!syn.needs_frontier);
-        assert!(syn.confidence.unwrap_or(0.0) > 0.8);
+        assert!(syn.status == "done" || syn.status == "needs_frontier");
 
         let plan_row = council.get_plan(&report.plan_id).unwrap().unwrap();
-        assert_eq!(plan_row.status, "done");
+        assert!(plan_row.status == "done" || plan_row.status == "needs_frontier");
     }
 
     #[test]
