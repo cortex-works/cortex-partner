@@ -1,22 +1,24 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.10 Complete — Local Tool Broker Groundwork + Council Hardening
+## Status: Phase 1.10-QC Complete — Secure Local Tool Broker + Module Boundary Hardening
 
-### Phase 1.10 Complete — Local Tool Broker Groundwork + Council Hardening
+### Phase 1.10-QC Complete — Secure Local Tool Broker + Module Boundary Hardening
 
 - Council engine helpers extracted from `cortex-cli/src/main.rs` into dedicated `cortex-cli/src/council/*` modules (planner, executor, collector, synthesizer, reporter, policy)
 - Council output Result Capsule groundwork: persisted synthesis excerpt metadata and synthesis path now prefers excerpt metadata with preview fallback
-- Council assignment packet guardrails: strict validator enforces compact return mode, forbidden actions, and read-only tool namespace checks
-- Core local broker groundwork in `cortex-core/src/tool_broker.rs` with read-only catalog and execution scaffolding (`local.readonly.*`)
-- Storage audit trail for local tool invocations: new `tool_invocations` table and store APIs (`insert_invocation`, `list_recent`, `list_by_plan`)
-- Council packet declaration path for local tools: `cortex council execute|run ... --allow-read-tools`
+- Council assignment packet guardrails: strict validator enforces compact return mode, forbidden actions, canonical read-only tool IDs, required `tool_policy`, and conservative defaults (`max_tool_calls=0`)
+- Core local broker hardened in `cortex-core/src/tool_broker.rs` with canonical catalog (`project.*`, `git.diff_summary`, `log.extract_errors`), strict project-root canonicalization, traversal/sensitive-path denies, symlink escape prevention, and UTF-8-only reads
+- Storage audit trail for local tool invocations is now project-scoped and hash/preview-first: `project_id`, `caller`, `input_hash`, `output_hash`, `output_preview`, `policy_decision`
+- Council packet declaration path for local tools: `cortex council execute|run ... --allow-read-tools [--allowed-tool ...] [--max-tool-calls N]`
 - MCP read-only resources expanded (no new MCP tools):
 	- `cortex://capabilities/local-readonly-tools`
 	- `cortex://tools/audit/recent`
 	- `cortex://council/<plan_id>/summary`
-- CLI inspection commands added:
-	- `cortex tool list-readonly`
-	- `cortex tool audit [--plan-id <plan_id>] [--limit <n>]`
+- Canonical CLI command group added:
+	- `cortex tools list`
+	- `cortex tools inspect <tool_id>`
+	- `cortex tools run <tool_id> --project-root <path> --args-json <json>`
+	- `cortex tools audit [--project-id <project_id>] [--limit <n>]`
 - All changes validated with `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all`, CLI smoke, and MCP smoke
 
 ### Phase 1.9-QC Complete — Council Execution Correctness

@@ -1,4 +1,4 @@
-# Phase 1.10: Modular Council Engine + Local Tool Broker Groundwork
+# Phase 1.10-QC: Secure Local Tool Broker + Module Boundary Hardening
 
 ## Scope Completed
 
@@ -19,28 +19,38 @@
 - requires forbidden actions (`shell`, `write_files`, `delete_files`)
 - enforces read-only namespace for `allowed_tools`
 
-4. Added local read-only tool broker primitives in core:
-- read-only catalog under `local.readonly.*`
-- helper checks for read-only tool IDs
-- groundwork execution hooks for safe local operations
+4. Hardened local read-only tool broker in core:
+- canonical tool catalog: `project.list_files`, `project.read_file_excerpt`, `project.search_text`, `git.diff_summary`, `log.extract_errors`
+- strict project-root canonicalization with traversal/symlink escape denial
+- sensitive path denylist (`.env`, key material extensions, denied dirs)
+- UTF-8 text-only file reads and capped output previews
+- hardened `git.diff_summary` execution with timeout and compact summary payload
 
-5. Added storage audit trail:
-- new SQLite table `tool_invocations`
-- `ToolInvocationStore` supports insertion and plan/recent listing
+5. Hardened storage audit trail:
+- `tool_invocations` now stores project-scoped, privacy-safe fields
+- `ToolInvocationStore` supports insertion and project/recent listing
+- no raw args or raw results persisted (hash/preview only)
 
-6. Added council declaration pathway:
-- `--allow-read-tools` flag for `cortex council execute` and `cortex council run`
-- assignment packet includes `allowed_tools` declaration
+6. Hardened council declaration pathway:
+- `--allow-read-tools` enables declaration path only
+- `--allowed-tool <tool_id>` allows explicit subsets
+- `--max-tool-calls` defaults to `0` and must be explicitly raised
+- assignment packet includes `tool_policy` block with max-call budget
 
-7. Added read-only inspection surfaces:
+7. Added secure read-only inspection surfaces:
 - CLI:
-  - `cortex tool list-readonly`
-  - `cortex tool audit --limit <n>`
-  - `cortex tool audit --plan-id <id> --limit <n>`
+  - `cortex tools list`
+  - `cortex tools inspect <tool_id>`
+  - `cortex tools run <tool_id> --project-root <path> --args-json <json>`
+  - `cortex tools audit --project-id <id> --limit <n>`
 - MCP resources (no new MCP tools):
   - `cortex://capabilities/local-readonly-tools`
   - `cortex://tools/audit/recent`
   - `cortex://council/<plan_id>/summary`
+
+8. MCP resource safety hardening:
+- no raw prompt/output/args/full file content exposure in resource payloads
+- capped previews and hashes for operator-safe inspection
 
 ## Safety Constraints Preserved
 

@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.10 Complete (Local Tool Broker Groundwork + Council Hardening)
+## Current Phase: 1.10-QC Complete (Secure Local Tool Broker + Module Boundary Hardening)
 
-Phase 1.10 is complete. The next recommended phase is **Phase 1.11 — Broker Execution Integration + Policy Analysis**.
+Phase 1.10-QC is complete. The next recommended phase is **Phase 1.11 — Broker Execution Integration + Policy Analysis**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -12,10 +12,17 @@ Council execution commands now available:
 - `cortex council status <plan_id>` — plan status and assignment counts
 - `cortex council assignments <plan_id>` — list assignments with job linkage
 - `cortex council report <plan_id>` — compact plan+assignments+outputs+synthesis report
-- `cortex council execute <plan_id> --execute` — submit worker jobs (requires `--execute`)
+- `cortex council execute <plan_id> --execute [--allow-read-tools] [--allowed-tool <tool_id> ...] [--max-tool-calls N]` — submit worker jobs (requires `--execute`)
 - `cortex council collect <plan_id>` — collect job results into council_outputs
 - `cortex council synthesize <plan_id>` — deterministic synthesis and persist result
-- `cortex council run --task "..." [--execute] [--wait] [--provider-mode mock|auto|real] [--max-partners N]` — end-to-end
+- `cortex council run --task "..." [--execute] [--wait] [--provider-mode mock|auto|real] [--max-partners N] [--allow-read-tools] [--allowed-tool <tool_id> ...] [--max-tool-calls N]` — end-to-end
+
+Canonical local broker tool ids now in use:
+- `project.list_files`
+- `project.read_file_excerpt`
+- `project.search_text`
+- `git.diff_summary`
+- `log.extract_errors`
 
 ## How Future Agents Should Continue This Project
 
