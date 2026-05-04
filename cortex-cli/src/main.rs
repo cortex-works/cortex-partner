@@ -5,7 +5,9 @@ use std::{
 };
 
 use clap::{Parser, Subcommand};
-use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
+use cortex_adapters::{
+    cli_process_runner::CliProcessRunner, mock::MockAdapter, registry::AdapterRegistry,
+};
 use cortex_core::{
     arena::list_builtin_suites,
     classifier::classify_task,
@@ -1263,6 +1265,11 @@ enum Commands {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    #[command(about = "CLI engine adapter commands")]
+    CliEngine {
+        #[command(subcommand)]
+        action: CliEngineAction,
+    },
     #[command(about = "Worker runtime commands")]
     Worker {
         #[command(subcommand)]
@@ -1358,6 +1365,16 @@ enum JobAction {
 enum ConfigAction {
     #[command(about = "Validate config files")]
     Validate,
+}
+
+#[derive(Subcommand)]
+enum CliEngineAction {
+    #[command(about = "List configured CLI engines")]
+    List,
+    #[command(about = "Run availability checks for configured CLI engines")]
+    Doctor,
+    #[command(about = "Probe a specific configured CLI engine")]
+    Probe { engine_id: String },
 }
 
 #[derive(Subcommand)]
@@ -2084,6 +2101,59 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         },
+        Commands::CliEngine { action } => {
+            let registry = load_cli_engine_registry()?;
+            match action {
+                CliEngineAction::List => {
+                    let engines = registry.list();
+                    println!("Configured CLI engines: {}", engines.len());
+                    for engine in engines {
+                        println!(
+                            "  {} kind={:?} enabled={} executable={}",
+                            engine.engine_id, engine.kind, engine.enabled, engine.executable
+                        );
+                    }
+                }
+                CliEngineAction::Doctor => {
+                    let engines = registry.list();
+                    println!("CLI engine doctor results: {}", engines.len());
+                    for engine in engines {
+                        let probe = CliProcessRunner::probe(engine);
+                        println!(
+                            "  {} available={} enabled={} path={} reason={}",
+                            engine.engine_id,
+                            probe.available,
+                            engine.enabled,
+                            probe.path.unwrap_or_else(|| "-".to_string()),
+                            probe.reason.unwrap_or_else(|| "ok".to_string()),
+                        );
+                    }
+                }
+                CliEngineAction::Probe { engine_id } => {
+                    let mut found = false;
+                    for engine in registry.list() {
+                        if engine.engine_id == engine_id {
+                            found = true;
+                            let probe = CliProcessRunner::probe(engine);
+                            println!("engine_id: {}", engine.engine_id);
+                            println!("available: {}", probe.available);
+                            println!("path: {}", probe.path.unwrap_or_else(|| "-".to_string()));
+                            println!(
+                                "reason: {}",
+                                probe.reason.unwrap_or_else(|| "ok".to_string())
+                            );
+                            break;
+                        }
+                    }
+                    if !found {
+                        println!("engine_id: {}", engine_id);
+                        println!("available: false");
+                        println!("path: -");
+                        println!("reason: not configured");
+                    }
+                }
+            }
+        }
         Commands::Worker { action } => {
             let db = open_db()?;
             match action {
@@ -3696,6 +3766,28 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::Audit { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_cli_engine_list_parses() {
+        let cli = Cli::try_parse_from(["cortex", "cli-engine", "list"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::CliEngine {
+                action: CliEngineAction::List
+            }
+        ));
+    }
+
+    #[test]
+    fn test_cli_engine_probe_parses() {
+        let cli = Cli::try_parse_from(["cortex", "cli-engine", "probe", "gemini_cli"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::CliEngine {
+                action: CliEngineAction::Probe { .. }
             }
         ));
     }

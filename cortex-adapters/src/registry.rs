@@ -1,8 +1,15 @@
 use std::{collections::HashMap, sync::Arc};
 
-use cortex_core::{execution::ProviderExecutionPolicy, registry::ProviderRegistry, types::*};
+use cortex_core::{
+    cli_engine_registry::CliEngineRegistry,
+    execution::ProviderExecutionPolicy,
+    registry::ProviderRegistry,
+    types::{CliEngineConfig, CliEngineKind, *},
+};
 
 use crate::{
+    cli_adapter::{AiderCliAdapter, GeminiCliAdapter, GenericCliAdapter, OpencodeCliAdapter},
+    cli_process_runner::CliProcessRunner,
     factory::{AdapterFactory, AdapterFactoryError},
     traits::ModelAdapter,
 };
@@ -42,7 +49,36 @@ impl AdapterRegistry {
             }
         }
 
+        registry.register_enabled_cli_engines();
+
         Ok(registry)
+    }
+
+    fn register_enabled_cli_engines(&mut self) {
+        if !cli_engines_opt_in_enabled() {
+            return;
+        }
+
+        let config_path = std::env::var("CORTEX_CLI_ENGINE_CONFIG_PATH")
+            .unwrap_or_else(|_| "config/default-cli-engines.json".to_string());
+        let path = std::path::Path::new(&config_path);
+        if !path.exists() {
+            return;
+        }
+
+        let Ok(cli_registry) = CliEngineRegistry::load_from_path(path) else {
+            return;
+        };
+
+        for engine in cli_registry.list_enabled() {
+            let probe = CliProcessRunner::probe(engine);
+            if !probe.available {
+                continue;
+            }
+            if let Some(adapter) = build_cli_adapter(engine.clone()) {
+                self.register_arc(adapter);
+            }
+        }
     }
 
     pub fn register<A>(&mut self, adapter: A)
@@ -92,10 +128,103 @@ impl AdapterRegistry {
     }
 }
 
+fn cli_engines_opt_in_enabled() -> bool {
+    std::env::var("CORTEX_ENABLE_CLI_ENGINES")
+        .map(|value| {
+            let normalized = value.trim().to_ascii_lowercase();
+            normalized == "1" || normalized == "true" || normalized == "yes"
+        })
+        .unwrap_or(false)
+}
+
+fn build_cli_adapter(config: CliEngineConfig) -> Option<RegisteredAdapter> {
+    match config.kind {
+        CliEngineKind::GeminiCli => Some(Arc::new(GeminiCliAdapter::new(config))),
+        CliEngineKind::OpencodeCli => Some(Arc::new(OpencodeCliAdapter::new(config))),
+        CliEngineKind::AiderCli => Some(Arc::new(AiderCliAdapter::new(config))),
+        CliEngineKind::Custom => Some(Arc::new(GenericCliAdapter::new(
+            &format!("cli:{}", config.engine_id),
+            "cli-default",
+            config,
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::{
+        env, fs,
+        sync::{LazyLock, Mutex},
+    };
+
+    use cortex_core::{execution::ProviderExecutionMode, types::CliWorkingDirPolicy};
+
     use super::*;
     use crate::mock::MockAdapter;
+
+    static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<String>)>,
+    }
+
+    impl EnvGuard {
+        fn set(values: &[(&'static str, Option<&str>)]) -> Self {
+            let saved = values
+                .iter()
+                .map(|(name, _)| (*name, env::var(name).ok()))
+                .collect::<Vec<_>>();
+
+            for (name, value) in values {
+                match value {
+                    Some(value) => unsafe { env::set_var(name, value) },
+                    None => unsafe { env::remove_var(name) },
+                }
+            }
+
+            Self { saved }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (name, value) in &self.saved {
+                match value {
+                    Some(value) => unsafe { env::set_var(name, value) },
+                    None => unsafe { env::remove_var(name) },
+                }
+            }
+        }
+    }
+
+    fn test_policy() -> ProviderExecutionPolicy {
+        ProviderExecutionPolicy {
+            mode: ProviderExecutionMode::Auto,
+            enable_real_cloud: false,
+            enable_local: false,
+            allow_mock_fallback: true,
+        }
+    }
+
+    fn write_cli_config(path: &std::path::Path, enabled: bool, executable: &str) {
+        let config = vec![CliEngineConfig {
+            engine_id: "custom_cli".to_string(),
+            kind: CliEngineKind::Custom,
+            display_name: "custom".to_string(),
+            executable: executable.to_string(),
+            args_template: vec![],
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: CliWorkingDirPolicy::SafeCurrentDir,
+            timeout_ms: CliEngineConfig::DEFAULT_TIMEOUT_MS,
+            max_input_chars: CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
+            max_output_chars: CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
+            supports_stdin: false,
+            supports_json_output: false,
+            enabled,
+            metadata_json: HashMap::new(),
+        }];
+        fs::write(path, serde_json::to_string(&config).unwrap()).unwrap();
+    }
 
     #[tokio::test]
     async fn test_register_and_lookup() {
@@ -145,5 +274,47 @@ mod tests {
         assert_eq!(health.len(), 1);
         assert!(health[0].healthy);
         assert_eq!(health[0].provider_id, ProviderId::new("mock"));
+    }
+
+    #[test]
+    fn test_registry_excludes_cli_engines_by_default() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let tmp = std::env::temp_dir().join("cortex-cli-engine-registry-default.json");
+        write_cli_config(&tmp, true, "/bin/echo");
+        let _guard = EnvGuard::set(&[
+            ("CORTEX_ENABLE_CLI_ENGINES", Some("false")),
+            (
+                "CORTEX_CLI_ENGINE_CONFIG_PATH",
+                Some(tmp.to_str().unwrap_or_default()),
+            ),
+        ]);
+
+        let providers = ProviderRegistry::new();
+        let registry = AdapterRegistry::from_provider_registry(&providers, &test_policy()).unwrap();
+        assert!(registry.list().is_empty());
+        let _ = fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn test_env_opt_in_includes_available_cli_engine() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let tmp = std::env::temp_dir().join("cortex-cli-engine-registry-enabled.json");
+        write_cli_config(&tmp, true, "/bin/echo");
+        let _guard = EnvGuard::set(&[
+            ("CORTEX_ENABLE_CLI_ENGINES", Some("true")),
+            (
+                "CORTEX_CLI_ENGINE_CONFIG_PATH",
+                Some(tmp.to_str().unwrap_or_default()),
+            ),
+        ]);
+
+        let providers = ProviderRegistry::new();
+        let registry = AdapterRegistry::from_provider_registry(&providers, &test_policy()).unwrap();
+        assert!(
+            registry
+                .list()
+                .contains(&("cli:custom_cli".to_string(), "cli-default".to_string()))
+        );
+        let _ = fs::remove_file(tmp);
     }
 }
