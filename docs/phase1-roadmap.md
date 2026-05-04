@@ -9,6 +9,8 @@
 - Existing Tauri code remains in-repo for possible future reuse
 - No additional desktop packaging work should be done in active prototype scope
 - No CI/CD and no GitHub Actions in active prototype scope
+- No paid CI/CD in active prototype scope
+- Local verification only during prototype phases
 - No installer/signing/notarization scope in prototype phases
 - Architecture direction: browser UI talks to local Rust backend over localhost HTTP
 - Planned serve command shape for upcoming implementation:
@@ -26,8 +28,9 @@ Active roadmap after pivot:
 Prototype guardrails:
 	- no real provider completion or CLI prompt execution by default
 	- no secrets in UI
+	- local verification only
 	- minimal QA during prototype phases
-	- final QC deferred to Phase 1.25
+	- final QC deferred to Phase 1.27
 
 ### Phase 1.18 Complete — Desktop Release Packaging Matrix
 

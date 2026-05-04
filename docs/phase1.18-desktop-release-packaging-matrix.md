@@ -89,11 +89,14 @@ Properties:
 
 ## Validation Summary
 
-Phase validation keeps existing defaults unchanged:
+Phase validation keeps existing defaults unchanged and local-only:
 
 - `cargo test --all`
 - desktop checks via `npm run check`
 - smoke scripts remain skip-safe unless explicitly enabled
+- no GitHub Actions in active prototype scope
+- no paid CI/CD in active prototype scope
+- minimal QA until final production prep
 
 ## Next Recommended Phase
 

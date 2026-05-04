@@ -94,7 +94,8 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
 9. Priorities: compiling code > clean types > tests > docs
 10. Do not add new dependencies without updating workspace Cargo.toml
 11. No GitHub Actions/CI-CD rollout in prototype phases
-12. Final QC happens later (Phase 1.25), keep QA minimal until then
+12. No paid CI/CD rollout in prototype phases; local verification only
+13. Final QC happens later (Phase 1.27), keep QA minimal until then
 
 ### Testing Commands
 ```bash

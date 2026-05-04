@@ -222,8 +222,11 @@ Prototype guardrails (browser-first)
 - No real provider completion execution by default
 - No real CLI prompt execution by default
 - No secrets in UI
+- No GitHub Actions in active prototype scope
+- No paid CI/CD in active prototype scope
+- Local verification only during prototype phases
 - Minimal QA during prototype phases
-- Final QC is deferred to Phase 1.25 before production
+- Final QC is deferred to Phase 1.27 before production
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.
