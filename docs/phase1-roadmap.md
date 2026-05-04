@@ -1,6 +1,20 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.15-QC Complete — Setup Wizard Safety + Build Hardening
+## Status: Phase 1.16 Complete — Desktop Packaging + Setup Wizard QC
+
+### Phase 1.16 Complete — Desktop Packaging + Setup Wizard QC
+
+- Added env-gated desktop package smoke script: `./scripts/desktop-package-smoke.sh`
+- Package smoke remains skip-by-default unless `CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true`
+- Dependency installation during package smoke remains explicit: `CORTEX_DESKTOP_SMOKE_INSTALL=true`
+- Actual `npm run tauri:build` execution is optional and env-gated via `CORTEX_DESKTOP_PACKAGE_BUILD=true`
+- Added setup diagnostics export command and UI action (`export_setup_diagnostics`)
+- Diagnostics export includes system/config/providers/CLI/validations/MCP/snippet-shape/timestamp/app-version
+- Diagnostics export is JSON-only and secret-safe (no API key/raw env value exposure)
+- Strengthened backend redaction patterns for common token/key formats
+- Bundle/signing/distribution remain future work unless explicit package build flow is enabled
+
+### Phase 1.15-QC Complete — Setup Wizard Safety + Build Hardening
 
 ### Phase 1.15-QC Complete — Setup Wizard Safety + Build Hardening
 

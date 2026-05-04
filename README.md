@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.15-QC Setup Wizard Safety + Build Hardening is complete. The desktop setup wizard remains read-only, now has hardened executable detection, modular backend command wiring, capped/redacted probe warnings and reasons, provider env-name plus present/missing reporting only, and stricter desktop smoke dependency gates.
+Status: Phase 1.16 Desktop Packaging + Setup Wizard QC is complete. The desktop setup wizard remains read-only, adds secret-safe diagnostics export, strengthens pattern-based redaction, and introduces env-gated desktop packaging smoke with optional env-gated package builds. Default checks still skip provider/CLI prompt execution.
 
 Core ideas
 
@@ -23,7 +23,8 @@ Near-term roadmap
 - Phase 1.12A-QC - Safe CLI engine runtime complete
 - Phase 1.14-QC - Live CLI engine validation QC complete
 - Phase 1.15-QC - Setup wizard safety + build hardening complete
-- Phase 1.16 - Setup wizard real packaging (recommended next)
+- Phase 1.16 - Desktop packaging + setup wizard QC complete
+- Phase 1.17 - Setup Wizard UI Polish + Provider Onboarding Flow (recommended next)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -150,6 +151,14 @@ export CORTEX_ENABLE_DESKTOP_SMOKE=true
 # Optional dependency install during smoke when node_modules is missing:
 export CORTEX_DESKTOP_SMOKE_INSTALL=true
 ./scripts/desktop-smoke.sh
+
+# Optional desktop package smoke (env-gated, skip-by-default)
+export CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true
+# Optional dependency install when node_modules is missing:
+export CORTEX_DESKTOP_SMOKE_INSTALL=true
+# Optional package build execution (disabled by default):
+export CORTEX_DESKTOP_PACKAGE_BUILD=true
+./scripts/desktop-package-smoke.sh
 ```
 
 MCP Server:
@@ -180,6 +189,9 @@ Desktop setup wizard guarantees (Phase 1.15):
 - No CLI engine prompt execution by default
 - MCP config snippet generation for Claude Desktop style JSON and generic stdio JSON
 - CLI probe warning/reason fields are capped and redacted
+- Secret-safe setup diagnostics export command is available
+- Pattern-based secret redaction includes common token/key formats
+- Bundle/signing/distribution remain future work unless explicitly enabled
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.

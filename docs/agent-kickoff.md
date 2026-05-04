@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.15-QC Complete (Setup Wizard Safety + Build Hardening)
+## Current Phase: 1.16 Complete (Desktop Packaging + Setup Wizard QC)
 
-Phase 1.15-QC is complete. The desktop setup wizard under `apps/desktop` remains read-only and now uses modular backend command wiring, hardened executable detection across Unix/Windows semantics, and redaction/capping helpers for probe warnings/reasons and UI action messages. Provider status output remains env-name plus present/missing only, without secret exposure or default real execution. Next recommended phase: **Phase 1.16 Setup Wizard real packaging**.
+Phase 1.16 is complete. The desktop setup wizard remains read-only, now includes secret-safe diagnostics export, stronger pattern-based secret redaction, and an env-gated packaging smoke path with optional env-gated `tauri build` execution. Provider status output remains env-name plus present/missing only, with no default provider completion or CLI prompt execution. Next recommended phase: **Phase 1.17 Setup Wizard UI Polish + Provider Onboarding Flow**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -124,6 +124,14 @@ export CORTEX_DESKTOP_SMOKE_INSTALL=true
 
 # Script syntax check
 bash -n scripts/desktop-smoke.sh
+
+# Optional desktop package smoke (skip-by-default)
+export CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true
+export CORTEX_DESKTOP_SMOKE_INSTALL=true
+# Optional packaging build step (disabled by default)
+export CORTEX_DESKTOP_PACKAGE_BUILD=true
+./scripts/desktop-package-smoke.sh
+bash -n scripts/desktop-package-smoke.sh
 ```
 
 ### Design Constraints

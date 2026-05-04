@@ -29,6 +29,21 @@ export CORTEX_DESKTOP_SMOKE_INSTALL=true
 ./scripts/desktop-smoke.sh
 ```
 
+## Desktop Package Smoke Gate
+
+Desktop package smoke is also skip-by-default and only runs when enabled:
+
+```bash
+export CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true
+./scripts/desktop-package-smoke.sh
+```
+
+When enabled:
+
+- `npm ci` runs only if `CORTEX_DESKTOP_SMOKE_INSTALL=true` and deps are missing
+- `npm run tauri:build` runs only if `CORTEX_DESKTOP_PACKAGE_BUILD=true`
+- otherwise package build prints a clear skip message
+
 ## Safety Guarantees
 
 - Read-only setup flow
@@ -36,3 +51,4 @@ export CORTEX_DESKTOP_SMOKE_INSTALL=true
 - Provider status exposes only env variable name and present/missing status
 - No real provider completion execution by default
 - No CLI prompt execution by default
+- Setup diagnostics export is JSON-only and secret-safe

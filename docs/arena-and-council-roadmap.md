@@ -162,8 +162,10 @@ The current CLI flow is intentionally compact and operator-driven:
    Tauri setup wizard MVP complete with read-only onboarding/status pages and MCP snippet generation.
 11. Phase 1.15-QC
    Setup wizard safety and build hardening complete (module split, executable detection hardening, redaction/capping helpers, stricter desktop smoke dependency gate).
-12. Recommended next priority
-   Phase 1.16 Setup Wizard real packaging.
+12. Phase 1.16
+   Desktop packaging and setup wizard QC complete (env-gated package smoke, optional env-gated package build, diagnostics export, stronger secret redaction).
+13. Recommended next priority
+   Phase 1.17 Setup Wizard UI Polish + Provider Onboarding Flow.
 
 ## Non-goals
 
