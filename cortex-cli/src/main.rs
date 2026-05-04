@@ -1485,6 +1485,25 @@ enum CouncilAction {
         #[arg(long)]
         no_persist: bool,
     },
+    #[command(about = "List recent council plans")]
+    List {
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    #[command(about = "Show status of a council plan")]
+    Status {
+        plan_id: String,
+    },
+    #[command(about = "Show full report for a council plan")]
+    Report {
+        plan_id: String,
+    },
+    #[command(about = "List assignments for a council plan")]
+    Assignments {
+        plan_id: String,
+    },
 }
 
 fn main() {
@@ -2368,6 +2387,125 @@ fn run() -> anyhow::Result<()> {
                 }
                 for line in report.render_lines() {
                     println!("{}", line);
+                }
+            }
+            CouncilAction::List { project, limit } => {
+                let db = open_db()?;
+                let council = CouncilStore::new(db.conn());
+                let plans = council.list_plans(project.as_deref(), limit.min(100))?;
+                if plans.is_empty() {
+                    println!("no council plans found");
+                } else {
+                    for plan in &plans {
+                        println!(
+                            "plan_id: {}  status: {}  role: {}  complexity: {}  budget: {}  created_at: {}",
+                            plan.plan_id, plan.status, plan.role, plan.complexity, plan.budget_mode, plan.created_at
+                        );
+                    }
+                }
+            }
+            CouncilAction::Status { plan_id } => {
+                let db = open_db()?;
+                let council = CouncilStore::new(db.conn());
+                let plan = council
+                    .get_plan(&plan_id)?
+                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+                let assignments = council.list_assignments(&plan_id)?;
+                let synthesis = council.latest_synthesis(&plan_id)?;
+                println!("plan_id: {}", plan.plan_id);
+                println!("status: {}", plan.status);
+                println!("dry_run: {}", plan.dry_run);
+                println!("execution_mode: {}", plan.execution_mode);
+                println!("role: {}", plan.role);
+                println!("complexity: {}", plan.complexity);
+                println!("assignments_total: {}", assignments.len());
+                let planned = assignments.iter().filter(|a| a.status == "planned").count();
+                let running = assignments.iter().filter(|a| a.status == "running").count();
+                let done = assignments.iter().filter(|a| a.status == "done").count();
+                let failed = assignments.iter().filter(|a| a.status == "failed").count();
+                println!("assignments_planned: {planned}");
+                println!("assignments_running: {running}");
+                println!("assignments_done: {done}");
+                println!("assignments_failed: {failed}");
+                if let Some(syn) = synthesis {
+                    println!("synthesis_status: {}", syn.status);
+                    println!("synthesis_confidence: {:.3}", syn.confidence.unwrap_or(0.0));
+                    println!("synthesis_needs_frontier: {}", syn.needs_frontier);
+                } else {
+                    println!("synthesis_status: none");
+                }
+                println!("created_at: {}", plan.created_at);
+                println!("updated_at: {}", plan.updated_at);
+            }
+            CouncilAction::Report { plan_id } => {
+                let db = open_db()?;
+                let council = CouncilStore::new(db.conn());
+                let plan = council
+                    .get_plan(&plan_id)?
+                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+                let assignments = council.list_assignments(&plan_id)?;
+                let outputs = council.list_outputs(&plan_id)?;
+                let synthesis = council.latest_synthesis(&plan_id)?;
+                println!("--- council report ---");
+                println!("plan_id: {}", plan.plan_id);
+                println!("status: {}", plan.status);
+                println!("role: {}  complexity: {}  strategy: {}", plan.role, plan.complexity, plan.synthesis_strategy);
+                println!("task_preview: {}", plan.task_preview);
+                println!("--- assignments ({}) ---", assignments.len());
+                for asgn in &assignments {
+                    println!(
+                        "  {} | {} | {} | job={}",
+                        asgn.assignment_id,
+                        asgn.partner_id,
+                        asgn.status,
+                        asgn.job_id.as_deref().unwrap_or("none")
+                    );
+                }
+                println!("--- outputs ({}) ---", outputs.len());
+                for out in &outputs {
+                    println!(
+                        "  {} | {} | confidence={:.3}",
+                        out.assignment_id,
+                        out.status,
+                        out.confidence.unwrap_or(0.0)
+                    );
+                    if let Some(preview) = &out.output_preview {
+                        println!("    preview: {}", preview);
+                    }
+                }
+                if let Some(syn) = synthesis {
+                    println!("--- synthesis ---");
+                    println!("  synthesis_id: {}", syn.synthesis_id);
+                    println!("  status: {}", syn.status);
+                    println!("  confidence: {:.3}", syn.confidence.unwrap_or(0.0));
+                    println!("  needs_frontier: {}", syn.needs_frontier);
+                    if let Some(result) = &syn.compact_result {
+                        println!("  compact_result: {}", result);
+                    }
+                } else {
+                    println!("--- synthesis: none ---");
+                }
+            }
+            CouncilAction::Assignments { plan_id } => {
+                let db = open_db()?;
+                let council = CouncilStore::new(db.conn());
+                let _plan = council
+                    .get_plan(&plan_id)?
+                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+                let assignments = council.list_assignments(&plan_id)?;
+                if assignments.is_empty() {
+                    println!("no assignments found for plan {plan_id}");
+                } else {
+                    for asgn in &assignments {
+                        println!(
+                            "assignment_id: {}  role: {}  partner: {}  status: {}  job_id: {}",
+                            asgn.assignment_id,
+                            asgn.role,
+                            asgn.partner_id,
+                            asgn.status,
+                            asgn.job_id.as_deref().unwrap_or("none")
+                        );
+                    }
                 }
             }
         },
@@ -3503,5 +3641,53 @@ mod tests {
         persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
 
         assert_eq!(before, job_count(&db));
+    }
+
+    #[test]
+    fn test_council_list_shows_persisted_plan() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "debug CI log", None, 1, BudgetMode::Low, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let plans = council.list_plans(None, 10).unwrap();
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].plan_id, report.plan_id);
+    }
+
+    #[test]
+    fn test_council_status_unknown_plan_clean_error() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let result = council.get_plan("nonexistent-plan");
+        assert!(result.unwrap().is_none());
+    }
+
+    #[test]
+    fn test_council_report_assignments_no_raw_prompt() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "debug CI log", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        for asgn in &assignments {
+            assert!(asgn.prompt_preview.chars().count() <= 201);
+            assert!(!asgn.prompt_hash.is_empty());
+        }
     }
 }
