@@ -1,5 +1,7 @@
 # Phase 1.9 Council Execution Plan
 
+Status: IN PROGRESS
+
 ## Why Phase 1.8 Does Not Persist Council Plans
 
 Phase 1.8 intentionally shipped council planning as a dry-run-only UX surface.

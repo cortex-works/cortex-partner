@@ -1,6 +1,8 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.8-QC Complete — Matchmaker + Council MVP Groundwork
+## Status: Phase 1.9 In Progress — Council Execution MVP
+
+### Phase 1.8-QC Complete — Matchmaker + Council MVP Groundwork
 
 - WorkerRuntime and Scheduler: bounded queue execution with provider reservations, rate-limit deferral, fairness caps, durable recovery, and compact scheduler telemetry
 - CLI smoke: PASS
@@ -21,6 +23,9 @@
 - `cortex council dry-run` and `cortex council plan` are non-executing aliases
 - dry-run output guardrails include `dry_run: true`, `partner_jobs_executed: 0`, and `no_partner_jobs_executed: true`
 - Real Council execution is not implemented yet in Phase 1.8
+- Phase 1.9 adds durable council plans, explicit execution (`--execute`), collect, synthesize, and run commands
+- Council dry-run remains the default; `--execute` is required for real execution
+- No write tools, no shell execution from partner models
 - LLM-as-judge remains out of scope for this phase
 - Council/Mixed mode remains out of scope for this phase
 - Tauri UI remains Phase 2+
