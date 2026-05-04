@@ -2,7 +2,7 @@
 
 ## Current Phase: 1.19 Active (Web Dashboard Pivot)
 
-Phase 1.19 is a strategic pivot to a browser-first local Web Dashboard. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and should not be expanded in current prototype work. Active direction is a local Rust HTTP backend serving browser UI over localhost. Planned serve command shape: **`cortex dashboard serve --host 127.0.0.1 --port 8787`**.
+Phase 1.19 is a strategic pivot to a browser-first local Web Dashboard. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope. Active direction is a local Rust HTTP backend serving browser UI over localhost. Planned serve command shape: **`cortex dashboard serve --host 127.0.0.1 --port 8787`**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`

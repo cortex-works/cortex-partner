@@ -2,7 +2,7 @@
 
 The desktop setup wizard is a read-only Tauri onboarding surface for cortex-partner.
 
-Status: experimental/frozen track after Phase 1.19 browser-first pivot. Keep existing functionality stable, but do not expand desktop packaging/automation in active roadmap phases.
+Status: experimental/frozen track after Phase 1.19 browser-first pivot. Keep existing functionality stable, but do not expand desktop packaging/automation in active roadmap phases. Existing Tauri code remains available for possible future reuse.
 
 Phase 1.18 is complete with:
 
@@ -83,6 +83,8 @@ When enabled:
 - Signing/notarization remain future work
 
 This track is frozen while active roadmap moves to browser-first local Web Dashboard.
+
+No additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work should be done in the active prototype scope.
 
 Planned browser-local serve command shape (future phase):
 

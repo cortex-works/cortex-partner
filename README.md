@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.19 Web Dashboard Pivot is active. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and not the primary direction. The project is now browser-first, with a local Rust backend serving a localhost HTTP interface for a lightweight Web Dashboard prototype.
+Status: Phase 1.19 Web Dashboard Pivot is active. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and not the primary direction. The project is now browser-first, with a local Rust backend serving a localhost HTTP interface for a lightweight Web Dashboard prototype. Existing Tauri code remains available for future reuse, but no additional desktop packaging work should be done in the active prototype scope.
 
 Core ideas
 
@@ -42,6 +42,7 @@ Deprecated or frozen direction (do not expand in prototype phase)
 - GitHub Actions workflow for desktop release smoke
 - Installer signing/notarization work
 - Playwright / tauri-mcp tests
+- Existing desktop code is retained as experimental/frozen reference only
 
 Remaining planned stubs
 

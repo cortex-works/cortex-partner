@@ -2,6 +2,7 @@
 
 Status: deprecated/frozen as active direction after Phase 1.19 Web Dashboard Pivot.
 This document is retained as historical reference only.
+Existing desktop/Tauri code remains available for possible future reuse, but no additional desktop packaging work should be done in the active prototype scope.
 
 ## Summary
 

@@ -6,6 +6,8 @@
 
 - Strategic pivot: browser-first local Web Dashboard, not desktop-first packaging
 - Desktop/Tauri packaging work is now frozen as experimental reference only
+- Existing Tauri code remains in-repo for possible future reuse
+- No additional desktop packaging work should be done in active prototype scope
 - No CI/CD and no GitHub Actions in active prototype scope
 - No installer/signing/notarization scope in prototype phases
 - Architecture direction: browser UI talks to local Rust backend over localhost HTTP

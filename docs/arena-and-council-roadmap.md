@@ -5,7 +5,7 @@
 Phase 1.12A-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8/1.9/1.10/1.11 matchmaker+council/tool-broker safety groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, complete council execution correctness, secure local read-only broker hardening, controlled invocation safety semantics, and safe opt-in CLI engine runtime groundwork.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
-Desktop setup work through Phase 1.18 is now frozen as experimental reference. Active UX direction is browser-first local Web Dashboard over localhost HTTP. No provider completion or CLI prompt execution is enabled by default.
+Desktop setup work through Phase 1.18 is now frozen as experimental reference. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging work should be done in active prototype scope. Active UX direction is browser-first local Web Dashboard over localhost HTTP. No provider completion or CLI prompt execution is enabled by default.
 
 ## Modules
 
