@@ -24,7 +24,7 @@ use cortex_storage::{
     arena_runner::ArenaRunner,
     db::{
         ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CouncilStore, Database,
-        JobStore, PartnerStore, ResultStore,
+        JobStore, PartnerStore, ResultStore, ToolInvocationStore,
     },
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
@@ -1133,6 +1133,11 @@ enum Commands {
         #[command(subcommand)]
         action: CouncilAction,
     },
+    #[command(about = "Local tool broker inspection commands")]
+    Tool {
+        #[command(subcommand)]
+        action: ToolAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1374,6 +1379,19 @@ enum CouncilAction {
         role: Option<String>,
         #[arg(long)]
         project: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ToolAction {
+    #[command(about = "List local read-only tools")]
+    ListReadonly,
+    #[command(about = "List recent tool invocation audit entries")]
+    Audit {
+        #[arg(long)]
+        plan_id: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
     },
 }
 
@@ -2467,6 +2485,53 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         },
+        Commands::Tool { action } => match action {
+            ToolAction::ListReadonly => {
+                let tools = local_readonly_tools();
+                for tool in tools {
+                    println!("tool_id: {}", tool.tool_id);
+                    println!("description: {}", tool.description);
+                    println!("input_schema: {}", tool.input_schema);
+                    println!("---");
+                }
+            }
+            ToolAction::Audit { plan_id, limit } => {
+                let db = open_db()?;
+                let store = ToolInvocationStore::new(db.conn());
+                let rows = if let Some(plan_id) = plan_id {
+                    store.list_by_plan(&plan_id, limit.min(200) as i64)?
+                } else {
+                    store.list_recent(limit.min(200) as i64)?
+                };
+                if rows.is_empty() {
+                    println!("no tool invocation entries found");
+                } else {
+                    for row in rows {
+                        println!("invocation_id: {}", row.invocation_id);
+                        println!("plan_id: {}", row.plan_id.as_deref().unwrap_or("none"));
+                        println!(
+                            "assignment_id: {}",
+                            row.assignment_id.as_deref().unwrap_or("none")
+                        );
+                        println!("tool_id: {}", row.tool_id);
+                        println!("allowed: {}", row.allowed);
+                        println!("status: {}", row.status);
+                        println!("latency_ms: {}", row.latency_ms);
+                        println!(
+                            "output_hash: {}",
+                            row.output_hash.as_deref().unwrap_or("none")
+                        );
+                        println!(
+                            "compact_output: {}",
+                            row.compact_output.as_deref().unwrap_or("none")
+                        );
+                        println!("metadata_json: {}", row.metadata_json);
+                        println!("created_at: {}", row.created_at);
+                        println!("---");
+                    }
+                }
+            }
+        },
     }
 
     Ok(())
@@ -3260,6 +3325,37 @@ mod tests {
             cli.command,
             Commands::Council {
                 action: CouncilAction::DryRun { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tool_list_readonly_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tool", "list-readonly"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Tool {
+                action: ToolAction::ListReadonly
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tool_audit_parses_with_plan_filter() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tool",
+            "audit",
+            "--plan-id",
+            "plan-1",
+            "--limit",
+            "5",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Tool {
+                action: ToolAction::Audit { .. }
             }
         ));
     }
