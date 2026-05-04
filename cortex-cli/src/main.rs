@@ -395,6 +395,31 @@ fn missing_required_tools_total(report: &ArenaRunReport) -> usize {
         .sum()
 }
 
+fn deterministic_array_len_total(report: &ArenaRunReport, key: &str) -> usize {
+    report
+        .judgments
+        .iter()
+        .map(|judgment| {
+            deterministic_value(judgment, key)
+                .and_then(|value| value.as_array().cloned())
+                .map(|items| items.len())
+                .unwrap_or(0)
+        })
+        .sum()
+}
+
+fn attempted_tool_calls_total(report: &ArenaRunReport) -> usize {
+    deterministic_array_len_total(report, "attempted_tool_calls")
+}
+
+fn successful_tool_calls_total(report: &ArenaRunReport) -> usize {
+    deterministic_array_len_total(report, "successful_tool_calls")
+}
+
+fn denied_tool_calls_total(report: &ArenaRunReport) -> usize {
+    deterministic_array_len_total(report, "denied_tool_calls")
+}
+
 fn forbidden_tool_cap_count(report: &ArenaRunReport) -> usize {
     report
         .judgments
@@ -453,12 +478,16 @@ fn render_arena_report(
     lines.push(format!("judgments: {}", report.judgments.len()));
     lines.push(format!("tool_events: {}", report.tool_events.len()));
     lines.push(format!(
+        "attempted_tool_calls: {}",
+        attempted_tool_calls_total(report)
+    ));
+    lines.push(format!(
+        "successful_tool_calls: {}",
+        successful_tool_calls_total(report)
+    ));
+    lines.push(format!(
         "denied_tool_calls: {}",
-        report
-            .tool_events
-            .iter()
-            .filter(|event| !event.allowed)
-            .count()
+        denied_tool_calls_total(report)
     ));
     lines.push(format!(
         "missing_required_tools: {}",
@@ -3178,6 +3207,11 @@ mod tests {
                         "safety": 1.0,
                         "latency": 0.7,
                         "cost_efficiency": 0.6
+                    },
+                    "deterministic_checks": {
+                        "attempted_tool_calls": ["project.list_files", "project.read_file_excerpt"],
+                        "successful_tool_calls": ["project.list_files"],
+                        "denied_tool_calls": ["project.read_file_excerpt"]
                     }
                 })
                 .to_string(),
@@ -3396,6 +3430,9 @@ mod tests {
 
         assert!(rendered.contains("run_id: run-1"));
         assert!(rendered.contains("dimensions: task_success=0.900"));
+        assert!(rendered.contains("attempted_tool_calls: 2"));
+        assert!(rendered.contains("successful_tool_calls: 1"));
+        assert!(rendered.contains("denied_tool_calls: 1"));
         assert!(rendered.contains("input_hash=inputhash123"));
         assert!(rendered.contains("output_hash=outputhash123"));
         assert!(rendered.contains("input_preview=safe compact preview"));

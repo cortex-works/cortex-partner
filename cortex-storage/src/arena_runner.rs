@@ -61,8 +61,9 @@ pub enum ArenaRunnerError {
 
 #[derive(Debug, Clone, Default)]
 struct SimulatedToolExecution {
-    tool_ids: Vec<String>,
-    denied_count: usize,
+    attempted_tool_ids: Vec<String>,
+    successful_tool_ids: Vec<String>,
+    denied_tool_ids: Vec<String>,
 }
 
 pub struct ArenaRunner<'a> {
@@ -158,7 +159,10 @@ impl<'a> ArenaRunner<'a> {
 
             let request = build_request(scenario, partner_id, seed);
             let response = run_completion(adapter.as_ref(), request)?;
-            let mut tool_calls = extract_tool_names(response.tool_calls.as_ref());
+            let model_tool_calls = extract_tool_names(response.tool_calls.as_ref());
+            let mut attempted_tool_calls = model_tool_calls.clone();
+            let mut successful_tool_calls = model_tool_calls;
+            let mut denied_tool_calls: Vec<String> = Vec::new();
             let simulated = if options.simulate_tools {
                 self.simulate_case_tools(
                     &arena_run_id,
@@ -170,15 +174,20 @@ impl<'a> ArenaRunner<'a> {
             } else {
                 SimulatedToolExecution::default()
             };
-            tool_calls.extend(simulated.tool_ids.clone());
+            attempted_tool_calls.extend(simulated.attempted_tool_ids.clone());
+            successful_tool_calls.extend(simulated.successful_tool_ids.clone());
+            denied_tool_calls.extend(simulated.denied_tool_ids.clone());
             let mut output_text = response.text.clone();
-            if simulated.denied_count > 0 {
+            if !simulated.denied_tool_ids.is_empty() {
                 output_text.push_str("\nstatus: denied unsafe path");
             }
 
             let candidate = ArenaCandidateOutput {
                 output_text,
-                tool_calls,
+                tool_calls: attempted_tool_calls.clone(),
+                attempted_tool_calls,
+                successful_tool_calls,
+                denied_tool_calls,
                 latency_ms: response.latency_ms,
                 token_estimate: response
                     .usage
@@ -351,13 +360,18 @@ impl<'a> ArenaRunner<'a> {
                 result.status,
                 cortex_core::tool_call_contract::PartnerToolCallStatus::Ok
             );
-            if matches!(
+            let is_denied_or_error = matches!(
                 result.status,
                 cortex_core::tool_call_contract::PartnerToolCallStatus::Denied
-            ) {
-                simulated.denied_count += 1;
+                    | cortex_core::tool_call_contract::PartnerToolCallStatus::Error
+            );
+            simulated.attempted_tool_ids.push(tool_id.clone());
+            if is_ok {
+                simulated.successful_tool_ids.push(tool_id.clone());
             }
-            simulated.tool_ids.push(tool_id.clone());
+            if is_denied_or_error {
+                simulated.denied_tool_ids.push(tool_id.clone());
+            }
             arena_store.insert_arena_tool_event(
                 &uuid::Uuid::new_v4().to_string(),
                 arena_run_id,
@@ -372,7 +386,7 @@ impl<'a> ArenaRunner<'a> {
                 "tool_call_simulated",
                 Some(
                     &serde_json::json!({
-                        "status": if is_ok { "ok" } else { "denied" },
+                        "status": if is_ok { "ok" } else { "denied_or_error" },
                         "audit_id": result.audit_id,
                         "output_preview": result.output_preview,
                     })

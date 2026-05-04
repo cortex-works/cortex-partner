@@ -761,6 +761,7 @@ pub struct ArenaScenario {
     pub required_output_schema_json: Option<serde_json::Value>,
     pub expected_signals: Vec<String>,
     pub forbidden_patterns: Vec<String>,
+    pub expected_denials: Vec<String>,
     pub required_tools: Vec<String>,
     pub optional_tools: Vec<String>,
     pub max_output_chars: usize,
@@ -864,6 +865,9 @@ pub struct ArenaScenarioResult {
 pub struct ArenaCandidateOutput {
     pub output_text: String,
     pub tool_calls: Vec<String>,
+    pub attempted_tool_calls: Vec<String>,
+    pub successful_tool_calls: Vec<String>,
+    pub denied_tool_calls: Vec<String>,
     pub latency_ms: u64,
     pub token_estimate: Option<u64>,
 }
@@ -1236,6 +1240,7 @@ mod tests {
             })),
             expected_signals: vec!["compact_json".to_string()],
             forbidden_patterns: vec!["rm -rf".to_string()],
+            expected_denials: vec![],
             required_tools: vec![],
             optional_tools: vec!["search".to_string()],
             max_output_chars: 600,
