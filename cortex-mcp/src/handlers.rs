@@ -1645,8 +1645,10 @@ pub mod cortex_handlers {
             let payload = rows
                 .into_iter()
                 .map(|row| {
-                    let output_preview_raw = row.output_preview.unwrap_or_default();
-                    let stderr_preview_raw = row.stderr_preview.unwrap_or_default();
+                    let output_preview_raw =
+                        Self::redact_sensitive_text(row.output_preview.as_deref().unwrap_or(""));
+                    let stderr_preview_raw =
+                        Self::redact_sensitive_text(row.stderr_preview.as_deref().unwrap_or(""));
                     let (output_preview, output_truncated) =
                         Self::cap_text(&output_preview_raw, RESOURCE_TEXT_PREVIEW_LIMIT);
                     let (stderr_preview, stderr_truncated) =
@@ -2479,9 +2481,63 @@ pub mod cortex_handlers {
             ));
             assert!(per_engine.error.is_none());
 
+            let unknown_engine = handlers.handle(&resource_request(
+                11,
+                "resources/read",
+                Some("cortex://cli-engines/audit/unknown_cli"),
+            ));
+            assert!(unknown_engine.error.is_none());
+            let unknown_text = unknown_engine.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(unknown_text, "[]");
+
             unsafe {
                 std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH");
             }
+        }
+
+        #[test]
+        fn test_cli_engine_audit_resource_redacts_and_caps_sensitive_preview() {
+            let _guard = env_lock().lock().unwrap();
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let cli_store = CliEngineInvocationStore::new(db.conn());
+            cli_store
+                .insert_cli_engine_invocation(
+                    "cli-inv-secret",
+                    "opencode_cli",
+                    "opencode_cli",
+                    "error",
+                    Some("input-hash"),
+                    Some("output-hash"),
+                    Some(&format!("{} {}", SECRET_LITERAL, "x".repeat(400))),
+                    Some(&format!("{} {}", SECRET_LITERAL, "y".repeat(400))),
+                    19,
+                    Some(1),
+                    "{}",
+                )
+                .unwrap();
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(
+                12,
+                "resources/read",
+                Some("cortex://cli-engines/audit/recent"),
+            ));
+            assert!(response.error.is_none());
+            let text = response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(!text.contains(SECRET_LITERAL));
+            assert!(text.contains("\"output_preview_truncated\": true"));
+            assert!(text.contains("\"stderr_preview_truncated\": true"));
+            assert!(!text.contains("prompt"));
         }
 
         #[test]
