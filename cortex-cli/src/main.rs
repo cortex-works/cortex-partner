@@ -2286,11 +2286,14 @@ fn run() -> anyhow::Result<()> {
                     for engine in engines {
                         let probe = CliProcessRunner::probe(engine);
                         println!(
-                            "  {} available={} enabled={} path={} reason={}",
+                            "  {} available={} enabled={} version={} path={} safety_status={} warnings={} reason={}",
                             engine.engine_id,
                             probe.available,
                             engine.enabled,
+                            probe.version.unwrap_or_else(|| "unknown".to_string()),
                             probe.path.unwrap_or_else(|| "-".to_string()),
+                            probe.safety_status,
+                            probe.warnings.len(),
                             probe.reason.unwrap_or_else(|| "ok".to_string()),
                         );
                     }
@@ -2303,7 +2306,14 @@ fn run() -> anyhow::Result<()> {
                             let probe = CliProcessRunner::probe(engine);
                             println!("engine_id: {}", engine.engine_id);
                             println!("available: {}", probe.available);
+                            println!(
+                                "version: {}",
+                                probe.version.unwrap_or_else(|| "unknown".to_string())
+                            );
                             println!("path: {}", probe.path.unwrap_or_else(|| "-".to_string()));
+                            println!("safety_status: {}", probe.safety_status);
+                            println!("warnings: {}", probe.warnings.join(" | "));
+                            println!("latency_ms: {}", probe.latency_ms);
                             println!(
                                 "reason: {}",
                                 probe.reason.unwrap_or_else(|| "ok".to_string())
@@ -2314,7 +2324,11 @@ fn run() -> anyhow::Result<()> {
                     if !found {
                         println!("engine_id: {}", engine_id);
                         println!("available: false");
+                        println!("version: unknown");
                         println!("path: -");
+                        println!("safety_status: unavailable");
+                        println!("warnings: ");
+                        println!("latency_ms: 0");
                         println!("reason: not configured");
                     }
                 }
@@ -3201,9 +3215,13 @@ mod tests {
             max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
             supports_stdin: false,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled,
             metadata_json: HashMap::new(),
-        }];
+        }
+        .with_safe_defaults()];
         fs::write(path, serde_json::to_string(&config).unwrap()).unwrap();
     }
 
@@ -3501,9 +3519,13 @@ mod tests {
                 max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
                 supports_stdin: false,
                 supports_json_output: false,
+                command_profiles: vec![],
+                mutation_guard: true,
+                allow_mutation: false,
                 enabled: false,
                 metadata_json: HashMap::new(),
-            }])
+            }
+            .with_safe_defaults()])
             .unwrap();
 
         let synced = sync_cli_engine_partner_profiles(&db, &cli_registry).unwrap();
@@ -4156,6 +4178,9 @@ mod tests {
             max_output_chars: 64,
             supports_stdin: false,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: true,
             metadata_json: HashMap::new(),
         };
@@ -4188,6 +4213,9 @@ mod tests {
             max_output_chars: 64,
             supports_stdin: false,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: true,
             metadata_json: HashMap::new(),
         };
@@ -4219,6 +4247,9 @@ mod tests {
             max_output_chars: 64,
             supports_stdin: false,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: true,
             metadata_json: HashMap::new(),
         };
@@ -4250,6 +4281,9 @@ mod tests {
             max_output_chars: 64,
             supports_stdin: false,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: true,
             metadata_json: HashMap::new(),
         };

@@ -9,8 +9,8 @@ use std::{
 };
 
 use cortex_core::types::{
-    CliEngineConfig, CliEngineProbe, CliEngineRequest, CliEngineResponse, CliEngineResponseStatus,
-    CliWorkingDirPolicy, cap_cli_output_preview,
+    CliEngineCommandMode, CliEngineConfig, CliEngineProbe, CliEngineRequest, CliEngineResponse,
+    CliEngineResponseStatus, CliEngineStdinMode, CliWorkingDirPolicy, cap_cli_output_preview,
 };
 use sha2::{Digest, Sha256};
 
@@ -25,6 +25,7 @@ pub struct CliProcessRunner;
 impl CliProcessRunner {
     pub fn probe(config: &CliEngineConfig) -> CliEngineProbe {
         let started = Instant::now();
+        let mut warnings = Vec::new();
 
         if is_blocked_shell_executable(&config.executable) {
             return CliEngineProbe {
@@ -32,25 +33,100 @@ impl CliProcessRunner {
                 available: false,
                 version: None,
                 path: None,
+                safety_status: "blocked".to_string(),
+                warnings,
                 reason: Some("shell executable is not allowed".to_string()),
                 latency_ms: started.elapsed().as_millis() as u64,
             };
         }
 
         match resolve_executable_path(&config.executable) {
-            Some(path) => CliEngineProbe {
-                engine_id: config.engine_id.clone(),
-                available: true,
-                version: None,
-                path: Some(path),
-                reason: None,
-                latency_ms: started.elapsed().as_millis() as u64,
-            },
+            Some(path) => {
+                let version_profile = config.profile_for_mode(CliEngineCommandMode::Version);
+                let (version, reason, safety_status) = if let Some(profile) = version_profile {
+                    let timeout = Duration::from_millis(
+                        profile.timeout_ms.max(CliEngineConfig::MIN_TIMEOUT_MS),
+                    );
+                    match run_profile_capture_output(profile, timeout) {
+                        Ok(profile_result) => {
+                            if !profile_result.timed_out
+                                && profile
+                                    .expected_exit_codes
+                                    .iter()
+                                    .any(|code| Some(*code) == profile_result.exit_code)
+                            {
+                                match extract_version(
+                                    &profile_result.stdout,
+                                    &profile_result.stderr,
+                                ) {
+                                    Some(version) => (
+                                        Some(version),
+                                        None,
+                                        if profile.safe_mode_required {
+                                            "safe"
+                                        } else {
+                                            "warning"
+                                        }
+                                        .to_string(),
+                                    ),
+                                    None => {
+                                        warnings.push(
+                                            "version output format was not recognized".to_string(),
+                                        );
+                                        (
+                                            None,
+                                            Some("unknown version output".to_string()),
+                                            "unknown_version".to_string(),
+                                        )
+                                    }
+                                }
+                            } else if profile_result.timed_out {
+                                (
+                                    None,
+                                    Some("version probe timed out".to_string()),
+                                    "timeout".to_string(),
+                                )
+                            } else {
+                                (
+                                    None,
+                                    Some("version probe failed".to_string()),
+                                    "warning".to_string(),
+                                )
+                            }
+                        }
+                        Err(err) => (
+                            None,
+                            Some(format!("version probe error: {err}")),
+                            "warning".to_string(),
+                        ),
+                    }
+                } else {
+                    warnings.push("version command profile missing".to_string());
+                    (
+                        None,
+                        Some("version profile unavailable".to_string()),
+                        "warning".to_string(),
+                    )
+                };
+
+                CliEngineProbe {
+                    engine_id: config.engine_id.clone(),
+                    available: true,
+                    version,
+                    path: Some(path),
+                    safety_status,
+                    warnings,
+                    reason,
+                    latency_ms: started.elapsed().as_millis() as u64,
+                }
+            }
             None => CliEngineProbe {
                 engine_id: config.engine_id.clone(),
                 available: false,
                 version: None,
                 path: None,
+                safety_status: "unavailable".to_string(),
+                warnings,
                 reason: Some("executable not found".to_string()),
                 latency_ms: started.elapsed().as_millis() as u64,
             },
@@ -70,8 +146,18 @@ pub fn run_cli_engine_process(
     request: &CliEngineRequest,
 ) -> Result<CliEngineResponse, AdapterError> {
     let start = Instant::now();
+    let complete_profile = config.profile_for_mode(CliEngineCommandMode::Complete);
+    let executable = complete_profile
+        .map(|profile| profile.executable.as_str())
+        .unwrap_or(config.executable.as_str());
+    let args = complete_profile
+        .map(|profile| profile.args.clone())
+        .unwrap_or_else(|| config.args_template.clone());
+    let supports_stdin = complete_profile
+        .map(|profile| matches!(profile.stdin_mode, CliEngineStdinMode::Prompt))
+        .unwrap_or(config.supports_stdin);
 
-    if is_blocked_shell_executable(&config.executable) {
+    if is_blocked_shell_executable(executable) {
         return Ok(CliEngineResponse {
             request_id: request.request_id.clone(),
             engine_id: config.engine_id.clone(),
@@ -86,10 +172,10 @@ pub fn run_cli_engine_process(
         });
     }
 
-    let mut command = Command::new(&config.executable);
+    let mut command = Command::new(executable);
     command
-        .args(&config.args_template)
-        .stdin(if config.supports_stdin {
+        .args(&args)
+        .stdin(if supports_stdin {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -118,9 +204,7 @@ pub fn run_cli_engine_process(
         }
     };
 
-    if config.supports_stdin
-        && let Some(mut stdin) = child.stdin.take()
-    {
+    if supports_stdin && let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(request.prompt.as_bytes())
             .map_err(|err| AdapterError::ProviderError(format!("stdin write failed: {err}")))?;
@@ -364,6 +448,65 @@ fn join_drain(
     }
 }
 
+struct ProfileRunResult {
+    stdout: String,
+    stderr: String,
+    exit_code: Option<i32>,
+    timed_out: bool,
+}
+
+fn run_profile_capture_output(
+    profile: &cortex_core::types::CliEngineCommandProfile,
+    timeout: Duration,
+) -> Result<ProfileRunResult, AdapterError> {
+    let mut command = Command::new(&profile.executable);
+    command
+        .args(&profile.args)
+        .stdin(match profile.stdin_mode {
+            CliEngineStdinMode::Disabled => Stdio::null(),
+            CliEngineStdinMode::Prompt => Stdio::piped(),
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = command
+        .spawn()
+        .map_err(|err| AdapterError::ProviderError(format!("spawn failed: {err}")))?;
+
+    let stdout_handle = child
+        .stdout
+        .take()
+        .map(|stdout| spawn_stream_drain(stdout, 256));
+    let stderr_handle = child
+        .stderr
+        .take()
+        .map(|stderr| spawn_stream_drain(stderr, 256));
+    let (status, timed_out) = wait_for_child(&mut child, timeout)
+        .map_err(|err| AdapterError::ProviderError(format!("process wait failed: {err}")))?;
+    let stdout_result = join_drain(stdout_handle)?;
+    let stderr_result = join_drain(stderr_handle)?;
+
+    Ok(ProfileRunResult {
+        stdout: stdout_result.preview,
+        stderr: stderr_result.preview,
+        exit_code: status.code(),
+        timed_out,
+    })
+}
+
+fn extract_version(stdout: &str, stderr: &str) -> Option<String> {
+    let merged = format!("{} {}", stdout, stderr);
+    merged.split_whitespace().find_map(|token| {
+        let cleaned =
+            token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '.' && ch != '-');
+        if cleaned.chars().any(|ch| ch.is_ascii_digit()) && cleaned.contains('.') {
+            Some(cleaned.to_string())
+        } else {
+            None
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -375,7 +518,10 @@ mod tests {
     };
 
     use super::*;
-    use cortex_core::types::{CliEngineKind, CliWorkingDirPolicy};
+    use cortex_core::types::{
+        CliEngineCommandMode, CliEngineCommandProfile, CliEngineKind, CliEngineOutputMode,
+        CliEngineStdinMode, CliWorkingDirPolicy,
+    };
 
     fn base_config(executable: &str) -> CliEngineConfig {
         CliEngineConfig {
@@ -391,7 +537,30 @@ mod tests {
             max_output_chars: 100,
             supports_stdin: false,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: true,
+            metadata_json: HashMap::new(),
+        }
+    }
+
+    fn version_profile(
+        executable: &str,
+        args: Vec<String>,
+        timeout_ms: u64,
+    ) -> CliEngineCommandProfile {
+        CliEngineCommandProfile {
+            profile_id: "version".to_string(),
+            engine_kind: CliEngineKind::Custom,
+            mode: CliEngineCommandMode::Version,
+            executable: executable.to_string(),
+            args,
+            stdin_mode: CliEngineStdinMode::Disabled,
+            output_mode: CliEngineOutputMode::Text,
+            safe_mode_required: true,
+            expected_exit_codes: vec![0],
+            timeout_ms,
             metadata_json: HashMap::new(),
         }
     }
@@ -468,6 +637,44 @@ mod tests {
         let probe = CliProcessRunner::probe(&config);
         assert!(!probe.available);
         assert_eq!(probe.reason.as_deref(), Some("executable not found"));
+    }
+
+    #[test]
+    fn test_probe_parses_version_output() {
+        let mut config = base_config("/bin/echo");
+        config.command_profiles = vec![version_profile(
+            "/bin/echo",
+            vec!["gemini-cli 1.2.3".to_string()],
+            2_000,
+        )];
+        let probe = CliProcessRunner::probe(&config);
+        assert!(probe.available);
+        assert_eq!(probe.version.as_deref(), Some("1.2.3"));
+        assert_eq!(probe.safety_status, "safe");
+    }
+
+    #[test]
+    fn test_probe_unknown_version_when_output_unexpected() {
+        let mut config = base_config("/bin/echo");
+        config.command_profiles = vec![version_profile(
+            "/bin/echo",
+            vec!["no-version-token".to_string()],
+            2_000,
+        )];
+        let probe = CliProcessRunner::probe(&config);
+        assert!(probe.available);
+        assert_eq!(probe.version, None);
+        assert_eq!(probe.safety_status, "unknown_version");
+    }
+
+    #[test]
+    fn test_probe_timeout_is_reported_cleanly() {
+        let mut config = base_config("/bin/sleep");
+        config.command_profiles = vec![version_profile("/bin/sleep", vec!["2".to_string()], 50)];
+        let probe = CliProcessRunner::probe(&config);
+        assert!(probe.available);
+        assert_eq!(probe.safety_status, "timeout");
+        assert_eq!(probe.reason.as_deref(), Some("version probe timed out"));
     }
 
     #[test]

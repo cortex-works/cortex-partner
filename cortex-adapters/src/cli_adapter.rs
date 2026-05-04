@@ -27,12 +27,45 @@ impl GenericCliAdapter {
     }
 
     fn build_prompt(&self, request: &ModelRequest) -> String {
-        match request.system.as_deref() {
+        let user_block = match request.system.as_deref() {
             Some(system) if !system.is_empty() => {
                 format!("System:\n{}\n\nUser:\n{}", system, request.user)
             }
             _ => request.user.clone(),
-        }
+        };
+
+        let packet = self.build_engine_prompt_packet(&user_block);
+        packet.chars().take(self.config.max_input_chars).collect()
+    }
+
+    fn build_engine_prompt_packet(&self, user_block: &str) -> String {
+        let preamble = match self.config.kind {
+            cortex_core::types::CliEngineKind::GeminiCli => {
+                "Gemini CLI safe packet: non-interactive completion only."
+            }
+            cortex_core::types::CliEngineKind::OpencodeCli => {
+                "opencode CLI safe packet: advisory/no-write mode only."
+            }
+            cortex_core::types::CliEngineKind::AiderCli => {
+                "Aider CLI safe packet: read-only advisory behavior only."
+            }
+            cortex_core::types::CliEngineKind::Custom => {
+                "Custom CLI safe packet: no-write/no-shell behavior required."
+            }
+        };
+
+        format!(
+            "{preamble}\n\
+            Constraints:\n\
+            - Do not write files.\n\
+            - Do not run shell commands.\n\
+            - Keep output compact.\n\
+            - Maximum output chars: {max_chars}.\n\n\
+            Output schema (JSON):\n\
+            {{\"root\":\"...\",\"evidence\":[\"...\"],\"next\":[\"...\"],\"confidence\":0.0}}\n\n\
+            Input:\n{user_block}",
+            max_chars = self.config.max_output_chars
+        )
     }
 
     fn extract_project_context(&self, request: &ModelRequest) -> (Option<String>, Vec<String>) {
@@ -262,6 +295,9 @@ mod tests {
             max_output_chars: 12,
             supports_stdin: true,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: true,
             metadata_json: HashMap::new(),
         }
@@ -269,7 +305,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_generic_adapter_with_fake_executable() {
-        let adapter = GenericCliAdapter::new("cli:test", "cli-default", test_config("/bin/cat"));
+        let mut config = test_config("/bin/cat");
+        config.max_output_chars = 2_000;
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config.with_safe_defaults());
 
         let response = adapter
             .complete(ModelRequest {
@@ -346,6 +384,50 @@ mod tests {
 
         let health = adapter.health_check().await;
         assert!(health.healthy);
+    }
+
+    #[test]
+    fn test_packet_contains_no_write_and_compact_instructions() {
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", test_config("/bin/cat"));
+        let packet = adapter.build_engine_prompt_packet("hello");
+        assert!(packet.contains("Do not write files"));
+        assert!(packet.contains("Keep output compact"));
+    }
+
+    #[test]
+    fn test_packet_size_capped_to_max_input_chars() {
+        let mut config = test_config("/bin/cat");
+        config.max_input_chars = 64;
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config);
+        let prompt = adapter.build_prompt(&ModelRequest {
+            user: "x".repeat(500),
+            ..Default::default()
+        });
+        assert!(prompt.chars().count() <= 64);
+    }
+
+    #[test]
+    fn test_engine_preambles_differ() {
+        let gemini = GenericCliAdapter::new(
+            "cli:test",
+            "cli-default",
+            CliEngineConfig {
+                kind: CliEngineKind::GeminiCli,
+                ..test_config("/bin/cat")
+            },
+        );
+        let aider = GenericCliAdapter::new(
+            "cli:test",
+            "cli-default",
+            CliEngineConfig {
+                kind: CliEngineKind::AiderCli,
+                ..test_config("/bin/cat")
+            },
+        );
+        assert_ne!(
+            gemini.build_engine_prompt_packet("hello"),
+            aider.build_engine_prompt_packet("hello")
+        );
     }
 
     #[tokio::test]

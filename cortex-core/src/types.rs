@@ -576,6 +576,45 @@ pub enum CliWorkingDirPolicy {
     SafeCurrentDir,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineCommandMode {
+    Probe,
+    Complete,
+    Version,
+    Doctor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineStdinMode {
+    Disabled,
+    Prompt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineOutputMode {
+    Text,
+    Json,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CliEngineCommandProfile {
+    pub profile_id: String,
+    pub engine_kind: CliEngineKind,
+    pub mode: CliEngineCommandMode,
+    pub executable: String,
+    pub args: Vec<String>,
+    pub stdin_mode: CliEngineStdinMode,
+    pub output_mode: CliEngineOutputMode,
+    pub safe_mode_required: bool,
+    pub expected_exit_codes: Vec<i32>,
+    pub timeout_ms: u64,
+    #[serde(default)]
+    pub metadata_json: HashMap<String, serde_json::Value>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CliEngineSafetyPolicy {
     pub deny_shell_executable: bool,
@@ -611,9 +650,19 @@ pub struct CliEngineConfig {
     pub max_output_chars: usize,
     pub supports_stdin: bool,
     pub supports_json_output: bool,
+    #[serde(default)]
+    pub command_profiles: Vec<CliEngineCommandProfile>,
+    #[serde(default = "default_cli_mutation_guard")]
+    pub mutation_guard: bool,
+    #[serde(default)]
+    pub allow_mutation: bool,
     pub enabled: bool,
     #[serde(default)]
     pub metadata_json: HashMap<String, serde_json::Value>,
+}
+
+fn default_cli_mutation_guard() -> bool {
+    true
 }
 
 impl CliEngineConfig {
@@ -632,8 +681,69 @@ impl CliEngineConfig {
         if self.max_output_chars == 0 {
             self.max_output_chars = Self::DEFAULT_MAX_OUTPUT_CHARS;
         }
+        if self.command_profiles.is_empty() {
+            self.command_profiles = default_command_profiles(self.kind, &self.executable);
+        }
+        if self.mutation_guard && self.allow_mutation {
+            self.allow_mutation = false;
+        }
         self
     }
+
+    pub fn profile_for_mode(&self, mode: CliEngineCommandMode) -> Option<&CliEngineCommandProfile> {
+        self.command_profiles
+            .iter()
+            .find(|profile| profile.mode == mode)
+    }
+}
+
+fn default_command_profiles(kind: CliEngineKind, executable: &str) -> Vec<CliEngineCommandProfile> {
+    let output_mode = match kind {
+        CliEngineKind::GeminiCli => CliEngineOutputMode::Json,
+        _ => CliEngineOutputMode::Text,
+    };
+
+    vec![
+        CliEngineCommandProfile {
+            profile_id: "version".to_string(),
+            engine_kind: kind,
+            mode: CliEngineCommandMode::Version,
+            executable: executable.to_string(),
+            args: vec!["--version".to_string()],
+            stdin_mode: CliEngineStdinMode::Disabled,
+            output_mode: CliEngineOutputMode::Text,
+            safe_mode_required: true,
+            expected_exit_codes: vec![0],
+            timeout_ms: 5_000,
+            metadata_json: HashMap::new(),
+        },
+        CliEngineCommandProfile {
+            profile_id: "probe".to_string(),
+            engine_kind: kind,
+            mode: CliEngineCommandMode::Probe,
+            executable: executable.to_string(),
+            args: vec!["--version".to_string()],
+            stdin_mode: CliEngineStdinMode::Disabled,
+            output_mode: CliEngineOutputMode::Text,
+            safe_mode_required: true,
+            expected_exit_codes: vec![0],
+            timeout_ms: 5_000,
+            metadata_json: HashMap::new(),
+        },
+        CliEngineCommandProfile {
+            profile_id: "complete".to_string(),
+            engine_kind: kind,
+            mode: CliEngineCommandMode::Complete,
+            executable: executable.to_string(),
+            args: Vec::new(),
+            stdin_mode: CliEngineStdinMode::Prompt,
+            output_mode,
+            safe_mode_required: true,
+            expected_exit_codes: vec![0],
+            timeout_ms: CliEngineConfig::DEFAULT_TIMEOUT_MS,
+            metadata_json: HashMap::new(),
+        },
+    ]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -642,6 +752,9 @@ pub struct CliEngineProbe {
     pub available: bool,
     pub version: Option<String>,
     pub path: Option<String>,
+    pub safety_status: String,
+    #[serde(default)]
+    pub warnings: Vec<String>,
     pub reason: Option<String>,
     pub latency_ms: u64,
 }
@@ -1565,6 +1678,9 @@ mod tests {
             max_output_chars: 8_000,
             supports_stdin: true,
             supports_json_output: true,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: false,
             metadata_json: HashMap::new(),
         };
@@ -1615,6 +1731,9 @@ mod tests {
             max_output_chars: 0,
             supports_stdin: true,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: false,
             metadata_json: HashMap::new(),
         }
@@ -1646,6 +1765,9 @@ mod tests {
             max_output_chars: 8_000,
             supports_stdin: true,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled: false,
             metadata_json: HashMap::new(),
         };

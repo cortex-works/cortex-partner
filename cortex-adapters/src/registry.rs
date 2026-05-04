@@ -220,9 +220,13 @@ mod tests {
             max_output_chars: CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
             supports_stdin: false,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled,
             metadata_json: HashMap::new(),
-        }];
+        }
+        .with_safe_defaults()];
         fs::write(path, serde_json::to_string(&config).unwrap()).unwrap();
     }
 

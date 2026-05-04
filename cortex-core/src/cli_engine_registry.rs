@@ -2,7 +2,7 @@ use std::{collections::HashMap, fs, path::Path};
 
 use anyhow::{Context, Result, bail};
 
-use crate::types::{CliEngineConfig, CliEngineKind, CliEngineSafetyPolicy};
+use crate::types::{CliEngineCommandMode, CliEngineConfig, CliEngineKind, CliEngineSafetyPolicy};
 
 pub struct CliEngineRegistry {
     engines: HashMap<String, CliEngineConfig>,
@@ -79,26 +79,27 @@ pub fn validate_cli_engine_configs_with_policy(
     let mut seen = HashMap::new();
     let mut warnings = Vec::new();
 
-    for config in configs {
-        let engine_id = config.engine_id.trim();
+    for raw_config in configs {
+        let engine_id = raw_config.engine_id.trim();
         if engine_id.is_empty() {
             bail!("cli engine config has empty engine_id");
         }
-        if config.executable.trim().is_empty() {
-            bail!("cli engine '{}' has empty executable", config.engine_id);
+        if raw_config.executable.trim().is_empty() {
+            bail!("cli engine '{}' has empty executable", raw_config.engine_id);
         }
-        if config.timeout_ms < CliEngineConfig::MIN_TIMEOUT_MS {
+        if raw_config.timeout_ms < CliEngineConfig::MIN_TIMEOUT_MS {
             bail!(
                 "cli engine '{}' has invalid timeout_ms {}",
-                config.engine_id,
-                config.timeout_ms
+                raw_config.engine_id,
+                raw_config.timeout_ms
             );
         }
         if seen.insert(engine_id.to_string(), ()).is_some() {
-            bail!("duplicate cli engine_id '{}'", config.engine_id);
+            bail!("duplicate cli engine_id '{}'", raw_config.engine_id);
         }
 
-        validate_engine_safety(config, &safety, allow_unsafe_cli_args, &mut warnings)?;
+        let config = raw_config.clone().with_safe_defaults();
+        validate_engine_safety(&config, &safety, allow_unsafe_cli_args, &mut warnings)?;
     }
 
     Ok(warnings)
@@ -164,6 +165,71 @@ fn validate_engine_safety(
             config.engine_id
         );
         fail_or_warn(config, allow_unsafe_cli_args, warnings, &message)?;
+    }
+
+    let mut has_complete_profile = false;
+    for profile in &config.command_profiles {
+        if profile.profile_id.trim().is_empty() {
+            bail!(
+                "cli engine '{}' has profile with empty profile_id",
+                config.engine_id
+            );
+        }
+        if profile.executable.trim().is_empty() {
+            bail!(
+                "cli engine '{}' profile '{}' has empty executable",
+                config.engine_id,
+                profile.profile_id
+            );
+        }
+        if profile.timeout_ms < CliEngineConfig::MIN_TIMEOUT_MS {
+            bail!(
+                "cli engine '{}' profile '{}' has invalid timeout_ms {}",
+                config.engine_id,
+                profile.profile_id,
+                profile.timeout_ms
+            );
+        }
+        if profile.engine_kind != config.kind {
+            bail!(
+                "cli engine '{}' profile '{}' has mismatched engine_kind",
+                config.engine_id,
+                profile.profile_id
+            );
+        }
+        if !profile.safe_mode_required {
+            let message = format!(
+                "cli engine '{}' profile '{}' must require safe mode",
+                config.engine_id, profile.profile_id
+            );
+            fail_or_warn(config, allow_unsafe_cli_args, warnings, &message)?;
+        }
+        if profile.mode == CliEngineCommandMode::Complete {
+            has_complete_profile = true;
+            if !profile.safe_mode_required {
+                let message = format!(
+                    "cli engine '{}' complete profile '{}' must require safe mode",
+                    config.engine_id, profile.profile_id
+                );
+                fail_or_warn(config, allow_unsafe_cli_args, warnings, &message)?;
+            }
+            for arg in &profile.args {
+                if is_denied_write_flag(arg) {
+                    let message = format!(
+                        "cli engine '{}' profile '{}' uses denied write-capable flag '{}'",
+                        config.engine_id, profile.profile_id, arg
+                    );
+                    fail_or_warn(config, allow_unsafe_cli_args, warnings, &message)?;
+                }
+            }
+        }
+    }
+
+    if !has_complete_profile {
+        bail!(
+            "cli engine '{}' missing complete command profile",
+            config.engine_id
+        );
     }
 
     if !config.enabled {
@@ -272,6 +338,9 @@ mod tests {
             max_output_chars: 0,
             supports_stdin: true,
             supports_json_output: false,
+            command_profiles: vec![],
+            mutation_guard: true,
+            allow_mutation: false,
             enabled,
             metadata_json: HashMap::new(),
         }
@@ -438,5 +507,35 @@ mod tests {
                 .iter()
                 .any(|warning| warning.contains("allowed by configuration state/override"))
         );
+    }
+
+    #[test]
+    fn test_profiles_serialize() {
+        let config = make_engine("gemini_cli", false).with_safe_defaults();
+        let encoded = serde_json::to_string(&config).unwrap();
+        let decoded: CliEngineConfig = serde_json::from_str(&encoded).unwrap();
+        assert!(!decoded.command_profiles.is_empty());
+    }
+
+    #[test]
+    fn test_complete_profile_requires_safe_mode() {
+        let mut config = make_engine("unsafe_profile", true).with_safe_defaults();
+        for profile in &mut config.command_profiles {
+            if profile.mode == CliEngineCommandMode::Complete {
+                profile.safe_mode_required = false;
+            }
+        }
+        let err = validate_cli_engine_configs(&[config]).unwrap_err();
+        assert!(err.to_string().contains("must require safe mode"));
+    }
+
+    #[test]
+    fn test_version_profile_allowed() {
+        let mut config = make_engine("version_ok", true).with_safe_defaults();
+        config.command_profiles.retain(|p| {
+            p.mode == CliEngineCommandMode::Version || p.mode == CliEngineCommandMode::Complete
+        });
+        let result = validate_cli_engine_configs(&[config]);
+        assert!(result.is_ok());
     }
 }
