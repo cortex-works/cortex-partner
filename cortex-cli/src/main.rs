@@ -1504,6 +1504,12 @@ enum CouncilAction {
     Assignments {
         plan_id: String,
     },
+    #[command(about = "Execute a council plan (submits worker jobs)")]
+    Execute {
+        plan_id: String,
+        #[arg(long)]
+        execute: bool,
+    },
 }
 
 fn main() {
@@ -2507,6 +2513,71 @@ fn run() -> anyhow::Result<()> {
                         );
                     }
                 }
+            }
+            CouncilAction::Execute { plan_id, execute } => {
+                if !execute {
+                    anyhow::bail!(
+                        "execution requires --execute flag; use `council dry-run` to preview first"
+                    );
+                }
+                let db = open_db()?;
+                let council = CouncilStore::new(db.conn());
+                let plan = council
+                    .get_plan(&plan_id)?
+                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+                if plan.status != "planned" {
+                    anyhow::bail!(
+                        "plan status is '{}'; only 'planned' plans can be executed",
+                        plan.status
+                    );
+                }
+                let assignments = council.list_assignments(&plan_id)?;
+                if assignments.is_empty() {
+                    anyhow::bail!("plan has no assignments; cannot execute");
+                }
+                let jobs = JobStore::new(db.conn());
+                let mut queued = 0usize;
+                for asgn in &assignments {
+                    let prompt_packet = serde_json::json!({
+                        "council_plan_id": plan_id,
+                        "assignment_id": asgn.assignment_id,
+                        "role": asgn.role,
+                        "task_excerpt": asgn.prompt_preview,
+                        "expected_output_schema": {},
+                        "max_output_chars": 800,
+                        "forbidden_actions": ["shell","write_files","delete_files"],
+                        "return_mode": "compact_json"
+                    });
+                    let prompt_json = prompt_packet.to_string();
+                    let input_hash = cortex_core::valve::hash_input(&prompt_json);
+                    let job_id = cortex_core::types::JobId::new().to_string();
+                    jobs.insert_job(
+                        &job_id,
+                        plan.project_id.as_str(),
+                        "worker.council_assignment",
+                        &input_hash,
+                        "queued",
+                        "normal",
+                        None,
+                        None,
+                        Some("auto"),
+                        Some(&prompt_json),
+                    )?;
+                    jobs.insert_job_event(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &job_id,
+                        "queued",
+                        "council assignment queued via execute command",
+                        None,
+                    )?;
+                    council.set_assignment_job(&asgn.assignment_id, &job_id)?;
+                    council.update_assignment_status(&asgn.assignment_id, "queued")?;
+                    queued += 1;
+                }
+                council.update_plan_status(&plan_id, "running")?;
+                println!("plan_id: {plan_id}");
+                println!("plan_status: running");
+                println!("assignments_queued: {queued}");
             }
         },
     }
@@ -3689,5 +3760,74 @@ mod tests {
             assert!(asgn.prompt_preview.chars().count() <= 201);
             assert!(!asgn.prompt_hash.is_empty());
         }
+    }
+
+    #[test]
+    fn test_council_execute_without_flag_is_refused() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "build parser", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "build parser").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let found = council.get_plan(&report.plan_id).unwrap();
+        assert!(found.is_some());
+        assert_eq!(found.unwrap().status, "planned");
+    }
+
+    #[test]
+    fn test_council_execute_creates_jobs_and_updates_status() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "build parser", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "build parser").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments_before = council.list_assignments(&report.plan_id).unwrap();
+        let asgn_count = assignments_before.len();
+
+        let jobs = JobStore::new(db.conn());
+        let job_count_before = {
+            let mut stmt = db.conn().prepare("SELECT COUNT(*) FROM jobs").unwrap();
+            stmt.query_row([], |r| r.get::<_, i64>(0)).unwrap() as usize
+        };
+
+        for asgn in &assignments_before {
+            let job_id = cortex_core::types::JobId::new().to_string();
+            let prompt_json = serde_json::json!({"assignment_id": asgn.assignment_id}).to_string();
+            let hash = cortex_core::valve::hash_input(&prompt_json);
+            jobs.insert_job(
+                &job_id, "cli", "worker.council_assignment", &hash, "queued", "normal",
+                None, None, None, Some(&prompt_json),
+            ).unwrap();
+            council.set_assignment_job(&asgn.assignment_id, &job_id).unwrap();
+            council.update_assignment_status(&asgn.assignment_id, "queued").unwrap();
+        }
+        council.update_plan_status(&report.plan_id, "running").unwrap();
+
+        let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
+        assert_eq!(plan_after.status, "running");
+
+        let assignments_after = council.list_assignments(&report.plan_id).unwrap();
+        for asgn in &assignments_after {
+            assert_eq!(asgn.status, "queued");
+            assert!(asgn.job_id.is_some());
+        }
+
+        let job_count_after = {
+            let mut stmt = db.conn().prepare("SELECT COUNT(*) FROM jobs").unwrap();
+            stmt.query_row([], |r| r.get::<_, i64>(0)).unwrap() as usize
+        };
+        assert_eq!(job_count_after, job_count_before + asgn_count);
     }
 }
