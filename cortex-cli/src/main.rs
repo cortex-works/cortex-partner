@@ -1216,7 +1216,32 @@ fn synthesize_council_plan(
     let outputs = council.list_outputs(plan_id)?;
 
     if outputs.is_empty() {
-        anyhow::bail!("no outputs collected yet; run `council collect {plan_id}` first");
+        let synthesis_id = cortex_core::types::JobId::new().to_string();
+        let contributors_json = "[]".to_string();
+        let conflicts_json = serde_json::json!(["no_outputs"]).to_string();
+        council.insert_synthesis(
+            &synthesis_id,
+            plan_id,
+            &plan_row.synthesis_strategy,
+            "needs_frontier",
+            None,
+            "[]",
+            None,
+            Some(0.0),
+            &conflicts_json,
+            &contributors_json,
+            true,
+            Some("NO_OUTPUTS"),
+            "{}",
+        )?;
+        council.update_plan_status(plan_id, "needs_frontier")?;
+        return Ok(CouncilSynthesizeSummary {
+            synthesis_id,
+            plan_status: "needs_frontier".to_string(),
+            confidence: 0.0,
+            needs_frontier: true,
+            contributors_json,
+        });
     }
 
     council.update_plan_status(plan_id, "synthesizing")?;
@@ -4481,7 +4506,7 @@ mod tests {
     }
 
     #[test]
-    fn test_council_synthesize_no_outputs_is_refused() {
+    fn test_council_synthesize_no_outputs_persists_needs_frontier() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         seed_partner_with_optional_scorecard(&db, true);
@@ -4500,6 +4525,21 @@ mod tests {
         let council = CouncilStore::new(db.conn());
         let outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(outputs.len(), 0);
+
+        let summary = synthesize_council_plan(&db, &report.plan_id).unwrap();
+        assert_eq!(summary.plan_status, "needs_frontier");
+        assert!(summary.needs_frontier);
+        assert_eq!(summary.confidence, 0.0);
+
+        let synthesis = council.latest_synthesis(&report.plan_id).unwrap().unwrap();
+        assert_eq!(synthesis.status, "needs_frontier");
+        assert!(synthesis.needs_frontier);
+        assert_eq!(synthesis.confidence, Some(0.0));
+        assert_eq!(synthesis.compact_result.as_deref(), Some("NO_OUTPUTS"));
+        assert!(synthesis.conflicts_json.contains("no_outputs"));
+
+        let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
+        assert_eq!(plan_after.status, "needs_frontier");
     }
 
     #[test]
