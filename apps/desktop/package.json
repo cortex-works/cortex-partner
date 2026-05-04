@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "check": "tsc --noEmit && vite build --mode development"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
