@@ -54,6 +54,14 @@ pub(crate) fn collect_council_outputs(
             let output_text = result.compact_output.clone();
             let output_hash = hash_input(&output_text);
             let output_id = stable_council_output_id(plan_id, &asgn.assignment_id, job_id);
+            let synthesis_excerpt: String = output_text.chars().take(2000).collect();
+            let metadata_json = serde_json::json!({
+                "synthesis_excerpt": synthesis_excerpt,
+                "redaction_status": "excerpt_only",
+                "token_estimate": result.token_estimate,
+                "source_job_id": job_id,
+            })
+            .to_string();
 
             council.insert_output(
                 &output_id,
@@ -66,7 +74,7 @@ pub(crate) fn collect_council_outputs(
                 Some(&output_text),
                 None,
                 "[]",
-                "{}",
+                &metadata_json,
             )?;
             council.update_assignment_status(&asgn.assignment_id, "done")?;
             summary.collected += 1;

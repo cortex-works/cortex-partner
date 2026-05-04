@@ -3866,6 +3866,22 @@ mod tests {
         let expected_output_id =
             stable_council_output_id(&report.plan_id, &asgn.assignment_id, &job_id);
         assert_eq!(outputs[0].output_id, expected_output_id);
+        let metadata: serde_json::Value =
+            serde_json::from_str(&outputs[0].metadata_json).unwrap_or_default();
+        assert_eq!(
+            metadata
+                .get("redaction_status")
+                .and_then(serde_json::Value::as_str),
+            Some("excerpt_only")
+        );
+        assert!(
+            metadata
+                .get("synthesis_excerpt")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .len()
+                <= 2000
+        );
 
         let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
         assert_eq!(plan_after.status, "ready_to_synthesize");
@@ -4106,6 +4122,29 @@ mod tests {
         let collected = collect_council_outputs(&db, &report.plan_id).unwrap();
         assert_eq!(collected.plan_status(), "ready_to_synthesize");
 
+        let capsule_text = "capsule-only synthesized text";
+        let outputs = council.list_outputs(&report.plan_id).unwrap();
+        assert_eq!(outputs.len(), 1);
+        let out = &outputs[0];
+        let metadata_json =
+            serde_json::json!({"synthesis_excerpt": capsule_text, "redaction_status": "excerpt_only"})
+                .to_string();
+        council
+            .insert_output(
+                &out.output_id,
+                &out.assignment_id,
+                &out.plan_id,
+                &out.partner_id,
+                out.job_id.as_deref(),
+                &out.status,
+                out.output_hash.as_deref(),
+                Some("preview-fallback-text"),
+                out.confidence,
+                &out.evidence_json,
+                &metadata_json,
+            )
+            .unwrap();
+
         let synthesized = synthesize_council_plan(&db, &report.plan_id).unwrap();
         assert!(!synthesized.synthesis_id.is_empty());
         assert!(synthesized.plan_status == "done" || synthesized.plan_status == "needs_frontier");
@@ -4114,6 +4153,12 @@ mod tests {
         assert!(syn.is_some());
         let syn = syn.unwrap();
         assert!(syn.status == "done" || syn.status == "needs_frontier");
+        assert!(
+            syn.compact_result
+                .as_deref()
+                .unwrap_or_default()
+                .contains(capsule_text)
+        );
 
         let plan_row = council.get_plan(&report.plan_id).unwrap().unwrap();
         assert!(plan_row.status == "done" || plan_row.status == "needs_frontier");

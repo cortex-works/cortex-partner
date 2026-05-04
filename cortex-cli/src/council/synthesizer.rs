@@ -92,11 +92,22 @@ pub(crate) fn synthesize_council_plan(
 
     let worker_outputs: Vec<cortex_core::synthesis::CouncilWorkerOutput> = outputs
         .iter()
-        .map(|o| cortex_core::synthesis::CouncilWorkerOutput {
-            assignment_id: o.assignment_id.clone(),
-            partner_id: o.partner_id.clone(),
-            text: o.output_preview.clone().unwrap_or_default(),
-            confidence: o.confidence.unwrap_or(0.5),
+        .map(|o| {
+            let excerpt = serde_json::from_str::<serde_json::Value>(&o.metadata_json)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("synthesis_excerpt")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| o.output_preview.clone().unwrap_or_default());
+            cortex_core::synthesis::CouncilWorkerOutput {
+                assignment_id: o.assignment_id.clone(),
+                partner_id: o.partner_id.clone(),
+                text: excerpt,
+                confidence: o.confidence.unwrap_or(0.5),
+            }
         })
         .collect();
 
