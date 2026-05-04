@@ -1,6 +1,31 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.14-QC Complete — Live CLI Engine Validation
+## Status: Phase 1.15 Complete — Tauri Setup Wizard MVP
+
+### Phase 1.15 Complete — Tauri Setup Wizard MVP
+
+- Added desktop app scaffold under `apps/desktop` using Tauri MVP wiring
+- Added read-only setup backend commands:
+	- `get_system_status`
+	- `get_config_status`
+	- `list_providers`
+	- `list_cli_engines`
+	- `get_cli_engine_validations`
+	- `list_mcp_resources`
+	- `generate_mcp_config_snippet`
+- Added setup wizard pages for Welcome/System/Providers/CLI Engines/MCP Setup/Safety/Finish
+- Added safe manual setup actions:
+	- Validate config
+	- Probe CLI engines (probe/version only, no prompt runs)
+	- Refresh validation report
+- Added env-gated desktop smoke: `./scripts/desktop-smoke.sh`
+- Desktop wizard guarantees:
+	- read-only setup flow
+	- no secret value rendering
+	- no real provider completion by default
+	- no CLI engine prompt execution by default
+
+### Phase 1.14-QC Complete — Live CLI Engine Validation
 
 ### Phase 1.14-QC Complete — Live CLI Engine Validation
 
@@ -212,6 +237,7 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex cli-engine validate --engine-id <engine_id> [--prompt]` — Persist CLI engine validation summary
 - `cortex cli-engine validation-report [--engine-id <engine_id>] [--limit <n>]` — Show validation summaries
 - `cortex cli-engine run --engine-id <engine_id> --text|--input-file ...` — Explicit audited runtime invocation (opt-in)
+- `./scripts/desktop-smoke.sh` — Env-gated setup wizard smoke (skip unless enabled)
 - `cortex provider models --provider <provider_id>` — List discovered provider/local model IDs
 - `cortex provider verify-models --provider <provider_id> [--soft]` — Compare configured models with provider/local model list
 - `cortex job submit --tool <tool_id> --text <input>` — Submit job (exits non-zero on errors)

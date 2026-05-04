@@ -40,6 +40,7 @@ Add durable, truth-preserving live validation reporting for CLI engines while ke
 - Non-temp project roots must be clean git working trees before prompt validation.
 - Mutation checks are mandatory in the prompt-validation path and fail unless explicitly overridden.
 
-## Recommended Next Priority
+## Follow-on Status
 
-- `Phase 1.12B Tauri Setup Wizard MVP`
+- `Phase 1.15 Tauri Setup Wizard MVP` is now complete.
+- Next recommended phase: `Phase 1.16 Setup Wizard QC + real packaging`.

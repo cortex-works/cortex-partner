@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.14-QC Live CLI Engine Validation is complete. CLI engines (`gemini_cli`, `opencode_cli`, `aider_cli`) remain disabled by default and require explicit opt-in. Runner safety includes concurrent stdout/stderr draining (deadlock-safe), timeout kill, canonicalized working-directory policy, and capped preview retention with full-stream output hashing. CLI validation now persists durable validation summaries and keeps truth-preserving status levels (`not_installed`, `probe_only`, `prompt_validated`, `mutation_guard_validated`, `failed`) without storing raw prompts/output/stderr.
+Status: Phase 1.15 Tauri Setup Wizard MVP is complete. The new desktop setup wizard is read-only by design, shows system/config/provider/CLI-engine status, displays CLI validation summaries, and generates copy-friendly MCP config snippets. It does not expose raw secrets and does not run real provider completion or CLI engine prompt execution by default.
 
 Core ideas
 
@@ -22,8 +22,8 @@ Near-term roadmap
 - Phase 1.11-QC - Controlled Tool Invocation Safety complete
 - Phase 1.12A-QC - Safe CLI engine runtime complete
 - Phase 1.14-QC - Live CLI engine validation QC complete
-- Phase 1.12B - Tauri setup wizard MVP (alternative)
-- Phase 1.13 - Real CLI engine validation hardening (alternative)
+- Phase 1.15 - Tauri setup wizard MVP complete
+- Phase 1.16 - Setup wizard QC + real packaging (recommended next)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -53,6 +53,7 @@ Repository structure
 │   ├── phase1-roadmap.md   - Phase 1 scope and acceptance criteria
 │   └── agent-kickoff.md    - Instructions for future agents
 │   └── phase1.5-scheduler-plan.md - Design plan for the bounded scheduler
+├── apps/desktop/           - Tauri setup wizard MVP (read-only status/config workflow)
 ├── cortex-core/            - Domain types, registry, limits, routing, contracts, valve
 ├── cortex-storage/         - SQLite persistence (WAL), job/results stores, durable mock WorkerRuntime
 ├── cortex-adapters/        - ModelAdapter trait + Mock, OpenAI-compatible, Ollama adapters
@@ -81,6 +82,14 @@ cargo run --bin cortex -- cli-engine probe gemini_cli
 cargo run --bin cortex -- cli-engine validate --engine-id gemini_cli
 cargo run --bin cortex -- cli-engine validation-report --limit 5
 cargo run --bin cortex -- cli-engine run --engine-id gemini_cli --text "hello" --project-root .
+
+# Desktop setup wizard MVP (Phase 1.15)
+cd apps/desktop
+npm install
+npm run typecheck
+npm run build
+# Optional shell launch:
+npm run tauri dev
 
 cargo run --bin cortex -- job submit --tool worker.answer_simple --text "What is Rust?"
 # Returns job_id and status
@@ -135,6 +144,10 @@ export CORTEX_RUN_CLI_ENGINE_PROMPT=true
 export CORTEX_CLI_ENGINE_ID=gemini_cli
 export CORTEX_CLI_ENGINE_PROJECT_ROOT=/tmp/cortex-cli-smoke
 ./scripts/cli-engine-smoke.sh
+
+# Optional desktop smoke (env-gated, skip-by-default)
+export CORTEX_ENABLE_DESKTOP_SMOKE=true
+./scripts/desktop-smoke.sh
 ```
 
 MCP Server:
@@ -157,6 +170,13 @@ Additional MCP resources (read-only):
 - `cortex://cli-engines/audit/<engine_id>`
 - `cortex://cli-engines/validation/recent`
 - `cortex://cli-engines/validation/<engine_id>`
+
+Desktop setup wizard guarantees (Phase 1.15):
+- Read-only setup flow only
+- No API key values displayed (present/missing status only)
+- No real provider completion execution by default
+- No CLI engine prompt execution by default
+- MCP config snippet generation for Claude Desktop style JSON and generic stdio JSON
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.
@@ -186,7 +206,7 @@ API keys (env vars):
 API keys are NOT stored in SQLite. The mock adapter works without any keys.
 
 No-bloat rules (enforced)
-- No Tauri UI yet (Phase 2)
+- No full workflow/autonomous Tauri UI yet (Phase 2)
 - No visual workflow builder
 - No full autonomous editing
 - No API keys in SQLite

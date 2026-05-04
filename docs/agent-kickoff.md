@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.12A-QC Complete (Safe CLI Engine Runtime)
+## Current Phase: 1.15 Complete (Tauri Setup Wizard MVP)
 
-Phase 1.12A-QC is complete. CLI engines are disabled by default, safe-mode validation is enforced, runtime audit storage remains hash/preview-only, and optional real-engine smoke remains env-gated. Next recommended phases: **Phase 1.12B Tauri Setup Wizard MVP** or **Phase 1.13 Real CLI Engine Validation**.
+Phase 1.15 is complete. The desktop setup wizard under `apps/desktop` is read-only by design and focused on onboarding: system/config checks, provider and CLI engine inspection, validation summaries, and MCP config snippet generation. No secret values are rendered, and no real provider completion or CLI engine prompt execution is performed by default. Next recommended phase: **Phase 1.16 Setup Wizard QC + real packaging**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -83,7 +83,7 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
 9. **WorkerRuntime is now scheduler-backed**: bounded queue dispatch, provider reservations, rate-limit waiting events, fairness caps, and shared CLI/MCP recovery paths are in place
 
 ### No-Bloat Rules
-1. Do NOT implement Tauri UI yet (Phase 2)
+1. Do NOT implement full workflow/autonomous Tauri UI yet (Phase 2)
 2. Do NOT implement visual workflow builder
 3. Do NOT implement full autonomous editing
 4. Do NOT expose full provider internals to the frontier model in auto mode
@@ -115,6 +115,10 @@ cortex job result <job_id>
 # Cloud keys: export OPENROUTER_API_KEY=... GROQ_API_KEY=... CEREBRAS_API_KEY=...
 # Local: export CORTEX_ENABLE_OLLAMA=true
 ./scripts/real-provider-smoke.sh
+
+# Optional desktop smoke (skip-by-default)
+export CORTEX_ENABLE_DESKTOP_SMOKE=true
+./scripts/desktop-smoke.sh
 ```
 
 ### Design Constraints

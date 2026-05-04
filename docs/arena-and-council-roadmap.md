@@ -158,8 +158,10 @@ The current CLI flow is intentionally compact and operator-driven:
    Real CLI engine validation hardening.
 9. Phase 1.14-QC
    Live CLI engine validation QC with durable validation summaries and strict truth policy.
-10. Recommended next priority
-   Phase 1.12B Tauri setup wizard MVP.
+10. Phase 1.15
+   Tauri setup wizard MVP complete with read-only onboarding/status pages and MCP snippet generation.
+11. Recommended next priority
+   Phase 1.16 Setup Wizard QC + real packaging.
 
 ## Non-goals
 
