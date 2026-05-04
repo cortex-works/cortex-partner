@@ -87,8 +87,8 @@ pub mod cortex_handlers {
     };
     use cortex_storage::{
         db::{
-            ArenaStore, CliEngineInvocationStore, CouncilStore, Database, JobStore, ResultStore,
-            ToolInvocationStore,
+            ArenaStore, CliEngineInvocationStore, CliEngineValidationStore, CouncilStore, Database,
+            JobStore, ResultStore, ToolInvocationStore,
         },
         scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
         worker::{WorkerRuntime, load_runtime_into_registry},
@@ -479,6 +479,12 @@ pub mod cortex_handlers {
                         "description": format!("CLI engine audit rows for {}", engine_id),
                         "mimeType": "application/json",
                     }));
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://cli-engines/validation/{}", engine_id),
+                        "name": format!("CLI Engine Validation {}", engine_id),
+                        "description": format!("Latest CLI engine validation summary for {}", engine_id),
+                        "mimeType": "application/json",
+                    }));
                 }
 
                 for project_id in &project_ids {
@@ -588,6 +594,9 @@ pub mod cortex_handlers {
                 }
                 ResourceUri::CliEngineValidationRecent => {
                     Self::read_cli_engine_validation_recent_resource(db, uri)
+                }
+                ResourceUri::CliEngineValidation(engine_id) => {
+                    Self::read_cli_engine_validation_resource(db, &engine_id, uri)
                 }
                 ResourceUri::CliEngineAudit(engine_id) => {
                     Self::read_cli_engine_audit_resource(db, &engine_id, uri)
@@ -1491,6 +1500,13 @@ pub mod cortex_handlers {
                 return Some(ResourceUri::CliEngineValidationRecent);
             }
 
+            if let Some(engine_id) = uri.strip_prefix("cortex://cli-engines/validation/")
+                && !engine_id.is_empty()
+                && engine_id != "recent"
+            {
+                return Some(ResourceUri::CliEngineValidation(engine_id.to_string()));
+            }
+
             if let Some(engine_id) = uri.strip_prefix("cortex://cli-engines/audit/")
                 && !engine_id.is_empty()
                 && engine_id != "recent"
@@ -1670,9 +1686,9 @@ pub mod cortex_handlers {
             db: &Database,
             uri: &str,
         ) -> Result<Value, String> {
-            let store = CliEngineInvocationStore::new(db.conn());
+            let store = CliEngineValidationStore::new(db.conn());
             let rows = store
-                .list_cli_engine_invocations(None, RESOURCE_CLI_ENGINE_AUDIT_LIMIT as i64)
+                .list_cli_engine_validations(RESOURCE_CLI_ENGINE_AUDIT_LIMIT as i64)
                 .map_err(|e| e.to_string())?;
             let payload = rows
                 .into_iter()
@@ -1680,22 +1696,63 @@ pub mod cortex_handlers {
                     let metadata = serde_json::from_str::<serde_json::Value>(&row.metadata_json)
                         .unwrap_or_else(|_| serde_json::json!({}));
                     serde_json::json!({
-                        "invocation_id": row.invocation_id,
+                        "validation_id": row.validation_id,
                         "engine_id": row.engine_id,
-                        "status": row.status,
+                        "validation_level": row.validation_level,
+                        "probe_status": row.probe_status,
+                        "prompt_status": row.prompt_status,
+                        "mutation_guard_status": row.mutation_guard_status,
+                        "executable_available": row.executable_available,
+                        "version": row.version,
                         "latency_ms": row.latency_ms,
-                        "mutation_detected": metadata
-                            .get("mutation_detected")
-                            .and_then(serde_json::Value::as_bool)
-                            .unwrap_or(false),
-                        "scheduler_path": metadata
-                            .get("scheduler_path")
-                            .and_then(serde_json::Value::as_bool)
-                            .unwrap_or(false),
+                        "metadata": metadata,
                         "created_at": row.created_at,
                     })
                 })
                 .collect::<Vec<_>>();
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
+        }
+
+        fn read_cli_engine_validation_resource(
+            db: &Database,
+            engine_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = CliEngineValidationStore::new(db.conn());
+            let row = store
+                .latest_cli_engine_validation(engine_id)
+                .map_err(|e| e.to_string())?;
+            let payload = if let Some(row) = row {
+                let metadata = serde_json::from_str::<serde_json::Value>(&row.metadata_json)
+                    .unwrap_or_else(|_| serde_json::json!({}));
+                serde_json::json!({
+                    "engine_id": engine_id,
+                    "validation": {
+                        "validation_id": row.validation_id,
+                        "validation_level": row.validation_level,
+                        "probe_status": row.probe_status,
+                        "prompt_status": row.prompt_status,
+                        "mutation_guard_status": row.mutation_guard_status,
+                        "executable_available": row.executable_available,
+                        "version": row.version,
+                        "latency_ms": row.latency_ms,
+                        "metadata": metadata,
+                        "created_at": row.created_at,
+                    }
+                })
+            } else {
+                serde_json::json!({
+                    "engine_id": engine_id,
+                    "validation": serde_json::Value::Null,
+                })
+            };
+
             Ok(serde_json::json!({
                 "contents": [{
                     "uri": uri,
@@ -2133,6 +2190,7 @@ pub mod cortex_handlers {
         CliEnginesConfigured,
         CliEngineAuditRecent,
         CliEngineValidationRecent,
+        CliEngineValidation(String),
         CliEngineAudit(String),
         ArenaToolEvents(String),
         ArenaCliEngine(String),
@@ -2915,6 +2973,78 @@ pub mod cortex_handlers {
             let error = response.error.unwrap();
             assert_eq!(error.code, -32603);
             assert!(error.message.contains("job not found"));
+        }
+
+        #[test]
+        fn test_cli_engine_validation_resource_returns_null_when_missing() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path);
+
+            let response = handlers.handle(&resource_request(
+                83,
+                "resources/read",
+                Some("cortex://cli-engines/validation/unknown_cli"),
+            ));
+
+            assert!(response.error.is_none());
+            let text = response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(text.contains("\"engine_id\": \"unknown_cli\""));
+            assert!(text.contains("\"validation\": null"));
+        }
+
+        #[test]
+        fn test_cli_engine_validation_recent_reads_validation_rows() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            CliEngineValidationStore::new(db.conn())
+                .insert_cli_engine_validation(
+                    "val-mcp-1",
+                    "gemini_cli",
+                    "prompt_validated",
+                    true,
+                    Some("1.2.3"),
+                    "ok",
+                    "ok",
+                    "not_run",
+                    10,
+                    "{}",
+                )
+                .unwrap();
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&resource_request(
+                84,
+                "resources/read",
+                Some("cortex://cli-engines/validation/recent"),
+            ));
+
+            assert!(response.error.is_none());
+            let text = response.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(text.contains("\"validation_level\": \"prompt_validated\""));
+            assert!(text.contains("\"engine_id\": \"gemini_cli\""));
+
+            let single = handlers.handle(&resource_request(
+                85,
+                "resources/read",
+                Some("cortex://cli-engines/validation/gemini_cli"),
+            ));
+            assert!(single.error.is_none());
+            let single_text = single.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(single_text.contains("\"validation_level\": \"prompt_validated\""));
+            assert!(single_text.contains("\"validation\""));
         }
 
         #[test]
