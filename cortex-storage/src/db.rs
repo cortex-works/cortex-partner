@@ -569,6 +569,10 @@ pub struct ToolInvocationStore<'a> {
     conn: &'a Connection,
 }
 
+pub struct CliEngineInvocationStore<'a> {
+    conn: &'a Connection,
+}
+
 impl<'a> ToolInvocationStore<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
@@ -685,6 +689,123 @@ impl<'a> ToolInvocationStore<'a> {
     ) -> Result<Vec<ToolInvocationRow>, rusqlite::Error> {
         self.list_by_project(plan_id, limit)
     }
+}
+
+impl<'a> CliEngineInvocationStore<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_cli_engine_invocation(
+        &self,
+        invocation_id: &str,
+        engine_id: &str,
+        kind: &str,
+        status: &str,
+        input_hash: Option<&str>,
+        output_hash: Option<&str>,
+        output_preview: Option<&str>,
+        stderr_preview: Option<&str>,
+        latency_ms: i64,
+        exit_code: Option<i32>,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        let output_preview = output_preview.map(|value| cap_text(value, 256));
+        let stderr_preview = stderr_preview.map(|value| cap_text(value, 256));
+        self.conn.execute(
+            "INSERT INTO cli_engine_invocations (
+                invocation_id, engine_id, kind, status, input_hash, output_hash,
+                output_preview, stderr_preview, latency_ms, exit_code, metadata_json, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))",
+            params![
+                invocation_id,
+                engine_id,
+                kind,
+                status,
+                input_hash,
+                output_hash,
+                output_preview,
+                stderr_preview,
+                latency_ms,
+                exit_code,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_cli_engine_invocations(
+        &self,
+        engine_id: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<CliEngineInvocationRow>, rusqlite::Error> {
+        let limit = limit.clamp(1, 500);
+        if let Some(engine_id) = engine_id {
+            let mut stmt = self.conn.prepare(
+                "SELECT invocation_id, engine_id, kind, status, input_hash, output_hash,
+                 output_preview, stderr_preview, latency_ms, exit_code, metadata_json, created_at
+                 FROM cli_engine_invocations WHERE engine_id = ?1 ORDER BY created_at DESC LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![engine_id, limit], map_cli_engine_invocation_row)?;
+            let mut items = Vec::new();
+            for row in rows {
+                items.push(row?);
+            }
+            return Ok(items);
+        }
+
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, engine_id, kind, status, input_hash, output_hash,
+             output_preview, stderr_preview, latency_ms, exit_code, metadata_json, created_at
+             FROM cli_engine_invocations ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit], map_cli_engine_invocation_row)?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+
+    pub fn get_cli_engine_invocation(
+        &self,
+        invocation_id: &str,
+    ) -> Result<Option<CliEngineInvocationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, engine_id, kind, status, input_hash, output_hash,
+             output_preview, stderr_preview, latency_ms, exit_code, metadata_json, created_at
+             FROM cli_engine_invocations WHERE invocation_id = ?1 LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![invocation_id], map_cli_engine_invocation_row)?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+}
+
+fn map_cli_engine_invocation_row(
+    row: &rusqlite::Row<'_>,
+) -> Result<CliEngineInvocationRow, rusqlite::Error> {
+    Ok(CliEngineInvocationRow {
+        invocation_id: row.get(0)?,
+        engine_id: row.get(1)?,
+        kind: row.get(2)?,
+        status: row.get(3)?,
+        input_hash: row.get(4)?,
+        output_hash: row.get(5)?,
+        output_preview: row.get(6)?,
+        stderr_preview: row.get(7)?,
+        latency_ms: row.get(8)?,
+        exit_code: row.get(9)?,
+        metadata_json: row.get(10)?,
+        created_at: row.get(11)?,
+    })
+}
+
+fn cap_text(input: &str, max_chars: usize) -> String {
+    input.chars().take(max_chars).collect()
 }
 
 impl<'a> ResultStore<'a> {
@@ -1792,6 +1913,22 @@ pub struct ToolInvocationRow {
     pub output_preview: Option<String>,
     pub policy_decision: String,
     pub latency_ms: i64,
+    pub metadata_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug)]
+pub struct CliEngineInvocationRow {
+    pub invocation_id: String,
+    pub engine_id: String,
+    pub kind: String,
+    pub status: String,
+    pub input_hash: Option<String>,
+    pub output_hash: Option<String>,
+    pub output_preview: Option<String>,
+    pub stderr_preview: Option<String>,
+    pub latency_ms: i64,
+    pub exit_code: Option<i32>,
     pub metadata_json: String,
     pub created_at: String,
 }
@@ -3701,6 +3838,119 @@ mod tests {
         let rows_a = invocations.list_by_project("proj-a", 10).unwrap();
         assert_eq!(rows_a.len(), 1);
         assert_eq!(rows_a[0].invocation_id, "inv-a");
+    }
+
+    #[test]
+    fn test_cli_engine_invocation_store_insert_list_get() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CliEngineInvocationStore::new(db.conn());
+
+        store
+            .insert_cli_engine_invocation(
+                "cli-inv-1",
+                "gemini_cli",
+                "gemini_cli",
+                "ok",
+                Some("in-hash"),
+                Some("out-hash"),
+                Some("ok output"),
+                Some(""),
+                10,
+                Some(0),
+                "{}",
+            )
+            .unwrap();
+
+        let list = store.list_cli_engine_invocations(None, 10).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].engine_id, "gemini_cli");
+        assert_eq!(list[0].status, "ok");
+
+        let one = store
+            .get_cli_engine_invocation("cli-inv-1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(one.invocation_id, "cli-inv-1");
+        assert_eq!(one.exit_code, Some(0));
+    }
+
+    #[test]
+    fn test_cli_engine_invocation_store_timeout_and_error_rows() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CliEngineInvocationStore::new(db.conn());
+
+        store
+            .insert_cli_engine_invocation(
+                "cli-inv-timeout",
+                "opencode_cli",
+                "opencode_cli",
+                "timeout",
+                Some("in-1"),
+                None,
+                None,
+                Some("timed out"),
+                2000,
+                None,
+                "{}",
+            )
+            .unwrap();
+        store
+            .insert_cli_engine_invocation(
+                "cli-inv-error",
+                "opencode_cli",
+                "opencode_cli",
+                "error",
+                Some("in-2"),
+                None,
+                Some("partial"),
+                Some("stderr data"),
+                100,
+                Some(2),
+                "{}",
+            )
+            .unwrap();
+
+        let rows = store
+            .list_cli_engine_invocations(Some("opencode_cli"), 10)
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|row| row.status == "timeout"));
+        assert!(rows.iter().any(|row| row.status == "error"));
+    }
+
+    #[test]
+    fn test_cli_engine_invocation_previews_are_capped_and_no_prompt_stored() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = CliEngineInvocationStore::new(db.conn());
+
+        let long_preview = "x".repeat(500);
+        store
+            .insert_cli_engine_invocation(
+                "cli-inv-cap",
+                "aider_cli",
+                "aider_cli",
+                "error",
+                Some("prompt-hash-only"),
+                Some("output-hash"),
+                Some(&long_preview),
+                Some(&long_preview),
+                55,
+                Some(1),
+                "{}",
+            )
+            .unwrap();
+
+        let row = store
+            .get_cli_engine_invocation("cli-inv-cap")
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.output_preview.as_deref().unwrap_or_default().len(), 256);
+        assert_eq!(row.stderr_preview.as_deref().unwrap_or_default().len(), 256);
+        assert_eq!(row.input_hash.as_deref(), Some("prompt-hash-only"));
+        assert!(!row.metadata_json.contains("prompt"));
     }
 
     #[test]

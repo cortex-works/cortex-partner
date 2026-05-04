@@ -304,4 +304,22 @@ CREATE TABLE IF NOT EXISTS tool_invocations (
 
 CREATE INDEX IF NOT EXISTS idx_tool_invocations_project ON tool_invocations(project_id);
 CREATE INDEX IF NOT EXISTS idx_tool_invocations_tool_id ON tool_invocations(tool_id);
+
+CREATE TABLE IF NOT EXISTS cli_engine_invocations (
+    invocation_id TEXT PRIMARY KEY,
+    engine_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    input_hash TEXT,
+    output_hash TEXT,
+    output_preview TEXT,
+    stderr_preview TEXT,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    exit_code INTEGER,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cli_engine_invocations_engine_id ON cli_engine_invocations(engine_id);
+CREATE INDEX IF NOT EXISTS idx_cli_engine_invocations_created_at ON cli_engine_invocations(created_at);
 ";
