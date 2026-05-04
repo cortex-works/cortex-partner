@@ -354,8 +354,9 @@ mod tests {
 
     #[test]
     fn test_run_fake_executable_returns_capped_output() {
-        let script = create_temp_script("#!/bin/sh\nprintf 'abcdefghijklmnopqrstuvwxyz'\n");
-        let mut config = base_config(script.to_str().unwrap());
+        let mut config = base_config("/bin/echo");
+        config.args_template = vec!["abcdefghijklmnopqrstuvwxyz".to_string()];
+        config.supports_stdin = false;
         config.max_output_chars = 5;
         let mut request = base_request();
         request.max_output_chars = 5;
@@ -363,7 +364,6 @@ mod tests {
         let response = CliProcessRunner::run(&config, &request).unwrap();
         assert_eq!(response.status, CliEngineResponseStatus::Ok);
         assert_eq!(response.output_preview, "abcde");
-        let _ = fs::remove_file(script);
     }
 
     #[test]
