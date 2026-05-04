@@ -2208,6 +2208,19 @@ impl<'a> CouncilStore<'a> {
         Ok(())
     }
 
+    pub fn set_assignment_metadata(
+        &self,
+        assignment_id: &str,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE council_assignments SET metadata_json = ?1, updated_at = datetime('now')
+             WHERE assignment_id = ?2",
+            params![metadata_json, assignment_id],
+        )?;
+        Ok(())
+    }
+
     pub fn list_assignments(
         &self,
         plan_id: &str,

@@ -197,6 +197,12 @@ impl<'a> ToolInvocationController<'a> {
 
         let policy_decision = format!("{}:{}", decision.policy_code, decision.reason);
         let input_hash = hash_input(&request.args_json.to_string());
+        let metadata_json = serde_json::json!({
+            "plan_id": request.plan_id,
+            "assignment_id": request.assignment_id,
+            "arena_case_id": request.arena_case_id,
+        })
+        .to_string();
 
         self.audit_store.insert_invocation(
             &audit_id,
@@ -209,7 +215,7 @@ impl<'a> ToolInvocationController<'a> {
             Some(&result.output_preview),
             &policy_decision,
             result.latency_ms as i64,
-            "{}",
+            &metadata_json,
         )?;
 
         result.audit_id = audit_id;

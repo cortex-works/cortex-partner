@@ -1384,6 +1384,10 @@ enum CouncilAction {
         allowed_tools: Vec<String>,
         #[arg(long, default_value_t = 0)]
         max_tool_calls: usize,
+        #[arg(long)]
+        simulate_tools: bool,
+        #[arg(long)]
+        project_root: Option<String>,
     },
     #[command(about = "Collect job outputs into council_outputs")]
     Collect { plan_id: String },
@@ -1403,6 +1407,10 @@ enum CouncilAction {
         allowed_tools: Vec<String>,
         #[arg(long, default_value_t = 0)]
         max_tool_calls: usize,
+        #[arg(long)]
+        simulate_tools: bool,
+        #[arg(long)]
+        project_root: Option<String>,
         #[arg(long)]
         wait: bool,
         #[arg(long, default_value = "mock")]
@@ -2414,8 +2422,13 @@ fn run() -> anyhow::Result<()> {
                 allow_read_tools,
                 allowed_tools,
                 max_tool_calls,
+                simulate_tools,
+                project_root,
             } => {
                 let db = open_db()?;
+                if simulate_tools && !allow_read_tools {
+                    anyhow::bail!("--simulate-tools requires --allow-read-tools");
+                }
                 let allowed_tools = resolve_allowed_read_tools(allow_read_tools, &allowed_tools)?;
                 let queued = execute_council_plan(
                     &db,
@@ -2424,12 +2437,15 @@ fn run() -> anyhow::Result<()> {
                     "council assignment queued via execute command",
                     &allowed_tools,
                     max_tool_calls,
+                    simulate_tools,
+                    project_root.as_deref(),
                 )?;
                 println!("plan_id: {plan_id}");
                 println!("plan_status: running");
                 println!("assignments_queued: {queued}");
                 println!("allowed_read_tools: {}", allowed_tools.len());
                 println!("max_tool_calls: {max_tool_calls}");
+                println!("simulate_tools: {simulate_tools}");
             }
             CouncilAction::Collect { plan_id } => {
                 let db = open_db()?;
@@ -2456,6 +2472,8 @@ fn run() -> anyhow::Result<()> {
                 allow_read_tools,
                 allowed_tools,
                 max_tool_calls,
+                simulate_tools,
+                project_root,
                 wait,
                 provider_mode,
                 max_partners,
@@ -2504,6 +2522,9 @@ fn run() -> anyhow::Result<()> {
                     println!("needs_frontier: false");
                     println!("hint: add --execute to submit worker jobs");
                 } else {
+                    if simulate_tools && !allow_read_tools {
+                        anyhow::bail!("--simulate-tools requires --allow-read-tools");
+                    }
                     let allowed_tools =
                         resolve_allowed_read_tools(allow_read_tools, &allowed_tools)?;
                     let queued = execute_council_plan(
@@ -2513,12 +2534,15 @@ fn run() -> anyhow::Result<()> {
                         "council assignment queued via run command",
                         &allowed_tools,
                         max_tool_calls,
+                        simulate_tools,
+                        project_root.as_deref(),
                     )?;
                     if !wait {
                         println!("council_run_mode: execute");
                         println!("assignments_queued: {queued}");
                         println!("allowed_read_tools: {}", allowed_tools.len());
                         println!("max_tool_calls: {max_tool_calls}");
+                        println!("simulate_tools: {simulate_tools}");
                         println!("waited: false");
                         println!("collected: 0");
                         println!("plan_status: running");
@@ -2535,6 +2559,7 @@ fn run() -> anyhow::Result<()> {
                         println!("assignments_queued: {queued}");
                         println!("allowed_read_tools: {}", allowed_tools.len());
                         println!("max_tool_calls: {max_tool_calls}");
+                        println!("simulate_tools: {simulate_tools}");
                         println!("waited: true");
                         println!("drain_completed: {}", drain_report.completed);
                         println!("collected: {}", collected.collected);
@@ -3937,8 +3962,17 @@ mod tests {
         .unwrap();
         persist_council_plan(&db, &report, &plan, "build parser").unwrap();
 
-        let err = execute_council_plan(&db, &report.plan_id, false, "queued by test", &[], 0)
-            .unwrap_err();
+        let err = execute_council_plan(
+            &db,
+            &report.plan_id,
+            false,
+            "queued by test",
+            &[],
+            0,
+            false,
+            None,
+        )
+        .unwrap_err();
         assert!(
             err.to_string().contains(
                 "execution requires --execute flag; use `council dry-run` to preview first"
@@ -4491,8 +4525,17 @@ mod tests {
         persist_council_plan(&db, &report, &plan, "summarize logs from build").unwrap();
 
         let before = job_count(&db);
-        let queued =
-            execute_council_plan(&db, &report.plan_id, true, "queued by test run", &[], 0).unwrap();
+        let queued = execute_council_plan(
+            &db,
+            &report.plan_id,
+            true,
+            "queued by test run",
+            &[],
+            0,
+            false,
+            None,
+        )
+        .unwrap();
         assert!(queued > 0);
         assert_eq!(job_count(&db), before + queued as i64);
 
@@ -4534,8 +4577,16 @@ mod tests {
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "debug CI logs").unwrap();
-        let queued =
-            queue_council_plan_jobs(&db, &report.plan_id, "queued by wait test", &[], 0).unwrap();
+        let queued = queue_council_plan_jobs(
+            &db,
+            &report.plan_id,
+            "queued by wait test",
+            &[],
+            0,
+            false,
+            None,
+        )
+        .unwrap();
         assert_eq!(queued, 1);
 
         let registry = runtime_registry(&db).unwrap();
