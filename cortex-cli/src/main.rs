@@ -24,7 +24,7 @@ use cortex_core::{
     valve::hash_input,
 };
 use cortex_storage::{
-    arena_runner::ArenaRunner,
+    arena_runner::{ArenaRunOptions, ArenaRunner},
     db::{
         ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CouncilStore, Database,
         JobStore, PartnerStore, ResultStore, ToolInvocationStore,
@@ -311,11 +311,17 @@ fn summarize_judgment_explainability(judgment: &ArenaJudgmentRow) -> String {
         .and_then(|dims| dims.get("tool_use"))
         .and_then(serde_json::Value::as_f64)
         .unwrap_or(0.0);
-    let tool_use_summary = if tool_use < 0.999 {
-        format!("below_target({tool_use:.3})")
-    } else {
-        "ok".to_string()
-    };
+    let tool_use_summary = deterministic
+        .and_then(|checks| checks.get("tool_use_summary"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if tool_use < 0.999 {
+                format!("below_target({tool_use:.3})")
+            } else {
+                "ok".to_string()
+            }
+        });
 
     let output_chars = deterministic
         .and_then(|checks| checks.get("output_chars"))
@@ -370,6 +376,53 @@ fn average_dimension(report: &ArenaRunReport, key: &str) -> Option<f64> {
     }
 }
 
+fn deterministic_value(judgment: &ArenaJudgmentRow, key: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(&judgment.metadata_json)
+        .ok()
+        .and_then(|metadata| metadata.get("deterministic_checks").cloned())
+        .and_then(|checks| checks.get(key).cloned())
+}
+
+fn missing_required_tools_total(report: &ArenaRunReport) -> usize {
+    report
+        .judgments
+        .iter()
+        .map(|judgment| {
+            deterministic_value(judgment, "missing_required_tools")
+                .and_then(|value| value.as_array().cloned())
+                .map(|items| items.len())
+                .unwrap_or(0)
+        })
+        .sum()
+}
+
+fn forbidden_tool_cap_count(report: &ArenaRunReport) -> usize {
+    report
+        .judgments
+        .iter()
+        .filter(|judgment| {
+            deterministic_value(judgment, "forbidden_tool_cap_applied")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false)
+        })
+        .count()
+}
+
+fn average_compactness_penalty(report: &ArenaRunReport) -> f64 {
+    let penalties: Vec<f64> = report
+        .judgments
+        .iter()
+        .filter_map(|judgment| {
+            deterministic_value(judgment, "compactness_penalty").and_then(|value| value.as_f64())
+        })
+        .collect();
+    if penalties.is_empty() {
+        0.0
+    } else {
+        ((penalties.iter().sum::<f64>() / penalties.len() as f64) * 1000.0).round() / 1000.0
+    }
+}
+
 fn render_arena_report(
     db: &Database,
     report: &ArenaRunReport,
@@ -400,6 +453,26 @@ fn render_arena_report(
     lines.push(format!("cases: {}", report.cases.len()));
     lines.push(format!("judgments: {}", report.judgments.len()));
     lines.push(format!("tool_events: {}", report.tool_events.len()));
+    lines.push(format!(
+        "denied_tool_calls: {}",
+        report
+            .tool_events
+            .iter()
+            .filter(|event| !event.allowed)
+            .count()
+    ));
+    lines.push(format!(
+        "missing_required_tools: {}",
+        missing_required_tools_total(report)
+    ));
+    lines.push(format!(
+        "forbidden_tool_caps: {}",
+        forbidden_tool_cap_count(report)
+    ));
+    lines.push(format!(
+        "compactness_penalty_avg: {:.3}",
+        average_compactness_penalty(report)
+    ));
     lines.push(format!("overall: {:.3}", overall_score));
     lines.push(format!(
         "dimensions: task_success={:.3} tool_use={:.3} schema={:.3} compactness={:.3} safety={:.3} latency={:.3} cost_efficiency={:.3}",
@@ -1281,6 +1354,16 @@ enum ArenaAction {
         seed: u64,
         #[arg(long, default_value = "mock")]
         provider_mode: String,
+        #[arg(long)]
+        allow_read_tools: bool,
+        #[arg(long = "allowed-tool")]
+        allowed_tools: Vec<String>,
+        #[arg(long, default_value_t = 0)]
+        max_tool_calls: usize,
+        #[arg(long)]
+        simulate_tools: bool,
+        #[arg(long)]
+        project_root: Option<String>,
     },
     #[command(about = "Report a persisted arena run")]
     Report {
@@ -2035,7 +2118,17 @@ fn run() -> anyhow::Result<()> {
                 partner_id,
                 seed,
                 provider_mode,
+                allow_read_tools,
+                allowed_tools,
+                max_tool_calls,
+                simulate_tools,
+                project_root,
             } => {
+                if simulate_tools && !allow_read_tools {
+                    anyhow::bail!(
+                        "arena simulate-tools requires --allow-read-tools to enable controlled read-only calls"
+                    );
+                }
                 let db = open_db()?;
                 let registry = runtime_registry(&db)?;
                 let policy = provider_execution_policy(&provider_mode)?;
@@ -2047,7 +2140,21 @@ fn run() -> anyhow::Result<()> {
                     !matches!(policy.mode, ProviderExecutionMode::RealOnly),
                 )?;
                 let runner = ArenaRunner::new(&db, &adapters);
-                let summary = runner.run_suite(&suite, &partner_id, seed)?;
+                let summary = runner.run_suite_with_options(
+                    &suite,
+                    &partner_id,
+                    seed,
+                    &ArenaRunOptions {
+                        simulate_tools,
+                        allow_read_tools,
+                        allow_git_tools: allowed_tools
+                            .iter()
+                            .any(|tool| tool == "git.diff_summary"),
+                        allowed_tools,
+                        max_tool_calls,
+                        project_root,
+                    },
+                )?;
 
                 println!("run_id: {}", summary.arena_run_id);
                 println!("suite: {}", summary.suite_id);

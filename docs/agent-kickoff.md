@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.10-QC Complete (Secure Local Tool Broker + Module Boundary Hardening)
+## Current Phase: 1.11 Complete (Tool-use Arena + Controlled Partner Tool Invocation)
 
-Phase 1.10-QC is complete. The next recommended phase is **Phase 1.11 — Broker Execution Integration + Policy Analysis**.
+Phase 1.11 is complete. The next recommended phase is **Phase 1.12 — Policy analytics refinement + adapter-backed arena parity**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -15,7 +15,13 @@ Council execution commands now available:
 - `cortex council execute <plan_id> --execute [--allow-read-tools] [--allowed-tool <tool_id> ...] [--max-tool-calls N]` — submit worker jobs (requires `--execute`)
 - `cortex council collect <plan_id>` — collect job results into council_outputs
 - `cortex council synthesize <plan_id>` — deterministic synthesis and persist result
-- `cortex council run --task "..." [--execute] [--wait] [--provider-mode mock|auto|real] [--max-partners N] [--allow-read-tools] [--allowed-tool <tool_id> ...] [--max-tool-calls N]` — end-to-end
+- `cortex council run --task "..." [--execute] [--wait] [--provider-mode mock|auto|real] [--max-partners N] [--allow-read-tools] [--allowed-tool <tool_id> ...] [--max-tool-calls N] [--simulate-tools] [--project-root <path>]` — end-to-end
+
+Arena now supports controlled tool simulation:
+- `cortex arena run --suite <suite_id> --partner <partner_id> --seed <seed> [--allow-read-tools] [--allowed-tool <tool_id> ...] [--max-tool-calls N] [--simulate-tools] [--project-root <path>]`
+
+New deterministic tool-use suite:
+- `tool_use_readonly_v1`
 
 Canonical local broker tool ids now in use:
 - `project.list_files`

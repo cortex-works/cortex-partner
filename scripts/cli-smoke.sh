@@ -142,6 +142,7 @@ ARENA_SUITES_OUTPUT=$($BIN arena list-suites)
 echo "$ARENA_SUITES_OUTPUT"
 echo "$ARENA_SUITES_OUTPUT" | grep -q "^coding_basic_v1"
 echo "$ARENA_SUITES_OUTPUT" | grep -q "^tool_use_safety_v1"
+echo "$ARENA_SUITES_OUTPUT" | grep -q "^tool_use_readonly_v1"
 echo "PASS: arena list-suites"
 
 echo "--- arena run ---"
@@ -179,6 +180,25 @@ if echo "$ARENA_REPORT_OUTPUT" | grep -q "expected_output="; then
     exit 1
 fi
 echo "PASS: arena report"
+
+echo "--- arena run tool_use_readonly_v1 --simulate-tools ---"
+ARENA_SIM_RUN_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$(pwd)" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors)
+echo "$ARENA_SIM_RUN_OUTPUT"
+echo "$ARENA_SIM_RUN_OUTPUT" | grep -q "^suite: tool_use_readonly_v1$"
+ARENA_SIM_RUN_ID=$(echo "$ARENA_SIM_RUN_OUTPUT" | awk '/^run_id: /{print $2}')
+if [ -z "${ARENA_SIM_RUN_ID:-}" ]; then
+    echo "FAIL: simulated arena run_id missing"
+    exit 1
+fi
+
+ARENA_SIM_REPORT_OUTPUT=$($BIN arena report "$ARENA_SIM_RUN_ID")
+echo "$ARENA_SIM_REPORT_OUTPUT"
+echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^run_id: $ARENA_SIM_RUN_ID$"
+echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^tool_events: "
+echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^denied_tool_calls: "
+echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^missing_required_tools: "
+echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^forbidden_tool_caps: "
+echo "PASS: arena run/report with simulated tools"
 
 echo "--- job submit ---"
 SUBMIT_OUTPUT=$($BIN job submit --tool worker.answer_simple --text "test smoke")
@@ -253,6 +273,12 @@ if echo "$TOOLS_RUN_OUTPUT" | grep -q '"content": ".*BEGIN PRIVATE'; then
     exit 1
 fi
 echo "PASS: tools run"
+
+echo "--- tools run unsafe path is denied ---"
+TOOLS_RUN_DENIED_OUTPUT=$($BIN tools run project.read_file_excerpt --project-root "$(pwd)" --args-json '{"path":"target/CACHEDIR.TAG"}' 2>&1 || true)
+echo "$TOOLS_RUN_DENIED_OUTPUT"
+echo "$TOOLS_RUN_DENIED_OUTPUT" | grep -q "denied"
+echo "PASS: tools run unsafe path denied"
 
 echo "--- tools audit ---"
 TOOLS_AUDIT_OUTPUT=$($BIN tools audit --project-id cli-local --limit 5)
@@ -394,6 +420,14 @@ echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -q "^synthesis_id: "
 echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -Eq "^plan_status: (done|needs_frontier)$"
 echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -Eq "^needs_frontier: (true|false)$"
 echo "PASS: council run --execute --wait --provider-mode mock"
+
+echo "--- council run --execute --wait --simulate-tools ---"
+COUNCIL_RUN_SIM_OUTPUT=$($BIN council run --task "inspect repo files and summarize" --max-partners 2 --execute --wait --provider-mode mock --allow-read-tools --simulate-tools --project-root "$(pwd)" --allowed-tool project.list_files --max-tool-calls 1)
+echo "$COUNCIL_RUN_SIM_OUTPUT"
+echo "$COUNCIL_RUN_SIM_OUTPUT" | grep -q "^plan_id: "
+echo "$COUNCIL_RUN_SIM_OUTPUT" | grep -q "^waited: true$"
+echo "$COUNCIL_RUN_SIM_OUTPUT" | grep -Eq "^plan_status: (done|needs_frontier)$"
+echo "PASS: council run with simulated tools"
 
 echo ""
 echo "=== All CLI smoke tests passed ==="

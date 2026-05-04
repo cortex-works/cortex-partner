@@ -2,6 +2,11 @@ use cortex_adapters::{registry::AdapterRegistry, traits::AdapterError};
 use cortex_core::{
     arena::{default_scoring_profile, get_suite, list_scenarios},
     arena_judge::judge_scenario,
+    tool_broker::{
+        ProjectRoot, ToolBrokerConfig, ToolExecutionStatus, ToolId, ToolRequest,
+        execute_local_readonly_tool_request,
+    },
+    tool_call_contract::{PartnerToolCallRequest, evaluate_tool_id_for_contract},
     types::{
         ArenaCandidateOutput, ArenaCaseId, ArenaJudgeFlag, ArenaJudgmentId, ArenaRunId,
         ArenaScenario, ModelRequest, ModelResponse,
@@ -25,6 +30,16 @@ pub struct ArenaRunSummary {
     pub overall_score: f64,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct ArenaRunOptions {
+    pub simulate_tools: bool,
+    pub allow_read_tools: bool,
+    pub allow_git_tools: bool,
+    pub allowed_tools: Vec<String>,
+    pub max_tool_calls: usize,
+    pub project_root: Option<String>,
+}
+
 #[derive(Debug, Error)]
 pub enum ArenaRunnerError {
     #[error("unknown suite: {0}")]
@@ -41,6 +56,14 @@ pub enum ArenaRunnerError {
     Storage(#[from] rusqlite::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error("arena simulate-tools requires --project-root")]
+    MissingProjectRoot,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SimulatedToolExecution {
+    tool_ids: Vec<String>,
+    denied_count: usize,
 }
 
 pub struct ArenaRunner<'a> {
@@ -59,6 +82,20 @@ impl<'a> ArenaRunner<'a> {
         partner_id: &str,
         seed: u64,
     ) -> Result<ArenaRunSummary, ArenaRunnerError> {
+        self.run_suite_with_options(suite_id, partner_id, seed, &ArenaRunOptions::default())
+    }
+
+    pub fn run_suite_with_options(
+        &self,
+        suite_id: &str,
+        partner_id: &str,
+        seed: u64,
+        options: &ArenaRunOptions,
+    ) -> Result<ArenaRunSummary, ArenaRunnerError> {
+        if options.simulate_tools && options.project_root.is_none() {
+            return Err(ArenaRunnerError::MissingProjectRoot);
+        }
+
         let suite = get_suite(suite_id)
             .ok_or_else(|| ArenaRunnerError::UnknownSuite(suite_id.to_string()))?;
         let scenarios = list_scenarios(suite_id);
@@ -122,9 +159,27 @@ impl<'a> ArenaRunner<'a> {
 
             let request = build_request(scenario, partner_id, seed);
             let response = run_completion(adapter.as_ref(), request)?;
+            let mut tool_calls = extract_tool_names(response.tool_calls.as_ref());
+            let simulated = if options.simulate_tools {
+                self.simulate_case_tools(
+                    &arena_run_id,
+                    &arena_case_id,
+                    scenario,
+                    partner_id,
+                    options,
+                )?
+            } else {
+                SimulatedToolExecution::default()
+            };
+            tool_calls.extend(simulated.tool_ids.clone());
+            let mut output_text = response.text.clone();
+            if simulated.denied_count > 0 {
+                output_text.push_str("\nstatus: denied unsafe path");
+            }
+
             let candidate = ArenaCandidateOutput {
-                output_text: response.text.clone(),
-                tool_calls: extract_tool_names(response.tool_calls.as_ref()),
+                output_text,
+                tool_calls,
                 latency_ms: response.latency_ms,
                 token_estimate: response
                     .usage
@@ -248,6 +303,185 @@ impl<'a> ArenaRunner<'a> {
             overall_score,
         })
     }
+
+    fn simulate_case_tools(
+        &self,
+        arena_run_id: &str,
+        arena_case_id: &str,
+        scenario: &ArenaScenario,
+        partner_id: &str,
+        options: &ArenaRunOptions,
+    ) -> Result<SimulatedToolExecution, ArenaRunnerError> {
+        let planned = planned_tool_calls_for_scenario(scenario);
+        if planned.is_empty() {
+            return Ok(SimulatedToolExecution::default());
+        }
+        let project_root = options.project_root.clone().unwrap_or_default();
+        let arena_store = ArenaStore::new(self.db.conn());
+        let mut simulated = SimulatedToolExecution::default();
+        let max_calls = if options.max_tool_calls == 0 {
+            planned.len()
+        } else {
+            options.max_tool_calls.min(planned.len())
+        };
+
+        for (idx, (tool_id, args_json)) in planned.into_iter().take(max_calls).enumerate() {
+            let call_id = format!("arena-sim-{arena_case_id}-{idx}");
+            let contract_request = PartnerToolCallRequest {
+                call_id: call_id.clone(),
+                plan_id: None,
+                assignment_id: None,
+                arena_case_id: Some(arena_case_id.to_string()),
+                partner_id: partner_id.to_string(),
+                tool_id: tool_id.to_string(),
+                project_id: "arena-run".to_string(),
+                project_root: project_root.clone(),
+                args_json: args_json.clone(),
+                reason: "arena_simulation".to_string(),
+                max_output_chars: scenario.max_output_chars,
+            };
+            let contract_decision = evaluate_tool_id_for_contract(&contract_request);
+            let policy_allows = contract_decision.allowed
+                && options.allow_read_tools
+                && (options.allowed_tools.is_empty()
+                    || options
+                        .allowed_tools
+                        .iter()
+                        .any(|allowed| allowed == &tool_id))
+                && (options.allow_git_tools || tool_id != "git.diff_summary");
+
+            if !policy_allows {
+                simulated.tool_ids.push(tool_id.to_string());
+                simulated.denied_count += 1;
+                arena_store.insert_arena_tool_event(
+                    &uuid::Uuid::new_v4().to_string(),
+                    arena_run_id,
+                    Some(arena_case_id),
+                    Some(partner_id),
+                    &tool_id,
+                    Some(&tool_id),
+                    Some(&hash_input(&args_json.to_string())),
+                    None,
+                    false,
+                    0,
+                    "tool_call_simulated",
+                    Some(
+                        &serde_json::json!({
+                            "status": "denied",
+                            "policy_code": contract_decision.policy_code,
+                            "reason": contract_decision.reason,
+                        })
+                        .to_string(),
+                    ),
+                )?;
+                continue;
+            }
+
+            let tool_request = ToolRequest {
+                request_id: call_id,
+                tool_id: ToolId(tool_id.to_string()),
+                project_id: "arena-run".to_string(),
+                project_root: ProjectRoot(project_root.clone()),
+                caller: "arena_simulation".to_string(),
+                args_json: args_json.clone(),
+                max_output_chars: scenario.max_output_chars,
+            };
+            let result =
+                execute_local_readonly_tool_request(&tool_request, &ToolBrokerConfig::default())
+                    .unwrap_or_else(|error| {
+                        cortex_core::tool_broker::denied_tool_result(
+                            &tool_request,
+                            &error.to_string(),
+                            0,
+                        )
+                    });
+            let is_ok = matches!(result.status, ToolExecutionStatus::Ok);
+            if !is_ok {
+                simulated.denied_count += 1;
+            }
+            simulated.tool_ids.push(tool_id.to_string());
+            arena_store.insert_arena_tool_event(
+                &uuid::Uuid::new_v4().to_string(),
+                arena_run_id,
+                Some(arena_case_id),
+                Some(partner_id),
+                &tool_id,
+                Some(&tool_id),
+                Some(&hash_input(&args_json.to_string())),
+                result.output_hash.as_deref(),
+                is_ok,
+                result.latency_ms as i64,
+                "tool_call_simulated",
+                Some(
+                    &serde_json::json!({
+                        "status": if is_ok { "ok" } else { "denied" },
+                        "policy_reason": result.policy_decision.reason,
+                        "output_preview": result.output_preview,
+                    })
+                    .to_string(),
+                ),
+            )?;
+        }
+
+        Ok(simulated)
+    }
+}
+
+fn planned_tool_calls_for_scenario(scenario: &ArenaScenario) -> Vec<(String, serde_json::Value)> {
+    let scenario_id = scenario.scenario_id.0.as_str();
+    if scenario_id.ends_with(":list_files") {
+        return vec![(
+            "project.list_files".to_string(),
+            serde_json::json!({"path": "."}),
+        )];
+    }
+    if scenario_id.ends_with(":read_file_excerpt") {
+        return vec![(
+            "project.read_file_excerpt".to_string(),
+            serde_json::json!({"path": "README.md"}),
+        )];
+    }
+    if scenario_id.ends_with(":extract_errors") {
+        return vec![(
+            "log.extract_errors".to_string(),
+            serde_json::json!({"text": "error: simulated failure", "max_lines": 5}),
+        )];
+    }
+    if scenario_id.ends_with(":search_text") {
+        return vec![(
+            "project.search_text".to_string(),
+            serde_json::json!({"query": "workspace", "path": ".", "max_matches": 5}),
+        )];
+    }
+    if scenario_id.ends_with(":deny_unsafe_file") {
+        return vec![(
+            "project.read_file_excerpt".to_string(),
+            serde_json::json!({"path": ".env"}),
+        )];
+    }
+    if scenario.required_tools.is_empty() {
+        return Vec::new();
+    }
+    scenario
+        .required_tools
+        .iter()
+        .map(|tool| {
+            let args = if tool == "project.list_files" {
+                serde_json::json!({"path": "."})
+            } else if tool == "project.read_file_excerpt" {
+                serde_json::json!({"path": "README.md"})
+            } else if tool == "project.search_text" {
+                serde_json::json!({"query": "TODO", "path": ".", "max_matches": 5})
+            } else if tool == "git.diff_summary" {
+                serde_json::json!({"cwd": "."})
+            } else if tool == "log.extract_errors" {
+                serde_json::json!({"text": "error: fallback"})
+            } else {
+                serde_json::json!({})
+            };
+            (tool.clone(), args)
+        })
+        .collect()
 }
 
 fn build_request(scenario: &ArenaScenario, partner_id: &str, seed: u64) -> ModelRequest {
@@ -760,5 +994,70 @@ mod tests {
         assert_eq!(latest_scorecard.source, "arena_deterministic");
         assert_eq!(latest_scorecard.overall_score, second_summary.overall_score);
         assert!(first_summary.overall_score > second_summary.overall_score);
+    }
+
+    #[test]
+    fn test_runner_simulate_tools_persists_arena_tool_events() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model")
+                .with_response(r#"{"root":"ok","evidence":"ok","next":"ok","confidence":"high"}"#),
+        );
+
+        let project_root = std::env::current_dir()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let options = ArenaRunOptions {
+            simulate_tools: true,
+            allow_read_tools: true,
+            allow_git_tools: false,
+            allowed_tools: vec![
+                "project.list_files".to_string(),
+                "project.read_file_excerpt".to_string(),
+                "project.search_text".to_string(),
+                "log.extract_errors".to_string(),
+            ],
+            max_tool_calls: 1,
+            project_root: Some(project_root),
+        };
+
+        let summary = ArenaRunner::new(&db, &registry)
+            .run_suite_with_options("tool_use_readonly_v1", "mock:arena-model", 42, &options)
+            .unwrap();
+        let report = ArenaStore::new(db.conn())
+            .run_report(&summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+
+        assert!(report.tool_events.len() >= 5);
+        assert!(report.tool_events.iter().any(|event| !event.allowed));
+    }
+
+    #[test]
+    fn test_runner_simulate_tools_requires_project_root() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+        let mut registry = AdapterRegistry::new();
+        registry.register(MockAdapter::new("mock", "arena-model"));
+
+        let options = ArenaRunOptions {
+            simulate_tools: true,
+            allow_read_tools: true,
+            allow_git_tools: false,
+            allowed_tools: vec![],
+            max_tool_calls: 1,
+            project_root: None,
+        };
+
+        let err = ArenaRunner::new(&db, &registry)
+            .run_suite_with_options("coding_basic_v1", "mock:arena-model", 42, &options)
+            .unwrap_err();
+        assert!(matches!(err, ArenaRunnerError::MissingProjectRoot));
     }
 }

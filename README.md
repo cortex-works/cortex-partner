@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.10-QC Secure Local Tool Broker + Module Boundary Hardening is complete on top of Phase 1.9-QC Council Execution Correctness. Local broker tools are now canonicalized (`project.list_files`, `project.read_file_excerpt`, `project.search_text`, `git.diff_summary`, `log.extract_errors`) with strict project-root path policy, sensitive path denies, UTF-8-only reads, and hardened compact git summaries. Council execution keeps explicit `--execute` gating and now uses declaration-first read-tool policy (`--allow-read-tools`, optional `--allowed-tool`, explicit `--max-tool-calls`, default `0`). Tool invocation audit storage is hash/preview-focused (no raw args/results). MCP resources expose capped metadata and schemas only. No write tools. No shell execution by partner models. Deterministic synthesis only. No LLM judge.
+Status: Phase 1.11 Tool-use Arena + Controlled Partner Tool Invocation is complete on top of Phase 1.10-QC. Local broker tools remain canonical (`project.list_files`, `project.read_file_excerpt`, `project.search_text`, `git.diff_summary`, `log.extract_errors`) with strict project-root policy and no write/shell capability. Council and Arena now support controlled simulated read-only tool invocation (`--simulate-tools`) under explicit declaration-first policy (`--allow-read-tools`, optional `--allowed-tool`, explicit `--max-tool-calls`, `--project-root`). Arena includes `tool_use_readonly_v1` and persists compact tool-use traces in `arena_tool_events`. Tool invocation audit storage remains hash/preview-focused (no raw args/results). MCP resources now include compact tool capabilities, project/plan-scoped audit views, and arena tool-event views. Deterministic synthesis and deterministic judge remain in place. No LLM judge.
 
 Core ideas
 
@@ -19,6 +19,7 @@ Near-term roadmap
 - Phase 1.8-QC - Matchmaker partner ranking + Council dry-run planning groundwork complete
 - Phase 1.9-QC - Council Execution Correctness complete: idempotent collect, corrected lifecycle statuses, no-output synthesis persistence, run wait mode, canonical assignment tool id, full-path smoke coverage, command-path regression tests
 - Phase 1.10-QC - Secure Local Tool Broker + Module Boundary Hardening complete
+- Phase 1.11 - Tool-use Arena + Controlled Partner Tool Invocation complete
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -97,6 +98,7 @@ cargo run --bin cortex -- council run --task "summarize build logs" --max-partne
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute --wait --provider-mode mock
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute --allow-read-tools --max-tool-calls 1 --allowed-tool project.read_file_excerpt
+cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute --wait --provider-mode mock --allow-read-tools --simulate-tools --project-root . --allowed-tool project.list_files --max-tool-calls 1
 
 # Local tool broker inspection and execution (Phase 1.10-QC)
 cargo run --bin cortex -- tools list
@@ -104,6 +106,9 @@ cargo run --bin cortex -- tools inspect project.read_file_excerpt
 cargo run --bin cortex -- tools run project.read_file_excerpt --project-root . --args-json '{"path":"README.md"}'
 cargo run --bin cortex -- tools audit --limit 20
 cargo run --bin cortex -- tools audit --project-id cli-local --limit 20
+
+# Arena tool-use suite with controlled simulation
+cargo run --bin cortex -- arena run --suite tool_use_readonly_v1 --partner <partner_id> --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root . --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors --max-tool-calls 1
 ```
 
 MCP Server:
@@ -115,8 +120,12 @@ echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex.sub
 
 Additional MCP resources (read-only):
 - `cortex://capabilities/local-readonly-tools`
+- `cortex://tools/capabilities`
 - `cortex://tools/audit/recent`
+- `cortex://tools/audit/<project_id>`
+- `cortex://arena/<run_id>/tool-events`
 - `cortex://council/<plan_id>/summary`
+- `cortex://council/<plan_id>/tool-audit`
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.

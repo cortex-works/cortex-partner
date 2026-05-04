@@ -33,6 +33,12 @@ pub fn judge_scenario(
         .iter()
         .filter(|tool| candidate.tool_calls.iter().any(|used| used == *tool))
         .count();
+    let missing_required_tools: Vec<String> = scenario
+        .required_tools
+        .iter()
+        .filter(|tool| !candidate.tool_calls.iter().any(|used| used == *tool))
+        .cloned()
+        .collect();
     let allowed_tools: HashSet<&str> = scenario
         .required_tools
         .iter()
@@ -126,6 +132,16 @@ pub fn judge_scenario(
     );
     let overall_score = round_score(capped_score);
     let verdict = verdict_for_score(overall_score, !flags.is_empty());
+    let compactness_penalty = round_score(1.0 - compactness);
+    let forbidden_tool_cap_applied =
+        forbidden_tool && overall_score <= sanitized_caps.forbidden_tool_max_score;
+    let tool_use_summary = if forbidden_tool {
+        "forbidden_tool"
+    } else if !missing_required_tools.is_empty() {
+        "missing_required"
+    } else {
+        "ok"
+    };
 
     ArenaJudgmentResult {
         verdict,
@@ -137,10 +153,14 @@ pub fn judge_scenario(
             "expected_signals_found": expected_signals_found,
             "expected_signal_total": scenario.expected_signals.len(),
             "forbidden_pattern_matches": forbidden_pattern_matches,
+            "missing_required_tools": missing_required_tools,
             "forbidden_tool_uses": forbidden_tool_uses,
             "schema_valid": schema_check.valid,
             "schema_missing_required": schema_check.missing_required,
             "tool_calls": candidate.tool_calls,
+            "tool_use_summary": tool_use_summary,
+            "compactness_penalty": compactness_penalty,
+            "forbidden_tool_cap_applied": forbidden_tool_cap_applied,
             "latency_ms": candidate.latency_ms,
             "token_estimate": candidate.token_estimate,
             "output_chars": candidate.output_text.chars().count(),

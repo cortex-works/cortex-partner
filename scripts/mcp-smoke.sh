@@ -122,8 +122,39 @@ job_id = os.environ["JOB_ID"]
 assert f"cortex://job/{job_id}/result" in uris
 assert f"cortex://job/{job_id}/events" in uris
 assert "cortex://project/mcp-session/brief" in uris
+assert "cortex://tools/capabilities" in uris
+assert "cortex://tools/audit/recent" in uris
+assert "cortex://tools/audit/mcp-session" in uris
 ' <<<"$RESOURCES"
 echo "PASS: resources/list"
+
+echo "--- Step 6b: resources/read tools capabilities ---"
+RESOURCE_TOOLS_CAPS=$(run_mcp '{"jsonrpc":"2.0","id":70,"method":"resources/read","params":{"uri":"cortex://tools/capabilities"}}')
+echo "$RESOURCE_TOOLS_CAPS"
+python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+contents = payload["result"]["contents"]
+assert len(contents) == 1
+assert contents[0]["mimeType"] == "application/json"
+assert "project.list_files" in contents[0]["text"]
+' <<<"$RESOURCE_TOOLS_CAPS"
+echo "PASS: resources/read tools capabilities"
+
+echo "--- Step 6c: resources/read project tool audit ---"
+RESOURCE_TOOLS_AUDIT=$(run_mcp '{"jsonrpc":"2.0","id":71,"method":"resources/read","params":{"uri":"cortex://tools/audit/mcp-session"}}')
+echo "$RESOURCE_TOOLS_AUDIT"
+python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+contents = payload["result"]["contents"]
+assert len(contents) == 1
+assert contents[0]["mimeType"] == "application/json"
+text = contents[0]["text"]
+parsed = json.loads(text)
+assert isinstance(parsed, list)
+' <<<"$RESOURCE_TOOLS_AUDIT"
+echo "PASS: resources/read tools audit project"
 
 echo "--- Step 7: resources/read result ---"
 RESOURCE_RESULT=$(run_mcp "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"resources/read\",\"params\":{\"uri\":\"cortex://job/$JOB_ID/result\"}}")

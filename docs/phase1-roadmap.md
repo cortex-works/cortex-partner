@@ -1,6 +1,20 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.10-QC Complete — Secure Local Tool Broker + Module Boundary Hardening
+## Status: Phase 1.11 Complete — Tool-use Arena + Controlled Partner Tool Invocation
+
+### Phase 1.11 Complete — Tool-use Arena + Controlled Partner Tool Invocation
+
+- New deterministic Arena suite: `tool_use_readonly_v1` with explicit required read-only tool scenarios and unsafe-path denial scenario
+- Arena runner supports controlled simulated read-only tool invocation via run options (`simulate_tools`, policy-gated allowlist, max-tool-calls, project-root)
+- Arena reports now include compact tool-use summaries: `denied_tool_calls`, `missing_required_tools`, `forbidden_tool_caps`, `compactness_penalty_avg`
+- Deterministic judge metadata expanded with `missing_required_tools`, `tool_use_summary`, `compactness_penalty`, and `forbidden_tool_cap_applied`
+- CLI Arena run supports declaration-first simulation flags: `--allow-read-tools`, `--allowed-tool`, `--max-tool-calls`, `--simulate-tools`, `--project-root`
+- MCP read-only resources expanded (still no new MCP tools):
+	- `cortex://tools/capabilities`
+	- `cortex://tools/audit/<project_id>`
+	- `cortex://arena/<run_id>/tool-events`
+	- `cortex://council/<plan_id>/tool-audit`
+- Smoke coverage extended for arena/council simulated tool paths and new MCP resources
 
 ### Phase 1.10-QC Complete — Secure Local Tool Broker + Module Boundary Hardening
 
@@ -229,7 +243,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 ## Next Recommended Phase
 
-- Phase 1.11 — Broker execution integration and policy-driven audit analysis
+- Phase 1.12 — policy analytics refinement and adapter-backed arena parity
 
 ## Real Provider Smoke
 

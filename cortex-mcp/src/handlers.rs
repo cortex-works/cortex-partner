@@ -86,7 +86,7 @@ pub mod cortex_handlers {
         valve::{ContextFitter, hash_input},
     };
     use cortex_storage::{
-        db::{CouncilStore, Database, JobStore, ResultStore, ToolInvocationStore},
+        db::{ArenaStore, CouncilStore, Database, JobStore, ResultStore, ToolInvocationStore},
         scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
         worker::{WorkerRuntime, load_runtime_into_registry},
     };
@@ -418,7 +418,7 @@ pub mod cortex_handlers {
                     project_ids.insert(job.project_id);
                 }
 
-                for project_id in project_ids {
+                for project_id in &project_ids {
                     resources.push(serde_json::json!({
                         "uri": format!("cortex://project/{}/brief", project_id),
                         "name": format!("Project {} brief", project_id),
@@ -434,11 +434,37 @@ pub mod cortex_handlers {
                     "mimeType": "application/json",
                 }));
                 resources.push(serde_json::json!({
+                    "uri": "cortex://tools/capabilities",
+                    "name": "Tool Capabilities",
+                    "description": "Canonical read-only tool capability catalog",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
                     "uri": "cortex://tools/audit/recent",
                     "name": "Recent Tool Invocation Audit",
                     "description": "Recent local tool invocations captured in storage",
                     "mimeType": "application/json",
                 }));
+
+                for project_id in &project_ids {
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://tools/audit/{}", project_id),
+                        "name": format!("Tool Audit {}", project_id),
+                        "description": format!("Project-scoped tool invocations for {}", project_id),
+                        "mimeType": "application/json",
+                    }));
+                }
+
+                let arena = ArenaStore::new(db.conn());
+                let runs = arena.list_runs(10).map_err(|e| e.to_string())?;
+                for run in runs {
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://arena/{}/tool-events", run.arena_run_id),
+                        "name": format!("Arena {} tool events", run.arena_run_id),
+                        "description": format!("Compact arena tool-use events for {}", run.suite_id),
+                        "mimeType": "application/json",
+                    }));
+                }
 
                 let council = CouncilStore::new(db.conn());
                 let plans = council.list_plans(None, 10).map_err(|e| e.to_string())?;
@@ -447,6 +473,12 @@ pub mod cortex_handlers {
                         "uri": format!("cortex://council/{}/summary", plan.plan_id),
                         "name": format!("Council {} summary", plan.plan_id),
                         "description": format!("Council plan {} [{}]", plan.plan_id, plan.status),
+                        "mimeType": "application/json",
+                    }));
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://council/{}/tool-audit", plan.plan_id),
+                        "name": format!("Council {} tool audit", plan.plan_id),
+                        "description": format!("Tool audit rows linked to council plan {}", plan.plan_id),
                         "mimeType": "application/json",
                     }));
                 }
@@ -500,9 +532,21 @@ pub mod cortex_handlers {
                 ResourceUri::CapabilitiesLocalReadonlyTools => {
                     Self::read_local_readonly_capabilities_resource(uri)
                 }
+                ResourceUri::ToolsCapabilities => {
+                    Self::read_local_readonly_capabilities_resource(uri)
+                }
                 ResourceUri::ToolAuditRecent => Self::read_tool_audit_recent_resource(db, uri),
+                ResourceUri::ToolAuditProject(project_id) => {
+                    Self::read_tool_audit_project_resource(db, &project_id, uri)
+                }
+                ResourceUri::ArenaToolEvents(run_id) => {
+                    Self::read_arena_tool_events_resource(db, &run_id, uri)
+                }
                 ResourceUri::CouncilSummary(plan_id) => {
                     Self::read_council_summary_resource(db, &plan_id, uri)
+                }
+                ResourceUri::CouncilToolAudit(plan_id) => {
+                    Self::read_council_tool_audit_resource(db, &plan_id, uri)
                 }
             }) {
                 Ok(result) => McpResponse::success(request.id.clone(), result),
@@ -1364,14 +1408,39 @@ pub mod cortex_handlers {
                 return Some(ResourceUri::CapabilitiesLocalReadonlyTools);
             }
 
+            if uri == "cortex://tools/capabilities" {
+                return Some(ResourceUri::ToolsCapabilities);
+            }
+
             if uri == "cortex://tools/audit/recent" {
                 return Some(ResourceUri::ToolAuditRecent);
+            }
+
+            if let Some(project_id) = uri.strip_prefix("cortex://tools/audit/")
+                && !project_id.is_empty()
+                && project_id != "recent"
+            {
+                return Some(ResourceUri::ToolAuditProject(project_id.to_string()));
+            }
+
+            if let Some(path) = uri.strip_prefix("cortex://arena/")
+                && let Some(run_id) = path.strip_suffix("/tool-events")
+                && !run_id.is_empty()
+            {
+                return Some(ResourceUri::ArenaToolEvents(run_id.to_string()));
             }
 
             if let Some(path) = uri.strip_prefix("cortex://council/")
                 && let Some(plan_id) = path.strip_suffix("/summary")
             {
                 return Some(ResourceUri::CouncilSummary(plan_id.to_string()));
+            }
+
+            if let Some(path) = uri.strip_prefix("cortex://council/")
+                && let Some(plan_id) = path.strip_suffix("/tool-audit")
+                && !plan_id.is_empty()
+            {
+                return Some(ResourceUri::CouncilToolAudit(plan_id.to_string()));
             }
 
             None
@@ -1405,6 +1474,37 @@ pub mod cortex_handlers {
             let rows = store
                 .list_recent(RESOURCE_TOOL_AUDIT_LIMIT as i64)
                 .map_err(|e| e.to_string())?;
+            Self::render_tool_audit_rows(uri, rows)
+        }
+
+        fn read_tool_audit_project_resource(
+            db: &Database,
+            project_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = ToolInvocationStore::new(db.conn());
+            let rows = store
+                .list_by_project(project_id, RESOURCE_TOOL_AUDIT_LIMIT as i64)
+                .map_err(|e| e.to_string())?;
+            Self::render_tool_audit_rows(uri, rows)
+        }
+
+        fn read_council_tool_audit_resource(
+            db: &Database,
+            plan_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = ToolInvocationStore::new(db.conn());
+            let rows = store
+                .list_by_plan(plan_id, RESOURCE_TOOL_AUDIT_LIMIT as i64)
+                .map_err(|e| e.to_string())?;
+            Self::render_tool_audit_rows(uri, rows)
+        }
+
+        fn render_tool_audit_rows(
+            uri: &str,
+            rows: Vec<cortex_storage::db::ToolInvocationRow>,
+        ) -> Result<Value, String> {
             let payload: Vec<Value> = rows
                 .into_iter()
                 .map(|row| {
@@ -1429,6 +1529,52 @@ pub mod cortex_handlers {
                     })
                 })
                 .collect();
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
+        }
+
+        fn read_arena_tool_events_resource(
+            db: &Database,
+            run_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let arena = ArenaStore::new(db.conn());
+            let events = arena
+                .list_arena_tool_events(run_id)
+                .map_err(|e| e.to_string())?;
+            let payload: Vec<Value> = events
+                .into_iter()
+                .take(RESOURCE_TOOL_AUDIT_LIMIT)
+                .map(|event| {
+                    let (payload_preview, payload_truncated) = Self::cap_text(
+                        event.payload_json.as_deref().unwrap_or(""),
+                        RESOURCE_TEXT_PREVIEW_LIMIT,
+                    );
+                    serde_json::json!({
+                        "arena_tool_event_id": event.arena_tool_event_id,
+                        "arena_run_id": event.arena_run_id,
+                        "arena_case_id": event.arena_case_id,
+                        "partner_id": event.partner_id,
+                        "tool_id": event.tool_id,
+                        "tool_name": event.tool_name,
+                        "args_hash": event.args_hash,
+                        "result_hash": event.result_hash,
+                        "allowed": event.allowed,
+                        "latency_ms": event.latency_ms,
+                        "event_type": event.event_type,
+                        "payload_hash": event.payload_json.as_deref().map(hash_input),
+                        "payload_preview": payload_preview,
+                        "payload_preview_truncated": payload_truncated,
+                        "created_at": event.created_at,
+                    })
+                })
+                .collect();
+
             Ok(serde_json::json!({
                 "contents": [{
                     "uri": uri,
@@ -1682,8 +1828,12 @@ pub mod cortex_handlers {
         JobEvents(String),
         ProjectBrief(String),
         CapabilitiesLocalReadonlyTools,
+        ToolsCapabilities,
         ToolAuditRecent,
+        ToolAuditProject(String),
+        ArenaToolEvents(String),
         CouncilSummary(String),
+        CouncilToolAudit(String),
     }
 
     fn recover_on_init_enabled() -> bool {
