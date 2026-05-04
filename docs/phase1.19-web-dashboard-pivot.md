@@ -1,50 +1,94 @@
 # Phase 1.19 — Web Dashboard Pivot
 
-## Summary
+## Decision
 
-Phase 1.19 is a strategy pivot from desktop-first Tauri packaging to a browser-first local Web Dashboard.
+Phase 1.19 formally pivots cortex-partner away from desktop-first Tauri delivery toward a browser Web Dashboard backed by a local Rust HTTP API.
 
-This phase is roadmap and cleanup only.
-No Web UI implementation is added here.
+This phase is planning and cleanup only.
+It does not implement the full Web UI yet.
 
-## Architecture Direction
+## Why
 
-Browser UI will talk to a local Rust backend over localhost HTTP.
+- Browser UI is easier to maintain than a native desktop packaging track
+- There is no platform packaging burden for the active prototype
+- Backend processing already runs locally, so a local HTTP surface is enough
+- One browser UI can work across macOS, Linux, and Windows
+- This reduces delivery friction and keeps prototype iteration fast
 
-Planned serve command shape for upcoming implementation:
+## New Architecture
+
+```text
+Browser
+	↓ HTTP localhost
+cortex dashboard serve
+	↓
+Rust backend services
+	├─ SQLite source of truth
+	├─ in-memory cache
+	├─ SQLite durable KV cache
+	├─ optional LanceDB semantic memory later
+	├─ provider registry
+	├─ CLI engine registry
+	├─ MCP server status
+	├─ tool broker
+	├─ arena/benchmark
+	└─ council/matchmaker
+```
+
+Storage direction for this plan:
+
+- SQLite remains the source of truth
+- SQLite is not replaced with LanceDB
+- LanceDB may be added later only as an optional semantic memory or vector index
+- Cache planning now includes an in-memory TTL layer plus durable SQLite cache entries for dashboard summaries and snapshots
+
+## Proposed Command
 
 ```bash
 cortex dashboard serve --host 127.0.0.1 --port 8787
 ```
 
-## Frozen / Deprecated Direction (Keep Existing Code, No Expansion)
+## API-First Goal
+
+- The browser UI must consume the same local HTTP API used by future operator tooling
+- No secrets should be returned to the browser UI
+- No real provider completion execution by default
+- No real CLI prompt execution by default
+
+## Frozen / Deprecated Direction
+
+Keep existing desktop code, but do not expand it in active prototype work.
 
 - Tauri desktop packaging and release matrix work
-- Desktop installer/signing/notarization track
+- Desktop installer, signing, and notarization work
 - GitHub Actions release automation track
-- Playwright / tauri-mcp test track
-- Heavy release automation in prototype phases
+- Paid CI/CD rollout
+- Playwright and `tauri-mcp` test track
+- Heavy QA or release automation before prototype delivery
 
-## Active Roadmap
+## New Active Roadmap
 
 - Phase 1.19 Web Dashboard Pivot
 - Phase 1.20 Local HTTP API MVP
 - Phase 1.21 Browser Dashboard MVP
-- Phase 1.22 Provider/CLI Engine Setup Flow
-- Phase 1.23 Partner Benchmark UX
-- Phase 1.24 Mixed Mode / Matchmaker UX
-- Phase 1.25 Final QC / Production Prep
+- Phase 1.22 Cache Layer MVP
+- Phase 1.23 Provider/CLI Setup Flow
+- Phase 1.24 Partner Benchmark UX
+- Phase 1.25 LanceDB Semantic Memory Optional
+- Phase 1.26 Mixed Mode / Matchmaker UX
+- Phase 1.27 Final QC / Production Prep
 
 ## Prototype Guardrails
 
-- No GitHub Actions rollout in active prototype scope
-- No CI/CD rollout in active prototype scope
+- No GitHub Actions in active prototype scope
+- No paid CI/CD in active prototype scope
+- Local verification only during prototype phases
 - No desktop packaging in active prototype scope
 - No real provider completion execution by default
 - No real CLI prompt execution by default
 - No secrets in UI
 - Minimal QA during prototype phases
-- Final QC deferred to Phase 1.25 before production
+- Final deep QC is deferred to Phase 1.27 before production
 
 ## Notes
 
