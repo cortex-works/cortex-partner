@@ -628,6 +628,13 @@ fn push_unique(values: &mut Vec<String>, value: &str) {
     }
 }
 
+fn resolve_arena_max_tool_calls(simulate_tools: bool, max_tool_calls: Option<usize>) -> usize {
+    if !simulate_tools {
+        return max_tool_calls.unwrap_or(0);
+    }
+    max_tool_calls.unwrap_or(1)
+}
+
 fn derive_partner_roles(
     provider: &ProviderConfig,
     model: &ModelConfig,
@@ -1357,8 +1364,11 @@ enum ArenaAction {
         allow_read_tools: bool,
         #[arg(long = "allowed-tool")]
         allowed_tools: Vec<String>,
-        #[arg(long, default_value_t = 0)]
-        max_tool_calls: usize,
+        #[arg(
+            long,
+            help = "Maximum simulated calls per scenario. Use 0 to disable simulated calls."
+        )]
+        max_tool_calls: Option<usize>,
         #[arg(long)]
         simulate_tools: bool,
         #[arg(long)]
@@ -2128,6 +2138,8 @@ fn run() -> anyhow::Result<()> {
                         "arena simulate-tools requires --allow-read-tools to enable controlled read-only calls"
                     );
                 }
+                let resolved_max_tool_calls =
+                    resolve_arena_max_tool_calls(simulate_tools, max_tool_calls);
                 let db = open_db()?;
                 let registry = runtime_registry(&db)?;
                 let policy = provider_execution_policy(&provider_mode)?;
@@ -2150,7 +2162,7 @@ fn run() -> anyhow::Result<()> {
                             .iter()
                             .any(|tool| tool == "git.diff_summary"),
                         allowed_tools,
-                        max_tool_calls,
+                        max_tool_calls: resolved_max_tool_calls,
                         project_root,
                     },
                 )?;
@@ -2164,6 +2176,9 @@ fn run() -> anyhow::Result<()> {
                 println!("borderline: {}", summary.borderline_count);
                 println!("fail: {}", summary.fail_count);
                 println!("overall: {:.3}", summary.overall_score);
+                if simulate_tools && resolved_max_tool_calls == 0 {
+                    println!("note: no simulated tool calls executed because max_tool_calls=0");
+                }
             }
             ArenaAction::Report { run_id } => {
                 let db = open_db()?;
@@ -3613,6 +3628,16 @@ mod tests {
                 action: ToolAction::Audit { .. }
             }
         ));
+    }
+
+    #[test]
+    fn test_arena_simulate_tools_default_max_tool_calls_is_one() {
+        assert_eq!(resolve_arena_max_tool_calls(true, None), 1);
+    }
+
+    #[test]
+    fn test_arena_simulate_tools_explicit_zero_disables_calls() {
+        assert_eq!(resolve_arena_max_tool_calls(true, Some(0)), 0);
     }
 
     #[test]

@@ -319,11 +319,7 @@ impl<'a> ArenaRunner<'a> {
         let arena_store = ArenaStore::new(self.db.conn());
         let controller = ToolInvocationController::new(self.db);
         let mut simulated = SimulatedToolExecution::default();
-        let max_calls = if options.max_tool_calls == 0 {
-            planned.len()
-        } else {
-            options.max_tool_calls.min(planned.len())
-        };
+        let max_calls = options.max_tool_calls.min(planned.len());
         let policy = ToolInvocationPolicy {
             allowed_tools: options.allowed_tools.clone(),
             max_tool_calls: options.max_tool_calls,
@@ -1014,6 +1010,96 @@ mod tests {
                 .iter()
                 .all(|row| !row.metadata_json.contains("output_json"))
         );
+    }
+
+    #[test]
+    fn test_runner_simulate_tools_max_zero_creates_no_events() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model")
+                .with_response(r#"{"root":"ok","evidence":"ok","next":"ok","confidence":"high"}"#),
+        );
+
+        let project_root = std::env::current_dir()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let options = ArenaRunOptions {
+            simulate_tools: true,
+            allow_read_tools: true,
+            allow_git_tools: false,
+            allowed_tools: vec!["project.list_files".to_string()],
+            max_tool_calls: 0,
+            project_root: Some(project_root),
+        };
+
+        let summary = ArenaRunner::new(&db, &registry)
+            .run_suite_with_options("tool_use_readonly_v1", "mock:arena-model", 42, &options)
+            .unwrap();
+        let report = ArenaStore::new(db.conn())
+            .run_report(&summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+        let audit_rows = ToolInvocationStore::new(db.conn())
+            .list_by_project("arena-run", 50)
+            .unwrap();
+
+        assert!(report.tool_events.is_empty());
+        assert!(audit_rows.is_empty());
+    }
+
+    #[test]
+    fn test_runner_simulate_tools_max_two_caps_events_per_case() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model")
+                .with_response(r#"{"root":"ok","evidence":"ok","next":"ok","confidence":"high"}"#),
+        );
+
+        let project_root = std::env::current_dir()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let options = ArenaRunOptions {
+            simulate_tools: true,
+            allow_read_tools: true,
+            allow_git_tools: false,
+            allowed_tools: vec![
+                "project.list_files".to_string(),
+                "project.read_file_excerpt".to_string(),
+                "project.search_text".to_string(),
+                "log.extract_errors".to_string(),
+            ],
+            max_tool_calls: 2,
+            project_root: Some(project_root),
+        };
+
+        let summary = ArenaRunner::new(&db, &registry)
+            .run_suite_with_options("tool_use_readonly_v1", "mock:arena-model", 42, &options)
+            .unwrap();
+        let report = ArenaStore::new(db.conn())
+            .run_report(&summary.arena_run_id)
+            .unwrap()
+            .unwrap();
+        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for event in report
+            .tool_events
+            .iter()
+            .filter(|event| event.event_type == "tool_call_simulated")
+        {
+            if let Some(case_id) = &event.arena_case_id {
+                *counts.entry(case_id.clone()).or_insert(0) += 1;
+            }
+        }
+        assert!(counts.values().all(|count| *count <= 2));
     }
 
     #[test]
