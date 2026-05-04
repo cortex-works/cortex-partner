@@ -4705,6 +4705,17 @@ mod tests {
         assert!(queued > 0);
         assert_eq!(job_count(&db), before + queued as i64);
 
+        let mut stmt = db
+            .conn()
+            .prepare("SELECT DISTINCT tool_id FROM jobs")
+            .unwrap();
+        let tools: Vec<String> = stmt
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(tools, vec!["worker.council_assignment".to_string()]);
+
         let council = CouncilStore::new(db.conn());
         let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
         assert_eq!(plan_after.status, "running");

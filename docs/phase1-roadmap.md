@@ -7,6 +7,7 @@
 - Council plan persistence: `cortex council dry-run` now stores council_plans and council_assignments in SQLite (idempotent, hash+preview, no raw prompts)
 - Council plan review: `cortex council list`, `status`, `report`, `assignments` commands
 - Explicit execution: `cortex council execute <plan_id> --execute` submits worker jobs per assignment
+- Canonical council assignment tool id: `worker.council_assignment`
 - Output collection: `cortex council collect <plan_id>` reads job results and writes council_outputs (INSERT OR REPLACE idempotency)
 - Deterministic synthesis: `cortex council synthesize <plan_id>` maps outputs to CouncilWorkerOutput, calls synthesize_deterministic, persists to council_syntheses
 - End-to-end run: `cortex council run --task "..." [--execute]` combines plan+persist+(optionally execute)

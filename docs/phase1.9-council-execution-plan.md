@@ -90,6 +90,7 @@ To keep the blast radius small, council plans are computed in-memory and discard
 
 ## Scheduler Integration
 
+- Canonical council assignment tool id: `worker.council_assignment`.
 - Each council assignment maps to one scheduler child job.
 - Parent plan ID is propagated for traceability.
 - Existing fairness controls remain in effect:
