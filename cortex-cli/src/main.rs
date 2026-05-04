@@ -1112,6 +1112,89 @@ fn persist_council_plan(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CouncilCollectSummary {
+    collected: usize,
+    pending: usize,
+    failed: usize,
+}
+
+impl CouncilCollectSummary {
+    fn plan_status(self) -> &'static str {
+        let all_done = self.pending == 0 && self.failed == 0 && self.collected > 0;
+        let any_failed = self.failed > 0 && self.pending == 0;
+        if all_done {
+            "done"
+        } else if any_failed {
+            "failed"
+        } else {
+            "running"
+        }
+    }
+}
+
+fn stable_council_output_id(plan_id: &str, assignment_id: &str, job_id: &str) -> String {
+    let identity = format!("{plan_id}:{assignment_id}:{job_id}");
+    format!("out-{}", hash_input(&identity))
+}
+
+fn collect_council_outputs(db: &Database, plan_id: &str) -> anyhow::Result<CouncilCollectSummary> {
+    let council = CouncilStore::new(db.conn());
+    let _plan = council
+        .get_plan(plan_id)?
+        .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+    let assignments = council.list_assignments(plan_id)?;
+    let results = ResultStore::new(db.conn());
+
+    let mut summary = CouncilCollectSummary {
+        collected: 0,
+        pending: 0,
+        failed: 0,
+    };
+
+    for asgn in &assignments {
+        let Some(ref job_id) = asgn.job_id else {
+            summary.pending += 1;
+            continue;
+        };
+        if let Some(result) = results.get_result_by_job_id(job_id)? {
+            let output_text = result.compact_output.clone();
+            let output_hash = hash_input(&output_text);
+            let output_id = stable_council_output_id(plan_id, &asgn.assignment_id, job_id);
+            council.insert_output(
+                &output_id,
+                &asgn.assignment_id,
+                plan_id,
+                &asgn.partner_id,
+                Some(job_id),
+                "done",
+                Some(&output_hash),
+                Some(&output_text),
+                None,
+                "[]",
+                "{}",
+            )?;
+            council.update_assignment_status(&asgn.assignment_id, "done")?;
+            summary.collected += 1;
+        } else {
+            let jobs = JobStore::new(db.conn());
+            if let Some(job) = jobs.get_job(job_id)? {
+                if job.state == "failed" {
+                    council.update_assignment_status(&asgn.assignment_id, "failed")?;
+                    summary.failed += 1;
+                } else {
+                    summary.pending += 1;
+                }
+            } else {
+                summary.pending += 1;
+            }
+        }
+    }
+
+    council.update_plan_status(plan_id, summary.plan_status())?;
+    Ok(summary)
+}
+
 fn score_recommendation_label(overall_score: f64) -> &'static str {
     if overall_score >= 0.85 {
         "recommended"
@@ -2608,68 +2691,12 @@ fn run() -> anyhow::Result<()> {
             }
             CouncilAction::Collect { plan_id } => {
                 let db = open_db()?;
-                let council = CouncilStore::new(db.conn());
-                let _plan = council
-                    .get_plan(&plan_id)?
-                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
-                let assignments = council.list_assignments(&plan_id)?;
-                let results = ResultStore::new(db.conn());
-                let mut collected = 0usize;
-                let mut pending = 0usize;
-                let mut failed = 0usize;
-                for asgn in &assignments {
-                    let Some(ref job_id) = asgn.job_id else {
-                        pending += 1;
-                        continue;
-                    };
-                    if let Some(result) = results.get_result_by_job_id(job_id)? {
-                        let output_text = result.compact_output.clone();
-                        let output_hash = cortex_core::valve::hash_input(&output_text);
-                        let output_id = cortex_core::types::JobId::new().to_string();
-                        council.insert_output(
-                            &output_id,
-                            &asgn.assignment_id,
-                            &plan_id,
-                            &asgn.partner_id,
-                            Some(job_id),
-                            "done",
-                            Some(&output_hash),
-                            Some(&output_text),
-                            None,
-                            "[]",
-                            "{}",
-                        )?;
-                        council.update_assignment_status(&asgn.assignment_id, "done")?;
-                        collected += 1;
-                    } else {
-                        let jobs = JobStore::new(db.conn());
-                        if let Some(job) = jobs.get_job(job_id)? {
-                            if job.state == "failed" {
-                                council.update_assignment_status(&asgn.assignment_id, "failed")?;
-                                failed += 1;
-                            } else {
-                                pending += 1;
-                            }
-                        } else {
-                            pending += 1;
-                        }
-                    }
-                }
-                let all_done = pending == 0 && failed == 0 && collected > 0;
-                let any_failed = failed > 0 && pending == 0;
-                let new_status = if all_done {
-                    "done"
-                } else if any_failed {
-                    "failed"
-                } else {
-                    "running"
-                };
-                council.update_plan_status(&plan_id, new_status)?;
+                let summary = collect_council_outputs(&db, &plan_id)?;
                 println!("plan_id: {plan_id}");
-                println!("plan_status: {new_status}");
-                println!("collected: {collected}");
-                println!("pending: {pending}");
-                println!("failed: {failed}");
+                println!("plan_status: {}", summary.plan_status());
+                println!("collected: {}", summary.collected);
+                println!("pending: {}", summary.pending);
+                println!("failed: {}", summary.failed);
             }
             CouncilAction::Synthesize { plan_id } => {
                 let db = open_db()?;
@@ -4262,30 +4289,95 @@ mod tests {
             .update_plan_status(&report.plan_id, "running")
             .unwrap();
 
-        let output_hash = cortex_core::valve::hash_input("{\"answer\":42}");
-        let output_id = cortex_core::types::JobId::new().to_string();
-        council
-            .insert_output(
-                &output_id,
-                &asgn.assignment_id,
-                &report.plan_id,
-                &asgn.partner_id,
-                Some(&job_id),
-                "done",
-                Some(&output_hash),
-                Some("{\"answer\":42}"),
-                None,
-                "[]",
-                "{}",
-            )
-            .unwrap();
-        council
-            .update_assignment_status(&asgn.assignment_id, "done")
-            .unwrap();
+        let summary = collect_council_outputs(&db, &report.plan_id).unwrap();
+        assert_eq!(summary.collected, 1);
+        assert_eq!(summary.pending, 0);
+        assert_eq!(summary.failed, 0);
 
         let outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(outputs.len(), 1);
         assert_eq!(outputs[0].status, "done");
+        let expected_output_id =
+            stable_council_output_id(&report.plan_id, &asgn.assignment_id, &job_id);
+        assert_eq!(outputs[0].output_id, expected_output_id);
+    }
+
+    #[test]
+    fn test_council_collect_helper_is_idempotent_for_same_job_result() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db,
+            "build parser",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "build parser").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        assert!(!assignments.is_empty());
+        let asgn = &assignments[0];
+
+        let job_id = cortex_core::types::JobId::new().to_string();
+        let hash = hash_input("prompt");
+        JobStore::new(db.conn())
+            .insert_job(
+                &job_id,
+                "cli",
+                "worker.council_assignment",
+                &hash,
+                "done",
+                "normal",
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        ResultStore::new(db.conn())
+            .insert_result(
+                &uuid::Uuid::new_v4().to_string(),
+                &job_id,
+                &"x".repeat(600),
+                None,
+                "compact",
+                None,
+                "mock",
+            )
+            .unwrap();
+        council
+            .set_assignment_job(&asgn.assignment_id, &job_id)
+            .unwrap();
+        council
+            .update_assignment_status(&asgn.assignment_id, "queued")
+            .unwrap();
+        council
+            .update_plan_status(&report.plan_id, "running")
+            .unwrap();
+
+        let first = collect_council_outputs(&db, &report.plan_id).unwrap();
+        let second = collect_council_outputs(&db, &report.plan_id).unwrap();
+        assert_eq!(first.collected, 1);
+        assert_eq!(second.collected, 1);
+
+        let outputs = council.list_outputs(&report.plan_id).unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(
+            outputs[0].output_id,
+            stable_council_output_id(&report.plan_id, &asgn.assignment_id, &job_id)
+        );
+        assert_eq!(outputs[0].job_id.as_deref(), Some(job_id.as_str()));
+        assert_eq!(
+            outputs[0].output_hash.as_deref(),
+            Some(hash_input(&"x".repeat(600)).as_str())
+        );
+        assert!(outputs[0].output_preview.as_deref().unwrap_or("").len() <= 205);
     }
 
     #[test]
