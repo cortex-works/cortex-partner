@@ -131,6 +131,7 @@ The current CLI flow is intentionally compact and operator-driven:
 - Arena case payload storage should prefer hashes and capped previews over full sensitive content.
 - Arena tool metrics should prefer hashes and compact metadata over raw args/results.
 - Reports/resources/audits should never expose raw args/results/secrets.
+- Live CLI validation claims must be evidence-backed: executable present and prompt smoke actually executed for that engine.
 - No new MCP tool surface is required for this groundwork.
 - No Tauri UI work is included here.
 - Playwright and `tauri-mcp` remain outside the default Phase 1 path.
@@ -153,8 +154,12 @@ The current CLI flow is intentionally compact and operator-driven:
    Controlled Tool Invocation Safety (audited simulation path, safe max-call semantics, denied-aware scoring, secret-leak regression coverage).
 7. Phase 1.12A-QC
    Safe CLI engine runtime (complete): deadlock-safe drains, hash semantics, safe-mode arg policy, audited runtime path, and redacted MCP resources.
-8. Alternative next priorities
-   Phase 1.12B Tauri setup wizard MVP or Phase 1.13 real CLI engine validation.
+8. Phase 1.13
+   Real CLI engine validation hardening.
+9. Phase 1.14-QC
+   Live CLI engine validation QC with durable validation summaries and strict truth policy.
+10. Recommended next priority
+   Phase 1.12B Tauri setup wizard MVP.
 
 ## Non-goals
 

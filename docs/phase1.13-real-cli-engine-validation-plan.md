@@ -96,3 +96,11 @@ Expected default smoke behavior:
 - `CORTEX_ENABLE_CLI_ENGINE_SMOKE=true` enables CLI engine smoke script.
 - `CORTEX_RUN_CLI_ENGINE_PROMPT=true` enables prompt execution in smoke script.
 - `CORTEX_ALLOW_CLI_ENGINE_MUTATION=true` allows mutation when guard detects changes.
+
+## Phase 1.14 QC Addendum
+
+- Live validation claims must be evidence-backed.
+- Do not claim Gemini CLI or Aider CLI prompt validation unless:
+	- the executable is present on that machine, and
+	- prompt smoke was actually executed for that exact engine.
+- Keep default local/CI behavior skip-by-default and opt-in for prompt/live validation.

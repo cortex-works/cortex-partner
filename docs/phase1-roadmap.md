@@ -1,6 +1,20 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.12A-QC Complete — Safe CLI Engine Runtime
+## Status: Phase 1.14-QC Complete — Live CLI Engine Validation
+
+### Phase 1.14-QC Complete — Live CLI Engine Validation
+
+- Durable CLI engine validation summaries are persisted in `cli_engine_validations`
+- New CLI command: `cortex cli-engine validate --engine-id <id> [--prompt]`
+- New CLI command: `cortex cli-engine validation-report [--engine-id <id>] [--limit <n>]`
+- MCP validation resources now include:
+	- `cortex://cli-engines/validation/recent`
+	- `cortex://cli-engines/validation/<engine_id>`
+- Validation truth policy enforced in docs/scripts:
+	- Do not claim live prompt validation unless executable exists and prompt smoke actually ran
+	- Do not claim mutation-guard validation unless prompt validation ran with mutation checks
+
+### Phase 1.12A-QC Complete — Safe CLI Engine Runtime
 
 ### Phase 1.12A-QC Complete — Safe CLI Engine Runtime
 
@@ -195,6 +209,8 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex cli-engine list` — List configured CLI engines
 - `cortex cli-engine doctor` — Check CLI engine availability and configuration
 - `cortex cli-engine probe <engine_id>` — Probe a specific CLI engine executable
+- `cortex cli-engine validate --engine-id <engine_id> [--prompt]` — Persist CLI engine validation summary
+- `cortex cli-engine validation-report [--engine-id <engine_id>] [--limit <n>]` — Show validation summaries
 - `cortex cli-engine run --engine-id <engine_id> --text|--input-file ...` — Explicit audited runtime invocation (opt-in)
 - `cortex provider models --provider <provider_id>` — List discovered provider/local model IDs
 - `cortex provider verify-models --provider <provider_id> [--soft]` — Compare configured models with provider/local model list

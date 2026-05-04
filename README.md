@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.12A-QC Safe CLI Engine Runtime is complete. CLI engines (`gemini_cli`, `opencode_cli`, `aider_cli`) remain disabled by default and require explicit opt-in. Runner safety now includes concurrent stdout/stderr draining (deadlock-safe), timeout kill, canonicalized working-directory policy, and capped preview retention with full-stream output hashing. CLI engine config validation enforces safe-mode checks (write-capable flags denied by default; unsafe overrides require `CORTEX_ALLOW_UNSAFE_CLI_ENGINE_ARGS=true`). Audit persistence remains hash/preview-only (no raw prompt/output/stderr), and MCP resources remain read-only with redaction/capping.
+Status: Phase 1.14-QC Live CLI Engine Validation is complete. CLI engines (`gemini_cli`, `opencode_cli`, `aider_cli`) remain disabled by default and require explicit opt-in. Runner safety includes concurrent stdout/stderr draining (deadlock-safe), timeout kill, canonicalized working-directory policy, and capped preview retention with full-stream output hashing. CLI validation now persists durable validation summaries and keeps truth-preserving status levels (`not_installed`, `probe_only`, `prompt_validated`, `mutation_guard_validated`, `failed`) without storing raw prompts/output/stderr.
 
 Core ideas
 
@@ -21,6 +21,7 @@ Near-term roadmap
 - Phase 1.10-QC - Secure Local Tool Broker + Module Boundary Hardening complete
 - Phase 1.11-QC - Controlled Tool Invocation Safety complete
 - Phase 1.12A-QC - Safe CLI engine runtime complete
+- Phase 1.14-QC - Live CLI engine validation QC complete
 - Phase 1.12B - Tauri setup wizard MVP (alternative)
 - Phase 1.13 - Real CLI engine validation hardening (alternative)
 - Phase 2+ - Tauri UI and other higher-level surfaces
@@ -77,6 +78,8 @@ cargo run --bin cortex -- provider list
 cargo run --bin cortex -- cli-engine list
 cargo run --bin cortex -- cli-engine doctor
 cargo run --bin cortex -- cli-engine probe gemini_cli
+cargo run --bin cortex -- cli-engine validate --engine-id gemini_cli
+cargo run --bin cortex -- cli-engine validation-report --limit 5
 cargo run --bin cortex -- cli-engine run --engine-id gemini_cli --text "hello" --project-root .
 
 cargo run --bin cortex -- job submit --tool worker.answer_simple --text "What is Rust?"
@@ -152,6 +155,8 @@ Additional MCP resources (read-only):
 - `cortex://cli-engines/configured`
 - `cortex://cli-engines/audit/recent`
 - `cortex://cli-engines/audit/<engine_id>`
+- `cortex://cli-engines/validation/recent`
+- `cortex://cli-engines/validation/<engine_id>`
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.
