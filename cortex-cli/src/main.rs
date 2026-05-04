@@ -1518,6 +1518,25 @@ enum CouncilAction {
     Synthesize {
         plan_id: String,
     },
+    #[command(about = "Plan, optionally execute, and optionally synthesize a council task")]
+    Run {
+        #[arg(long)]
+        task: Option<String>,
+        #[arg(long)]
+        task_file: Option<String>,
+        #[arg(long)]
+        execute: bool,
+        #[arg(long, default_value_t = 3)]
+        max_partners: usize,
+        #[arg(long, default_value = "balanced")]
+        budget: String,
+        #[arg(long, default_value = "standard")]
+        privacy: String,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+    },
 }
 
 fn main() {
@@ -2754,6 +2773,96 @@ fn run() -> anyhow::Result<()> {
                 println!("confidence: {:.3}", result.confidence);
                 println!("needs_frontier: {needs_frontier}");
                 println!("contributors: {contributors_json}");
+            }
+            CouncilAction::Run {
+                task,
+                task_file,
+                execute,
+                max_partners,
+                budget,
+                privacy,
+                role,
+                project: _project,
+            } => {
+                let task_text = match (task, task_file) {
+                    (Some(_), Some(_)) => {
+                        anyhow::bail!("use either --task or --task-file, not both")
+                    }
+                    (Some(text), None) => text,
+                    (None, Some(path)) => std::fs::read_to_string(&path).map_err(|error| {
+                        anyhow::anyhow!("failed to read task file '{}': {}", path, error)
+                    })?,
+                    (None, None) => anyhow::bail!("provide --task or --task-file"),
+                };
+                if task_text.trim().is_empty() {
+                    anyhow::bail!("task input must not be empty");
+                }
+                let budget_mode = parse_budget_mode(&budget)?;
+                let privacy_mode = parse_privacy_mode(&privacy)?;
+                let db = open_db()?;
+                let (mut report, plan) = build_council_dry_run_report(
+                    &db,
+                    &task_text,
+                    role.as_deref(),
+                    max_partners,
+                    budget_mode,
+                    privacy_mode,
+                )?;
+                persist_council_plan(&db, &report, &plan, &task_text)?;
+                report.persisted = true;
+                for line in report.render_lines() {
+                    println!("{}", line);
+                }
+                if !execute {
+                    println!("council_run_mode: dry_run");
+                    println!("hint: add --execute to submit worker jobs");
+                } else {
+                    let council = CouncilStore::new(db.conn());
+                    let assignments = council.list_assignments(&report.plan_id)?;
+                    let jobs = JobStore::new(db.conn());
+                    let mut queued = 0usize;
+                    for asgn in &assignments {
+                        let prompt_packet = serde_json::json!({
+                            "council_plan_id": report.plan_id,
+                            "assignment_id": asgn.assignment_id,
+                            "role": asgn.role,
+                            "task_excerpt": asgn.prompt_preview,
+                            "expected_output_schema": {},
+                            "max_output_chars": 800,
+                            "forbidden_actions": ["shell","write_files","delete_files"],
+                            "return_mode": "compact_json"
+                        });
+                        let prompt_json = prompt_packet.to_string();
+                        let input_hash = cortex_core::valve::hash_input(&prompt_json);
+                        let job_id = cortex_core::types::JobId::new().to_string();
+                        jobs.insert_job(
+                            &job_id,
+                            plan.project_id.as_str(),
+                            "worker.council_assignment",
+                            &input_hash,
+                            "queued",
+                            "normal",
+                            None,
+                            None,
+                            Some("auto"),
+                            Some(&prompt_json),
+                        )?;
+                        jobs.insert_job_event(
+                            &uuid::Uuid::new_v4().to_string(),
+                            &job_id,
+                            "queued",
+                            "council assignment queued via run command",
+                            None,
+                        )?;
+                        council.set_assignment_job(&asgn.assignment_id, &job_id)?;
+                        council.update_assignment_status(&asgn.assignment_id, "queued")?;
+                        queued += 1;
+                    }
+                    council.update_plan_status(&report.plan_id, "running")?;
+                    println!("council_run_mode: execute");
+                    println!("assignments_queued: {queued}");
+                    println!("hint: run `council collect {}` when jobs complete", report.plan_id);
+                }
             }
         },
     }
@@ -4137,5 +4246,28 @@ mod tests {
 
         let plan_row = council.get_plan(&report.plan_id).unwrap().unwrap();
         assert_eq!(plan_row.status, "done");
+    }
+
+    #[test]
+    fn test_council_run_dry_run_creates_plan() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "summarize logs from build", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "summarize logs from build").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let plan_row = council.get_plan(&report.plan_id).unwrap().unwrap();
+        assert_eq!(plan_row.status, "planned");
+        assert!(plan_row.dry_run);
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        assert!(!assignments.is_empty());
+        for asgn in &assignments {
+            assert!(asgn.job_id.is_none());
+        }
     }
 }
