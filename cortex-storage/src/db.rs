@@ -541,6 +541,117 @@ pub struct ResultStore<'a> {
     conn: &'a Connection,
 }
 
+pub struct ToolInvocationStore<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> ToolInvocationStore<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_invocation(
+        &self,
+        invocation_id: &str,
+        plan_id: Option<&str>,
+        assignment_id: Option<&str>,
+        tool_id: &str,
+        args_hash: Option<&str>,
+        allowed: bool,
+        status: &str,
+        latency_ms: i64,
+        output_hash: Option<&str>,
+        compact_output: Option<&str>,
+        metadata_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO tool_invocations (
+                invocation_id, plan_id, assignment_id, tool_id, args_hash, allowed,
+                status, latency_ms, output_hash, compact_output, metadata_json, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))",
+            params![
+                invocation_id,
+                plan_id,
+                assignment_id,
+                tool_id,
+                args_hash,
+                if allowed { 1 } else { 0 },
+                status,
+                latency_ms,
+                output_hash,
+                compact_output,
+                metadata_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_recent(&self, limit: i64) -> Result<Vec<ToolInvocationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, plan_id, assignment_id, tool_id, args_hash, allowed,
+             status, latency_ms, output_hash, compact_output, metadata_json, created_at
+             FROM tool_invocations ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 500)], |row| {
+            Ok(ToolInvocationRow {
+                invocation_id: row.get(0)?,
+                plan_id: row.get(1)?,
+                assignment_id: row.get(2)?,
+                tool_id: row.get(3)?,
+                args_hash: row.get(4)?,
+                allowed: row.get::<_, i64>(5)? != 0,
+                status: row.get(6)?,
+                latency_ms: row.get(7)?,
+                output_hash: row.get(8)?,
+                compact_output: row.get(9)?,
+                metadata_json: row.get(10)?,
+                created_at: row.get(11)?,
+            })
+        })?;
+
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+
+    pub fn list_by_plan(
+        &self,
+        plan_id: &str,
+        limit: i64,
+    ) -> Result<Vec<ToolInvocationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, plan_id, assignment_id, tool_id, args_hash, allowed,
+             status, latency_ms, output_hash, compact_output, metadata_json, created_at
+             FROM tool_invocations WHERE plan_id = ?1 ORDER BY created_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![plan_id, limit.clamp(1, 500)], |row| {
+            Ok(ToolInvocationRow {
+                invocation_id: row.get(0)?,
+                plan_id: row.get(1)?,
+                assignment_id: row.get(2)?,
+                tool_id: row.get(3)?,
+                args_hash: row.get(4)?,
+                allowed: row.get::<_, i64>(5)? != 0,
+                status: row.get(6)?,
+                latency_ms: row.get(7)?,
+                output_hash: row.get(8)?,
+                compact_output: row.get(9)?,
+                metadata_json: row.get(10)?,
+                created_at: row.get(11)?,
+            })
+        })?;
+
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+}
+
 impl<'a> ResultStore<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
@@ -1631,6 +1742,22 @@ pub struct ResultRow {
     pub output_mode: String,
     pub token_estimate: Option<i64>,
     pub provider_chain: String,
+    pub created_at: String,
+}
+
+#[derive(Debug)]
+pub struct ToolInvocationRow {
+    pub invocation_id: String,
+    pub plan_id: Option<String>,
+    pub assignment_id: Option<String>,
+    pub tool_id: String,
+    pub args_hash: Option<String>,
+    pub allowed: bool,
+    pub status: String,
+    pub latency_ms: i64,
+    pub output_hash: Option<String>,
+    pub compact_output: Option<String>,
+    pub metadata_json: String,
     pub created_at: String,
 }
 
@@ -3452,6 +3579,118 @@ mod tests {
 
         let by_asgn = store.get_output_by_assignment("asgn-5").unwrap();
         assert!(by_asgn.is_some());
+    }
+
+    #[test]
+    fn test_tool_invocation_store_roundtrip() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = ToolInvocationStore::new(db.conn());
+
+        store
+            .insert_invocation(
+                "inv-1",
+                None,
+                None,
+                "local.readonly.fs.read",
+                Some("hash-1"),
+                true,
+                "done",
+                12,
+                Some("out-hash"),
+                Some("ok"),
+                "{}",
+            )
+            .unwrap();
+
+        let rows = store.list_recent(10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].invocation_id, "inv-1");
+        assert!(rows[0].allowed);
+        assert_eq!(rows[0].status, "done");
+        assert_eq!(rows[0].tool_id, "local.readonly.fs.read");
+    }
+
+    #[test]
+    fn test_tool_invocation_store_plan_filter() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let council = CouncilStore::new(db.conn());
+        let invocations = ToolInvocationStore::new(db.conn());
+
+        council
+            .insert_plan(
+                "plan-tool-a",
+                "proj-a",
+                "hash",
+                "preview",
+                "review_diff",
+                "routine",
+                "balanced",
+                "standard",
+                "deterministic_merge",
+                "planned",
+                true,
+                "dry_run",
+                1,
+                "[]",
+                "{}",
+            )
+            .unwrap();
+        council
+            .insert_plan(
+                "plan-tool-b",
+                "proj-b",
+                "hash",
+                "preview",
+                "review_diff",
+                "routine",
+                "balanced",
+                "standard",
+                "deterministic_merge",
+                "planned",
+                true,
+                "dry_run",
+                1,
+                "[]",
+                "{}",
+            )
+            .unwrap();
+
+        invocations
+            .insert_invocation(
+                "inv-a",
+                Some("plan-tool-a"),
+                None,
+                "local.readonly.git.diff",
+                None,
+                true,
+                "done",
+                1,
+                None,
+                None,
+                "{}",
+            )
+            .unwrap();
+        invocations
+            .insert_invocation(
+                "inv-b",
+                Some("plan-tool-b"),
+                None,
+                "local.readonly.fs.list",
+                None,
+                true,
+                "done",
+                1,
+                None,
+                None,
+                "{}",
+            )
+            .unwrap();
+
+        let rows_a = invocations.list_by_plan("plan-tool-a", 10).unwrap();
+        assert_eq!(rows_a.len(), 1);
+        assert_eq!(rows_a[0].invocation_id, "inv-a");
     }
 
     #[test]
