@@ -18,6 +18,7 @@ fn main() {
             commands::validate_config,
             commands::probe_cli_engines,
             commands::refresh_validation_report,
+            commands::export_setup_diagnostics,
         ])
         .run(tauri::generate_context!())
         .expect("error while running cortex desktop wizard");

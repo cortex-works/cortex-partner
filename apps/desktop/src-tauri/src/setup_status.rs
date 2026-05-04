@@ -1,6 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use cortex_adapters::cli_process_runner::CliProcessRunner;
@@ -11,7 +12,16 @@ use cortex_core::{
 use cortex_storage::{db::CliEngineValidationStore, db::Database};
 use serde::Serialize;
 
-use crate::security::{sanitize_reason, sanitize_warnings};
+use crate::{
+    security::{
+        sanitize_json_value,
+        sanitize_reason,
+        sanitize_warnings,
+        MAX_DIAGNOSTIC_ARRAY_ITEMS,
+        MAX_DIAGNOSTIC_CHARS,
+    },
+    snippets::mcp_snippet_impl,
+};
 
 const DEFAULT_PROVIDER_CONFIG: &str = "config/default-providers.json";
 const DEFAULT_CLI_ENGINE_CONFIG: &str = "config/default-cli-engines.json";
@@ -409,9 +419,56 @@ pub fn mcp_resources_impl() -> Result<Vec<String>, String> {
     Ok(resources)
 }
 
+pub fn export_setup_diagnostics_impl(limit: usize) -> Result<serde_json::Value, String> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs();
+
+    let system_status = system_status_impl();
+    let config_status = config_status_impl()?;
+    let providers = list_providers_impl()?;
+    let cli_engines = list_cli_engines_impl()?;
+    let validations = cli_engine_validations_impl(limit.min(100))?;
+    let mcp_resources = mcp_resources_impl()?;
+    let mcp_snippet = mcp_snippet_impl(Some("claude_desktop".to_string()), None)?;
+
+    let snippet_value: serde_json::Value =
+        serde_json::from_str(&mcp_snippet.snippet_json).map_err(|e| e.to_string())?;
+    let snippet_keys = snippet_value
+        .as_object()
+        .map(|object| object.keys().cloned().collect::<Vec<_>>())
+        .unwrap_or_default();
+
+    let diagnostics = serde_json::json!({
+        "timestamp_unix": now,
+        "app_version": env!("CARGO_PKG_VERSION"),
+        "system_status": system_status,
+        "config_status": config_status,
+        "providers": providers,
+        "cli_engines": cli_engines,
+        "validation_summary": validations,
+        "mcp_resources": mcp_resources,
+        "mcp_snippet_shape": {
+            "client": mcp_snippet.client,
+            "command_path": mcp_snippet.command_path,
+            "top_level_keys": snippet_keys,
+            "has_mcp_servers": snippet_value.get("mcpServers").is_some(),
+            "has_server": snippet_value.get("server").is_some()
+        }
+    });
+
+    Ok(sanitize_json_value(
+        diagnostics,
+        MAX_DIAGNOSTIC_CHARS,
+        MAX_DIAGNOSTIC_ARRAY_ITEMS,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
     use tempfile::tempdir;
 
     #[test]
@@ -513,5 +570,69 @@ mod tests {
         let exe = dir.path().join("tool.exe");
         fs::write(&exe, "binary").expect("write exe");
         assert!(is_executable_path(&exe));
+    }
+
+    #[test]
+    fn test_export_setup_diagnostics_has_expected_sections() {
+        let diagnostics = export_setup_diagnostics_impl(10).expect("export diagnostics");
+        let object = diagnostics
+            .as_object()
+            .expect("diagnostics should be object");
+
+        assert!(object.contains_key("timestamp_unix"));
+        assert!(object.contains_key("app_version"));
+        assert!(object.contains_key("system_status"));
+        assert!(object.contains_key("config_status"));
+        assert!(object.contains_key("providers"));
+        assert!(object.contains_key("cli_engines"));
+        assert!(object.contains_key("validation_summary"));
+        assert!(object.contains_key("mcp_resources"));
+        assert!(object.contains_key("mcp_snippet_shape"));
+    }
+
+    #[test]
+    fn test_export_setup_diagnostics_is_secret_safe_and_provider_value_free() {
+        let diagnostics = export_setup_diagnostics_impl(10).expect("export diagnostics");
+        let serialized = serde_json::to_string(&diagnostics).expect("serialize diagnostics");
+        assert!(!serialized.contains(crate::security::SECRET_LITERAL));
+
+        if let Some(providers) = diagnostics.get("providers").and_then(Value::as_array) {
+            for provider in providers {
+                let obj = provider.as_object().expect("provider row object");
+                assert!(obj.contains_key("api_key_env"));
+                assert!(obj.contains_key("api_key_present"));
+                assert!(!obj.contains_key("api_key_value"));
+                assert!(!obj.contains_key("api_key"));
+            }
+        }
+    }
+
+    #[test]
+    fn test_export_setup_diagnostics_caps_text_fields() {
+        let diagnostics = export_setup_diagnostics_impl(200).expect("export diagnostics");
+
+        fn walk(value: &Value) {
+            match value {
+                Value::String(text) => {
+                    assert!(text.chars().count() <= crate::security::MAX_DIAGNOSTIC_CHARS);
+                }
+                Value::Array(values) => {
+                    assert!(
+                        values.len() <= crate::security::MAX_DIAGNOSTIC_ARRAY_ITEMS
+                    );
+                    for item in values {
+                        walk(item);
+                    }
+                }
+                Value::Object(map) => {
+                    for item in map.values() {
+                        walk(item);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        walk(&diagnostics);
     }
 }

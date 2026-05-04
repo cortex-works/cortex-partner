@@ -19,6 +19,7 @@ type WizardState = {
   mcpResources: string[];
   mcpSnippet: AnyObject | null;
   mcpSnippetRaw: string;
+  diagnosticsRaw: string;
   loading: boolean;
   actionMessage: string;
   currentPage: number;
@@ -34,6 +35,7 @@ const state: WizardState = {
   mcpResources: [],
   mcpSnippet: null,
   mcpSnippetRaw: "",
+  diagnosticsRaw: "",
   loading: true,
   actionMessage: "",
   currentPage: 0,
@@ -197,11 +199,16 @@ function renderMcpSetup(): string {
         <button id="btn-gen-claude" type="button">Generate Claude Desktop Snippet</button>
         <button id="btn-gen-generic" type="button">Generate Generic MCP Snippet</button>
         <button id="btn-copy-snippet" type="button">Copy Snippet</button>
+        <button id="btn-export-diagnostics" type="button">Export Diagnostics</button>
+        <button id="btn-copy-diagnostics" type="button">Copy Diagnostics</button>
+        <button id="btn-download-diagnostics" type="button">Download Diagnostics</button>
       </div>
       <h3>Known MCP Resources</h3>
       ${jsonBlock(state.mcpResources)}
       <h3>Snippet</h3>
       ${state.mcpSnippetRaw ? `<pre class="json">${escapeHtml(state.mcpSnippetRaw)}</pre>` : `<p class="muted">Generate a snippet to view copy-ready JSON.</p>`}
+      <h3>Diagnostics</h3>
+      ${state.diagnosticsRaw ? `<pre class="json">${escapeHtml(state.diagnosticsRaw)}</pre>` : `<p class="muted">Export diagnostics to view secret-safe setup JSON.</p>`}
     </section>
   `;
 }
@@ -392,6 +399,51 @@ async function onCopySnippet(): Promise<void> {
   render();
 }
 
+async function onExportDiagnostics(): Promise<void> {
+  try {
+    const diagnostics = await invoke<AnyObject>("export_setup_diagnostics", { limit: 25 });
+    state.diagnosticsRaw = sanitizeSnippetRaw(JSON.stringify(diagnostics, null, 2));
+    setActionMessage("Diagnostics export generated.");
+  } catch (error) {
+    setActionMessage(`Diagnostics export failed: ${String(error)}`);
+  }
+  render();
+}
+
+async function onCopyDiagnostics(): Promise<void> {
+  if (!state.diagnosticsRaw) {
+    setActionMessage("No diagnostics export to copy yet.");
+    render();
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(state.diagnosticsRaw);
+    setActionMessage("Diagnostics copied to clipboard.");
+  } catch {
+    setActionMessage("Diagnostics copy failed. Copy manually from the diagnostics panel.");
+  }
+  render();
+}
+
+function onDownloadDiagnostics(): void {
+  if (!state.diagnosticsRaw) {
+    setActionMessage("No diagnostics export to download yet.");
+    render();
+    return;
+  }
+
+  const blob = new Blob([state.diagnosticsRaw], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "cortex-setup-diagnostics.json";
+  link.click();
+  URL.revokeObjectURL(url);
+  setActionMessage("Diagnostics download started.");
+  render();
+}
+
 function bindUiEvents(): void {
   root.querySelectorAll<HTMLButtonElement>(".tab").forEach((button) => {
     button.addEventListener("click", () => {
@@ -431,6 +483,21 @@ function bindUiEvents(): void {
   root.querySelector<HTMLButtonElement>("#btn-copy-snippet")?.addEventListener("click", () => {
     void onCopySnippet();
   });
+  root
+    .querySelector<HTMLButtonElement>("#btn-export-diagnostics")
+    ?.addEventListener("click", () => {
+      void onExportDiagnostics();
+    });
+  root
+    .querySelector<HTMLButtonElement>("#btn-copy-diagnostics")
+    ?.addEventListener("click", () => {
+      void onCopyDiagnostics();
+    });
+  root
+    .querySelector<HTMLButtonElement>("#btn-download-diagnostics")
+    ?.addEventListener("click", () => {
+      onDownloadDiagnostics();
+    });
 }
 
 void loadInitialData();

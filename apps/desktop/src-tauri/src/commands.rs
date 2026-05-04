@@ -7,6 +7,7 @@ use crate::{
         mcp_resources_impl,
         probe_cli_engines_impl,
         system_status_impl,
+        export_setup_diagnostics_impl,
         CliEngineProbeSummary,
         CliEngineSummary,
         CliEngineValidationSummary,
@@ -68,4 +69,9 @@ pub fn probe_cli_engines() -> Result<Vec<CliEngineProbeSummary>, String> {
 #[tauri::command]
 pub fn refresh_validation_report(limit: Option<usize>) -> Result<Vec<CliEngineValidationSummary>, String> {
     cli_engine_validations_impl(limit.unwrap_or(25))
+}
+
+#[tauri::command]
+pub fn export_setup_diagnostics(limit: Option<usize>) -> Result<serde_json::Value, String> {
+    export_setup_diagnostics_impl(limit.unwrap_or(25))
 }
