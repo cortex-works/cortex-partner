@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.17B-QC Complete (Setup Wizard UI Robustness + Static Safety Tests)
+## Current Phase: 1.18 Complete (Desktop Release Packaging Matrix)
 
-Phase 1.17B-QC is complete. Desktop setup wizard robustness now includes a frontend unit-test harness (Vitest), progress-model tests, redaction/escaping helper tests, snippet/copy helper tests, and static desktop safety checks wired into `npm run check`. Setup wizard safety guarantees remain unchanged (read-only, secret-safe outputs, no default provider completion or CLI prompt execution). Next recommended phase: **Phase 1.18 Desktop Release Packaging Matrix**.
+Phase 1.18 is complete. Desktop release packaging now has config/docs/tooling scaffolding without forcing packaging in default verification: release matrix config, optional manifest generator, optional checksum helper, improved package-smoke artifact reporting, manual-only workflow skeleton, and release notes template. Setup wizard safety guarantees remain unchanged (read-only, secret-safe outputs, no default provider completion or CLI prompt execution). Next recommended phase: **Phase 1.19 Desktop Interaction Smoke + Provider Setup UX**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`

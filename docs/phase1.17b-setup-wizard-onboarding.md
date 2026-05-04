@@ -1,5 +1,7 @@
 # Phase 1.17B-QC — Setup Wizard UI Robustness + Static Safety Tests
 
+Status: complete and superseded by Phase 1.18 Desktop Release Packaging Matrix for release tooling and packaging workflow scaffolding.
+
 ## Summary
 
 Phase 1.17B-QC extends the original 1.17B implementation with verification and robustness work:
@@ -59,4 +61,4 @@ npm run check        # tsc --noEmit && vite build
 
 ## Next Phase
 
-Phase 1.18 — Desktop Release Packaging Matrix.
+Phase 1.19 — Desktop Interaction Smoke + Provider Setup UX.

@@ -2,13 +2,17 @@
 
 The desktop setup wizard is a read-only Tauri onboarding surface for cortex-partner.
 
-Phase 1.17B-QC is complete with:
+Phase 1.18 is complete with:
 
 - frontend unit-test harness (Vitest)
 - progress model test coverage
 - redaction/escaping helper test coverage
 - snippet/copy helper test coverage
 - static safety scanner wired into `npm run check`
+- release matrix config (`release-matrix.json`)
+- optional release manifest tooling (`scripts/desktop-release-manifest.sh`)
+- optional checksum tooling (`scripts/checksum-artifacts.sh`)
+- manual-only release smoke workflow skeleton (`.github/workflows/desktop-release-smoke.yml`)
 - no provider completions by default
 - no CLI prompt execution by default
 
@@ -68,4 +72,12 @@ When enabled:
 - `npm run static-safety` enforces desktop source/dist safety checks
 - `npm run check` runs `typecheck`, `test`, `build`, and `static-safety`
 
-Next recommended phase: Phase 1.18 Desktop Release Packaging Matrix.
+## Release Matrix Tooling (Manual)
+
+- `apps/desktop/release-matrix.json` documents per-platform packaging targets and prerequisites
+- `./scripts/desktop-release-manifest.sh` generates a local JSON artifact manifest when enabled
+- `./scripts/checksum-artifacts.sh` emits deterministic `SHA256SUMS` from selected artifacts
+- Packaging build remains env-gated and skip-by-default
+- Signing/notarization remain future work
+
+Next recommended phase: Phase 1.19 Desktop Interaction Smoke + Provider Setup UX.

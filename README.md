@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.17B-QC Setup Wizard UI Robustness + Static Safety Tests is complete. The desktop setup wizard remains read-only, includes provider/CLI onboarding UX polish, adds frontend unit tests (progress model, redaction/escaping, snippet/copy helpers), and enforces desktop static safety checks in `npm run check`. Default checks still skip provider completion and CLI prompt execution.
+Status: Phase 1.18 Desktop Release Packaging Matrix is complete. Release packaging now includes config/docs/tooling only: platform matrix config, optional manifest generator, optional checksum helper, improved package-smoke artifact reporting, and manual-only CI workflow skeleton. Desktop/package builds remain env-gated and skip-safe by default.
 
 Core ideas
 
@@ -25,7 +25,8 @@ Near-term roadmap
 - Phase 1.15-QC - Setup wizard safety + build hardening complete
 - Phase 1.16 - Desktop packaging + setup wizard QC complete
 - Phase 1.17B-QC - Setup Wizard UI Robustness + Static Safety Tests complete
-- Phase 1.18 - Desktop Release Packaging Matrix (recommended next)
+- Phase 1.18 - Desktop Release Packaging Matrix complete
+- Phase 1.19 - Desktop Interaction Smoke + Provider Setup UX (recommended next)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -193,6 +194,10 @@ Desktop setup wizard guarantees (Phase 1.15):
 - Pattern-based secret redaction includes common token/key formats
 - Frontend test harness covers progress model, redaction/escaping helpers, and snippet/copy command helpers
 - Desktop static safety check scans source/dist for forbidden sample tokens and unsafe patterns
+- Release packaging matrix config is available at `apps/desktop/release-matrix.json`
+- Optional release manifest helper: `./scripts/desktop-release-manifest.sh`
+- Optional checksum helper: `./scripts/checksum-artifacts.sh`
+- Manual-only CI skeleton: `.github/workflows/desktop-release-smoke.yml`
 - Bundle/signing/distribution remain future work unless explicitly enabled
 
 Real-provider smoke:

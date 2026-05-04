@@ -1,0 +1,96 @@
+# Phase 1.18 — Desktop Release Packaging Matrix
+
+## Summary
+
+Phase 1.18 provides desktop release packaging matrix scaffolding without requiring packaging in default verification.
+
+Completed in this phase:
+
+- release matrix config for `macos-arm64`, `macos-x64`, `linux-x64`, `windows-x64`
+- optional artifact manifest generator
+- optional checksum helper
+- improved desktop package smoke artifact reporting
+- manual-only GitHub Actions release smoke workflow skeleton
+- release notes template for operator use
+
+Non-goals preserved:
+
+- no mandatory package build in default CI checks
+- no signing/notarization requirements by default
+- no provider completions by default
+- no CLI prompt execution by default
+
+## Files Added
+
+- `apps/desktop/release-matrix.json`
+- `scripts/desktop-release-manifest.sh`
+- `scripts/checksum-artifacts.sh`
+- `.github/workflows/desktop-release-smoke.yml`
+- `docs/release-notes-template.md`
+
+## Files Updated
+
+- `scripts/desktop-package-smoke.sh` (artifact reporting + optional checksums)
+
+## Release Matrix Notes
+
+Each platform entry is informational and includes:
+
+- `enabled_by_default: false`
+- target notes
+- artifact patterns
+- prerequisites
+- smoke command
+- expected outputs
+- explicit `signing_required: false`
+- explicit `notarization_required: false`
+
+## Local Tooling Commands
+
+Manifest generation (manual opt-in):
+
+```bash
+CORTEX_ENABLE_DESKTOP_RELEASE_MANIFEST=true \
+CORTEX_DESKTOP_ARTIFACT_DIR=apps/desktop/src-tauri/target/release/bundle \
+./scripts/desktop-release-manifest.sh
+```
+
+Checksum generation:
+
+```bash
+./scripts/checksum-artifacts.sh apps/desktop/src-tauri/target/release/bundle
+cat SHA256SUMS
+```
+
+Desktop package smoke with optional checksum emission:
+
+```bash
+CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true \
+CORTEX_DESKTOP_PACKAGE_BUILD=true \
+CORTEX_DESKTOP_PACKAGE_CHECKSUMS=true \
+./scripts/desktop-package-smoke.sh
+```
+
+## CI Workflow Skeleton
+
+Workflow file: `.github/workflows/desktop-release-smoke.yml`
+
+Properties:
+
+- `workflow_dispatch` only (manual)
+- OS matrix scaffold (Linux/macOS/Windows)
+- package build step gated by workflow input
+- optional artifact upload gated by workflow input
+- no signing secrets required
+
+## Validation Summary
+
+Phase validation keeps existing defaults unchanged:
+
+- `cargo test --all`
+- desktop checks via `npm run check`
+- smoke scripts remain skip-safe unless explicitly enabled
+
+## Next Recommended Phase
+
+Phase 1.19 — Desktop Interaction Smoke + Provider Setup UX.

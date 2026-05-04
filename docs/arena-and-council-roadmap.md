@@ -5,7 +5,7 @@
 Phase 1.12A-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8/1.9/1.10/1.11 matchmaker+council/tool-broker safety groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, complete council execution correctness, secure local read-only broker hardening, controlled invocation safety semantics, and safe opt-in CLI engine runtime groundwork.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
-Desktop setup work is now through Phase 1.17B-QC completion: setup wizard progress/onboarding UX polish plus frontend robustness coverage (unit tests and static safety checks). No provider completion or CLI prompt execution is enabled by default.
+Desktop setup work is now through Phase 1.18 completion: setup wizard robustness plus release packaging matrix tooling (config, manifest/checksum helpers, artifact reporting, manual workflow scaffold). No provider completion or CLI prompt execution is enabled by default.
 
 ## Modules
 
@@ -168,8 +168,10 @@ The current CLI flow is intentionally compact and operator-driven:
    Desktop packaging and setup wizard QC complete (env-gated package smoke, optional env-gated package build, diagnostics export, stronger secret redaction).
 13. Phase 1.17B-QC
    Setup Wizard UI Robustness + Static Safety Tests complete.
-14. Recommended next priority
-   Phase 1.18 Desktop Release Packaging Matrix.
+14. Phase 1.18
+   Desktop Release Packaging Matrix complete (config/docs/tooling only, env-gated builds).
+15. Recommended next priority
+   Phase 1.19 Desktop Interaction Smoke + Provider Setup UX.
 
 ## Non-goals
 

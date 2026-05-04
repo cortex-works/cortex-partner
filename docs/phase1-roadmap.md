@@ -1,6 +1,21 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.17B-QC Complete — Setup Wizard UI Robustness + Static Safety Tests
+## Status: Phase 1.18 Complete — Desktop Release Packaging Matrix
+
+### Phase 1.18 Complete — Desktop Release Packaging Matrix
+
+- Added release packaging matrix config: `apps/desktop/release-matrix.json`
+- Added optional release manifest generator: `scripts/desktop-release-manifest.sh`
+- Added optional checksum helper: `scripts/checksum-artifacts.sh`
+- Improved `scripts/desktop-package-smoke.sh` artifact reporting with sizes and optional checksum execution
+- Added manual-only CI workflow skeleton: `.github/workflows/desktop-release-smoke.yml`
+- Added release notes template: `docs/release-notes-template.md`
+- Preserved defaults:
+	- packaging remains env-gated and skip-safe by default
+	- signing/notarization are not required by default
+	- no provider completion or CLI prompt execution is enabled by default
+
+Next recommended phase: **Phase 1.19 Desktop Interaction Smoke + Provider Setup UX**
 
 ### Phase 1.17B-QC Complete — Setup Wizard UI Robustness + Static Safety Tests
 
@@ -16,7 +31,7 @@
 	- no CLI prompt execution by default
 	- no secret values displayed in setup UI
 
-Next recommended phase: **Phase 1.18 Desktop Release Packaging Matrix**
+Next recommended phase: **Phase 1.19 Desktop Interaction Smoke + Provider Setup UX**
 
 ### Phase 1.17A Complete — Desktop Packaging Live Build Validation
 
