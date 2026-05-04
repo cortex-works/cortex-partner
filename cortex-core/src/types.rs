@@ -577,6 +577,27 @@ pub enum CliWorkingDirPolicy {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CliEngineSafetyPolicy {
+    pub deny_shell_executable: bool,
+    pub deny_write_flags: bool,
+    pub require_readonly_mode: bool,
+    pub max_args: usize,
+    pub deny_interactive_without_stdin_policy: bool,
+}
+
+impl Default for CliEngineSafetyPolicy {
+    fn default() -> Self {
+        Self {
+            deny_shell_executable: true,
+            deny_write_flags: true,
+            require_readonly_mode: true,
+            max_args: 32,
+            deny_interactive_without_stdin_policy: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CliEngineConfig {
     pub engine_id: String,
     pub kind: CliEngineKind,

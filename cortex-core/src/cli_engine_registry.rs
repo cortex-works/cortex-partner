@@ -2,10 +2,11 @@ use std::{collections::HashMap, fs, path::Path};
 
 use anyhow::{Context, Result, bail};
 
-use crate::types::CliEngineConfig;
+use crate::types::{CliEngineConfig, CliEngineKind, CliEngineSafetyPolicy};
 
 pub struct CliEngineRegistry {
     engines: HashMap<String, CliEngineConfig>,
+    warnings: Vec<String>,
 }
 
 impl Default for CliEngineRegistry {
@@ -18,12 +19,15 @@ impl CliEngineRegistry {
     pub fn new() -> Self {
         Self {
             engines: HashMap::new(),
+            warnings: Vec::new(),
         }
     }
 
     pub fn load_configs(&mut self, configs: Vec<CliEngineConfig>) -> Result<()> {
-        validate_cli_engine_configs(&configs)?;
+        let allow_unsafe = unsafe_cli_args_override_enabled();
+        let warnings = validate_cli_engine_configs_with_policy(&configs, allow_unsafe)?;
         self.engines.clear();
+        self.warnings = warnings;
         for config in configs {
             let config = config.with_safe_defaults();
             self.engines.insert(config.engine_id.clone(), config);
@@ -57,10 +61,24 @@ impl CliEngineRegistry {
             .filter(|config| config.enabled)
             .collect()
     }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
 }
 
 pub fn validate_cli_engine_configs(configs: &[CliEngineConfig]) -> Result<()> {
+    validate_cli_engine_configs_with_policy(configs, false).map(|_| ())
+}
+
+pub fn validate_cli_engine_configs_with_policy(
+    configs: &[CliEngineConfig],
+    allow_unsafe_cli_args: bool,
+) -> Result<Vec<String>> {
+    let safety = CliEngineSafetyPolicy::default();
     let mut seen = HashMap::new();
+    let mut warnings = Vec::new();
+
     for config in configs {
         let engine_id = config.engine_id.trim();
         if engine_id.is_empty() {
@@ -79,13 +97,163 @@ pub fn validate_cli_engine_configs(configs: &[CliEngineConfig]) -> Result<()> {
         if seen.insert(engine_id.to_string(), ()).is_some() {
             bail!("duplicate cli engine_id '{}'", config.engine_id);
         }
+
+        validate_engine_safety(config, &safety, allow_unsafe_cli_args, &mut warnings)?;
     }
+
+    Ok(warnings)
+}
+
+fn validate_engine_safety(
+    config: &CliEngineConfig,
+    safety: &CliEngineSafetyPolicy,
+    allow_unsafe_cli_args: bool,
+    warnings: &mut Vec<String>,
+) -> Result<()> {
+    if safety.max_args > 0 && config.args_template.len() > safety.max_args {
+        let message = format!(
+            "cli engine '{}' has too many args ({} > {})",
+            config.engine_id,
+            config.args_template.len(),
+            safety.max_args
+        );
+        return fail_or_warn(config, allow_unsafe_cli_args, warnings, &message);
+    }
+
+    if safety.deny_shell_executable && is_shell_executable(&config.executable) {
+        let message = format!(
+            "cli engine '{}' uses blocked shell executable '{}'",
+            config.engine_id, config.executable
+        );
+        return fail_or_warn(config, allow_unsafe_cli_args, warnings, &message);
+    }
+
+    if safety.deny_write_flags {
+        for arg in &config.args_template {
+            if is_denied_write_flag(arg) {
+                let message = format!(
+                    "cli engine '{}' uses denied write-capable flag '{}'",
+                    config.engine_id, arg
+                );
+                fail_or_warn(config, allow_unsafe_cli_args, warnings, &message)?;
+            }
+        }
+    }
+
+    if safety.deny_interactive_without_stdin_policy
+        && !config.supports_stdin
+        && config
+            .args_template
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--interactive" | "-i"))
+    {
+        let message = format!(
+            "cli engine '{}' enables interactive mode without stdin support",
+            config.engine_id
+        );
+        fail_or_warn(config, allow_unsafe_cli_args, warnings, &message)?;
+    }
+
+    if safety.require_readonly_mode
+        && config.enabled
+        && config.kind == CliEngineKind::AiderCli
+        && !has_aider_readonly_arg(&config.args_template)
+    {
+        let message = format!(
+            "cli engine '{}' (aider) must include read-only args when enabled",
+            config.engine_id
+        );
+        fail_or_warn(config, allow_unsafe_cli_args, warnings, &message)?;
+    }
+
+    if !config.enabled {
+        if config.kind == CliEngineKind::AiderCli {
+            warnings.push(format!(
+                "cli engine '{}' remains disabled by default (write-capable engine)",
+                config.engine_id
+            ));
+        } else if matches!(
+            config.kind,
+            CliEngineKind::GeminiCli | CliEngineKind::OpencodeCli
+        ) {
+            warnings.push(format!(
+                "cli engine '{}' remains disabled by default (explicit opt-in required)",
+                config.engine_id
+            ));
+        }
+    }
+
     Ok(())
+}
+
+fn fail_or_warn(
+    config: &CliEngineConfig,
+    allow_unsafe_cli_args: bool,
+    warnings: &mut Vec<String>,
+    message: &str,
+) -> Result<()> {
+    if config.enabled && !allow_unsafe_cli_args {
+        bail!(message.to_string());
+    }
+
+    warnings.push(format!(
+        "{message} (allowed by configuration state/override)"
+    ));
+    Ok(())
+}
+
+fn unsafe_cli_args_override_enabled() -> bool {
+    std::env::var("CORTEX_ALLOW_UNSAFE_CLI_ENGINE_ARGS")
+        .map(|value| {
+            let normalized = value.trim().to_ascii_lowercase();
+            normalized == "1" || normalized == "true" || normalized == "yes"
+        })
+        .unwrap_or(false)
+}
+
+fn is_shell_executable(executable: &str) -> bool {
+    let lowered = executable
+        .rsplit('/')
+        .next()
+        .unwrap_or(executable)
+        .to_ascii_lowercase();
+    matches!(
+        lowered.as_str(),
+        "sh" | "bash" | "zsh" | "fish" | "cmd" | "pwsh" | "powershell"
+    )
+}
+
+fn is_denied_write_flag(arg: &str) -> bool {
+    matches!(
+        arg,
+        "--yes"
+            | "--auto-commit"
+            | "--commit"
+            | "--apply"
+            | "--write"
+            | "--edit"
+            | "--dangerously-skip-permissions"
+            | "--no-confirm"
+            | "--force"
+    )
+}
+
+fn has_aider_readonly_arg(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--read" | "--read-only" | "--no-auto-commits" | "--no-dirty-commits" | "--dry-run"
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{
+        env,
+        path::PathBuf,
+        sync::{LazyLock, Mutex},
+    };
 
     use super::*;
     use crate::types::{CliEngineConfig, CliEngineKind, CliWorkingDirPolicy};
@@ -106,6 +274,41 @@ mod tests {
             supports_json_output: false,
             enabled,
             metadata_json: HashMap::new(),
+        }
+    }
+
+    static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<String>)>,
+    }
+
+    impl EnvGuard {
+        fn set(values: &[(&'static str, Option<&str>)]) -> Self {
+            let saved = values
+                .iter()
+                .map(|(name, _)| (*name, env::var(name).ok()))
+                .collect::<Vec<_>>();
+
+            for (name, value) in values {
+                match value {
+                    Some(value) => unsafe { env::set_var(name, value) },
+                    None => unsafe { env::remove_var(name) },
+                }
+            }
+
+            Self { saved }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (name, value) in &self.saved {
+                match value {
+                    Some(value) => unsafe { env::set_var(name, value) },
+                    None => unsafe { env::remove_var(name) },
+                }
+            }
         }
     }
 
@@ -186,5 +389,54 @@ mod tests {
         let mut registry = CliEngineRegistry::new();
         let result = registry.load_configs(vec![config]);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_unsafe_args_rejected_when_enabled() {
+        let mut config = make_engine("aider_cli", true);
+        config.kind = CliEngineKind::AiderCli;
+        config.args_template = vec!["--apply".to_string()];
+
+        let err = validate_cli_engine_configs(&[config]).unwrap_err();
+        assert!(err.to_string().contains("denied write-capable flag"));
+    }
+
+    #[test]
+    fn test_disabled_unsafe_args_load_with_warning() {
+        let mut config = make_engine("aider_cli", false);
+        config.kind = CliEngineKind::AiderCli;
+        config.args_template = vec!["--apply".to_string()];
+
+        let mut registry = CliEngineRegistry::new();
+        registry.load_configs(vec![config]).unwrap();
+        assert!(!registry.warnings().is_empty());
+    }
+
+    #[test]
+    fn test_safe_enabled_config_passes_validation() {
+        let mut config = make_engine("aider_cli", true);
+        config.kind = CliEngineKind::AiderCli;
+        config.args_template = vec!["--read-only".to_string()];
+        let result = validate_cli_engine_configs(&[config]);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_override_env_allows_unsafe_enabled_args_with_warning() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let _env_guard = EnvGuard::set(&[("CORTEX_ALLOW_UNSAFE_CLI_ENGINE_ARGS", Some("true"))]);
+
+        let mut config = make_engine("aider_cli", true);
+        config.kind = CliEngineKind::AiderCli;
+        config.args_template = vec!["--apply".to_string()];
+
+        let mut registry = CliEngineRegistry::new();
+        registry.load_configs(vec![config]).unwrap();
+        assert!(
+            registry
+                .warnings()
+                .iter()
+                .any(|warning| warning.contains("allowed by configuration state/override"))
+        );
     }
 }
