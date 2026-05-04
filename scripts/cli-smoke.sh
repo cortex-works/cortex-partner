@@ -56,6 +56,12 @@ echo "$CLI_ENGINE_PROBE_OUTPUT" | grep -q "^engine_id: gemini_cli$"
 echo "$CLI_ENGINE_PROBE_OUTPUT" | grep -q "^available: "
 echo "PASS: cli-engine probe gemini_cli"
 
+echo "--- cli-engine validation-report ---"
+CLI_ENGINE_VALIDATION_REPORT_OUTPUT=$($BIN cli-engine validation-report --limit 5)
+echo "$CLI_ENGINE_VALIDATION_REPORT_OUTPUT"
+echo "$CLI_ENGINE_VALIDATION_REPORT_OUTPUT" | grep -q "^validation_rows: "
+echo "PASS: cli-engine validation-report"
+
 echo "--- partner sync ---"
 PARTNER_SYNC_OUTPUT=$($BIN partner sync)
 echo "$PARTNER_SYNC_OUTPUT"
