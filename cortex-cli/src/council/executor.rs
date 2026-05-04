@@ -3,8 +3,7 @@ use cortex_core::tool_call_contract::PartnerToolCallRequest;
 use cortex_core::{execution::ProviderExecutionMode, valve::hash_input};
 use cortex_storage::db::{CouncilStore, Database, JobStore};
 use cortex_storage::scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler};
-
-use crate::tool_invocation_controller::{ToolInvocationController, ToolInvocationPolicy};
+use cortex_storage::tool_invocation_controller::{ToolInvocationController, ToolInvocationPolicy};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn execute_council_plan(

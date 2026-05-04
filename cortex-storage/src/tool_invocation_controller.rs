@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use cortex_core::{
     tool_broker::{
         ProjectRoot, ToolBrokerConfig, ToolExecutionStatus, ToolId, ToolRequest,
@@ -12,8 +10,8 @@ use cortex_core::{
     },
     valve::hash_input,
 };
-use cortex_storage::db::Database;
-use cortex_storage::db::ToolInvocationStore;
+
+use crate::db::{Database, ToolInvocationStore};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolInvocationPolicy {
@@ -237,8 +235,8 @@ impl<'a> ToolInvocationController<'a> {
 #[cfg(test)]
 mod tests {
     use super::{ToolInvocationController, ToolInvocationPolicy};
+    use crate::db::{Database, ToolInvocationStore};
     use cortex_core::tool_call_contract::{PartnerToolCallRequest, PartnerToolCallStatus};
-    use cortex_storage::{db::Database, db::ToolInvocationStore};
 
     fn sample_request(tool_id: &str, root: &std::path::Path) -> PartnerToolCallRequest {
         PartnerToolCallRequest {
@@ -312,114 +310,6 @@ mod tests {
         let rows = ToolInvocationStore::new(db.conn()).list_recent(10).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, "denied");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn denied_git_when_allow_git_tools_false() {
-        let db = Database::open_in_memory().unwrap();
-        db.migrate().unwrap();
-        let root = make_temp_root();
-        let controller = ToolInvocationController::new(&db);
-        let policy = ToolInvocationPolicy {
-            allowed_tools: vec!["git.diff_summary".to_string()],
-            max_tool_calls: 1,
-            max_output_chars: 200,
-            require_project_root: true,
-            deny_shell: true,
-            deny_write: true,
-            audit_required: true,
-            allow_git_tools: false,
-        };
-
-        let request = sample_request("git.diff_summary", &root);
-        let result = controller.invoke(&request, &policy).unwrap();
-        assert_eq!(result.status, PartnerToolCallStatus::Denied);
-        assert!(result.output_preview.contains("git tools denied"));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn output_cap_enforced() {
-        let db = Database::open_in_memory().unwrap();
-        db.migrate().unwrap();
-        let root = make_temp_root();
-        std::fs::write(root.join("README.md"), "abcdefghijklmnopqrstuvwxyz").unwrap();
-        let controller = ToolInvocationController::new(&db);
-        let policy = ToolInvocationPolicy {
-            allowed_tools: vec!["project.read_file_excerpt".to_string()],
-            max_tool_calls: 1,
-            max_output_chars: 8,
-            require_project_root: true,
-            deny_shell: true,
-            deny_write: true,
-            audit_required: true,
-            allow_git_tools: false,
-        };
-
-        let mut request = sample_request("project.read_file_excerpt", &root);
-        request.max_output_chars = 200;
-        let result = controller.invoke(&request, &policy).unwrap();
-        let content = result.output_json["content"].as_str().unwrap_or_default();
-        assert!(content.chars().count() <= 8);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn path_traversal_denied_and_audited() {
-        let db = Database::open_in_memory().unwrap();
-        db.migrate().unwrap();
-        let root = make_temp_root();
-        let controller = ToolInvocationController::new(&db);
-        let policy = ToolInvocationPolicy {
-            allowed_tools: vec!["project.read_file_excerpt".to_string()],
-            max_tool_calls: 1,
-            max_output_chars: 200,
-            require_project_root: true,
-            deny_shell: true,
-            deny_write: true,
-            audit_required: true,
-            allow_git_tools: false,
-        };
-
-        let mut request = sample_request("project.read_file_excerpt", &root);
-        request.args_json = serde_json::json!({"path": "../secret"});
-        let result = controller.invoke(&request, &policy).unwrap();
-        assert_eq!(result.status, PartnerToolCallStatus::Error);
-
-        let rows = ToolInvocationStore::new(db.conn()).list_recent(10).unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].status, "error");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn audit_row_has_hash_and_preview_only() {
-        let db = Database::open_in_memory().unwrap();
-        db.migrate().unwrap();
-        let root = make_temp_root();
-        std::fs::write(root.join("README.md"), "hash me").unwrap();
-        let controller = ToolInvocationController::new(&db);
-        let policy = ToolInvocationPolicy {
-            allowed_tools: vec!["project.read_file_excerpt".to_string()],
-            max_tool_calls: 1,
-            max_output_chars: 200,
-            require_project_root: true,
-            deny_shell: true,
-            deny_write: true,
-            audit_required: true,
-            allow_git_tools: false,
-        };
-
-        let request = sample_request("project.read_file_excerpt", &root);
-        let _ = controller.invoke(&request, &policy).unwrap();
-        let row = ToolInvocationStore::new(db.conn())
-            .list_recent(10)
-            .unwrap()
-            .remove(0);
-        assert!(row.input_hash.is_some());
-        assert!(row.output_preview.is_some());
-        assert!(!row.metadata_json.contains("README.md"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

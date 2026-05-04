@@ -2,11 +2,7 @@ use cortex_adapters::{registry::AdapterRegistry, traits::AdapterError};
 use cortex_core::{
     arena::{default_scoring_profile, get_suite, list_scenarios},
     arena_judge::judge_scenario,
-    tool_broker::{
-        ProjectRoot, ToolBrokerConfig, ToolExecutionStatus, ToolId, ToolRequest,
-        execute_local_readonly_tool_request,
-    },
-    tool_call_contract::{PartnerToolCallRequest, evaluate_tool_id_for_contract},
+    tool_call_contract::PartnerToolCallRequest,
     types::{
         ArenaCandidateOutput, ArenaCaseId, ArenaJudgeFlag, ArenaJudgmentId, ArenaRunId,
         ArenaScenario, ModelRequest, ModelResponse,
@@ -17,6 +13,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::db::{ArenaRunReport, ArenaStore, Database, PartnerStore};
+use crate::tool_invocation_controller::{ToolInvocationController, ToolInvocationPolicy};
 
 #[derive(Debug, Clone)]
 pub struct ArenaRunSummary {
@@ -56,6 +53,8 @@ pub enum ArenaRunnerError {
     Storage(#[from] rusqlite::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Controller(#[from] anyhow::Error),
     #[error("arena simulate-tools requires --project-root")]
     MissingProjectRoot,
 }
@@ -318,88 +317,51 @@ impl<'a> ArenaRunner<'a> {
         }
         let project_root = options.project_root.clone().unwrap_or_default();
         let arena_store = ArenaStore::new(self.db.conn());
+        let controller = ToolInvocationController::new(self.db);
         let mut simulated = SimulatedToolExecution::default();
         let max_calls = if options.max_tool_calls == 0 {
             planned.len()
         } else {
             options.max_tool_calls.min(planned.len())
         };
+        let policy = ToolInvocationPolicy {
+            allowed_tools: options.allowed_tools.clone(),
+            max_tool_calls: options.max_tool_calls,
+            max_output_chars: scenario.max_output_chars,
+            require_project_root: true,
+            deny_shell: true,
+            deny_write: true,
+            audit_required: true,
+            allow_git_tools: options.allow_git_tools,
+        };
 
         for (idx, (tool_id, args_json)) in planned.into_iter().take(max_calls).enumerate() {
             let call_id = format!("arena-sim-{arena_case_id}-{idx}");
-            let contract_request = PartnerToolCallRequest {
+            let request = PartnerToolCallRequest {
                 call_id: call_id.clone(),
                 plan_id: None,
                 assignment_id: None,
                 arena_case_id: Some(arena_case_id.to_string()),
                 partner_id: partner_id.to_string(),
-                tool_id: tool_id.to_string(),
+                tool_id: tool_id.clone(),
                 project_id: "arena-run".to_string(),
                 project_root: project_root.clone(),
                 args_json: args_json.clone(),
                 reason: "arena_simulation".to_string(),
                 max_output_chars: scenario.max_output_chars,
             };
-            let contract_decision = evaluate_tool_id_for_contract(&contract_request);
-            let policy_allows = contract_decision.allowed
-                && options.allow_read_tools
-                && (options.allowed_tools.is_empty()
-                    || options
-                        .allowed_tools
-                        .iter()
-                        .any(|allowed| allowed == &tool_id))
-                && (options.allow_git_tools || tool_id != "git.diff_summary");
-
-            if !policy_allows {
-                simulated.tool_ids.push(tool_id.to_string());
-                simulated.denied_count += 1;
-                arena_store.insert_arena_tool_event(
-                    &uuid::Uuid::new_v4().to_string(),
-                    arena_run_id,
-                    Some(arena_case_id),
-                    Some(partner_id),
-                    &tool_id,
-                    Some(&tool_id),
-                    Some(&hash_input(&args_json.to_string())),
-                    None,
-                    false,
-                    0,
-                    "tool_call_simulated",
-                    Some(
-                        &serde_json::json!({
-                            "status": "denied",
-                            "policy_code": contract_decision.policy_code,
-                            "reason": contract_decision.reason,
-                        })
-                        .to_string(),
-                    ),
-                )?;
-                continue;
-            }
-
-            let tool_request = ToolRequest {
-                request_id: call_id,
-                tool_id: ToolId(tool_id.to_string()),
-                project_id: "arena-run".to_string(),
-                project_root: ProjectRoot(project_root.clone()),
-                caller: "arena_simulation".to_string(),
-                args_json: args_json.clone(),
-                max_output_chars: scenario.max_output_chars,
-            };
-            let result =
-                execute_local_readonly_tool_request(&tool_request, &ToolBrokerConfig::default())
-                    .unwrap_or_else(|error| {
-                        cortex_core::tool_broker::denied_tool_result(
-                            &tool_request,
-                            &error.to_string(),
-                            0,
-                        )
-                    });
-            let is_ok = matches!(result.status, ToolExecutionStatus::Ok);
-            if !is_ok {
+            let result = controller.invoke(&request, &policy)?;
+            let is_ok = matches!(
+                result.status,
+                cortex_core::tool_call_contract::PartnerToolCallStatus::Ok
+            );
+            if matches!(
+                result.status,
+                cortex_core::tool_call_contract::PartnerToolCallStatus::Denied
+            ) {
                 simulated.denied_count += 1;
             }
-            simulated.tool_ids.push(tool_id.to_string());
+            simulated.tool_ids.push(tool_id.clone());
             arena_store.insert_arena_tool_event(
                 &uuid::Uuid::new_v4().to_string(),
                 arena_run_id,
@@ -415,7 +377,7 @@ impl<'a> ArenaRunner<'a> {
                 Some(
                     &serde_json::json!({
                         "status": if is_ok { "ok" } else { "denied" },
-                        "policy_reason": result.policy_decision.reason,
+                        "audit_id": result.audit_id,
                         "output_preview": result.output_preview,
                     })
                     .to_string(),
@@ -579,6 +541,7 @@ fn average_scores(report: &ArenaRunReport) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use crate::db::ToolInvocationStore;
     use async_trait::async_trait;
     use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
     use cortex_core::types::{
@@ -1033,9 +996,24 @@ mod tests {
             .run_report(&summary.arena_run_id)
             .unwrap()
             .unwrap();
+        let audit_rows = ToolInvocationStore::new(db.conn())
+            .list_by_project("arena-run", 50)
+            .unwrap();
 
         assert!(report.tool_events.len() >= 5);
         assert!(report.tool_events.iter().any(|event| !event.allowed));
+        assert!(audit_rows.len() >= 5);
+        assert!(audit_rows.iter().any(|row| row.status != "ok"));
+        assert!(
+            audit_rows
+                .iter()
+                .all(|row| !row.metadata_json.contains("args_json"))
+        );
+        assert!(
+            audit_rows
+                .iter()
+                .all(|row| !row.metadata_json.contains("output_json"))
+        );
     }
 
     #[test]

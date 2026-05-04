@@ -34,7 +34,6 @@ use cortex_storage::{
 };
 
 mod council;
-mod tool_invocation_controller;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
