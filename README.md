@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.9 Council Execution MVP is complete. Phase 1.8-QC is complete. Deterministic task classification, matchmaker ranking (`rank`, `suggest`, `explain`), and non-executing council planning (`cortex council dry-run` and `cortex council plan` aliases) are in place with deterministic synthesis preview. Phase 1.9 adds durable council plan persistence, explicit scheduler-backed assignment execution (`cortex council execute <plan_id> --execute`), output collection (`cortex council collect <plan_id>`), deterministic synthesis (`cortex council synthesize <plan_id>`), council plan review commands (`list`, `status`, `report`, `assignments`), and end-to-end run (`cortex council run --task "..." [--execute]`). Canonical council assignment tool id is `worker.council_assignment`. Council dry-run remains the default; execution requires explicit `--execute`. No write tools. No shell execution. No LLM judge.
+Status: Phase 1.9-QC Council Execution Correctness is complete. Deterministic task classification, matchmaker ranking (`rank`, `suggest`, `explain`), and council execution are in place with persisted plans, explicit execute gating, collect idempotency, lifecycle correctness (`planned -> running -> ready_to_synthesize -> done|needs_frontier|failed`), no-output synthesis persistence, and run wait mode (`cortex council run --execute --wait --provider-mode mock`). Canonical council assignment tool id is `worker.council_assignment`. Council dry-run remains the default; execution requires explicit `--execute`. No write tools. No shell execution. Deterministic synthesis only. No LLM judge.
 
 Core ideas
 
@@ -17,8 +17,8 @@ Core ideas
 Near-term roadmap
 
 - Phase 1.8-QC - Matchmaker partner ranking + Council dry-run planning groundwork complete
-- Phase 1.9 - Council Execution MVP complete: plan persistence, execute, collect, synthesize, list/status/report/assignments, end-to-end run
-- Phase 1.10 - Council Execution QC + Local Tool Broker Groundwork (recommended next)
+- Phase 1.9-QC - Council Execution Correctness complete: idempotent collect, corrected lifecycle statuses, no-output synthesis persistence, run wait mode, canonical assignment tool id, full-path smoke coverage, command-path regression tests
+- Phase 1.10 - Local Tool Broker Groundwork + Council Execution Hardening (recommended next)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -90,9 +90,10 @@ cargo run --bin cortex -- council execute <plan_id> --execute
 cargo run --bin cortex -- worker drain --provider-mode mock
 cargo run --bin cortex -- council collect <plan_id>
 cargo run --bin cortex -- council synthesize <plan_id>
-# End-to-end shortcut:
+# End-to-end shortcuts:
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute
+cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute --wait --provider-mode mock
 ```
 
 MCP Server:

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1.8-QC builds on completed Phase 1.7-QC Arena MVP evidence and completes Matchmaker + Council MVP groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, CLI list/run/report flows, deterministic task classification, deterministic matchmaker ranking/explain commands, and real deterministic benchmark scorecards via `source=arena_deterministic`, while Council remains dry-run planning only in this phase. `cortex council dry-run` and `cortex council plan` are non-executing aliases. Council dry-run executes no partner jobs and does not persist council plans in Phase 1.8.
+Phase 1.9-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8 matchmaker groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, and complete council execution correctness for deterministic synthesis flows. Council now supports persisted plans, explicit execution gating, wait mode (`--wait --provider-mode mock`), collect idempotency, corrected lifecycle statuses, no-output synthesis persistence, and compact reporting.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
 ## Modules
@@ -137,15 +137,18 @@ The current CLI flow is intentionally compact and operator-driven:
    Implement Arena MVP: deterministic suites, deterministic judge, persisted run lifecycle, compact reports, and `arena_deterministic` scorecards.
 3. Phase 1.8
    Complete Cortex Matchmaker + Council MVP groundwork on top of the deterministic Arena baseline.
-4. Phase 1.9
-   Implement Council Execution MVP with persisted plans and scheduler-backed assignment jobs.
-5. Phase 2
+4. Phase 1.9-QC
+   Complete Council Execution Correctness: idempotent collect, lifecycle hardening, no-output synthesis persistence, wait-mode run, canonical assignment tool id, and full-path smoke/regression tests.
+5. Phase 1.10
+   Local Tool Broker Groundwork + Council Execution Hardening.
+6. Phase 2
    Add richer routing inputs, full council orchestration, and Tauri UI surfaces.
 
 ## Non-goals
 
 - Replacing the deterministic Arena MVP with an LLM judge in Phase 1.7
 - Automatic benchmark harvesting from live providers
+- LLM-as-judge rollout (still future)
 - Final council aggregation logic
 - UI dashboards
 - Expanded MCP write tools

@@ -1,10 +1,12 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.9 Complete (Council Execution MVP)
+## Current Phase: 1.9-QC Complete (Council Execution Correctness)
 
-Phase 1.9 is complete. The next recommended phase is **Phase 1.10 — Council Execution QC + Local Tool Broker Groundwork**.
+Phase 1.9-QC is complete. The next recommended phase is **Phase 1.10 — Local Tool Broker Groundwork + Council Execution Hardening**.
 
 Council execution commands now available:
+- canonical assignment tool id: `worker.council_assignment`
+- lifecycle: `planned -> running -> ready_to_synthesize -> done|needs_frontier|failed`
 - `cortex council dry-run --task "..." [--no-persist]` — plan and optionally persist
 - `cortex council list [--project X] [--limit N]` — list recent plans
 - `cortex council status <plan_id>` — plan status and assignment counts
@@ -13,7 +15,7 @@ Council execution commands now available:
 - `cortex council execute <plan_id> --execute` — submit worker jobs (requires `--execute`)
 - `cortex council collect <plan_id>` — collect job results into council_outputs
 - `cortex council synthesize <plan_id>` — deterministic synthesis and persist result
-- `cortex council run --task "..." [--execute] [--max-partners N]` — end-to-end
+- `cortex council run --task "..." [--execute] [--wait] [--provider-mode mock|auto|real] [--max-partners N]` — end-to-end
 
 ## How Future Agents Should Continue This Project
 

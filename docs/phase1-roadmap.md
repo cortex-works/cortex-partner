@@ -1,21 +1,22 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.9 Complete — Council Execution MVP
+## Status: Phase 1.9-QC Complete — Council Execution Correctness
 
-### Phase 1.9 Complete — Council Execution MVP
+### Phase 1.9-QC Complete — Council Execution Correctness
 
 - Council plan persistence: `cortex council dry-run` now stores council_plans and council_assignments in SQLite (idempotent, hash+preview, no raw prompts)
 - Council plan review: `cortex council list`, `status`, `report`, `assignments` commands
 - Explicit execution: `cortex council execute <plan_id> --execute` submits worker jobs per assignment
 - Canonical council assignment tool id: `worker.council_assignment`
-- Output collection: `cortex council collect <plan_id>` reads job results and writes council_outputs (INSERT OR REPLACE idempotency)
-- Deterministic synthesis: `cortex council synthesize <plan_id>` maps outputs to CouncilWorkerOutput, calls synthesize_deterministic, persists to council_syntheses
-- End-to-end run: `cortex council run --task "..." [--execute]` combines plan+persist+(optionally execute)
-- Assignment IDs are now UUID-based to prevent UNIQUE constraint collisions on repeated plan creation
-- Tests: 269 (35 adapters + 45 CLI + 91 core + 22 MCP + 76 storage)
-- Council dry-run remains the default; `--execute` is required for real execution
-- No write tools, no shell execution from partner models, no LLM judge
-- CLI smoke: PASS (all council execution sections pass)
+- Output collection: `cortex council collect <plan_id>` is idempotent via stable output identity and keeps hash+preview-only storage
+- Deterministic synthesis: `cortex council synthesize <plan_id>` persists no-output outcomes as `needs_frontier` with `compact_result=NO_OUTPUTS`
+- Execution lifecycle: `planned -> running -> ready_to_synthesize -> done|needs_frontier|failed` (with optional `synthesizing` transition)
+- End-to-end run: `cortex council run --task "..." --execute --wait --provider-mode mock` now drains workers, collects, synthesizes, and reports compact final status
+- Assignment IDs are UUID-based and assignment tool id is canonicalized as `worker.council_assignment`
+- Tests: 277 (35 adapters + 53 CLI + 91 core + 22 MCP + 76 storage)
+- Council dry-run remains the default; `--execute` is required for real execution, and `--wait` is optional
+- No write tools, no shell execution from partner models, deterministic synthesis only, LLM-as-judge remains future work
+- CLI smoke: PASS (full council execution path now covered)
 
 ### Phase 1.8-QC Complete — Matchmaker + Council MVP Groundwork
 

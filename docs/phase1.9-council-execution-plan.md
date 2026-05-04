@@ -1,6 +1,6 @@
 # Phase 1.9 Council Execution Plan
 
-Status: IN PROGRESS
+Status: COMPLETE (Phase 1.9-QC)
 
 ## Why Phase 1.8 Does Not Persist Council Plans
 
@@ -71,22 +71,28 @@ To keep the blast radius small, council plans are computed in-memory and discard
 - Transition plan to `running` and create child jobs from assignments.
 
 4. `collect outputs`
-- Persist each assignment result in `council_outputs`.
+- Persist each assignment result in `council_outputs` using stable output identity.
+- Transition to `ready_to_synthesize` when there is at least one usable output and no pending jobs.
+- Transition to `failed` if all assignments fail.
 
 5. `synthesize`
-- Produce synthesis result and persist in `council_syntheses`.
+- Optional `synthesizing` transition while deterministic synthesis runs.
+- Persist deterministic synthesis in `council_syntheses`.
+- If no outputs exist, persist `needs_frontier` synthesis with `compact_result=NO_OUTPUTS` and conflict `no_outputs`.
 
 6. `report`
-- Mark plan terminal status (`done`, `failed`, or `needs_frontier`).
+- Terminal status is `done`, `failed`, or `needs_frontier`.
 
 ## Safety Gates
 
 - Dry-run is default.
+- Execution requires explicit `--execute`.
+- Wait mode is available via `cortex council run --execute --wait --provider-mode mock`.
 - No write-capable worker tools.
 - No shell execution from free/local worker models.
 - Enforced budget caps (tokens, output chars, max partners).
 - Enforced `max_partners` and bounded parallelism.
-- Explicit user/agent execution flag required to run child jobs.
+- Deterministic synthesis only in Phase 1.9-QC; LLM-as-judge remains future scope.
 
 ## Scheduler Integration
 
@@ -113,3 +119,4 @@ To keep the blast radius small, council plans are computed in-memory and discard
 - Guardrails remain enforced (no write tools, no free/local shell execution, budget caps).
 - CLI exposes plan/create/review/execute/report flows without requiring real API keys by default.
 - Existing Phase 1.8 dry-run path remains backwards compatible.
+- Next recommended phase: Phase 1.10 Local Tool Broker Groundwork + Council Execution Hardening.
