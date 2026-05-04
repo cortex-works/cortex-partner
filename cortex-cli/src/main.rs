@@ -943,14 +943,40 @@ fn list_or_dash(values: &[String]) -> String {
     }
 }
 
-fn resolve_allowed_read_tools(allow_read_tools: bool) -> Vec<String> {
+fn resolve_allowed_read_tools(
+    allow_read_tools: bool,
+    requested_tools: &[String],
+) -> anyhow::Result<Vec<String>> {
     if !allow_read_tools {
-        return vec![];
+        if !requested_tools.is_empty() {
+            anyhow::bail!("--allowed-tool requires --allow-read-tools");
+        }
+        return Ok(vec![]);
     }
-    local_readonly_tools()
+
+    let catalog: Vec<String> = local_readonly_tools()
         .into_iter()
         .map(|tool| tool.tool_id)
-        .collect()
+        .collect();
+
+    if requested_tools.is_empty() {
+        return Ok(catalog
+            .into_iter()
+            .filter(|tool_id| tool_id != "git.diff_summary")
+            .collect());
+    }
+
+    let allowed_catalog: std::collections::HashSet<String> = catalog.into_iter().collect();
+    let mut selected = Vec::new();
+    for tool_id in requested_tools {
+        if !allowed_catalog.contains(tool_id) {
+            anyhow::bail!("unknown read-only tool id: {tool_id}");
+        }
+        if !selected.contains(tool_id) {
+            selected.push(tool_id.clone());
+        }
+    }
+    Ok(selected)
 }
 
 fn score_recommendation_label(overall_score: f64) -> &'static str {
@@ -1353,6 +1379,10 @@ enum CouncilAction {
         execute: bool,
         #[arg(long)]
         allow_read_tools: bool,
+        #[arg(long = "allowed-tool")]
+        allowed_tools: Vec<String>,
+        #[arg(long, default_value_t = 0)]
+        max_tool_calls: usize,
     },
     #[command(about = "Collect job outputs into council_outputs")]
     Collect { plan_id: String },
@@ -1368,6 +1398,10 @@ enum CouncilAction {
         execute: bool,
         #[arg(long)]
         allow_read_tools: bool,
+        #[arg(long = "allowed-tool")]
+        allowed_tools: Vec<String>,
+        #[arg(long, default_value_t = 0)]
+        max_tool_calls: usize,
         #[arg(long)]
         wait: bool,
         #[arg(long, default_value = "mock")]
@@ -2377,20 +2411,24 @@ fn run() -> anyhow::Result<()> {
                 plan_id,
                 execute,
                 allow_read_tools,
+                allowed_tools,
+                max_tool_calls,
             } => {
                 let db = open_db()?;
-                let allowed_tools = resolve_allowed_read_tools(allow_read_tools);
+                let allowed_tools = resolve_allowed_read_tools(allow_read_tools, &allowed_tools)?;
                 let queued = execute_council_plan(
                     &db,
                     &plan_id,
                     execute,
                     "council assignment queued via execute command",
                     &allowed_tools,
+                    max_tool_calls,
                 )?;
                 println!("plan_id: {plan_id}");
                 println!("plan_status: running");
                 println!("assignments_queued: {queued}");
                 println!("allowed_read_tools: {}", allowed_tools.len());
+                println!("max_tool_calls: {max_tool_calls}");
             }
             CouncilAction::Collect { plan_id } => {
                 let db = open_db()?;
@@ -2415,6 +2453,8 @@ fn run() -> anyhow::Result<()> {
                 task_file,
                 execute,
                 allow_read_tools,
+                allowed_tools,
+                max_tool_calls,
                 wait,
                 provider_mode,
                 max_partners,
@@ -2463,18 +2503,21 @@ fn run() -> anyhow::Result<()> {
                     println!("needs_frontier: false");
                     println!("hint: add --execute to submit worker jobs");
                 } else {
-                    let allowed_tools = resolve_allowed_read_tools(allow_read_tools);
+                    let allowed_tools =
+                        resolve_allowed_read_tools(allow_read_tools, &allowed_tools)?;
                     let queued = execute_council_plan(
                         &db,
                         &report.plan_id,
                         true,
                         "council assignment queued via run command",
                         &allowed_tools,
+                        max_tool_calls,
                     )?;
                     if !wait {
                         println!("council_run_mode: execute");
                         println!("assignments_queued: {queued}");
                         println!("allowed_read_tools: {}", allowed_tools.len());
+                        println!("max_tool_calls: {max_tool_calls}");
                         println!("waited: false");
                         println!("collected: 0");
                         println!("plan_status: running");
@@ -2490,6 +2533,7 @@ fn run() -> anyhow::Result<()> {
                         println!("council_run_mode: execute_wait");
                         println!("assignments_queued: {queued}");
                         println!("allowed_read_tools: {}", allowed_tools.len());
+                        println!("max_tool_calls: {max_tool_calls}");
                         println!("waited: true");
                         println!("drain_completed: {}", drain_report.completed);
                         println!("collected: {}", collected.collected);
@@ -3658,10 +3702,10 @@ mod tests {
 
     #[test]
     fn test_resolve_allowed_read_tools_toggle() {
-        let none = resolve_allowed_read_tools(false);
+        let none = resolve_allowed_read_tools(false, &[]).unwrap();
         assert!(none.is_empty());
 
-        let enabled = resolve_allowed_read_tools(true);
+        let enabled = resolve_allowed_read_tools(true, &[]).unwrap();
         assert!(!enabled.is_empty());
         assert!(
             enabled
@@ -3678,12 +3722,15 @@ mod tests {
                 .iter()
                 .any(|tool_id| tool_id == "project.search_text")
         );
-        assert!(enabled.iter().any(|tool_id| tool_id == "git.diff_summary"));
+        assert!(!enabled.iter().any(|tool_id| tool_id == "git.diff_summary"));
         assert!(
             enabled
                 .iter()
                 .any(|tool_id| tool_id == "log.extract_errors")
         );
+
+        let explicit = resolve_allowed_read_tools(true, &["git.diff_summary".to_string()]).unwrap();
+        assert_eq!(explicit, vec!["git.diff_summary".to_string()]);
     }
 
     #[test]
@@ -3861,8 +3908,8 @@ mod tests {
         .unwrap();
         persist_council_plan(&db, &report, &plan, "build parser").unwrap();
 
-        let err =
-            execute_council_plan(&db, &report.plan_id, false, "queued by test", &[]).unwrap_err();
+        let err = execute_council_plan(&db, &report.plan_id, false, "queued by test", &[], 0)
+            .unwrap_err();
         assert!(
             err.to_string().contains(
                 "execution requires --execute flag; use `council dry-run` to preview first"
@@ -4416,7 +4463,7 @@ mod tests {
 
         let before = job_count(&db);
         let queued =
-            execute_council_plan(&db, &report.plan_id, true, "queued by test run", &[]).unwrap();
+            execute_council_plan(&db, &report.plan_id, true, "queued by test run", &[], 0).unwrap();
         assert!(queued > 0);
         assert_eq!(job_count(&db), before + queued as i64);
 
@@ -4459,7 +4506,7 @@ mod tests {
         .unwrap();
         persist_council_plan(&db, &report, &plan, "debug CI logs").unwrap();
         let queued =
-            queue_council_plan_jobs(&db, &report.plan_id, "queued by wait test", &[]).unwrap();
+            queue_council_plan_jobs(&db, &report.plan_id, "queued by wait test", &[], 0).unwrap();
         assert_eq!(queued, 1);
 
         let registry = runtime_registry(&db).unwrap();

@@ -33,18 +33,41 @@ pub(crate) fn validate_council_assignment_job_packet(
         anyhow::bail!("council assignment packet must forbid shell, write_files, and delete_files");
     }
 
-    if let Some(tools) = object.get("allowed_tools") {
-        let Some(array) = tools.as_array() else {
-            anyhow::bail!("allowed_tools must be an array when present");
+    let allowed_tools_value = object
+        .get("allowed_tools")
+        .ok_or_else(|| anyhow::anyhow!("council assignment packet requires allowed_tools array"))?;
+    let allowed_tools = allowed_tools_value
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("allowed_tools must be an array"))?;
+    let known_tool_ids = [
+        "project.list_files",
+        "project.read_file_excerpt",
+        "project.search_text",
+        "git.diff_summary",
+        "log.extract_errors",
+    ];
+    for tool in allowed_tools {
+        let Some(tool_id) = tool.as_str() else {
+            anyhow::bail!("allowed_tools entries must be string tool ids");
         };
-        for tool in array {
-            let Some(tool_id) = tool.as_str() else {
-                anyhow::bail!("allowed_tools entries must be string tool ids");
-            };
-            if !tool_id.starts_with("local.readonly.") {
-                anyhow::bail!("tool id '{}' is not read-only local namespace", tool_id);
-            }
+        if !known_tool_ids.contains(&tool_id) {
+            anyhow::bail!(
+                "tool id '{}' is not an allowed local read-only tool",
+                tool_id
+            );
         }
+    }
+
+    let tool_policy = object
+        .get("tool_policy")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| anyhow::anyhow!("council assignment packet requires tool_policy object"))?;
+    let max_tool_calls = tool_policy
+        .get("max_tool_calls")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| anyhow::anyhow!("tool_policy.max_tool_calls must be an integer"))?;
+    if max_tool_calls == 0 && !allowed_tools.is_empty() {
+        anyhow::bail!("max_tool_calls=0 requires allowed_tools to be empty");
     }
 
     Ok(())
@@ -68,7 +91,8 @@ mod tests {
         let packet = serde_json::json!({
             "return_mode": "compact_json",
             "forbidden_actions": ["shell", "write_files", "delete_files"],
-            "allowed_tools": ["worker.answer_simple"]
+            "allowed_tools": ["worker.answer_simple"],
+            "tool_policy": {"max_tool_calls": 1}
         });
         assert!(validate_council_assignment_job_packet(&packet).is_err());
     }
@@ -78,8 +102,20 @@ mod tests {
         let packet = serde_json::json!({
             "return_mode": "compact_json",
             "forbidden_actions": ["shell", "write_files", "delete_files"],
-            "allowed_tools": ["local.readonly.fs.read", "local.readonly.git.diff"]
+            "allowed_tools": ["project.read_file_excerpt"],
+            "tool_policy": {"max_tool_calls": 1}
         });
         assert!(validate_council_assignment_job_packet(&packet).is_ok());
+    }
+
+    #[test]
+    fn rejects_allowed_tools_when_max_tool_calls_zero() {
+        let packet = serde_json::json!({
+            "return_mode": "compact_json",
+            "forbidden_actions": ["shell", "write_files", "delete_files"],
+            "allowed_tools": ["project.read_file_excerpt"],
+            "tool_policy": {"max_tool_calls": 0}
+        });
+        assert!(validate_council_assignment_job_packet(&packet).is_err());
     }
 }

@@ -9,11 +9,18 @@ pub(crate) fn execute_council_plan(
     execute: bool,
     queue_event_message: &str,
     allowed_read_tools: &[String],
+    max_tool_calls: usize,
 ) -> anyhow::Result<usize> {
     if !execute {
         anyhow::bail!("execution requires --execute flag; use `council dry-run` to preview first");
     }
-    queue_council_plan_jobs(db, plan_id, queue_event_message, allowed_read_tools)
+    queue_council_plan_jobs(
+        db,
+        plan_id,
+        queue_event_message,
+        allowed_read_tools,
+        max_tool_calls,
+    )
 }
 
 pub(crate) fn queue_council_plan_jobs(
@@ -21,6 +28,7 @@ pub(crate) fn queue_council_plan_jobs(
     plan_id: &str,
     queue_event_message: &str,
     allowed_read_tools: &[String],
+    max_tool_calls: usize,
 ) -> anyhow::Result<usize> {
     let council = CouncilStore::new(db.conn());
     let plan = council
@@ -50,6 +58,11 @@ pub(crate) fn queue_council_plan_jobs(
             "max_output_chars": 800,
             "forbidden_actions": ["shell","write_files","delete_files"],
             "allowed_tools": allowed_read_tools,
+            "tool_policy": {
+                "allow_read_tools": !allowed_read_tools.is_empty(),
+                "allowed_tools": allowed_read_tools,
+                "max_tool_calls": max_tool_calls,
+            },
             "return_mode": "compact_json"
         });
         crate::council::policy::validate_council_assignment_job_packet(&prompt_packet)?;
