@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::valve::hash_input;
 
+const DENIED_DIRS: &[&str] = &[".git", "target", "node_modules", "__MACOSX"];
+const DENIED_EXACT_FILES: &[&str] = &[".env", "id_rsa", "id_ed25519"];
+const DENIED_SUFFIXES: &[&str] = &[".pem", ".key"];
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolId(pub String);
 
@@ -172,6 +176,69 @@ pub fn denied_tool_result(request: &ToolRequest, reason: &str, latency_ms: u64) 
     }
 }
 
+fn canonical_project_root(project_root: &ProjectRoot) -> anyhow::Result<std::path::PathBuf> {
+    std::fs::canonicalize(&project_root.0)
+        .map_err(|error| anyhow::anyhow!("failed to canonicalize project root: {error}"))
+}
+
+fn path_has_denied_dir(path: &std::path::Path) -> bool {
+    path.components().any(|component| {
+        component
+            .as_os_str()
+            .to_str()
+            .map(|part| DENIED_DIRS.contains(&part))
+            .unwrap_or(false)
+    })
+}
+
+fn is_denied_filename(path: &std::path::Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if DENIED_EXACT_FILES.contains(&name) {
+        return true;
+    }
+    if name.starts_with(".env.") {
+        return true;
+    }
+    DENIED_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+}
+
+fn resolve_path_under_root(
+    project_root: &std::path::Path,
+    requested: &str,
+) -> anyhow::Result<std::path::PathBuf> {
+    let requested_path = std::path::Path::new(requested);
+    let joined = if requested_path.is_absolute() {
+        requested_path.to_path_buf()
+    } else {
+        project_root.join(requested_path)
+    };
+
+    let canonical = std::fs::canonicalize(&joined)
+        .map_err(|error| anyhow::anyhow!("failed to resolve requested path: {error}"))?;
+
+    if !canonical.starts_with(project_root) {
+        anyhow::bail!("requested path escapes project root");
+    }
+    if path_has_denied_dir(&canonical) {
+        anyhow::bail!("requested path is under denied directory");
+    }
+    if is_denied_filename(&canonical) {
+        anyhow::bail!("requested path is denied by sensitive-file policy");
+    }
+
+    Ok(canonical)
+}
+
+fn is_utf8_text_file(path: &std::path::Path) -> anyhow::Result<bool> {
+    let bytes = std::fs::read(path)?;
+    if bytes.contains(&0) {
+        return Ok(false);
+    }
+    Ok(std::str::from_utf8(&bytes).is_ok())
+}
+
 pub fn execute_local_readonly_tool_request(
     request: &ToolRequest,
     config: &ToolBrokerConfig,
@@ -181,6 +248,8 @@ pub fn execute_local_readonly_tool_request(
         .max_output_chars
         .clamp(1, config.max_output_chars_hard.max(1));
 
+    let project_root = canonical_project_root(&request.project_root)?;
+
     let response_json = match request.tool_id.0.as_str() {
         "local.readonly.fs.read" => {
             let path = request
@@ -188,10 +257,14 @@ pub fn execute_local_readonly_tool_request(
                 .get("path")
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("missing path"))?;
-            let content = std::fs::read_to_string(path)?;
+            let resolved = resolve_path_under_root(&project_root, path)?;
+            if !is_utf8_text_file(&resolved)? {
+                anyhow::bail!("binary or non-utf8 files are denied");
+            }
+            let content = std::fs::read_to_string(&resolved)?;
             let (content_capped, content_was_capped) = cap_output_text(&content, max_chars);
             serde_json::json!({
-                "path": path,
+                "path": resolved.to_string_lossy(),
                 "content": content_capped,
                 "truncated": content_was_capped,
             })
@@ -201,10 +274,15 @@ pub fn execute_local_readonly_tool_request(
                 .args_json
                 .get("path")
                 .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("missing path"))?;
+                .unwrap_or(".");
+            let resolved = resolve_path_under_root(&project_root, path)?;
             let mut entries = Vec::new();
-            for entry in std::fs::read_dir(path)? {
+            for entry in std::fs::read_dir(&resolved)? {
                 let entry = entry?;
+                let child_path = entry.path();
+                if path_has_denied_dir(&child_path) || is_denied_filename(&child_path) {
+                    continue;
+                }
                 entries.push(entry.file_name().to_string_lossy().to_string());
             }
             entries.sort();
@@ -213,7 +291,7 @@ pub fn execute_local_readonly_tool_request(
             if was_capped {
                 payload = capped_entries;
             }
-            serde_json::json!({"path": path, "entries_json": payload, "truncated": was_capped})
+            serde_json::json!({"path": resolved.to_string_lossy(), "entries_json": payload, "truncated": was_capped})
         }
         "local.readonly.git.diff" => {
             let cwd = request
@@ -221,15 +299,16 @@ pub fn execute_local_readonly_tool_request(
                 .get("cwd")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or(".");
+            let resolved_cwd = resolve_path_under_root(&project_root, cwd)?;
             let output = std::process::Command::new("git")
                 .arg("--no-pager")
                 .arg("diff")
-                .current_dir(cwd)
+                .current_dir(&resolved_cwd)
                 .output()?;
             let text = String::from_utf8_lossy(&output.stdout).to_string();
             let (compact, truncated) = cap_output_text(&text, max_chars);
             serde_json::json!({
-                "cwd": cwd,
+                "cwd": resolved_cwd.to_string_lossy(),
                 "exit_code": output.status.code().unwrap_or(1),
                 "diff": compact,
                 "truncated": truncated,
@@ -276,6 +355,12 @@ mod tests {
         denied_tool_result, execute_local_readonly_tool_request, hash_and_preview,
         is_local_readonly_tool_id, local_readonly_tools,
     };
+
+    fn make_temp_root() -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("cortex-tb-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
 
     #[test]
     fn request_roundtrip_json() {
@@ -345,15 +430,15 @@ mod tests {
 
     #[test]
     fn request_result_execution_roundtrip_shape() {
-        let path =
-            std::env::temp_dir().join(format!("cortex-toolbroker-{}.txt", uuid::Uuid::new_v4()));
+        let root = make_temp_root();
+        let path = root.join("file.txt");
         std::fs::write(&path, "line1\nline2\nline3").unwrap();
 
         let request = ToolRequest {
             request_id: "req-2".to_string(),
             tool_id: ToolId("local.readonly.fs.read".to_string()),
             project_id: "proj".to_string(),
-            project_root: ProjectRoot(".".to_string()),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
             caller: "test".to_string(),
             args_json: serde_json::json!({"path": path.to_string_lossy()}),
             max_output_chars: 10,
@@ -361,10 +446,147 @@ mod tests {
         let result =
             execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default()).unwrap();
         let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(&root);
         let encoded = serde_json::to_string(&result).unwrap();
         let decoded: super::ToolResult = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded.request_id, "req-2");
         assert_eq!(decoded.status, ToolExecutionStatus::Ok);
         assert!(decoded.output_hash.is_some());
+    }
+
+    #[test]
+    fn read_inside_root_allowed() {
+        let root = make_temp_root();
+        let file = root.join("inside.txt");
+        std::fs::write(&file, "hello").unwrap();
+        let request = ToolRequest {
+            request_id: "r".to_string(),
+            tool_id: ToolId("local.readonly.fs.read".to_string()),
+            project_id: "p".to_string(),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
+            caller: "t".to_string(),
+            args_json: serde_json::json!({"path": "inside.txt"}),
+            max_output_chars: 20,
+        };
+        let result =
+            execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default()).unwrap();
+        assert_eq!(result.status, ToolExecutionStatus::Ok);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_traversal_denied() {
+        let root = make_temp_root();
+        let request = ToolRequest {
+            request_id: "r".to_string(),
+            tool_id: ToolId("local.readonly.fs.read".to_string()),
+            project_id: "p".to_string(),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
+            caller: "t".to_string(),
+            args_json: serde_json::json!({"path": "../secret"}),
+            max_output_chars: 20,
+        };
+        let err = execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default())
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("escapes project root")
+                || err.to_string().contains("failed to resolve")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn absolute_outside_root_denied() {
+        let root = make_temp_root();
+        let outside = std::env::temp_dir().join(format!("outside-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&outside, "secret").unwrap();
+        let request = ToolRequest {
+            request_id: "r".to_string(),
+            tool_id: ToolId("local.readonly.fs.read".to_string()),
+            project_id: "p".to_string(),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
+            caller: "t".to_string(),
+            args_json: serde_json::json!({"path": outside.to_string_lossy()}),
+            max_output_chars: 20,
+        };
+        let err = execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("escapes project root"));
+        let _ = std::fs::remove_file(&outside);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sensitive_env_denied() {
+        let root = make_temp_root();
+        let env_file = root.join(".env");
+        std::fs::write(&env_file, "TOKEN=abc").unwrap();
+        let request = ToolRequest {
+            request_id: "r".to_string(),
+            tool_id: ToolId("local.readonly.fs.read".to_string()),
+            project_id: "p".to_string(),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
+            caller: "t".to_string(),
+            args_json: serde_json::json!({"path": ".env"}),
+            max_output_chars: 20,
+        };
+        let err = execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("sensitive-file policy"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn list_skips_denied_dirs() {
+        let root = make_temp_root();
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        std::fs::create_dir_all(root.join("node_modules")).unwrap();
+        std::fs::write(root.join("ok.txt"), "ok").unwrap();
+        let request = ToolRequest {
+            request_id: "r".to_string(),
+            tool_id: ToolId("local.readonly.fs.list".to_string()),
+            project_id: "p".to_string(),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
+            caller: "t".to_string(),
+            args_json: serde_json::json!({"path": "."}),
+            max_output_chars: 400,
+        };
+        let result =
+            execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default()).unwrap();
+        let text = result.output_json["entries_json"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(text.contains("ok.txt"));
+        assert!(!text.contains("target"));
+        assert!(!text.contains("node_modules"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escape_denied() {
+        use std::os::unix::fs::symlink;
+
+        let root = make_temp_root();
+        let outside_dir = make_temp_root();
+        let outside_file = outside_dir.join("secret.txt");
+        std::fs::write(&outside_file, "secret").unwrap();
+        let link_path = root.join("escape-link");
+        symlink(&outside_file, &link_path).unwrap();
+
+        let request = ToolRequest {
+            request_id: "r".to_string(),
+            tool_id: ToolId("local.readonly.fs.read".to_string()),
+            project_id: "p".to_string(),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
+            caller: "t".to_string(),
+            args_json: serde_json::json!({"path": "escape-link"}),
+            max_output_chars: 20,
+        };
+        let err = execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("escapes project root"));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside_dir);
     }
 }
