@@ -3259,8 +3259,21 @@ mod tests {
 
         store
             .insert_plan(
-                "plan-2", "proj-2", "hash", "preview", "coder", "complex", "balanced",
-                "standard", "consensus", "planned", true, "dry_run", 2, "[]", "{}",
+                "plan-2",
+                "proj-2",
+                "hash",
+                "preview",
+                "coder",
+                "complex",
+                "balanced",
+                "standard",
+                "consensus",
+                "planned",
+                true,
+                "dry_run",
+                2,
+                "[]",
+                "{}",
             )
             .unwrap();
 
@@ -3277,8 +3290,21 @@ mod tests {
 
         store
             .insert_plan(
-                "plan-3", "proj-3", "hash", "debug this", "debugger", "routine",
-                "low", "standard", "consensus", "planned", true, "dry_run", 2, "[]", "{}",
+                "plan-3",
+                "proj-3",
+                "hash",
+                "debug this",
+                "debugger",
+                "routine",
+                "low",
+                "standard",
+                "consensus",
+                "planned",
+                true,
+                "dry_run",
+                2,
+                "[]",
+                "{}",
             )
             .unwrap();
         store
@@ -3315,14 +3341,39 @@ mod tests {
 
         store
             .insert_plan(
-                "plan-4", "proj-4", "hash", "preview", "coder", "routine",
-                "low", "standard", "consensus", "planned", true, "dry_run", 1, "[]", "{}",
+                "plan-4",
+                "proj-4",
+                "hash",
+                "preview",
+                "coder",
+                "routine",
+                "low",
+                "standard",
+                "consensus",
+                "planned",
+                true,
+                "dry_run",
+                1,
+                "[]",
+                "{}",
             )
             .unwrap();
         store
             .insert_assignment(
-                "asgn-2", "plan-4", "coder", "mock:mock-model", None, None,
-                "hash", "preview", "{}", 800, "planned", None, "{}", "{}",
+                "asgn-2",
+                "plan-4",
+                "coder",
+                "mock:mock-model",
+                None,
+                None,
+                "hash",
+                "preview",
+                "{}",
+                800,
+                "planned",
+                None,
+                "{}",
+                "{}",
             )
             .unwrap();
 
@@ -3342,14 +3393,39 @@ mod tests {
 
         store
             .insert_plan(
-                "plan-5", "proj-5", "hash", "preview", "coder", "routine",
-                "low", "standard", "consensus", "running", false, "execute", 1, "[]", "{}",
+                "plan-5",
+                "proj-5",
+                "hash",
+                "preview",
+                "coder",
+                "routine",
+                "low",
+                "standard",
+                "consensus",
+                "running",
+                false,
+                "execute",
+                1,
+                "[]",
+                "{}",
             )
             .unwrap();
         store
             .insert_assignment(
-                "asgn-5", "plan-5", "coder", "mock:mock-model", None, None,
-                "hash", "preview", "{}", 800, "done", None, "{}", "{}",
+                "asgn-5",
+                "plan-5",
+                "coder",
+                "mock:mock-model",
+                None,
+                None,
+                "hash",
+                "preview",
+                "{}",
+                800,
+                "done",
+                None,
+                "{}",
+                "{}",
             )
             .unwrap();
         store
@@ -3386,22 +3462,71 @@ mod tests {
 
         store
             .insert_plan(
-                "plan-6", "proj-6", "hash", "preview", "coder", "routine",
-                "low", "standard", "consensus", "running", false, "execute", 1, "[]", "{}",
+                "plan-6",
+                "proj-6",
+                "hash",
+                "preview",
+                "coder",
+                "routine",
+                "low",
+                "standard",
+                "consensus",
+                "running",
+                false,
+                "execute",
+                1,
+                "[]",
+                "{}",
             )
             .unwrap();
         store
             .insert_assignment(
-                "asgn-6", "plan-6", "coder", "mock:mock-model", None, None,
-                "hash", "preview", "{}", 800, "done", None, "{}", "{}",
+                "asgn-6",
+                "plan-6",
+                "coder",
+                "mock:mock-model",
+                None,
+                None,
+                "hash",
+                "preview",
+                "{}",
+                800,
+                "done",
+                None,
+                "{}",
+                "{}",
             )
             .unwrap();
 
         store
-            .insert_output("out-2", "asgn-6", "plan-6", "mock:mock-model", None, "done", None, None, None, "[]", "{}")
+            .insert_output(
+                "out-2",
+                "asgn-6",
+                "plan-6",
+                "mock:mock-model",
+                None,
+                "done",
+                None,
+                None,
+                None,
+                "[]",
+                "{}",
+            )
             .unwrap();
         store
-            .insert_output("out-2", "asgn-6", "plan-6", "mock:mock-model", None, "done", None, Some("updated"), None, "[]", "{}")
+            .insert_output(
+                "out-2",
+                "asgn-6",
+                "plan-6",
+                "mock:mock-model",
+                None,
+                "done",
+                None,
+                Some("updated"),
+                None,
+                "[]",
+                "{}",
+            )
             .unwrap();
 
         let outputs = store.list_outputs("plan-6").unwrap();
@@ -3417,15 +3542,38 @@ mod tests {
 
         store
             .insert_plan(
-                "plan-7", "proj-7", "hash", "preview", "coder", "complex",
-                "balanced", "standard", "consensus", "done", false, "execute", 2, "[]", "{}",
+                "plan-7",
+                "proj-7",
+                "hash",
+                "preview",
+                "coder",
+                "complex",
+                "balanced",
+                "standard",
+                "consensus",
+                "done",
+                false,
+                "execute",
+                2,
+                "[]",
+                "{}",
             )
             .unwrap();
         store
             .insert_synthesis(
-                "syn-1", "plan-7", "consensus", "done",
-                Some("The answer is 42"), "[]", None, Some(0.95),
-                "[]", "[\"mock:mock-model\"]", false, Some("compact output"), "{}",
+                "syn-1",
+                "plan-7",
+                "consensus",
+                "done",
+                Some("The answer is 42"),
+                "[]",
+                None,
+                Some(0.95),
+                "[]",
+                "[\"mock:mock-model\"]",
+                false,
+                Some("compact output"),
+                "{}",
             )
             .unwrap();
 
@@ -3447,8 +3595,21 @@ mod tests {
         let long_task = "x".repeat(500);
         store
             .insert_plan(
-                "plan-8", "proj-8", "hash", &long_task, "coder", "routine",
-                "low", "standard", "consensus", "planned", true, "dry_run", 1, "[]", "{}",
+                "plan-8",
+                "proj-8",
+                "hash",
+                &long_task,
+                "coder",
+                "routine",
+                "low",
+                "standard",
+                "consensus",
+                "planned",
+                true,
+                "dry_run",
+                1,
+                "[]",
+                "{}",
             )
             .unwrap();
 
@@ -3465,9 +3626,21 @@ mod tests {
         for i in 0..5 {
             store
                 .insert_plan(
-                    &format!("plan-lim-{i}"), "proj-lim", "hash", "preview", "coder",
-                    "routine", "low", "standard", "consensus", "planned", true,
-                    "dry_run", 1, "[]", "{}",
+                    &format!("plan-lim-{i}"),
+                    "proj-lim",
+                    "hash",
+                    "preview",
+                    "coder",
+                    "routine",
+                    "low",
+                    "standard",
+                    "consensus",
+                    "planned",
+                    true,
+                    "dry_run",
+                    1,
+                    "[]",
+                    "{}",
                 )
                 .unwrap();
         }

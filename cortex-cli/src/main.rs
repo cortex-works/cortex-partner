@@ -1084,9 +1084,7 @@ fn persist_council_plan(
     for assignment in &plan.assignments {
         let prompt_text = format!(
             "role={:?} partner={} task_excerpt={}",
-            assignment.role,
-            assignment.partner_id,
-            task_preview
+            assignment.role, assignment.partner_id, task_preview
         );
         let prompt_hash = hash_input(&prompt_text);
         let prompt_preview: String = prompt_text.chars().take(200).collect();
@@ -1102,7 +1100,11 @@ fn persist_council_plan(
             "{}",
             assignment.max_output_chars as i64,
             "planned",
-            if assignment.reason.is_empty() { None } else { Some(assignment.reason.as_str()) },
+            if assignment.reason.is_empty() {
+                None
+            } else {
+                Some(assignment.reason.as_str())
+            },
             "{}",
             "{}",
         )?;
@@ -1493,17 +1495,11 @@ enum CouncilAction {
         limit: usize,
     },
     #[command(about = "Show status of a council plan")]
-    Status {
-        plan_id: String,
-    },
+    Status { plan_id: String },
     #[command(about = "Show full report for a council plan")]
-    Report {
-        plan_id: String,
-    },
+    Report { plan_id: String },
     #[command(about = "List assignments for a council plan")]
-    Assignments {
-        plan_id: String,
-    },
+    Assignments { plan_id: String },
     #[command(about = "Execute a council plan (submits worker jobs)")]
     Execute {
         plan_id: String,
@@ -1511,13 +1507,9 @@ enum CouncilAction {
         execute: bool,
     },
     #[command(about = "Collect job outputs into council_outputs")]
-    Collect {
-        plan_id: String,
-    },
+    Collect { plan_id: String },
     #[command(about = "Run deterministic synthesis on collected outputs")]
-    Synthesize {
-        plan_id: String,
-    },
+    Synthesize { plan_id: String },
     #[command(about = "Plan, optionally execute, and optionally synthesize a council task")]
     Run {
         #[arg(long)]
@@ -2432,7 +2424,12 @@ fn run() -> anyhow::Result<()> {
                     for plan in &plans {
                         println!(
                             "plan_id: {}  status: {}  role: {}  complexity: {}  budget: {}  created_at: {}",
-                            plan.plan_id, plan.status, plan.role, plan.complexity, plan.budget_mode, plan.created_at
+                            plan.plan_id,
+                            plan.status,
+                            plan.role,
+                            plan.complexity,
+                            plan.budget_mode,
+                            plan.created_at
                         );
                     }
                 }
@@ -2482,7 +2479,10 @@ fn run() -> anyhow::Result<()> {
                 println!("--- council report ---");
                 println!("plan_id: {}", plan.plan_id);
                 println!("status: {}", plan.status);
-                println!("role: {}  complexity: {}  strategy: {}", plan.role, plan.complexity, plan.synthesis_strategy);
+                println!(
+                    "role: {}  complexity: {}  strategy: {}",
+                    plan.role, plan.complexity, plan.synthesis_strategy
+                );
                 println!("task_preview: {}", plan.task_preview);
                 println!("--- assignments ({}) ---", assignments.len());
                 for asgn in &assignments {
@@ -2625,8 +2625,7 @@ fn run() -> anyhow::Result<()> {
                     if let Some(result) = results.get_result_by_job_id(job_id)? {
                         let output_text = result.compact_output.clone();
                         let output_hash = cortex_core::valve::hash_input(&output_text);
-                        let output_id =
-                            cortex_core::types::JobId::new().to_string();
+                        let output_id = cortex_core::types::JobId::new().to_string();
                         council.insert_output(
                             &output_id,
                             &asgn.assignment_id,
@@ -2682,7 +2681,9 @@ fn run() -> anyhow::Result<()> {
                 let outputs = council.list_outputs(&plan_id)?;
 
                 if outputs.is_empty() {
-                    anyhow::bail!("no outputs collected yet; run `council collect {plan_id}` first");
+                    anyhow::bail!(
+                        "no outputs collected yet; run `council collect {plan_id}` first"
+                    );
                 }
 
                 let strategy = match plan_row.synthesis_strategy.as_str() {
@@ -2728,10 +2729,7 @@ fn run() -> anyhow::Result<()> {
                     .map(|o| cortex_core::synthesis::CouncilWorkerOutput {
                         assignment_id: o.assignment_id.clone(),
                         partner_id: o.partner_id.clone(),
-                        text: o
-                            .output_preview
-                            .clone()
-                            .unwrap_or_default(),
+                        text: o.output_preview.clone().unwrap_or_default(),
                         confidence: o.confidence.unwrap_or(0.5),
                     })
                     .collect();
@@ -2861,7 +2859,10 @@ fn run() -> anyhow::Result<()> {
                     council.update_plan_status(&report.plan_id, "running")?;
                     println!("council_run_mode: execute");
                     println!("assignments_queued: {queued}");
-                    println!("hint: run `council collect {}` when jobs complete", report.plan_id);
+                    println!(
+                        "hint: run `council collect {}` when jobs complete",
+                        report.plan_id
+                    );
                 }
             }
         },
@@ -4006,7 +4007,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "debug CI log", None, 1, BudgetMode::Low, PrivacyMode::Standard,
+            &db,
+            "debug CI log",
+            None,
+            1,
+            BudgetMode::Low,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
@@ -4034,7 +4040,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "debug CI log", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "debug CI log",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "debug CI log").unwrap();
@@ -4054,7 +4065,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "build parser", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "build parser",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "build parser").unwrap();
@@ -4072,7 +4088,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "build parser", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "build parser",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "build parser").unwrap();
@@ -4092,13 +4113,28 @@ mod tests {
             let prompt_json = serde_json::json!({"assignment_id": asgn.assignment_id}).to_string();
             let hash = cortex_core::valve::hash_input(&prompt_json);
             jobs.insert_job(
-                &job_id, "cli", "worker.council_assignment", &hash, "queued", "normal",
-                None, None, None, Some(&prompt_json),
-            ).unwrap();
-            council.set_assignment_job(&asgn.assignment_id, &job_id).unwrap();
-            council.update_assignment_status(&asgn.assignment_id, "queued").unwrap();
+                &job_id,
+                "cli",
+                "worker.council_assignment",
+                &hash,
+                "queued",
+                "normal",
+                None,
+                None,
+                None,
+                Some(&prompt_json),
+            )
+            .unwrap();
+            council
+                .set_assignment_job(&asgn.assignment_id, &job_id)
+                .unwrap();
+            council
+                .update_assignment_status(&asgn.assignment_id, "queued")
+                .unwrap();
         }
-        council.update_plan_status(&report.plan_id, "running").unwrap();
+        council
+            .update_plan_status(&report.plan_id, "running")
+            .unwrap();
 
         let plan_after = council.get_plan(&report.plan_id).unwrap().unwrap();
         assert_eq!(plan_after.status, "running");
@@ -4123,7 +4159,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "build parser", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "build parser",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "build parser").unwrap();
@@ -4134,12 +4175,29 @@ mod tests {
             let job_id = cortex_core::types::JobId::new().to_string();
             let hash = cortex_core::valve::hash_input("x");
             JobStore::new(db.conn())
-                .insert_job(&job_id, "cli", "worker.council_assignment", &hash, "queued", "normal", None, None, None, None)
+                .insert_job(
+                    &job_id,
+                    "cli",
+                    "worker.council_assignment",
+                    &hash,
+                    "queued",
+                    "normal",
+                    None,
+                    None,
+                    None,
+                    None,
+                )
                 .unwrap();
-            council.set_assignment_job(&asgn.assignment_id, &job_id).unwrap();
-            council.update_assignment_status(&asgn.assignment_id, "queued").unwrap();
+            council
+                .set_assignment_job(&asgn.assignment_id, &job_id)
+                .unwrap();
+            council
+                .update_assignment_status(&asgn.assignment_id, "queued")
+                .unwrap();
         }
-        council.update_plan_status(&report.plan_id, "running").unwrap();
+        council
+            .update_plan_status(&report.plan_id, "running")
+            .unwrap();
 
         let collected_outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(collected_outputs.len(), 0);
@@ -4152,7 +4210,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "build parser", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "build parser",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "build parser").unwrap();
@@ -4165,23 +4228,60 @@ mod tests {
         let job_id = cortex_core::types::JobId::new().to_string();
         let hash = cortex_core::valve::hash_input("prompt");
         JobStore::new(db.conn())
-            .insert_job(&job_id, "cli", "worker.council_assignment", &hash, "done", "normal", None, None, None, None)
+            .insert_job(
+                &job_id,
+                "cli",
+                "worker.council_assignment",
+                &hash,
+                "done",
+                "normal",
+                None,
+                None,
+                None,
+                None,
+            )
             .unwrap();
         ResultStore::new(db.conn())
-            .insert_result(&uuid::Uuid::new_v4().to_string(), &job_id, "{\"answer\":42}", None, "compact", None, "mock")
+            .insert_result(
+                &uuid::Uuid::new_v4().to_string(),
+                &job_id,
+                "{\"answer\":42}",
+                None,
+                "compact",
+                None,
+                "mock",
+            )
             .unwrap();
-        council.set_assignment_job(&asgn.assignment_id, &job_id).unwrap();
-        council.update_assignment_status(&asgn.assignment_id, "queued").unwrap();
-        council.update_plan_status(&report.plan_id, "running").unwrap();
+        council
+            .set_assignment_job(&asgn.assignment_id, &job_id)
+            .unwrap();
+        council
+            .update_assignment_status(&asgn.assignment_id, "queued")
+            .unwrap();
+        council
+            .update_plan_status(&report.plan_id, "running")
+            .unwrap();
 
         let output_hash = cortex_core::valve::hash_input("{\"answer\":42}");
         let output_id = cortex_core::types::JobId::new().to_string();
-        council.insert_output(
-            &output_id, &asgn.assignment_id, &report.plan_id, &asgn.partner_id,
-            Some(&job_id), "done", Some(&output_hash), Some("{\"answer\":42}"),
-            None, "[]", "{}",
-        ).unwrap();
-        council.update_assignment_status(&asgn.assignment_id, "done").unwrap();
+        council
+            .insert_output(
+                &output_id,
+                &asgn.assignment_id,
+                &report.plan_id,
+                &asgn.partner_id,
+                Some(&job_id),
+                "done",
+                Some(&output_hash),
+                Some("{\"answer\":42}"),
+                None,
+                "[]",
+                "{}",
+            )
+            .unwrap();
+        council
+            .update_assignment_status(&asgn.assignment_id, "done")
+            .unwrap();
 
         let outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(outputs.len(), 1);
@@ -4195,7 +4295,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "debug ci", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "debug ci",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "debug ci").unwrap();
@@ -4212,7 +4317,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "debug ci", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "debug ci",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "debug ci").unwrap();
@@ -4222,19 +4332,40 @@ mod tests {
         assert!(!assignments.is_empty());
 
         let output_id = cortex_core::types::JobId::new().to_string();
-        council.insert_output(
-            &output_id, &assignments[0].assignment_id, &report.plan_id,
-            &assignments[0].partner_id, None, "done",
-            Some("abc"), Some("the answer is 42"), Some(0.9), "[]", "{}",
-        ).unwrap();
+        council
+            .insert_output(
+                &output_id,
+                &assignments[0].assignment_id,
+                &report.plan_id,
+                &assignments[0].partner_id,
+                None,
+                "done",
+                Some("abc"),
+                Some("the answer is 42"),
+                Some(0.9),
+                "[]",
+                "{}",
+            )
+            .unwrap();
 
         let synthesis_id = cortex_core::types::JobId::new().to_string();
-        council.insert_synthesis(
-            &synthesis_id, &report.plan_id, "deterministic_merge", "done",
-            Some("the answer is 42"), "[]", None, Some(0.9), "[]",
-            &serde_json::json!([assignments[0].assignment_id]).to_string(),
-            false, Some("the answer is 42"), "{}",
-        ).unwrap();
+        council
+            .insert_synthesis(
+                &synthesis_id,
+                &report.plan_id,
+                "deterministic_merge",
+                "done",
+                Some("the answer is 42"),
+                "[]",
+                None,
+                Some(0.9),
+                "[]",
+                &serde_json::json!([assignments[0].assignment_id]).to_string(),
+                false,
+                Some("the answer is 42"),
+                "{}",
+            )
+            .unwrap();
         council.update_plan_status(&report.plan_id, "done").unwrap();
 
         let syn = council.latest_synthesis(&report.plan_id).unwrap();
@@ -4255,7 +4386,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "summarize logs from build", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "summarize logs from build",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "summarize logs from build").unwrap();
@@ -4278,7 +4414,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "regression check", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "regression check",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "regression check").unwrap();
@@ -4289,16 +4430,30 @@ mod tests {
         let long_output = "x".repeat(500);
         let hash = cortex_core::valve::hash_input(&long_output);
         let output_id = cortex_core::types::JobId::new().to_string();
-        council.insert_output(
-            &output_id, &assignments[0].assignment_id, &report.plan_id,
-            &assignments[0].partner_id, None, "done",
-            Some(&hash), Some(&long_output), None, "[]", "{}",
-        ).unwrap();
+        council
+            .insert_output(
+                &output_id,
+                &assignments[0].assignment_id,
+                &report.plan_id,
+                &assignments[0].partner_id,
+                None,
+                "done",
+                Some(&hash),
+                Some(&long_output),
+                None,
+                "[]",
+                "{}",
+            )
+            .unwrap();
 
         let outputs = council.list_outputs(&report.plan_id).unwrap();
         assert_eq!(outputs.len(), 1);
         let preview = outputs[0].output_preview.as_deref().unwrap_or("");
-        assert!(preview.len() <= 205, "output_preview must be capped, got len={}", preview.len());
+        assert!(
+            preview.len() <= 205,
+            "output_preview must be capped, got len={}",
+            preview.len()
+        );
         assert!(!outputs[0].output_hash.as_deref().unwrap_or("").is_empty());
     }
 
@@ -4309,7 +4464,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "idempotent collect", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "idempotent collect",
+            None,
+            1,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "idempotent collect").unwrap();
@@ -4319,15 +4479,29 @@ mod tests {
         let output_id = "fixed-output-id-for-idempotency";
 
         for _ in 0..3 {
-            council.insert_output(
-                output_id, &assignments[0].assignment_id, &report.plan_id,
-                &assignments[0].partner_id, None, "done",
-                Some("abc"), Some("the answer"), None, "[]", "{}",
-            ).unwrap();
+            council
+                .insert_output(
+                    output_id,
+                    &assignments[0].assignment_id,
+                    &report.plan_id,
+                    &assignments[0].partner_id,
+                    None,
+                    "done",
+                    Some("abc"),
+                    Some("the answer"),
+                    None,
+                    "[]",
+                    "{}",
+                )
+                .unwrap();
         }
 
         let outputs = council.list_outputs(&report.plan_id).unwrap();
-        assert_eq!(outputs.len(), 1, "INSERT OR REPLACE should keep exactly 1 output");
+        assert_eq!(
+            outputs.len(),
+            1,
+            "INSERT OR REPLACE should keep exactly 1 output"
+        );
     }
 
     #[test]
@@ -4337,7 +4511,12 @@ mod tests {
         seed_partner_with_optional_scorecard(&db, true);
 
         let (report, plan) = build_council_dry_run_report(
-            &db, "security regression check", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+            &db,
+            "security regression check",
+            None,
+            2,
+            BudgetMode::Balanced,
+            PrivacyMode::Standard,
         )
         .unwrap();
         persist_council_plan(&db, &report, &plan, "security regression check").unwrap();
@@ -4345,7 +4524,10 @@ mod tests {
         let council = CouncilStore::new(db.conn());
         let assignments = council.list_assignments(&report.plan_id).unwrap();
         for asgn in &assignments {
-            assert!(asgn.prompt_preview.chars().count() <= 201, "prompt_preview must be capped");
+            assert!(
+                asgn.prompt_preview.chars().count() <= 201,
+                "prompt_preview must be capped"
+            );
             assert!(!asgn.prompt_hash.is_empty(), "prompt_hash must be stored");
         }
     }
