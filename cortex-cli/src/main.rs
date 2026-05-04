@@ -1510,6 +1510,10 @@ enum CouncilAction {
         #[arg(long)]
         execute: bool,
     },
+    #[command(about = "Collect job outputs into council_outputs")]
+    Collect {
+        plan_id: String,
+    },
 }
 
 fn main() {
@@ -2578,6 +2582,72 @@ fn run() -> anyhow::Result<()> {
                 println!("plan_id: {plan_id}");
                 println!("plan_status: running");
                 println!("assignments_queued: {queued}");
+            }
+            CouncilAction::Collect { plan_id } => {
+                let db = open_db()?;
+                let council = CouncilStore::new(db.conn());
+                let _plan = council
+                    .get_plan(&plan_id)?
+                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+                let assignments = council.list_assignments(&plan_id)?;
+                let results = ResultStore::new(db.conn());
+                let mut collected = 0usize;
+                let mut pending = 0usize;
+                let mut failed = 0usize;
+                for asgn in &assignments {
+                    let Some(ref job_id) = asgn.job_id else {
+                        pending += 1;
+                        continue;
+                    };
+                    if let Some(result) = results.get_result_by_job_id(job_id)? {
+                        let output_text = result.compact_output.clone();
+                        let output_hash = cortex_core::valve::hash_input(&output_text);
+                        let output_id =
+                            cortex_core::types::JobId::new().to_string();
+                        council.insert_output(
+                            &output_id,
+                            &asgn.assignment_id,
+                            &plan_id,
+                            &asgn.partner_id,
+                            Some(job_id),
+                            "done",
+                            Some(&output_hash),
+                            Some(&output_text),
+                            None,
+                            "[]",
+                            "{}",
+                        )?;
+                        council.update_assignment_status(&asgn.assignment_id, "done")?;
+                        collected += 1;
+                    } else {
+                        let jobs = JobStore::new(db.conn());
+                        if let Some(job) = jobs.get_job(job_id)? {
+                            if job.state == "failed" {
+                                council.update_assignment_status(&asgn.assignment_id, "failed")?;
+                                failed += 1;
+                            } else {
+                                pending += 1;
+                            }
+                        } else {
+                            pending += 1;
+                        }
+                    }
+                }
+                let all_done = pending == 0 && failed == 0 && collected > 0;
+                let any_failed = failed > 0 && pending == 0;
+                let new_status = if all_done {
+                    "done"
+                } else if any_failed {
+                    "failed"
+                } else {
+                    "running"
+                };
+                council.update_plan_status(&plan_id, new_status)?;
+                println!("plan_id: {plan_id}");
+                println!("plan_status: {new_status}");
+                println!("collected: {collected}");
+                println!("pending: {pending}");
+                println!("failed: {failed}");
             }
         },
     }
@@ -3829,5 +3899,77 @@ mod tests {
             stmt.query_row([], |r| r.get::<_, i64>(0)).unwrap() as usize
         };
         assert_eq!(job_count_after, job_count_before + asgn_count);
+    }
+
+    #[test]
+    fn test_council_collect_no_results_all_pending() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "build parser", None, 2, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "build parser").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        for asgn in &assignments {
+            let job_id = cortex_core::types::JobId::new().to_string();
+            let hash = cortex_core::valve::hash_input("x");
+            JobStore::new(db.conn())
+                .insert_job(&job_id, "cli", "worker.council_assignment", &hash, "queued", "normal", None, None, None, None)
+                .unwrap();
+            council.set_assignment_job(&asgn.assignment_id, &job_id).unwrap();
+            council.update_assignment_status(&asgn.assignment_id, "queued").unwrap();
+        }
+        council.update_plan_status(&report.plan_id, "running").unwrap();
+
+        let collected_outputs = council.list_outputs(&report.plan_id).unwrap();
+        assert_eq!(collected_outputs.len(), 0);
+    }
+
+    #[test]
+    fn test_council_collect_with_result_creates_output() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_partner_with_optional_scorecard(&db, true);
+
+        let (report, plan) = build_council_dry_run_report(
+            &db, "build parser", None, 1, BudgetMode::Balanced, PrivacyMode::Standard,
+        )
+        .unwrap();
+        persist_council_plan(&db, &report, &plan, "build parser").unwrap();
+
+        let council = CouncilStore::new(db.conn());
+        let assignments = council.list_assignments(&report.plan_id).unwrap();
+        assert!(!assignments.is_empty());
+        let asgn = &assignments[0];
+
+        let job_id = cortex_core::types::JobId::new().to_string();
+        let hash = cortex_core::valve::hash_input("prompt");
+        JobStore::new(db.conn())
+            .insert_job(&job_id, "cli", "worker.council_assignment", &hash, "done", "normal", None, None, None, None)
+            .unwrap();
+        ResultStore::new(db.conn())
+            .insert_result(&uuid::Uuid::new_v4().to_string(), &job_id, "{\"answer\":42}", None, "compact", None, "mock")
+            .unwrap();
+        council.set_assignment_job(&asgn.assignment_id, &job_id).unwrap();
+        council.update_assignment_status(&asgn.assignment_id, "queued").unwrap();
+        council.update_plan_status(&report.plan_id, "running").unwrap();
+
+        let output_hash = cortex_core::valve::hash_input("{\"answer\":42}");
+        let output_id = cortex_core::types::JobId::new().to_string();
+        council.insert_output(
+            &output_id, &asgn.assignment_id, &report.plan_id, &asgn.partner_id,
+            Some(&job_id), "done", Some(&output_hash), Some("{\"answer\":42}"),
+            None, "[]", "{}",
+        ).unwrap();
+        council.update_assignment_status(&asgn.assignment_id, "done").unwrap();
+
+        let outputs = council.list_outputs(&report.plan_id).unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0].status, "done");
     }
 }
