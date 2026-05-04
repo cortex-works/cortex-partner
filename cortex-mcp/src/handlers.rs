@@ -1398,15 +1398,15 @@ pub mod cortex_handlers {
                 .map(|row| {
                     serde_json::json!({
                         "invocation_id": row.invocation_id,
-                        "plan_id": row.plan_id,
-                        "assignment_id": row.assignment_id,
+                        "project_id": row.project_id,
                         "tool_id": row.tool_id,
-                        "allowed": row.allowed,
+                        "caller": row.caller,
                         "status": row.status,
+                        "policy_decision": row.policy_decision,
+                        "input_hash": row.input_hash,
                         "latency_ms": row.latency_ms,
-                        "args_hash": row.args_hash,
                         "output_hash": row.output_hash,
-                        "compact_output": row.compact_output,
+                        "output_preview": row.output_preview,
                         "metadata_json": row.metadata_json,
                         "created_at": row.created_at,
                     })

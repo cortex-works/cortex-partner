@@ -2549,7 +2549,7 @@ fn run() -> anyhow::Result<()> {
                 let db = open_db()?;
                 let store = ToolInvocationStore::new(db.conn());
                 let rows = if let Some(project_id) = project_id {
-                    store.list_by_plan(&project_id, limit.min(200) as i64)?
+                    store.list_by_project(&project_id, limit.min(200) as i64)?
                 } else {
                     store.list_recent(limit.min(200) as i64)?
                 };
@@ -2558,22 +2558,23 @@ fn run() -> anyhow::Result<()> {
                 } else {
                     for row in rows {
                         println!("invocation_id: {}", row.invocation_id);
-                        println!("plan_id: {}", row.plan_id.as_deref().unwrap_or("none"));
-                        println!(
-                            "assignment_id: {}",
-                            row.assignment_id.as_deref().unwrap_or("none")
-                        );
+                        println!("project_id: {}", row.project_id);
                         println!("tool_id: {}", row.tool_id);
-                        println!("allowed: {}", row.allowed);
+                        println!("caller: {}", row.caller);
                         println!("status: {}", row.status);
+                        println!("policy_decision: {}", row.policy_decision);
+                        println!(
+                            "input_hash: {}",
+                            row.input_hash.as_deref().unwrap_or("none")
+                        );
                         println!("latency_ms: {}", row.latency_ms);
                         println!(
                             "output_hash: {}",
                             row.output_hash.as_deref().unwrap_or("none")
                         );
                         println!(
-                            "compact_output: {}",
-                            row.compact_output.as_deref().unwrap_or("none")
+                            "output_preview: {}",
+                            row.output_preview.as_deref().unwrap_or("none")
                         );
                         println!("metadata_json: {}", row.metadata_json);
                         println!("created_at: {}", row.created_at);

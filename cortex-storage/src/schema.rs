@@ -289,22 +289,19 @@ CREATE INDEX IF NOT EXISTS idx_council_syntheses_plan ON council_syntheses(plan_
 
 CREATE TABLE IF NOT EXISTS tool_invocations (
     invocation_id TEXT PRIMARY KEY,
-    plan_id TEXT,
-    assignment_id TEXT,
+    project_id TEXT NOT NULL,
     tool_id TEXT NOT NULL,
-    args_hash TEXT,
-    allowed INTEGER NOT NULL DEFAULT 1,
+    caller TEXT NOT NULL,
     status TEXT NOT NULL,
-    latency_ms INTEGER NOT NULL DEFAULT 0,
+    input_hash TEXT,
     output_hash TEXT,
-    compact_output TEXT,
+    output_preview TEXT,
+    policy_decision TEXT NOT NULL,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
     metadata_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL,
-    FOREIGN KEY (plan_id) REFERENCES council_plans(plan_id),
-    FOREIGN KEY (assignment_id) REFERENCES council_assignments(assignment_id)
+    created_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_tool_invocations_plan ON tool_invocations(plan_id);
-CREATE INDEX IF NOT EXISTS idx_tool_invocations_assignment ON tool_invocations(assignment_id);
+CREATE INDEX IF NOT EXISTS idx_tool_invocations_project ON tool_invocations(project_id);
 CREATE INDEX IF NOT EXISTS idx_tool_invocations_tool_id ON tool_invocations(tool_id);
 ";

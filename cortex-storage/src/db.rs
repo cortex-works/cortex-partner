@@ -49,7 +49,8 @@ impl Database {
         self.ensure_partner_profile_columns()?;
         self.ensure_partner_scorecard_columns()?;
         self.ensure_arena_case_columns()?;
-        self.ensure_arena_tool_event_columns()
+        self.ensure_arena_tool_event_columns()?;
+        self.ensure_tool_invocation_columns()
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -132,6 +133,29 @@ impl Database {
                 )?;
             }
         }
+        Ok(())
+    }
+
+    fn ensure_tool_invocation_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("tool_invocations")?;
+        for (column, sql_type) in [
+            ("project_id", "TEXT NOT NULL DEFAULT ''"),
+            ("caller", "TEXT NOT NULL DEFAULT 'unknown'"),
+            ("input_hash", "TEXT"),
+            ("output_preview", "TEXT"),
+            ("policy_decision", "TEXT NOT NULL DEFAULT 'unknown'"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                self.conn.execute(
+                    &format!("ALTER TABLE tool_invocations ADD COLUMN {column} {sql_type}"),
+                    [],
+                )?;
+            }
+        }
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tool_invocations_project ON tool_invocations(project_id)",
+            [],
+        )?;
         Ok(())
     }
 
@@ -554,33 +578,34 @@ impl<'a> ToolInvocationStore<'a> {
     pub fn insert_invocation(
         &self,
         invocation_id: &str,
-        plan_id: Option<&str>,
-        assignment_id: Option<&str>,
+        project_id: &str,
         tool_id: &str,
-        args_hash: Option<&str>,
-        allowed: bool,
+        caller: &str,
         status: &str,
-        latency_ms: i64,
+        input_hash: Option<&str>,
         output_hash: Option<&str>,
-        compact_output: Option<&str>,
+        output_preview: Option<&str>,
+        policy_decision: &str,
+        latency_ms: i64,
         metadata_json: &str,
     ) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO tool_invocations (
-                invocation_id, plan_id, assignment_id, tool_id, args_hash, allowed,
-                status, latency_ms, output_hash, compact_output, metadata_json, created_at
+                invocation_id, project_id, tool_id, caller, status,
+                input_hash, output_hash, output_preview, policy_decision,
+                latency_ms, metadata_json, created_at
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))",
             params![
                 invocation_id,
-                plan_id,
-                assignment_id,
+                project_id,
                 tool_id,
-                args_hash,
-                if allowed { 1 } else { 0 },
+                caller,
                 status,
-                latency_ms,
+                input_hash,
                 output_hash,
-                compact_output,
+                output_preview,
+                policy_decision,
+                latency_ms,
                 metadata_json,
             ],
         )?;
@@ -589,22 +614,58 @@ impl<'a> ToolInvocationStore<'a> {
 
     pub fn list_recent(&self, limit: i64) -> Result<Vec<ToolInvocationRow>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT invocation_id, plan_id, assignment_id, tool_id, args_hash, allowed,
-             status, latency_ms, output_hash, compact_output, metadata_json, created_at
+            "SELECT invocation_id, project_id, tool_id, caller, status,
+             input_hash, output_hash, output_preview, policy_decision,
+             latency_ms, metadata_json, created_at
              FROM tool_invocations ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit.clamp(1, 500)], |row| {
             Ok(ToolInvocationRow {
                 invocation_id: row.get(0)?,
-                plan_id: row.get(1)?,
-                assignment_id: row.get(2)?,
-                tool_id: row.get(3)?,
-                args_hash: row.get(4)?,
-                allowed: row.get::<_, i64>(5)? != 0,
-                status: row.get(6)?,
-                latency_ms: row.get(7)?,
-                output_hash: row.get(8)?,
-                compact_output: row.get(9)?,
+                project_id: row.get(1)?,
+                tool_id: row.get(2)?,
+                caller: row.get(3)?,
+                status: row.get(4)?,
+                input_hash: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                policy_decision: row.get(8)?,
+                latency_ms: row.get(9)?,
+                metadata_json: row.get(10)?,
+                created_at: row.get(11)?,
+            })
+        })?;
+
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+
+    pub fn list_by_project(
+        &self,
+        project_id: &str,
+        limit: i64,
+    ) -> Result<Vec<ToolInvocationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, project_id, tool_id, caller, status,
+             input_hash, output_hash, output_preview, policy_decision,
+             latency_ms, metadata_json, created_at
+             FROM tool_invocations WHERE project_id = ?1 ORDER BY created_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![project_id, limit.clamp(1, 500)], |row| {
+            Ok(ToolInvocationRow {
+                invocation_id: row.get(0)?,
+                project_id: row.get(1)?,
+                tool_id: row.get(2)?,
+                caller: row.get(3)?,
+                status: row.get(4)?,
+                input_hash: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                policy_decision: row.get(8)?,
+                latency_ms: row.get(9)?,
                 metadata_json: row.get(10)?,
                 created_at: row.get(11)?,
             })
@@ -622,33 +683,7 @@ impl<'a> ToolInvocationStore<'a> {
         plan_id: &str,
         limit: i64,
     ) -> Result<Vec<ToolInvocationRow>, rusqlite::Error> {
-        let mut stmt = self.conn.prepare(
-            "SELECT invocation_id, plan_id, assignment_id, tool_id, args_hash, allowed,
-             status, latency_ms, output_hash, compact_output, metadata_json, created_at
-             FROM tool_invocations WHERE plan_id = ?1 ORDER BY created_at DESC LIMIT ?2",
-        )?;
-        let rows = stmt.query_map(params![plan_id, limit.clamp(1, 500)], |row| {
-            Ok(ToolInvocationRow {
-                invocation_id: row.get(0)?,
-                plan_id: row.get(1)?,
-                assignment_id: row.get(2)?,
-                tool_id: row.get(3)?,
-                args_hash: row.get(4)?,
-                allowed: row.get::<_, i64>(5)? != 0,
-                status: row.get(6)?,
-                latency_ms: row.get(7)?,
-                output_hash: row.get(8)?,
-                compact_output: row.get(9)?,
-                metadata_json: row.get(10)?,
-                created_at: row.get(11)?,
-            })
-        })?;
-
-        let mut items = Vec::new();
-        for row in rows {
-            items.push(row?);
-        }
-        Ok(items)
+        self.list_by_project(plan_id, limit)
     }
 }
 
@@ -1748,15 +1783,15 @@ pub struct ResultRow {
 #[derive(Debug)]
 pub struct ToolInvocationRow {
     pub invocation_id: String,
-    pub plan_id: Option<String>,
-    pub assignment_id: Option<String>,
+    pub project_id: String,
     pub tool_id: String,
-    pub args_hash: Option<String>,
-    pub allowed: bool,
+    pub caller: String,
     pub status: String,
-    pub latency_ms: i64,
+    pub input_hash: Option<String>,
     pub output_hash: Option<String>,
-    pub compact_output: Option<String>,
+    pub output_preview: Option<String>,
+    pub policy_decision: String,
+    pub latency_ms: i64,
     pub metadata_json: String,
     pub created_at: String,
 }
@@ -3590,15 +3625,15 @@ mod tests {
         store
             .insert_invocation(
                 "inv-1",
-                None,
-                None,
-                "local.readonly.fs.read",
-                Some("hash-1"),
-                true,
+                "proj-1",
+                "project.read_file_excerpt",
+                "cli.tools.run",
                 "done",
-                12,
+                Some("hash-1"),
                 Some("out-hash"),
                 Some("ok"),
+                "allowed",
+                12,
                 "{}",
             )
             .unwrap();
@@ -3606,89 +3641,51 @@ mod tests {
         let rows = store.list_recent(10).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].invocation_id, "inv-1");
-        assert!(rows[0].allowed);
+        assert_eq!(rows[0].project_id, "proj-1");
+        assert_eq!(rows[0].caller, "cli.tools.run");
+        assert_eq!(rows[0].policy_decision, "allowed");
         assert_eq!(rows[0].status, "done");
-        assert_eq!(rows[0].tool_id, "local.readonly.fs.read");
+        assert_eq!(rows[0].tool_id, "project.read_file_excerpt");
     }
 
     #[test]
     fn test_tool_invocation_store_plan_filter() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
-        let council = CouncilStore::new(db.conn());
         let invocations = ToolInvocationStore::new(db.conn());
-
-        council
-            .insert_plan(
-                "plan-tool-a",
-                "proj-a",
-                "hash",
-                "preview",
-                "review_diff",
-                "routine",
-                "balanced",
-                "standard",
-                "deterministic_merge",
-                "planned",
-                true,
-                "dry_run",
-                1,
-                "[]",
-                "{}",
-            )
-            .unwrap();
-        council
-            .insert_plan(
-                "plan-tool-b",
-                "proj-b",
-                "hash",
-                "preview",
-                "review_diff",
-                "routine",
-                "balanced",
-                "standard",
-                "deterministic_merge",
-                "planned",
-                true,
-                "dry_run",
-                1,
-                "[]",
-                "{}",
-            )
-            .unwrap();
 
         invocations
             .insert_invocation(
                 "inv-a",
-                Some("plan-tool-a"),
-                None,
-                "local.readonly.git.diff",
-                None,
-                true,
+                "proj-a",
+                "git.diff_summary",
+                "council",
                 "done",
+                None,
+                None,
+                None,
+                "allowed",
                 1,
-                None,
-                None,
                 "{}",
             )
             .unwrap();
         invocations
             .insert_invocation(
                 "inv-b",
-                Some("plan-tool-b"),
-                None,
-                "local.readonly.fs.list",
-                None,
-                true,
+                "proj-b",
+                "project.list_files",
+                "council",
                 "done",
+                None,
+                None,
+                None,
+                "allowed",
                 1,
-                None,
-                None,
                 "{}",
             )
             .unwrap();
 
-        let rows_a = invocations.list_by_plan("plan-tool-a", 10).unwrap();
+        let rows_a = invocations.list_by_project("proj-a", 10).unwrap();
         assert_eq!(rows_a.len(), 1);
         assert_eq!(rows_a[0].invocation_id, "inv-a");
     }
