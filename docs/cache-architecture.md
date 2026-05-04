@@ -1,0 +1,126 @@
+# Cache Architecture Plan
+
+## Goals
+
+This phase is planning only.
+No cache implementation is required here.
+
+The cache layer should improve hot dashboard reads and repeated summary access without changing the durable system of record.
+
+## Storage Roles
+
+### SQLite
+
+SQLite remains the source of truth for cortex-partner.
+It continues to store:
+
+- jobs
+- results
+- audit rows
+- provider runtime state
+- council state
+- arena state
+- scorecards
+
+SQLite should not be replaced with LanceDB.
+API keys must remain outside SQLite and stay in environment variables only.
+
+### In-Memory Cache
+
+Use an in-memory TTL cache for hot dashboard and status reads.
+
+Recommended early entries:
+
+- provider config snapshots
+- CLI engine config snapshots
+- tool catalog
+- MCP resource list
+- latest validation report
+
+Properties:
+
+- short TTL
+- process-local only
+- safe to rebuild from SQLite or live read-only inspection
+- optimized for low-latency dashboard/status views
+
+### SQLite Durable KV Cache
+
+Use a durable SQLite KV cache for computed summaries and reusable snapshots that are safe to recompute but useful to persist.
+
+Recommended entries:
+
+- project resume briefs
+- dashboard snapshots
+- partner recommendation summaries
+- arena leaderboard summaries
+- council report summaries
+- provider or CLI status snapshots
+
+Properties:
+
+- durable across process restarts
+- derived data only
+- invalidation can be TTL-based, hash-based, or explicit refresh
+- never the authoritative source for raw operational truth
+
+### Optional LanceDB Later
+
+LanceDB is optional later.
+It is not the source of truth.
+It should be treated only as a semantic memory or vector index layer if added.
+
+Recommended future uses:
+
+- similar-history search
+- semantic session recall
+- project memory embeddings
+- council output retrieval
+
+LanceDB should remain additive to SQLite, not a replacement for SQLite.
+
+## Recommended Table
+
+A durable SQLite cache table can be introduced later with this shape:
+
+```sql
+CREATE TABLE cache_entries (
+  namespace TEXT NOT NULL,
+  cache_key TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  input_hash TEXT,
+  expires_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(namespace, cache_key)
+);
+```
+
+Recommended fields:
+
+- `namespace TEXT`
+- `cache_key TEXT`
+- `value_json TEXT`
+- `input_hash TEXT`
+- `expires_at TEXT`
+- `created_at TEXT`
+- `updated_at TEXT`
+- `PRIMARY KEY(namespace, cache_key)`
+
+## Cache Layer Guidance
+
+- Keep cache outputs secret-safe
+- Do not return raw secrets to dashboard clients
+- Prefer explicit namespaces per domain
+- Use bounded TTLs for hot reads
+- Keep refresh flows manual or deterministic in early prototype phases
+- Do not add heavy invalidation complexity yet
+
+## Summary
+
+The planned cache stack is:
+
+1. SQLite as source of truth
+2. In-memory TTL cache for hot reads
+3. SQLite durable KV cache for summaries and snapshots
+4. Optional LanceDB semantic memory later
