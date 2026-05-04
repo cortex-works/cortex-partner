@@ -498,8 +498,13 @@ mod tests {
 
     #[test]
     fn test_stderr_is_capped() {
-        let script = create_temp_script("#!/bin/sh\nprintf '0123456789' 1>&2\nexit 2\n");
-        let mut config = base_config(script.to_str().unwrap());
+        let mut config = base_config("/bin/sh");
+        config.executable = "/usr/bin/perl".to_string();
+        config.args_template = vec![
+            "-e".to_string(),
+            "print STDERR '0123456789'; exit 2;".to_string(),
+        ];
+        config.supports_stdin = false;
         config.max_output_chars = 4;
         let mut request = base_request();
         request.max_output_chars = 4;
@@ -507,7 +512,6 @@ mod tests {
         let response = CliProcessRunner::run(&config, &request).unwrap();
         assert_eq!(response.status, CliEngineResponseStatus::Error);
         assert_eq!(response.stderr_preview, "0123");
-        let _ = fs::remove_file(script);
     }
 
     #[test]
