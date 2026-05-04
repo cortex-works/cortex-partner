@@ -5,12 +5,40 @@ echo "=== MCP Smoke Test (Recovery to DONE) ==="
 
 BIN="$(pwd)/target/release/cortex-mcp"
 cargo build --release --bin cortex-mcp >/dev/null
+CLI_BIN="$(pwd)/target/release/cortex"
+cargo build --release --bin cortex >/dev/null
 
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 export CORTEX_DATA_DIR="$TMPDIR"
 export CORTEX_MCP_PROVIDER_MODE=mock
+export CORTEX_PROVIDER_MODE=mock
+SECRET_LITERAL="SECRET_SHOULD_NOT_APPEAR"
+export SECRET_LITERAL
+FIXTURE_ROOT="$TMPDIR/mcp-fixture"
+mkdir -p "$FIXTURE_ROOT"
+printf 'safe fixture\n' > "$FIXTURE_ROOT/README.md"
+printf 'TOKEN=%s\n' "$SECRET_LITERAL" > "$FIXTURE_ROOT/.env"
+ARENA_RUN_ID=""
 echo "CORTEX_DATA_DIR=$CORTEX_DATA_DIR"
+
+echo "--- MCP pre-seed: partner sync + arena simulate-tools run ---"
+$CLI_BIN partner sync >/dev/null
+PARTNER_LIST_OUTPUT=$($CLI_BIN partner list)
+PARTNER_ID=$(echo "$PARTNER_LIST_OUTPUT" | awk 'match($0, /\([^)]*:[^)]*\)/) { print substr($0, RSTART + 1, RLENGTH - 2); exit }')
+if [ -z "${PARTNER_ID:-}" ]; then
+    echo "FAIL: could not derive partner id for MCP arena seed"
+    exit 1
+fi
+ARENA_SIM_OUTPUT=$($CLI_BIN arena run --suite tool_use_readonly_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors)
+ARENA_RUN_ID=$(echo "$ARENA_SIM_OUTPUT" | awk '/^run_id: /{print $2}')
+if [ -z "${ARENA_RUN_ID:-}" ]; then
+    echo "FAIL: arena simulate-tools seed run_id missing"
+    echo "$ARENA_SIM_OUTPUT"
+    exit 1
+fi
+export ARENA_RUN_ID
+echo "PASS: MCP pre-seed arena run_id=$ARENA_RUN_ID"
 
 run_mcp() {
     printf '%s\n' "$@" | $BIN 2>/dev/null
@@ -125,6 +153,9 @@ assert "cortex://project/mcp-session/brief" in uris
 assert "cortex://tools/capabilities" in uris
 assert "cortex://tools/audit/recent" in uris
 assert "cortex://tools/audit/mcp-session" in uris
+arena_run_id = os.environ.get("ARENA_RUN_ID", "")
+assert arena_run_id
+assert f"cortex://arena/{arena_run_id}/tool-events" in uris
 ' <<<"$RESOURCES"
 echo "PASS: resources/list"
 
@@ -155,6 +186,27 @@ parsed = json.loads(text)
 assert isinstance(parsed, list)
 ' <<<"$RESOURCE_TOOLS_AUDIT"
 echo "PASS: resources/read tools audit project"
+
+echo "--- Step 6d: resources/read arena tool-events ---"
+RESOURCE_ARENA_EVENTS=$(run_mcp "{\"jsonrpc\":\"2.0\",\"id\":72,\"method\":\"resources/read\",\"params\":{\"uri\":\"cortex://arena/$ARENA_RUN_ID/tool-events\"}}")
+echo "$RESOURCE_ARENA_EVENTS"
+python3 -c '
+import json, os, sys
+payload = json.load(sys.stdin)
+contents = payload["result"]["contents"]
+assert len(contents) == 1
+assert contents[0]["mimeType"] == "application/json"
+text = contents[0]["text"]
+parsed = json.loads(text)
+assert isinstance(parsed, list)
+assert len(parsed) >= 1
+assert "denied" in text
+assert "payload_json" not in text
+assert "args_json" not in text
+assert "output_json" not in text
+assert os.environ["SECRET_LITERAL"] not in text
+' <<<"$RESOURCE_ARENA_EVENTS"
+echo "PASS: resources/read arena tool-events"
 
 echo "--- Step 7: resources/read result ---"
 RESOURCE_RESULT=$(run_mcp "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"resources/read\",\"params\":{\"uri\":\"cortex://job/$JOB_ID/result\"}}")

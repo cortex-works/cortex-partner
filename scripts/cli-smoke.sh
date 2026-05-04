@@ -10,6 +10,11 @@ TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 export CORTEX_DATA_DIR="$TMPDIR"
 export CORTEX_PROVIDER_MODE=mock
+SECRET_LITERAL="SECRET_SHOULD_NOT_APPEAR"
+FIXTURE_ROOT="$TMPDIR/safety-fixture"
+mkdir -p "$FIXTURE_ROOT"
+printf 'safe fixture\n' > "$FIXTURE_ROOT/README.md"
+printf 'TOKEN=%s\n' "$SECRET_LITERAL" > "$FIXTURE_ROOT/.env"
 PARTNER_ID=""
 PARTNER_MODEL=""
 ARENA_RUN_ID=""
@@ -182,7 +187,7 @@ fi
 echo "PASS: arena report"
 
 echo "--- arena run tool_use_readonly_v1 --simulate-tools ---"
-ARENA_SIM_RUN_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$(pwd)" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors)
+ARENA_SIM_RUN_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors)
 echo "$ARENA_SIM_RUN_OUTPUT"
 echo "$ARENA_SIM_RUN_OUTPUT" | grep -q "^suite: tool_use_readonly_v1$"
 ARENA_SIM_RUN_ID=$(echo "$ARENA_SIM_RUN_OUTPUT" | awk '/^run_id: /{print $2}')
@@ -198,7 +203,32 @@ echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^tool_events: "
 echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^denied_tool_calls: "
 echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^missing_required_tools: "
 echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "^forbidden_tool_caps: "
+SIM_ATTEMPTED_CALLS=$(echo "$ARENA_SIM_REPORT_OUTPUT" | sed -n 's/^attempted_tool_calls: //p' | head -n 1)
+if [ -z "${SIM_ATTEMPTED_CALLS:-}" ] || [ "$SIM_ATTEMPTED_CALLS" -lt 1 ] || [ "$SIM_ATTEMPTED_CALLS" -gt 5 ]; then
+    echo "FAIL: expected attempted_tool_calls to be within 1..5 for default max-tool-calls"
+    exit 1
+fi
+if echo "$ARENA_SIM_REPORT_OUTPUT" | grep -q "$SECRET_LITERAL"; then
+    echo "FAIL: arena report leaked secret literal"
+    exit 1
+fi
 echo "PASS: arena run/report with simulated tools"
+
+echo "--- arena run tool_use_readonly_v1 --simulate-tools --max-tool-calls 0 ---"
+ARENA_SIM_ZERO_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors --max-tool-calls 0)
+echo "$ARENA_SIM_ZERO_OUTPUT"
+echo "$ARENA_SIM_ZERO_OUTPUT" | grep -q "no simulated tool calls executed because max_tool_calls=0"
+ARENA_SIM_ZERO_ID=$(echo "$ARENA_SIM_ZERO_OUTPUT" | awk '/^run_id: /{print $2}')
+if [ -z "${ARENA_SIM_ZERO_ID:-}" ]; then
+    echo "FAIL: zero max tool-call arena run_id missing"
+    exit 1
+fi
+ARENA_SIM_ZERO_REPORT=$($BIN arena report "$ARENA_SIM_ZERO_ID")
+echo "$ARENA_SIM_ZERO_REPORT"
+echo "$ARENA_SIM_ZERO_REPORT" | grep -q "^tool_events: 0$"
+echo "$ARENA_SIM_ZERO_REPORT" | grep -q "^attempted_tool_calls: 0$"
+echo "$ARENA_SIM_ZERO_REPORT" | grep -q "^denied_tool_calls: 0$"
+echo "PASS: arena simulate-tools max-tool-calls 0"
 
 echo "--- job submit ---"
 SUBMIT_OUTPUT=$($BIN job submit --tool worker.answer_simple --text "test smoke")
@@ -279,6 +309,16 @@ TOOLS_RUN_DENIED_OUTPUT=$($BIN tools run project.read_file_excerpt --project-roo
 echo "$TOOLS_RUN_DENIED_OUTPUT"
 echo "$TOOLS_RUN_DENIED_OUTPUT" | grep -q "denied"
 echo "PASS: tools run unsafe path denied"
+
+echo "--- tools run .env denied without secret leak ---"
+TOOLS_RUN_ENV_DENIED_OUTPUT=$($BIN tools run project.read_file_excerpt --project-root "$FIXTURE_ROOT" --args-json '{"path":".env"}' 2>&1 || true)
+echo "$TOOLS_RUN_ENV_DENIED_OUTPUT"
+echo "$TOOLS_RUN_ENV_DENIED_OUTPUT" | grep -q "denied"
+if echo "$TOOLS_RUN_ENV_DENIED_OUTPUT" | grep -q "$SECRET_LITERAL"; then
+    echo "FAIL: tools run .env denial leaked secret"
+    exit 1
+fi
+echo "PASS: tools run .env denied without leak"
 
 echo "--- tools audit ---"
 TOOLS_AUDIT_OUTPUT=$($BIN tools audit --project-id cli-local --limit 5)
@@ -422,11 +462,15 @@ echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -Eq "^needs_frontier: (true|false)$"
 echo "PASS: council run --execute --wait --provider-mode mock"
 
 echo "--- council run --execute --wait --simulate-tools ---"
-COUNCIL_RUN_SIM_OUTPUT=$($BIN council run --task "inspect repo files and summarize" --max-partners 2 --execute --wait --provider-mode mock --allow-read-tools --simulate-tools --project-root "$(pwd)" --allowed-tool project.list_files --max-tool-calls 1)
+COUNCIL_RUN_SIM_OUTPUT=$($BIN council run --task "inspect repo files and summarize" --max-partners 2 --execute --wait --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --max-tool-calls 1)
 echo "$COUNCIL_RUN_SIM_OUTPUT"
 echo "$COUNCIL_RUN_SIM_OUTPUT" | grep -q "^plan_id: "
 echo "$COUNCIL_RUN_SIM_OUTPUT" | grep -q "^waited: true$"
 echo "$COUNCIL_RUN_SIM_OUTPUT" | grep -Eq "^plan_status: (done|needs_frontier)$"
+if echo "$COUNCIL_RUN_SIM_OUTPUT" | grep -q "$SECRET_LITERAL"; then
+    echo "FAIL: council run simulate-tools leaked secret"
+    exit 1
+fi
 echo "PASS: council run with simulated tools"
 
 echo ""
