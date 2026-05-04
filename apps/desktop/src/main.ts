@@ -129,7 +129,20 @@ function renderCliEngines(): string {
   const probeRows =
     state.cliEngineProbes.length === 0
       ? `<p class="muted">No manual probe has been run in this UI session.</p>`
-      : jsonBlock(state.cliEngineProbes);
+      : `<div class="list">${state.cliEngineProbes
+          .map(
+            (probe) => `
+            <article class="card compact">
+              <h4>${escapeHtml(String(probe.engine_id ?? "unknown"))}</h4>
+              <p>available: ${boolBadge(probe.available)}</p>
+              <p>version: ${escapeHtml(String(probe.version ?? "unknown"))}</p>
+              <p>safety: ${escapeHtml(String(probe.safety_status ?? "unknown"))}</p>
+              <p>latency_ms: ${escapeHtml(String(probe.latency_ms ?? 0))}</p>
+              <p>reason: ${escapeHtml(String(probe.reason ?? "ok"))}</p>
+            </article>
+          `,
+          )
+          .join("")}</div>`;
 
   return `
     <section>
