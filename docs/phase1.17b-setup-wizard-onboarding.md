@@ -1,6 +1,15 @@
-# Phase 1.17B — Setup Wizard UI Polish + Provider Onboarding Flow
+# Phase 1.17B-QC — Setup Wizard UI Robustness + Static Safety Tests
 
 ## Summary
+
+Phase 1.17B-QC extends the original 1.17B implementation with verification and robustness work:
+
+- frontend test harness in `apps/desktop` (Vitest)
+- progress-model test coverage for warning/healthy transitions
+- escaping and redaction test coverage for helper functions
+- snippet/copy helper test coverage
+- static desktop safety scanner wired into `npm run check`
+- helper extraction to keep main wizard orchestration testable and stable
 
 Phase 1.17B improves the Tauri desktop setup wizard with:
 
@@ -21,7 +30,7 @@ Phase 1.17B improves the Tauri desktop setup wizard with:
   `stepCard`, `safetyNotice`, `jsonPreview` component functions.
 - **CSS additions**: `.progress-grid`, `.step-card`, `.badge`, `.card`, `.copy-row`,
   `.env-hint`, `.checklist`, `.diag-section`, `.client-selector`.
-- **`check` script**: `npm run check` runs `tsc --noEmit && vite build --mode development`.
+- **`check` script**: `npm run check` runs `typecheck`, `test`, `build`, and `static-safety`.
 
 ## Safety Model
 

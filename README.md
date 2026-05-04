@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.16 Desktop Packaging + Setup Wizard QC is complete. The desktop setup wizard remains read-only, adds secret-safe diagnostics export, strengthens pattern-based redaction, and introduces env-gated desktop packaging smoke with optional env-gated package builds. Default checks still skip provider/CLI prompt execution.
+Status: Phase 1.17B-QC Setup Wizard UI Robustness + Static Safety Tests is complete. The desktop setup wizard remains read-only, includes provider/CLI onboarding UX polish, adds frontend unit tests (progress model, redaction/escaping, snippet/copy helpers), and enforces desktop static safety checks in `npm run check`. Default checks still skip provider completion and CLI prompt execution.
 
 Core ideas
 
@@ -24,7 +24,8 @@ Near-term roadmap
 - Phase 1.14-QC - Live CLI engine validation QC complete
 - Phase 1.15-QC - Setup wizard safety + build hardening complete
 - Phase 1.16 - Desktop packaging + setup wizard QC complete
-- Phase 1.17 - Setup Wizard UI Polish + Provider Onboarding Flow (recommended next)
+- Phase 1.17B-QC - Setup Wizard UI Robustness + Static Safety Tests complete
+- Phase 1.18 - Desktop Release Packaging Matrix (recommended next)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -84,11 +85,10 @@ cargo run --bin cortex -- cli-engine validate --engine-id gemini_cli
 cargo run --bin cortex -- cli-engine validation-report --limit 5
 cargo run --bin cortex -- cli-engine run --engine-id gemini_cli --text "hello" --project-root .
 
-# Desktop setup wizard MVP (Phase 1.15)
+# Desktop setup wizard (Phase 1.17B-QC)
 cd apps/desktop
 npm ci
-npm run typecheck
-npm run build
+npm run check
 # Optional shell launch:
 npm run tauri:dev
 
@@ -191,6 +191,8 @@ Desktop setup wizard guarantees (Phase 1.15):
 - CLI probe warning/reason fields are capped and redacted
 - Secret-safe setup diagnostics export command is available
 - Pattern-based secret redaction includes common token/key formats
+- Frontend test harness covers progress model, redaction/escaping helpers, and snippet/copy command helpers
+- Desktop static safety check scans source/dist for forbidden sample tokens and unsafe patterns
 - Bundle/signing/distribution remain future work unless explicitly enabled
 
 Real-provider smoke:

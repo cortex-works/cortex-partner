@@ -2,13 +2,22 @@
 
 The desktop setup wizard is a read-only Tauri onboarding surface for cortex-partner.
 
+Phase 1.17B-QC is complete with:
+
+- frontend unit-test harness (Vitest)
+- progress model test coverage
+- redaction/escaping helper test coverage
+- snippet/copy helper test coverage
+- static safety scanner wired into `npm run check`
+- no provider completions by default
+- no CLI prompt execution by default
+
 ## Local Commands
 
 ```bash
 cd apps/desktop
 npm ci
-npm run typecheck
-npm run build
+npm run check
 npm run tauri:dev
 ```
 
@@ -52,3 +61,11 @@ When enabled:
 - No real provider completion execution by default
 - No CLI prompt execution by default
 - Setup diagnostics export is JSON-only and secret-safe
+
+## Test Coverage
+
+- `npm run test` covers pure helper logic and setup progress evaluation
+- `npm run static-safety` enforces desktop source/dist safety checks
+- `npm run check` runs `typecheck`, `test`, `build`, and `static-safety`
+
+Next recommended phase: Phase 1.18 Desktop Release Packaging Matrix.

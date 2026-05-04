@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.17A Complete (Desktop Packaging Live Build Validation)
+## Current Phase: 1.17B-QC Complete (Setup Wizard UI Robustness + Static Safety Tests)
 
-Phase 1.17A is complete. Default verification remains safe and skip-by-default for desktop/package smokes, while enabled live validation paths were confirmed on a real machine: desktop smoke, package smoke without bundle build, and optional full `tauri:build` package path. Package smoke reporting is now clearer (mode summary, per-step PASS + elapsed, total elapsed, artifact path, failure-line trap). Setup wizard safety guarantees remain unchanged (read-only, secret-safe outputs, no default provider completion or CLI prompt execution). Next recommended phase: **Phase 1.17B Setup Wizard UI Polish + Provider Onboarding Flow**.
+Phase 1.17B-QC is complete. Desktop setup wizard robustness now includes a frontend unit-test harness (Vitest), progress-model tests, redaction/escaping helper tests, snippet/copy helper tests, and static desktop safety checks wired into `npm run check`. Setup wizard safety guarantees remain unchanged (read-only, secret-safe outputs, no default provider completion or CLI prompt execution). Next recommended phase: **Phase 1.18 Desktop Release Packaging Matrix**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`

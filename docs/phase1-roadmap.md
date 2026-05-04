@@ -1,6 +1,22 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.17A Complete — Desktop Packaging Live Build Validation
+## Status: Phase 1.17B-QC Complete — Setup Wizard UI Robustness + Static Safety Tests
+
+### Phase 1.17B-QC Complete — Setup Wizard UI Robustness + Static Safety Tests
+
+- Added lightweight frontend test harness in `apps/desktop` using Vitest (node environment)
+- Added `npm run test` and updated `npm run check` to run: typecheck, test, build, static-safety
+- Added progress model tests covering missing config, provider key warnings, CLI availability warnings, MCP placeholder warning, and healthy finish state
+- Added UI helper tests for escaping and redaction behavior (`escapeHtml`, `sanitizeDisplayText`, `jsonPreview`, env hints)
+- Added snippet/copy helper tests for MCP placeholder detection and opt-in CLI copy command generation
+- Refactored wizard orchestration to consume extractable helper modules for safer and testable logic
+- Added desktop static safety scanner (`apps/desktop/scripts/static-safety-check.mjs`) with checks for sample token leaks and unsafe patterns
+- Preserved safety guarantees:
+	- no provider completion execution by default
+	- no CLI prompt execution by default
+	- no secret values displayed in setup UI
+
+Next recommended phase: **Phase 1.18 Desktop Release Packaging Matrix**
 
 ### Phase 1.17A Complete — Desktop Packaging Live Build Validation
 
