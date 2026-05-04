@@ -5,7 +5,7 @@
 Phase 1.12A-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8/1.9/1.10/1.11 matchmaker+council/tool-broker safety groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, complete council execution correctness, secure local read-only broker hardening, controlled invocation safety semantics, and safe opt-in CLI engine runtime groundwork.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
-Desktop setup work is now through Phase 1.18 completion: setup wizard robustness plus release packaging matrix tooling (config, manifest/checksum helpers, artifact reporting, manual workflow scaffold). No provider completion or CLI prompt execution is enabled by default.
+Desktop setup work through Phase 1.18 is now frozen as experimental reference. Active UX direction is browser-first local Web Dashboard over localhost HTTP. No provider completion or CLI prompt execution is enabled by default.
 
 ## Modules
 
@@ -135,8 +135,9 @@ The current CLI flow is intentionally compact and operator-driven:
 - Reports/resources/audits should never expose raw args/results/secrets.
 - Live CLI validation claims must be evidence-backed: executable present and prompt smoke actually executed for that engine.
 - No new MCP tool surface is required for this groundwork.
-- No Tauri UI work is included here.
-- Playwright and `tauri-mcp` remain outside the default Phase 1 path.
+- No Tauri desktop packaging expansion is included in active prototype phases.
+- Playwright and `tauri-mcp` remain deprecated/frozen in current direction.
+- No CI/CD or GitHub Actions rollout in active prototype phases.
 - Free/local models still do not gain shell execution privileges.
 - No autonomous partner tool invocation in Phase 1.
 
@@ -169,9 +170,21 @@ The current CLI flow is intentionally compact and operator-driven:
 13. Phase 1.17B-QC
    Setup Wizard UI Robustness + Static Safety Tests complete.
 14. Phase 1.18
-   Desktop Release Packaging Matrix complete (config/docs/tooling only, env-gated builds).
-15. Recommended next priority
-   Phase 1.19 Desktop Interaction Smoke + Provider Setup UX.
+   Desktop Release Packaging Matrix complete, now frozen/deprecated as active direction.
+15. Phase 1.19
+   Web Dashboard Pivot.
+16. Phase 1.20
+   Local HTTP API MVP.
+17. Phase 1.21
+   Browser Dashboard MVP.
+18. Phase 1.22
+   Provider/CLI Engine Setup Flow.
+19. Phase 1.23
+   Partner Benchmark UX.
+20. Phase 1.24
+   Mixed Mode / Matchmaker UX.
+21. Phase 1.25
+   Final QC / Production Prep.
 
 ## Non-goals
 

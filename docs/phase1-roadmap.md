@@ -1,6 +1,31 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.18 Complete — Desktop Release Packaging Matrix
+## Status: Phase 1.19 Active — Web Dashboard Pivot
+
+### Phase 1.19 Active — Web Dashboard Pivot
+
+- Strategic pivot: browser-first local Web Dashboard, not desktop-first packaging
+- Desktop/Tauri packaging work is now frozen as experimental reference only
+- No CI/CD and no GitHub Actions in active prototype scope
+- No installer/signing/notarization scope in prototype phases
+- Architecture direction: browser UI talks to local Rust backend over localhost HTTP
+- Planned serve command shape for upcoming implementation:
+	- `cortex dashboard serve --host 127.0.0.1 --port 8787`
+
+Active roadmap after pivot:
+	- Phase 1.19 Web Dashboard Pivot
+	- Phase 1.20 Local HTTP API MVP
+	- Phase 1.21 Browser Dashboard MVP
+	- Phase 1.22 Provider/CLI Engine Setup Flow
+	- Phase 1.23 Partner Benchmark UX
+	- Phase 1.24 Mixed Mode / Matchmaker UX
+	- Phase 1.25 Final QC / Production Prep
+
+Prototype guardrails:
+	- no real provider completion or CLI prompt execution by default
+	- no secrets in UI
+	- minimal QA during prototype phases
+	- final QC deferred to Phase 1.25
 
 ### Phase 1.18 Complete — Desktop Release Packaging Matrix
 
@@ -15,7 +40,7 @@
 	- signing/notarization are not required by default
 	- no provider completion or CLI prompt execution is enabled by default
 
-Next recommended phase: **Phase 1.19 Desktop Interaction Smoke + Provider Setup UX**
+Status after pivot: frozen/deprecated as active direction (kept for reference only).
 
 ### Phase 1.17B-QC Complete — Setup Wizard UI Robustness + Static Safety Tests
 
@@ -31,7 +56,7 @@ Next recommended phase: **Phase 1.19 Desktop Interaction Smoke + Provider Setup 
 	- no CLI prompt execution by default
 	- no secret values displayed in setup UI
 
-Next recommended phase: **Phase 1.19 Desktop Interaction Smoke + Provider Setup UX**
+Status after pivot: completed but superseded by browser-first roadmap.
 
 ### Phase 1.17A Complete — Desktop Packaging Live Build Validation
 

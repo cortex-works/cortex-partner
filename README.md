@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.18 Desktop Release Packaging Matrix is complete. Release packaging now includes config/docs/tooling only: platform matrix config, optional manifest generator, optional checksum helper, improved package-smoke artifact reporting, and manual-only CI workflow skeleton. Desktop/package builds remain env-gated and skip-safe by default.
+Status: Phase 1.19 Web Dashboard Pivot is active. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and not the primary direction. The project is now browser-first, with a local Rust backend serving a localhost HTTP interface for a lightweight Web Dashboard prototype.
 
 Core ideas
 
@@ -14,7 +14,7 @@ Core ideas
 6. Safe boundaries - API keys stay in env vars, MCP tools stay minimal, and free/local worker models do not execute shell commands.
 7. Single source of truth - Tool definitions live in one schema and are transpiled to MCP, OpenAI functions, and human docs via a SchemaForge module.
 
-Near-term roadmap
+Near-term roadmap (active)
 
 - Phase 1.8-QC - Matchmaker partner ranking + Council dry-run planning groundwork complete
 - Phase 1.9-QC - Council Execution Correctness complete: idempotent collect, corrected lifecycle statuses, no-output synthesis persistence, run wait mode, canonical assignment tool id, full-path smoke coverage, command-path regression tests
@@ -25,16 +25,28 @@ Near-term roadmap
 - Phase 1.15-QC - Setup wizard safety + build hardening complete
 - Phase 1.16 - Desktop packaging + setup wizard QC complete
 - Phase 1.17B-QC - Setup Wizard UI Robustness + Static Safety Tests complete
-- Phase 1.18 - Desktop Release Packaging Matrix complete
-- Phase 1.19 - Desktop Interaction Smoke + Provider Setup UX (recommended next)
-- Phase 2+ - Tauri UI and other higher-level surfaces
+- Phase 1.19 - Web Dashboard Pivot
+- Phase 1.20 - Local HTTP API MVP
+- Phase 1.21 - Browser Dashboard MVP
+- Phase 1.22 - Provider/CLI Engine Setup Flow
+- Phase 1.23 - Partner Benchmark UX
+- Phase 1.24 - Mixed Mode / Matchmaker UX
+- Phase 1.25 - Final QC / Production Prep
+
+Deprecated or frozen direction (do not expand in prototype phase)
+
+- Local Tool Broker
+- HeatMap/MAB routing
+- Tauri desktop packaging and installer workflows
+- Desktop release matrix and heavy release automation
+- GitHub Actions workflow for desktop release smoke
+- Installer signing/notarization work
+- Playwright / tauri-mcp tests
 
 Remaining planned stubs
 
 - Local Tool Broker
 - HeatMap/MAB routing
-- Tauri desktop UI
-- Playwright / tauri-mcp tests
 - Cortex Arena Council mode
 
 Phase 1.6-QC is complete. Phase 1.7-QC now delivers deterministic, seeded Arena MVP execution with built-in suites, persisted run reports, and benchmark scorecards using `source=arena_deterministic`. Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control, while scheduler-backed Arena execution is future work. Phase 1.8 now includes deterministic Matchmaker ranking, deterministic task-role classification, and council dry-run planning with deterministic synthesis preview only; council dry-run executes no partner jobs and persists no council plans. Real Council execution is Phase 1.9+. LLM-as-judge is out of scope for this phase and Tauri UI remains Phase 2+.
@@ -86,12 +98,16 @@ cargo run --bin cortex -- cli-engine validate --engine-id gemini_cli
 cargo run --bin cortex -- cli-engine validation-report --limit 5
 cargo run --bin cortex -- cli-engine run --engine-id gemini_cli --text "hello" --project-root .
 
-# Desktop setup wizard (Phase 1.17B-QC)
+# Desktop setup wizard (experimental/frozen track)
 cd apps/desktop
 npm ci
 npm run check
-# Optional shell launch:
+# Optional local desktop launch (frozen track):
 npm run tauri:dev
+
+# Browser-first dashboard direction (active roadmap target)
+# Command shape for future phase implementation:
+cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
 
 cargo run --bin cortex -- job submit --tool worker.answer_simple --text "What is Rust?"
 # Returns job_id and status
@@ -197,8 +213,16 @@ Desktop setup wizard guarantees (Phase 1.15):
 - Release packaging matrix config is available at `apps/desktop/release-matrix.json`
 - Optional release manifest helper: `./scripts/desktop-release-manifest.sh`
 - Optional checksum helper: `./scripts/checksum-artifacts.sh`
-- Manual-only CI skeleton: `.github/workflows/desktop-release-smoke.yml`
-- Bundle/signing/distribution remain future work unless explicitly enabled
+- Manual-only CI skeleton exists but is frozen/deprecated for now: `.github/workflows/desktop-release-smoke.yml`
+- No CI/CD automation is in active prototype scope
+- No desktop packaging/signing/notarization is in active prototype scope
+
+Prototype guardrails (browser-first)
+- No real provider completion execution by default
+- No real CLI prompt execution by default
+- No secrets in UI
+- Minimal QA during prototype phases
+- Final QC is deferred to Phase 1.25 before production
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.

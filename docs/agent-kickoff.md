@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.18 Complete (Desktop Release Packaging Matrix)
+## Current Phase: 1.19 Active (Web Dashboard Pivot)
 
-Phase 1.18 is complete. Desktop release packaging now has config/docs/tooling scaffolding without forcing packaging in default verification: release matrix config, optional manifest generator, optional checksum helper, improved package-smoke artifact reporting, manual-only workflow skeleton, and release notes template. Setup wizard safety guarantees remain unchanged (read-only, secret-safe outputs, no default provider completion or CLI prompt execution). Next recommended phase: **Phase 1.19 Desktop Interaction Smoke + Provider Setup UX**.
+Phase 1.19 is a strategic pivot to a browser-first local Web Dashboard. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and should not be expanded in current prototype work. Active direction is a local Rust HTTP backend serving browser UI over localhost. Planned serve command shape: **`cortex dashboard serve --host 127.0.0.1 --port 8787`**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -83,7 +83,7 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
 9. **WorkerRuntime is now scheduler-backed**: bounded queue dispatch, provider reservations, rate-limit waiting events, fairness caps, and shared CLI/MCP recovery paths are in place
 
 ### No-Bloat Rules
-1. Do NOT implement full workflow/autonomous Tauri UI yet (Phase 2)
+1. Do NOT expand desktop/Tauri packaging workflow in active prototype phases
 2. Do NOT implement visual workflow builder
 3. Do NOT implement full autonomous editing
 4. Do NOT expose full provider internals to the frontier model in auto mode
@@ -93,6 +93,8 @@ Frontier Agent --MCP--> cortex-mcp (stdio)
 8. Keep default MCP tools minimal (6 tools)
 9. Priorities: compiling code > clean types > tests > docs
 10. Do not add new dependencies without updating workspace Cargo.toml
+11. No GitHub Actions/CI-CD rollout in prototype phases
+12. Final QC happens later (Phase 1.25), keep QA minimal until then
 
 ### Testing Commands
 ```bash
@@ -116,7 +118,7 @@ cortex job result <job_id>
 # Local: export CORTEX_ENABLE_OLLAMA=true
 ./scripts/real-provider-smoke.sh
 
-# Optional desktop smoke (skip-by-default)
+# Optional desktop smoke (frozen experimental track; skip-by-default)
 export CORTEX_ENABLE_DESKTOP_SMOKE=true
 # Optional dependency install when node_modules is missing
 export CORTEX_DESKTOP_SMOKE_INSTALL=true
@@ -125,13 +127,16 @@ export CORTEX_DESKTOP_SMOKE_INSTALL=true
 # Script syntax check
 bash -n scripts/desktop-smoke.sh
 
-# Optional desktop package smoke (skip-by-default)
+# Optional desktop package smoke (frozen experimental track; skip-by-default)
 export CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true
 export CORTEX_DESKTOP_SMOKE_INSTALL=true
 # Optional packaging build step (disabled by default)
 export CORTEX_DESKTOP_PACKAGE_BUILD=true
 ./scripts/desktop-package-smoke.sh
 bash -n scripts/desktop-package-smoke.sh
+
+# Planned browser-first direction (not implemented in this phase)
+cortex dashboard serve --host 127.0.0.1 --port 8787
 ```
 
 ### Design Constraints
@@ -148,14 +153,14 @@ bash -n scripts/desktop-package-smoke.sh
 - OpenRouter free smoke should stay tiny because the unfunded default note is 50 requests/day and 20 requests/minute.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Post-Phase 1.10)
+### Next Steps (Active)
 1. Keep deterministic Matchmaker and Council dry-run flows stable and regression-tested
-2. Integrate controlled broker execution into council assignment workflow
-3. Add richer policy evaluation and audit analysis for tool invocation traces
-5. Add real CLI engine validation and compatibility hardening (opt-in only)
-5. Add HeatMap/MAB routing (Phase 2)
-6. Add Tauri UI (Phase 2)
-7. Keep Playwright / tauri-mcp and write-capable tools out of default Phase 1 scope
+2. Phase 1.20: Local HTTP API MVP for dashboard backend
+3. Phase 1.21: Browser Dashboard MVP
+4. Phase 1.22: Provider/CLI engine setup flow in browser UI
+5. Phase 1.23: Partner benchmark UX
+6. Phase 1.24: Mixed mode/matchmaker UX
+7. Phase 1.25: Final QC/production prep
 8. Keep reports/resources/audits hash/preview-first with no raw args/results/secrets
 9. No autonomous partner tool invocation in Phase 1
 

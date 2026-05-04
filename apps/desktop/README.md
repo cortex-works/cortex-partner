@@ -2,6 +2,8 @@
 
 The desktop setup wizard is a read-only Tauri onboarding surface for cortex-partner.
 
+Status: experimental/frozen track after Phase 1.19 browser-first pivot. Keep existing functionality stable, but do not expand desktop packaging/automation in active roadmap phases.
+
 Phase 1.18 is complete with:
 
 - frontend unit-test harness (Vitest)
@@ -80,4 +82,10 @@ When enabled:
 - Packaging build remains env-gated and skip-by-default
 - Signing/notarization remain future work
 
-Next recommended phase: Phase 1.19 Desktop Interaction Smoke + Provider Setup UX.
+This track is frozen while active roadmap moves to browser-first local Web Dashboard.
+
+Planned browser-local serve command shape (future phase):
+
+```bash
+cortex dashboard serve --host 127.0.0.1 --port 8787
+```

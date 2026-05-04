@@ -1,5 +1,8 @@
 # Phase 1.18 — Desktop Release Packaging Matrix
 
+Status: deprecated/frozen as active direction after Phase 1.19 Web Dashboard Pivot.
+This document is retained as historical reference only.
+
 ## Summary
 
 Phase 1.18 provides desktop release packaging matrix scaffolding without requiring packaging in default verification.
@@ -93,4 +96,4 @@ Phase validation keeps existing defaults unchanged:
 
 ## Next Recommended Phase
 
-Phase 1.19 — Desktop Interaction Smoke + Provider Setup UX.
+Phase 1.19 — Web Dashboard Pivot.
