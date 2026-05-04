@@ -1,0 +1,59 @@
+[
+  {
+    "engine_id": "gemini_cli",
+    "kind": "gemini_cli",
+    "display_name": "Gemini CLI",
+    "executable": "gemini",
+    "args_template": [],
+    "env_var_names": ["PATH"],
+    "working_dir_policy": "project_root_only",
+    "timeout_ms": 120000,
+    "max_input_chars": 64000,
+    "max_output_chars": 8000,
+    "supports_stdin": true,
+    "supports_json_output": true,
+    "enabled": false,
+    "metadata_json": {
+      "source": "defaults",
+      "enable_requires_explicit_opt_in": true
+    }
+  },
+  {
+    "engine_id": "opencode_cli",
+    "kind": "opencode_cli",
+    "display_name": "opencode CLI",
+    "executable": "opencode",
+    "args_template": [],
+    "env_var_names": ["PATH"],
+    "working_dir_policy": "project_root_only",
+    "timeout_ms": 120000,
+    "max_input_chars": 64000,
+    "max_output_chars": 8000,
+    "supports_stdin": true,
+    "supports_json_output": false,
+    "enabled": false,
+    "metadata_json": {
+      "source": "defaults",
+      "enable_requires_explicit_opt_in": true
+    }
+  },
+  {
+    "engine_id": "aider_cli",
+    "kind": "aider_cli",
+    "display_name": "Aider CLI",
+    "executable": "aider",
+    "args_template": [],
+    "env_var_names": ["PATH"],
+    "working_dir_policy": "project_root_only",
+    "timeout_ms": 120000,
+    "max_input_chars": 64000,
+    "max_output_chars": 8000,
+    "supports_stdin": true,
+    "supports_json_output": false,
+    "enabled": false,
+    "metadata_json": {
+      "source": "defaults",
+      "enable_requires_explicit_opt_in": true
+    }
+  }
+]

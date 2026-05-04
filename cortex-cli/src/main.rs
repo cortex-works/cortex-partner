@@ -9,6 +9,7 @@ use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
 use cortex_core::{
     arena::list_builtin_suites,
     classifier::classify_task,
+    cli_engine_registry::CliEngineRegistry,
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     matchmaker::score_matchmaker_request,
     registry::ProviderRegistry,
@@ -66,6 +67,17 @@ fn load_registry() -> anyhow::Result<ProviderRegistry> {
         registry.load_configs(configs);
     }
     Ok(registry)
+}
+
+fn load_cli_engine_registry() -> anyhow::Result<CliEngineRegistry> {
+    let config_path = std::env::var("CORTEX_CLI_ENGINE_CONFIG_PATH")
+        .unwrap_or_else(|_| "config/default-cli-engines.json".into());
+
+    if std::path::Path::new(&config_path).exists() {
+        CliEngineRegistry::load_from_path(std::path::Path::new(&config_path))
+    } else {
+        Ok(CliEngineRegistry::new())
+    }
 }
 
 fn open_db() -> anyhow::Result<Database> {
@@ -2050,6 +2062,24 @@ fn run() -> anyhow::Result<()> {
                         card.provider.provider_id,
                         card.provider.models.len(),
                         card.effective_limits.source_label,
+                    );
+                }
+
+                let cli_registry = load_cli_engine_registry()?;
+                let cli_engines = cli_registry.list();
+                let cli_enabled = cli_registry.list_enabled();
+                println!(
+                    "CLI engine config valid. {} engines loaded ({} enabled).",
+                    cli_engines.len(),
+                    cli_enabled.len()
+                );
+                for engine in cli_engines {
+                    println!(
+                        "  {}: enabled={} timeout_ms={} max_output_chars={}",
+                        engine.engine_id,
+                        engine.enabled,
+                        engine.timeout_ms,
+                        engine.max_output_chars
                     );
                 }
             }
