@@ -1,5 +1,7 @@
 # Phase 1.10-QC: Secure Local Tool Broker + Module Boundary Hardening
 
+Superseded by Phase 1.11-QC for controlled invocation safety semantics. Phase 1.10-QC remains foundational; Phase 1.11-QC adds end-to-end simulated-call auditing, attempted/successful/denied score semantics, explicit `max_tool_calls=0` no-call behavior, and secret-leak regression coverage.
+
 ## Scope Completed
 
 1. Modularized council engine logic out of `cortex-cli/src/main.rs` into focused modules:

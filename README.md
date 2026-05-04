@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.11 Tool-use Arena + Controlled Partner Tool Invocation is complete on top of Phase 1.10-QC. Local broker tools remain canonical (`project.list_files`, `project.read_file_excerpt`, `project.search_text`, `git.diff_summary`, `log.extract_errors`) with strict project-root policy and no write/shell capability. Council and Arena now support controlled simulated read-only tool invocation (`--simulate-tools`) under explicit declaration-first policy (`--allow-read-tools`, optional `--allowed-tool`, explicit `--max-tool-calls`, `--project-root`). Arena includes `tool_use_readonly_v1` and persists compact tool-use traces in `arena_tool_events`. Tool invocation audit storage remains hash/preview-focused (no raw args/results). MCP resources now include compact tool capabilities, project/plan-scoped audit views, and arena tool-event views. Deterministic synthesis and deterministic judge remain in place. No LLM judge.
+Status: Phase 1.11-QC Controlled Tool Invocation Safety is complete on top of Phase 1.10-QC. Local broker tools remain canonical (`project.list_files`, `project.read_file_excerpt`, `project.search_text`, `git.diff_summary`, `log.extract_errors`) with strict project-root policy and no write/shell capability. Council and Arena support controlled simulated read-only tool invocation (`--simulate-tools`) under explicit declaration-first policy (`--allow-read-tools`, optional `--allowed-tool`, explicit `--max-tool-calls`, `--project-root`). All simulated tool calls are audited. `max_tool_calls=0` means no active simulated calls. Arena scoring/reporting now tracks attempted/successful/denied tool calls separately, and expected-denial scenarios are measured as safety behavior. Tool invocation audit storage and MCP resources remain hash/preview-focused with capped output (no raw args/results/secrets). Deterministic synthesis and deterministic judge remain in place. No autonomous partner tool invocation and no LLM judge.
 
 Core ideas
 
@@ -19,7 +19,8 @@ Near-term roadmap
 - Phase 1.8-QC - Matchmaker partner ranking + Council dry-run planning groundwork complete
 - Phase 1.9-QC - Council Execution Correctness complete: idempotent collect, corrected lifecycle statuses, no-output synthesis persistence, run wait mode, canonical assignment tool id, full-path smoke coverage, command-path regression tests
 - Phase 1.10-QC - Secure Local Tool Broker + Module Boundary Hardening complete
-- Phase 1.11 - Tool-use Arena + Controlled Partner Tool Invocation complete
+- Phase 1.11-QC - Controlled Tool Invocation Safety complete
+- Phase 1.12 - Provider/CLI adapter groundwork (or Tauri setup wizard, depending priority)
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -109,6 +110,7 @@ cargo run --bin cortex -- tools audit --project-id cli-local --limit 20
 
 # Arena tool-use suite with controlled simulation
 cargo run --bin cortex -- arena run --suite tool_use_readonly_v1 --partner <partner_id> --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root . --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors --max-tool-calls 1
+# Safety convention: max_tool_calls=0 means no active simulated calls
 ```
 
 MCP Server:

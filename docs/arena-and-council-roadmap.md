@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1.10-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8/1.9 matchmaker+council groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, complete council execution correctness, and secure local read-only broker hardening.
+Phase 1.11-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8/1.9/1.10 matchmaker+council/tool-broker groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, complete council execution correctness, secure local read-only broker hardening, and controlled invocation safety semantics.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
 ## Modules
@@ -21,6 +21,8 @@ Arena MVP executes partner calls through `AdapterRegistry` directly for determin
    Build deterministic multi-role planning and partner assignment proposals without executing partner jobs.
 7. Council execution mode (completed in Phase 1.9-QC)
    Execute planned multi-partner jobs, collect outputs, and synthesize deterministic summaries.
+8. Controlled invocation safety (completed in Phase 1.11-QC)
+   Audit all simulated calls, enforce `max_tool_calls=0` no-call semantics, split attempted/successful/denied scoring, and keep MCP/CLI resources secret-safe.
 
 ## Arena MVP Status
 
@@ -128,10 +130,12 @@ The current CLI flow is intentionally compact and operator-driven:
 - Arena benchmark scorecards use `source=arena_deterministic` and are real deterministic benchmark evidence for this phase.
 - Arena case payload storage should prefer hashes and capped previews over full sensitive content.
 - Arena tool metrics should prefer hashes and compact metadata over raw args/results.
+- Reports/resources/audits should never expose raw args/results/secrets.
 - No new MCP tool surface is required for this groundwork.
 - No Tauri UI work is included here.
 - Playwright and `tauri-mcp` remain outside the default Phase 1 path.
 - Free/local models still do not gain shell execution privileges.
+- No autonomous partner tool invocation in Phase 1.
 
 ## Roadmap
 
@@ -145,8 +149,12 @@ The current CLI flow is intentionally compact and operator-driven:
    Complete Council Execution Correctness: idempotent collect, lifecycle hardening, no-output synthesis persistence, wait-mode run, canonical assignment tool id, and full-path smoke/regression tests.
 5. Phase 1.10-QC
    Secure Local Tool Broker + Module Boundary Hardening (canonical IDs, path policy, audit hardening, MCP resource safety).
-6. Phase 2
-   Add richer routing inputs, full council orchestration, and Tauri UI surfaces.
+6. Phase 1.11-QC
+   Controlled Tool Invocation Safety (audited simulation path, safe max-call semantics, denied-aware scoring, secret-leak regression coverage).
+7. Phase 1.12
+   Provider/CLI adapter groundwork.
+8. Alternative next priority
+   Tauri setup wizard.
 
 ## Non-goals
 

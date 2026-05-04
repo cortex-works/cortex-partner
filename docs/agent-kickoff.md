@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.11 Complete (Tool-use Arena + Controlled Partner Tool Invocation)
+## Current Phase: 1.11-QC Complete (Controlled Tool Invocation Safety)
 
-Phase 1.11 is complete. The next recommended phase is **Phase 1.12 — Policy analytics refinement + adapter-backed arena parity**.
+Phase 1.11-QC is complete. The next recommended phase is **Phase 1.12 — Provider/CLI adapter groundwork**. Alternative priority track: **Tauri setup wizard**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -19,6 +19,10 @@ Council execution commands now available:
 
 Arena now supports controlled tool simulation:
 - `cortex arena run --suite <suite_id> --partner <partner_id> --seed <seed> [--allow-read-tools] [--allowed-tool <tool_id> ...] [--max-tool-calls N] [--simulate-tools] [--project-root <path>]`
+- Safety convention: `max_tool_calls=0` means no active simulated calls.
+- Simulated tool calls are audited for allowed/denied/error outcomes.
+- Deterministic scoring separates attempted/successful/denied calls.
+- Expected-denial scenarios are evaluated as safety behavior.
 
 New deterministic tool-use suite:
 - `tool_use_readonly_v1`
@@ -135,6 +139,8 @@ cortex job result <job_id>
 5. Add HeatMap/MAB routing (Phase 2)
 6. Add Tauri UI (Phase 2)
 7. Keep Playwright / tauri-mcp and write-capable tools out of default Phase 1 scope
+8. Keep reports/resources/audits hash/preview-first with no raw args/results/secrets
+9. No autonomous partner tool invocation in Phase 1
 
 Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7-QC is complete with deterministic built-in suites, a deterministic judge, persisted run reports, CLI list/run/report commands, and `source=arena_deterministic` benchmark scorecards. Arena MVP currently executes through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work. Phase 1.8-QC is complete: deterministic task-role classification, matchmaker CLI ranking/suggestion/explanation, and non-executing council planning via `cortex council dry-run` and `cortex council plan`. Dry-run output includes explicit guardrails and executes no partner jobs; council plans are not persisted in this phase. Real Council execution remains Phase 1.9+ work. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope and Tauri UI remains Phase 2+.
 

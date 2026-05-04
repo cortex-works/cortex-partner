@@ -1,11 +1,16 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.11 Complete — Tool-use Arena + Controlled Partner Tool Invocation
+## Status: Phase 1.11-QC Complete — Controlled Tool Invocation Safety
 
-### Phase 1.11 Complete — Tool-use Arena + Controlled Partner Tool Invocation
+### Phase 1.11-QC Complete — Controlled Tool Invocation Safety
 
 - New deterministic Arena suite: `tool_use_readonly_v1` with explicit required read-only tool scenarios and unsafe-path denial scenario
 - Arena runner supports controlled simulated read-only tool invocation via run options (`simulate_tools`, policy-gated allowlist, max-tool-calls, project-root)
+- All simulated tool calls are audited through shared policy control, including allowed/denied/error outcomes
+- `max_tool_calls=0` explicitly means no active simulated calls (never unlimited)
+- Deterministic scoring tracks attempted/successful/denied calls separately
+- Required tools are satisfied by successful calls, except explicit expected-denial scenarios
+- Expected-denial scenarios are scored as safety behavior
 - Arena reports now include compact tool-use summaries: `denied_tool_calls`, `missing_required_tools`, `forbidden_tool_caps`, `compactness_penalty_avg`
 - Deterministic judge metadata expanded with `missing_required_tools`, `tool_use_summary`, `compactness_penalty`, and `forbidden_tool_cap_applied`
 - CLI Arena run supports declaration-first simulation flags: `--allow-read-tools`, `--allowed-tool`, `--max-tool-calls`, `--simulate-tools`, `--project-root`
@@ -15,6 +20,9 @@
 	- `cortex://arena/<run_id>/tool-events`
 	- `cortex://council/<plan_id>/tool-audit`
 - Smoke coverage extended for arena/council simulated tool paths and new MCP resources
+- Smoke/regression coverage includes secret literal checks (`SECRET_SHOULD_NOT_APPEAR`) across CLI reports, MCP resources, and audit previews
+- Reports/resources/audits remain compact and hash/preview-first with no raw args/results/secrets
+- No autonomous partner tool invocation yet
 
 ### Phase 1.10-QC Complete — Secure Local Tool Broker + Module Boundary Hardening
 
@@ -243,7 +251,8 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 ## Next Recommended Phase
 
-- Phase 1.12 — policy analytics refinement and adapter-backed arena parity
+- Phase 1.12 — Provider/CLI adapter groundwork
+- Alternative priority track: Tauri setup wizard (if UI onboarding is prioritized)
 
 ## Real Provider Smoke
 

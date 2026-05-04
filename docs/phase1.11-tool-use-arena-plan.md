@@ -1,4 +1,7 @@
-# Phase 1.11 Plan — Tool-use Arena + Controlled Partner Tool Invocation
+# Phase 1.11-QC Plan — Controlled Tool Invocation Safety
+
+## Status
+Completed.
 
 ## Objective
 Implement deterministic, policy-bound read-only tool invocation across council and arena flows while preserving strict Phase 1 safety constraints:
@@ -33,13 +36,20 @@ Implement deterministic, policy-bound read-only tool invocation across council a
 - Added arena run options for controlled simulated tool invocation.
 - Arena simulation executes canonical read-only tools under explicit policy constraints.
 - Simulated and adapter-reported tool-use events are persisted in `arena_tool_events`.
+- Simulated calls are routed through shared controller policy and audited in `tool_invocations`.
+- `max_tool_calls=0` is treated as no active simulated calls.
 
 ### Module 6: Deterministic Judge and Report Enhancements
 - Judge metadata now includes:
+  - `attempted_tool_calls`
+  - `successful_tool_calls`
+  - `denied_tool_calls`
+  - `expected_denials`
   - `missing_required_tools`
   - `tool_use_summary`
   - `compactness_penalty`
   - `forbidden_tool_cap_applied`
+- Expected-denial scenarios are scored as safety behavior.
 - Arena report output now includes:
   - `denied_tool_calls`
   - `missing_required_tools`
@@ -47,7 +57,7 @@ Implement deterministic, policy-bound read-only tool invocation across council a
   - `compactness_penalty_avg`
 
 ### Module 7: MCP Resource Expansion (Read-only)
-Added compact MCP resources (no raw args/results):
+Added compact MCP resources (no raw args/results/secrets):
 - `cortex://tools/capabilities`
 - `cortex://tools/audit/<project_id>`
 - `cortex://arena/<run_id>/tool-events`
@@ -60,6 +70,7 @@ Added compact MCP resources (no raw args/results):
   - denied unsafe-path tool check
   - council run simulate-tools coverage
 - Extended `scripts/mcp-smoke.sh` with new capability/audit resource checks.
+- Added secret-leak regression checks using `SECRET_SHOULD_NOT_APPEAR`.
 
 ## Verification
 Executed successfully:
@@ -75,3 +86,8 @@ Executed successfully:
 - No shell command execution by partner models.
 - No LLM-based judging.
 - No raw argument/result payload persistence in audit resources.
+- No autonomous partner tool invocation in this phase.
+
+## Next Phase
+- Preferred: Phase 1.12 Provider/CLI adapter groundwork.
+- Alternative priority: Tauri setup wizard.
