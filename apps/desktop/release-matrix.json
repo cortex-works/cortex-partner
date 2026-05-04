@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "phase": "1.18",
+  "description": "Desktop release packaging matrix (config/docs/tooling only)",
+  "platforms": {
+    "macos-arm64": {
+      "enabled_by_default": false,
+      "tauri_target": "aarch64-apple-darwin",
+      "artifact_patterns": [
+        "src-tauri/target/release/bundle/**/*.dmg",
+        "src-tauri/target/release/bundle/**/*.app.tar.gz"
+      ],
+      "signing_required": false,
+      "notarization_required": false,
+      "prerequisites": [
+        "Rust stable toolchain",
+        "Node.js + npm",
+        "Tauri build dependencies",
+        "macOS SDK / Xcode command line tools"
+      ],
+      "smoke_command": "CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true CORTEX_DESKTOP_PACKAGE_BUILD=true ./scripts/desktop-package-smoke.sh",
+      "expected_outputs": [
+        "macOS arm64 installer artifacts in src-tauri/target/release/bundle",
+        "No signing or notarization required by default"
+      ],
+      "notes": "Manual release path only; signing/notarization are future work."
+    },
+    "macos-x64": {
+      "enabled_by_default": false,
+      "tauri_target": "x86_64-apple-darwin",
+      "artifact_patterns": [
+        "src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.dmg",
+        "src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.app.tar.gz"
+      ],
+      "signing_required": false,
+      "notarization_required": false,
+      "prerequisites": [
+        "Rust stable toolchain",
+        "Node.js + npm",
+        "Tauri build dependencies",
+        "macOS SDK / Xcode command line tools"
+      ],
+      "smoke_command": "CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true CORTEX_DESKTOP_PACKAGE_BUILD=true ./scripts/desktop-package-smoke.sh",
+      "expected_outputs": [
+        "macOS x64 installer artifacts in target-specific bundle directory",
+        "No signing or notarization required by default"
+      ],
+      "notes": "Cross-build may require target install via rustup."
+    },
+    "linux-x64": {
+      "enabled_by_default": false,
+      "tauri_target": "x86_64-unknown-linux-gnu",
+      "artifact_patterns": [
+        "src-tauri/target/release/bundle/**/*.AppImage",
+        "src-tauri/target/release/bundle/**/*.deb",
+        "src-tauri/target/release/bundle/**/*.rpm"
+      ],
+      "signing_required": false,
+      "notarization_required": false,
+      "prerequisites": [
+        "Rust stable toolchain",
+        "Node.js + npm",
+        "Tauri Linux build dependencies (webkit2gtk etc.)"
+      ],
+      "smoke_command": "CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true CORTEX_DESKTOP_PACKAGE_BUILD=true ./scripts/desktop-package-smoke.sh",
+      "expected_outputs": [
+        "Linux bundle artifacts in src-tauri/target/release/bundle",
+        "No signing required by default"
+      ],
+      "notes": "Distribution-specific dependencies may vary."
+    },
+    "windows-x64": {
+      "enabled_by_default": false,
+      "tauri_target": "x86_64-pc-windows-msvc",
+      "artifact_patterns": [
+        "src-tauri/target/release/bundle/**/*.msi",
+        "src-tauri/target/release/bundle/**/*.exe"
+      ],
+      "signing_required": false,
+      "notarization_required": false,
+      "prerequisites": [
+        "Rust stable toolchain",
+        "Node.js + npm",
+        "Visual Studio C++ Build Tools",
+        "WebView2 runtime/tooling"
+      ],
+      "smoke_command": "CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true CORTEX_DESKTOP_PACKAGE_BUILD=true ./scripts/desktop-package-smoke.sh",
+      "expected_outputs": [
+        "Windows installer artifacts in src-tauri/target/release/bundle",
+        "No code-signing required by default"
+      ],
+      "notes": "Code signing remains future work."
+    }
+  }
+}
