@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.9-QC Council Execution Correctness is complete. Deterministic task classification, matchmaker ranking (`rank`, `suggest`, `explain`), and council execution are in place with persisted plans, explicit execute gating, collect idempotency, lifecycle correctness (`planned -> running -> ready_to_synthesize -> done|needs_frontier|failed`), no-output synthesis persistence, and run wait mode (`cortex council run --execute --wait --provider-mode mock`). Canonical council assignment tool id is `worker.council_assignment`. Council dry-run remains the default; execution requires explicit `--execute`. No write tools. No shell execution. Deterministic synthesis only. No LLM judge.
+Status: Phase 1.10 Local Tool Broker Groundwork is now in place on top of Phase 1.9-QC Council Execution Correctness. Deterministic task classification, matchmaker ranking (`rank`, `suggest`, `explain`), and council execution remain in place with persisted plans, explicit execute gating, collect idempotency, lifecycle correctness (`planned -> running -> ready_to_synthesize -> done|needs_frontier|failed`), no-output synthesis persistence, and run wait mode (`cortex council run --execute --wait --provider-mode mock`). Canonical council assignment tool id is `worker.council_assignment`. Council dry-run remains the default; execution requires explicit `--execute`. Local read-only tool broker groundwork includes `local.readonly.*` capability cataloging, optional council packet opt-in (`--allow-read-tools`), tool invocation audit storage, and read-only MCP/CLI inspection surfaces. No write tools. No shell execution by partner models. Deterministic synthesis only. No LLM judge.
 
 Core ideas
 
@@ -18,7 +18,7 @@ Near-term roadmap
 
 - Phase 1.8-QC - Matchmaker partner ranking + Council dry-run planning groundwork complete
 - Phase 1.9-QC - Council Execution Correctness complete: idempotent collect, corrected lifecycle statuses, no-output synthesis persistence, run wait mode, canonical assignment tool id, full-path smoke coverage, command-path regression tests
-- Phase 1.10 - Local Tool Broker Groundwork + Council Execution Hardening (recommended next)
+- Phase 1.10 - Local Tool Broker Groundwork + Council Execution Hardening complete
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
@@ -87,6 +87,8 @@ cargo run --bin cortex -- council assignments <plan_id>
 cargo run --bin cortex -- council report <plan_id>
 # Execute requires --execute flag:
 cargo run --bin cortex -- council execute <plan_id> --execute
+# Optional read-only local tool broker declarations in council packets:
+cargo run --bin cortex -- council execute <plan_id> --execute --allow-read-tools
 cargo run --bin cortex -- worker drain --provider-mode mock
 cargo run --bin cortex -- council collect <plan_id>
 cargo run --bin cortex -- council synthesize <plan_id>
@@ -94,6 +96,12 @@ cargo run --bin cortex -- council synthesize <plan_id>
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute
 cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute --wait --provider-mode mock
+cargo run --bin cortex -- council run --task "summarize build logs" --max-partners 2 --execute --allow-read-tools
+
+# Local tool broker inspection (Phase 1.10)
+cargo run --bin cortex -- tool list-readonly
+cargo run --bin cortex -- tool audit --limit 20
+cargo run --bin cortex -- tool audit --plan-id <plan_id> --limit 20
 ```
 
 MCP Server:
@@ -102,6 +110,11 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | cargo run --
 echo '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | cargo run --bin cortex-mcp 2>/dev/null
 echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex.submit","arguments":{"tool":"worker.answer_simple","text":"Hi"}}}' | cargo run --bin cortex-mcp 2>/dev/null
 ```
+
+Additional MCP resources (read-only):
+- `cortex://capabilities/local-readonly-tools`
+- `cortex://tools/audit/recent`
+- `cortex://council/<plan_id>/summary`
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.

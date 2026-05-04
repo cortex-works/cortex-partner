@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.9-QC Complete (Council Execution Correctness)
+## Current Phase: 1.10 Complete (Local Tool Broker Groundwork + Council Hardening)
 
-Phase 1.9-QC is complete. The next recommended phase is **Phase 1.10 — Local Tool Broker Groundwork + Council Execution Hardening**.
+Phase 1.10 is complete. The next recommended phase is **Phase 1.11 — Broker Execution Integration + Policy Analysis**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -114,14 +114,14 @@ cortex job result <job_id>
 - OpenRouter free smoke should stay tiny because the unfunded default note is 50 requests/day and 20 requests/minute.
 - Edition 2024, Rust stable. Prefer current stable via rustup. Do not require nightly/beta unless documented.
 
-### Next Steps (Post-Phase 1.8-QC)
+### Next Steps (Post-Phase 1.10)
 1. Keep deterministic Matchmaker and Council dry-run flows stable and regression-tested
-2. Start Phase 1.9 Council Execution MVP with explicit execute gating
-3. Add Local Tool Broker
+2. Integrate controlled broker execution into council assignment workflow
+3. Add richer policy evaluation and audit analysis for tool invocation traces
 4. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 5. Add HeatMap/MAB routing (Phase 2)
 6. Add Tauri UI (Phase 2)
-7. Keep Playwright / tauri-mcp and real Council execution out of the default Phase 1 path
+7. Keep Playwright / tauri-mcp and write-capable tools out of default Phase 1 scope
 
 Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7-QC is complete with deterministic built-in suites, a deterministic judge, persisted run reports, CLI list/run/report commands, and `source=arena_deterministic` benchmark scorecards. Arena MVP currently executes through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work. Phase 1.8-QC is complete: deterministic task-role classification, matchmaker CLI ranking/suggestion/explanation, and non-executing council planning via `cortex council dry-run` and `cortex council plan`. Dry-run output includes explicit guardrails and executes no partner jobs; council plans are not persisted in this phase. Real Council execution remains Phase 1.9+ work. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope and Tauri UI remains Phase 2+.
 

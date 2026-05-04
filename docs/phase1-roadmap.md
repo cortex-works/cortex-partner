@@ -1,6 +1,23 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.9-QC Complete — Council Execution Correctness
+## Status: Phase 1.10 Complete — Local Tool Broker Groundwork + Council Hardening
+
+### Phase 1.10 Complete — Local Tool Broker Groundwork + Council Hardening
+
+- Council engine helpers extracted from `cortex-cli/src/main.rs` into dedicated `cortex-cli/src/council/*` modules (planner, executor, collector, synthesizer, reporter, policy)
+- Council output Result Capsule groundwork: persisted synthesis excerpt metadata and synthesis path now prefers excerpt metadata with preview fallback
+- Council assignment packet guardrails: strict validator enforces compact return mode, forbidden actions, and read-only tool namespace checks
+- Core local broker groundwork in `cortex-core/src/tool_broker.rs` with read-only catalog and execution scaffolding (`local.readonly.*`)
+- Storage audit trail for local tool invocations: new `tool_invocations` table and store APIs (`insert_invocation`, `list_recent`, `list_by_plan`)
+- Council packet declaration path for local tools: `cortex council execute|run ... --allow-read-tools`
+- MCP read-only resources expanded (no new MCP tools):
+	- `cortex://capabilities/local-readonly-tools`
+	- `cortex://tools/audit/recent`
+	- `cortex://council/<plan_id>/summary`
+- CLI inspection commands added:
+	- `cortex tool list-readonly`
+	- `cortex tool audit [--plan-id <plan_id>] [--limit <n>]`
+- All changes validated with `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all`, CLI smoke, and MCP smoke
 
 ### Phase 1.9-QC Complete — Council Execution Correctness
 
@@ -210,7 +227,7 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 ## Next Recommended Phase
 
-- Phase 1.9 — Council Execution MVP
+- Phase 1.11 — Broker execution integration and policy-driven audit analysis
 
 ## Real Provider Smoke
 
