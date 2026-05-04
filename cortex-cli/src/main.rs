@@ -20,10 +20,12 @@ use cortex_core::{
         local_readonly_tools,
     },
     types::{
-        BudgetMode, CliEngineConfig, CliEngineRequest, CliEngineResponse, CliEngineResponseStatus,
+        BudgetMode, CliEngineConfig, CliEngineMutationGuardStatus, CliEngineProbe,
+        CliEnginePromptSmokeStatus, CliEngineRequest, CliEngineResponse, CliEngineResponseStatus,
+        CliEngineValidationLevel, CliEngineValidationStatus, CliEngineVersionProbeStatus,
         MatchmakerRequest, MatchmakerRole, ModelConfig, ModelId, PartnerId, PartnerKind,
         PartnerProfile, PartnerScoreDimensions, PartnerScorecard, PrivacyMode, ProviderClass,
-        ProviderConfig, ProviderId, ProviderKind, TaskComplexity,
+        ProviderConfig, ProviderId, ProviderKind, TaskComplexity, classify_validation_level,
     },
     valve::hash_input,
 };
@@ -31,7 +33,8 @@ use cortex_storage::{
     arena_runner::{ArenaRunOptions, ArenaRunner},
     db::{
         ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CliEngineInvocationStore,
-        CouncilStore, Database, JobStore, PartnerStore, ResultStore, ToolInvocationStore,
+        CliEngineValidationStore, CouncilStore, Database, JobStore, PartnerStore, ResultStore,
+        ToolInvocationStore,
     },
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
@@ -195,6 +198,178 @@ fn cli_engine_status_label(status: CliEngineResponseStatus) -> &'static str {
     }
 }
 
+fn cli_engine_probe_status_from_probe(probe: &CliEngineProbe) -> CliEngineVersionProbeStatus {
+    match probe.safety_status.as_str() {
+        "safe" => CliEngineVersionProbeStatus::Ok,
+        "unknown_version" => CliEngineVersionProbeStatus::Unknown,
+        "timeout" => CliEngineVersionProbeStatus::Timeout,
+        "unavailable" | "blocked" => CliEngineVersionProbeStatus::Unavailable,
+        "warning" if probe.available => CliEngineVersionProbeStatus::Error,
+        _ if probe.available => CliEngineVersionProbeStatus::Error,
+        _ => CliEngineVersionProbeStatus::Unavailable,
+    }
+}
+
+fn validation_probe_status_label(status: CliEngineVersionProbeStatus) -> &'static str {
+    match status {
+        CliEngineVersionProbeStatus::NotRun => "not_run",
+        CliEngineVersionProbeStatus::Ok => "ok",
+        CliEngineVersionProbeStatus::Unavailable => "unavailable",
+        CliEngineVersionProbeStatus::Timeout => "timeout",
+        CliEngineVersionProbeStatus::Error => "error",
+        CliEngineVersionProbeStatus::Unknown => "unknown",
+    }
+}
+
+fn validation_prompt_status_label(status: CliEnginePromptSmokeStatus) -> &'static str {
+    match status {
+        CliEnginePromptSmokeStatus::NotRun => "not_run",
+        CliEnginePromptSmokeStatus::Ok => "ok",
+        CliEnginePromptSmokeStatus::Failed => "failed",
+    }
+}
+
+fn validation_mutation_status_label(status: CliEngineMutationGuardStatus) -> &'static str {
+    match status {
+        CliEngineMutationGuardStatus::NotRun => "not_run",
+        CliEngineMutationGuardStatus::Ok => "ok",
+        CliEngineMutationGuardStatus::Failed => "failed",
+    }
+}
+
+fn validation_level_label(level: CliEngineValidationLevel) -> &'static str {
+    match level {
+        CliEngineValidationLevel::NotInstalled => "not_installed",
+        CliEngineValidationLevel::ProbeOnly => "probe_only",
+        CliEngineValidationLevel::PromptValidated => "prompt_validated",
+        CliEngineValidationLevel::MutationGuardValidated => "mutation_guard_validated",
+        CliEngineValidationLevel::Failed => "failed",
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_cli_engine_with_persistence(
+    db: &Database,
+    engine: &CliEngineConfig,
+    prompt_enabled: bool,
+    project_root: Option<String>,
+    timeout_ms: Option<u64>,
+    prompt_override: Option<String>,
+) -> anyhow::Result<CliEngineValidationStatus> {
+    let probe_started = Instant::now();
+    let probe = CliProcessRunner::probe(engine);
+    let version_probe_status = cli_engine_probe_status_from_probe(&probe);
+    let mut prompt_smoke_status = CliEnginePromptSmokeStatus::NotRun;
+    let mut mutation_guard_status = CliEngineMutationGuardStatus::NotRun;
+    let mut warnings = probe.warnings.clone();
+    let mut metadata_json = HashMap::new();
+
+    metadata_json.insert(
+        "probe_safety_status".to_string(),
+        serde_json::json!(probe.safety_status),
+    );
+    metadata_json.insert(
+        "probe_reason".to_string(),
+        serde_json::json!(probe.reason.clone()),
+    );
+    metadata_json.insert(
+        "probe_path".to_string(),
+        serde_json::json!(probe.path.clone()),
+    );
+
+    let mut run_latency_ms = 0_u64;
+    if prompt_enabled && probe.available {
+        let prompt = prompt_override.unwrap_or_else(|| "validation smoke prompt".to_string());
+        let response =
+            run_cli_engine_with_audit(db, engine, &prompt, project_root.clone(), timeout_ms)?;
+        run_latency_ms = response.latency_ms;
+        prompt_smoke_status = if response.status == CliEngineResponseStatus::Ok {
+            CliEnginePromptSmokeStatus::Ok
+        } else {
+            warnings.push(format!(
+                "prompt smoke failed with status {}",
+                cli_engine_status_label(response.status)
+            ));
+            CliEnginePromptSmokeStatus::Failed
+        };
+
+        if project_root.is_some() && engine.mutation_guard {
+            let mutation_detected = response
+                .metadata_json
+                .get("mutation_detected")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            mutation_guard_status = if mutation_detected {
+                CliEngineMutationGuardStatus::Failed
+            } else if response.status == CliEngineResponseStatus::Ok {
+                CliEngineMutationGuardStatus::Ok
+            } else {
+                CliEngineMutationGuardStatus::Failed
+            };
+        }
+
+        metadata_json.insert(
+            "run_status".to_string(),
+            serde_json::json!(cli_engine_status_label(response.status)),
+        );
+        metadata_json.insert(
+            "run_exit_code".to_string(),
+            serde_json::json!(response.exit_code),
+        );
+        metadata_json.insert(
+            "run_output_hash".to_string(),
+            serde_json::json!(response.output_hash.clone()),
+        );
+        metadata_json.insert(
+            "run_mutation_detected".to_string(),
+            serde_json::json!(
+                response
+                    .metadata_json
+                    .get("mutation_detected")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false)
+            ),
+        );
+    }
+
+    let validation_level = classify_validation_level(
+        version_probe_status,
+        prompt_smoke_status,
+        mutation_guard_status,
+        probe.available,
+    );
+
+    let status = CliEngineValidationStatus {
+        engine_id: engine.engine_id.clone(),
+        executable_available: probe.available,
+        version: probe.version.clone(),
+        version_probe_status,
+        prompt_smoke_status,
+        mutation_guard_status,
+        last_validated_at: None,
+        validation_level,
+        warnings,
+        metadata_json,
+    };
+
+    let latency_ms = (probe_started.elapsed().as_millis() as i64) + (run_latency_ms as i64);
+    let store = CliEngineValidationStore::new(db.conn());
+    store.insert_cli_engine_validation(
+        &uuid::Uuid::new_v4().to_string(),
+        &status.engine_id,
+        validation_level_label(status.validation_level),
+        status.executable_available,
+        status.version.as_deref(),
+        validation_probe_status_label(status.version_probe_status),
+        validation_prompt_status_label(status.prompt_smoke_status),
+        validation_mutation_status_label(status.mutation_guard_status),
+        latency_ms,
+        &serde_json::to_string(&status.metadata_json)?,
+    )?;
+
+    Ok(status)
+}
+
 fn cli_engine_mutation_override_enabled() -> bool {
     std::env::var("CORTEX_ALLOW_CLI_ENGINE_MUTATION")
         .ok()
@@ -278,6 +453,27 @@ fn run_cli_engine_with_audit(
             );
         }
     }
+
+    response.metadata_json.insert(
+        "mutation_guard".to_string(),
+        serde_json::json!(config.mutation_guard),
+    );
+    response.metadata_json.insert(
+        "allow_mutation".to_string(),
+        serde_json::json!(config.allow_mutation),
+    );
+    response.metadata_json.insert(
+        "mutation_override".to_string(),
+        serde_json::json!(mutation_override),
+    );
+    response.metadata_json.insert(
+        "mutation_allowed".to_string(),
+        serde_json::json!(mutation_allowed),
+    );
+    response.metadata_json.insert(
+        "mutation_detected".to_string(),
+        serde_json::json!(mutation_detected),
+    );
 
     let status = cli_engine_status_label(response.status);
     let metadata_json = serde_json::json!({
@@ -1583,6 +1779,21 @@ enum CliEngineAction {
     Doctor,
     #[command(about = "Probe a specific configured CLI engine")]
     Probe { engine_id: String },
+    #[command(about = "Validate one configured CLI engine and persist a validation summary")]
+    Validate {
+        #[arg(long)]
+        engine_id: String,
+        #[arg(long, default_value_t = false)]
+        prompt: bool,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        input_file: Option<String>,
+        #[arg(long)]
+        project_root: Option<String>,
+        #[arg(long)]
+        timeout_ms: Option<u64>,
+    },
     #[command(about = "Run one configured CLI engine request with audit logging")]
     Run {
         #[arg(long)]
@@ -2397,6 +2608,60 @@ fn run() -> anyhow::Result<()> {
                         println!("latency_ms: 0");
                         println!("reason: not configured");
                     }
+                }
+                CliEngineAction::Validate {
+                    engine_id,
+                    prompt,
+                    text,
+                    input_file,
+                    project_root,
+                    timeout_ms,
+                } => {
+                    let engine = registry
+                        .list()
+                        .into_iter()
+                        .find(|engine| engine.engine_id == engine_id)
+                        .ok_or_else(|| anyhow::anyhow!("unknown cli engine: {engine_id}"))?;
+
+                    let prompt_override = if text.is_some() || input_file.is_some() {
+                        Some(build_cli_prompt(text, input_file)?)
+                    } else {
+                        None
+                    };
+
+                    let db = open_db()?;
+                    let status = validate_cli_engine_with_persistence(
+                        &db,
+                        engine,
+                        prompt,
+                        project_root,
+                        timeout_ms,
+                        prompt_override,
+                    )?;
+
+                    println!("engine_id: {}", status.engine_id);
+                    println!(
+                        "validation_level: {}",
+                        validation_level_label(status.validation_level)
+                    );
+                    println!("executable_available: {}", status.executable_available);
+                    println!(
+                        "version: {}",
+                        status.version.unwrap_or_else(|| "unknown".to_string())
+                    );
+                    println!(
+                        "probe_status: {}",
+                        validation_probe_status_label(status.version_probe_status)
+                    );
+                    println!(
+                        "prompt_status: {}",
+                        validation_prompt_status_label(status.prompt_smoke_status)
+                    );
+                    println!(
+                        "mutation_guard_status: {}",
+                        validation_mutation_status_label(status.mutation_guard_status)
+                    );
+                    println!("warnings: {}", status.warnings.join(" | "));
                 }
                 CliEngineAction::Run {
                     engine_id,
@@ -4207,6 +4472,25 @@ mod tests {
             cli.command,
             Commands::CliEngine {
                 action: CliEngineAction::Probe { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_cli_engine_validate_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "cli-engine",
+            "validate",
+            "--engine-id",
+            "gemini_cli",
+            "--prompt",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::CliEngine {
+                action: CliEngineAction::Validate { .. }
             }
         ));
     }
