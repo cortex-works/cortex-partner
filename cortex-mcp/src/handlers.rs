@@ -105,6 +105,10 @@ pub mod cortex_handlers {
     const RESOURCE_EVENTS_LIMIT: usize = 50;
     const RESOURCE_PROJECT_BRIEF_LIMIT: usize = 800;
     const RESOURCE_TOOL_AUDIT_LIMIT: usize = 50;
+    const RESOURCE_TEXT_PREVIEW_LIMIT: usize = 160;
+    const RESOURCE_BRIEF_PREVIEW_LIMIT: usize = 240;
+    const RESOURCE_COUNCIL_ASSIGNMENT_LIMIT: usize = 25;
+    const RESOURCE_COUNCIL_OUTPUT_LIMIT: usize = 25;
     const BATCH_MAX_ITEMS: usize = 20;
     const BATCH_SUMMARY_LIMIT: usize = 20;
 
@@ -115,6 +119,12 @@ pub mod cortex_handlers {
     }
 
     impl CortexHandlers {
+        fn cap_text(text: &str, max_chars: usize) -> (String, bool) {
+            let capped: String = text.chars().take(max_chars).collect();
+            let truncated = text.chars().count() > max_chars;
+            (capped, truncated)
+        }
+
         pub fn new() -> Self {
             Self {
                 db: Arc::new(Mutex::new(None)),
@@ -1376,6 +1386,8 @@ pub mod cortex_handlers {
                         "tool_id": tool.tool_id,
                         "description": tool.description,
                         "input_schema": tool.input_schema,
+                        "output_schema": tool.output_schema,
+                        "safety_class": tool.safety_class,
                     })
                 })
                 .collect();
@@ -1396,6 +1408,10 @@ pub mod cortex_handlers {
             let payload: Vec<Value> = rows
                 .into_iter()
                 .map(|row| {
+                    let (preview, preview_truncated) = Self::cap_text(
+                        row.output_preview.as_deref().unwrap_or(""),
+                        RESOURCE_TEXT_PREVIEW_LIMIT,
+                    );
                     serde_json::json!({
                         "invocation_id": row.invocation_id,
                         "project_id": row.project_id,
@@ -1406,8 +1422,9 @@ pub mod cortex_handlers {
                         "input_hash": row.input_hash,
                         "latency_ms": row.latency_ms,
                         "output_hash": row.output_hash,
-                        "output_preview": row.output_preview,
-                        "metadata_json": row.metadata_json,
+                        "output_preview": preview,
+                        "output_preview_truncated": preview_truncated,
+                        "metadata_hash": hash_input(&row.metadata_json),
                         "created_at": row.created_at,
                     })
                 })
@@ -1450,6 +1467,7 @@ pub mod cortex_handlers {
                 },
                 "assignments": assignments
                     .iter()
+                    .take(RESOURCE_COUNCIL_ASSIGNMENT_LIMIT)
                     .map(|a| serde_json::json!({
                         "assignment_id": a.assignment_id,
                         "partner_id": a.partner_id,
@@ -1459,6 +1477,7 @@ pub mod cortex_handlers {
                     .collect::<Vec<_>>(),
                 "outputs": outputs
                     .iter()
+                    .take(RESOURCE_COUNCIL_OUTPUT_LIMIT)
                     .map(|o| serde_json::json!({
                         "output_id": o.output_id,
                         "assignment_id": o.assignment_id,
@@ -1472,6 +1491,10 @@ pub mod cortex_handlers {
                     "confidence": s.confidence,
                     "needs_frontier": s.needs_frontier,
                 })),
+                "truncated": {
+                    "assignments": assignments.len() > RESOURCE_COUNCIL_ASSIGNMENT_LIMIT,
+                    "outputs": outputs.len() > RESOURCE_COUNCIL_OUTPUT_LIMIT,
+                }
             });
             Ok(serde_json::json!({
                 "contents": [{
@@ -1501,7 +1524,8 @@ pub mod cortex_handlers {
                     "job_id": result.job_id,
                     "result_id": result.result_id,
                     "state": job.state,
-                    "output": result.compact_output,
+                    "output_hash": hash_input(&result.compact_output),
+                    "output_chars": result.compact_output.chars().count(),
                     "full_output_available": result.full_output.is_some(),
                     "output_mode": result.output_mode,
                     "token_estimate": result.token_estimate,
@@ -1546,16 +1570,17 @@ pub mod cortex_handlers {
             let payload: Vec<Value> = events
                 .into_iter()
                 .map(|event| {
+                    let (message_preview, message_truncated) =
+                        Self::cap_text(&event.compact_message, RESOURCE_TEXT_PREVIEW_LIMIT);
                     serde_json::json!({
                         "event_id": event.event_id,
                         "job_id": event.job_id,
                         "timestamp": event.timestamp,
                         "event_type": event.event_type,
-                        "message": event.compact_message,
-                        "metadata": event
-                            .metadata_json
-                            .as_deref()
-                            .and_then(|raw| serde_json::from_str::<Value>(raw).ok()),
+                        "message_preview": message_preview,
+                        "message_truncated": message_truncated,
+                        "message_hash": hash_input(&event.compact_message),
+                        "metadata_present": event.metadata_json.is_some(),
                     })
                 })
                 .collect();
@@ -1582,11 +1607,18 @@ pub mod cortex_handlers {
                 return Err(format!("project brief not found: {}", project_id));
             }
 
+            let (brief_preview, truncated) = Self::cap_text(&brief, RESOURCE_BRIEF_PREVIEW_LIMIT);
+
             Ok(serde_json::json!({
                 "contents": [{
                     "uri": uri,
-                    "mimeType": "text/plain",
-                    "text": brief,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&serde_json::json!({
+                        "project_id": project_id,
+                        "brief_hash": hash_input(&brief),
+                        "brief_preview": brief_preview,
+                        "brief_preview_truncated": truncated,
+                    })).map_err(|e| e.to_string())?,
                 }]
             }))
         }
