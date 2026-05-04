@@ -158,12 +158,14 @@ cortex dashboard serve --host 127.0.0.1 --port 8787
 1. Keep deterministic Matchmaker and Council dry-run flows stable and regression-tested
 2. Phase 1.20: Local HTTP API MVP for dashboard backend
 3. Phase 1.21: Browser Dashboard MVP
-4. Phase 1.22: Provider/CLI engine setup flow in browser UI
-5. Phase 1.23: Partner benchmark UX
-6. Phase 1.24: Mixed mode/matchmaker UX
-7. Phase 1.25: Final QC/production prep
-8. Keep reports/resources/audits hash/preview-first with no raw args/results/secrets
-9. No autonomous partner tool invocation in Phase 1
+4. Phase 1.22: Cache Layer MVP
+5. Phase 1.23: Provider/CLI setup flow in browser UI
+6. Phase 1.24: Partner benchmark UX
+7. Phase 1.25: LanceDB semantic memory optional
+8. Phase 1.26: Mixed mode/matchmaker UX
+9. Phase 1.27: Final QC/production prep
+10. Keep reports/resources/audits hash/preview-first with no raw args/results/secrets
+11. No autonomous partner tool invocation in Phase 1
 
 Phase 1.5 Scheduler QC is complete. Phase 1.6-QC now stores model-level partner profiles, standardized score dimensions, arena case hash/preview/redaction fields, and queryable arena tool event metrics. Phase 1.7-QC is complete with deterministic built-in suites, a deterministic judge, persisted run reports, CLI list/run/report commands, and `source=arena_deterministic` benchmark scorecards. Arena MVP currently executes through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work. Phase 1.8-QC is complete: deterministic task-role classification, matchmaker CLI ranking/suggestion/explanation, and non-executing council planning via `cortex council dry-run` and `cortex council plan`. Dry-run output includes explicit guardrails and executes no partner jobs; council plans are not persisted in this phase. Real Council execution remains Phase 1.9+ work. Synthetic_dev scorecards are development-only and must not be treated as benchmark evidence. LLM-as-judge is out of scope and Tauri UI remains Phase 2+.
 

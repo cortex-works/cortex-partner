@@ -28,10 +28,12 @@ Near-term roadmap (active)
 - Phase 1.19 - Web Dashboard Pivot
 - Phase 1.20 - Local HTTP API MVP
 - Phase 1.21 - Browser Dashboard MVP
-- Phase 1.22 - Provider/CLI Engine Setup Flow
-- Phase 1.23 - Partner Benchmark UX
-- Phase 1.24 - Mixed Mode / Matchmaker UX
-- Phase 1.25 - Final QC / Production Prep
+- Phase 1.22 - Cache Layer MVP
+- Phase 1.23 - Provider/CLI Setup Flow
+- Phase 1.24 - Partner Benchmark UX
+- Phase 1.25 - LanceDB Semantic Memory Optional
+- Phase 1.26 - Mixed Mode / Matchmaker UX
+- Phase 1.27 - Final QC / Production Prep
 
 Deprecated or frozen direction (do not expand in prototype phase)
 

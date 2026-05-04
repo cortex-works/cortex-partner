@@ -178,12 +178,16 @@ The current CLI flow is intentionally compact and operator-driven:
 17. Phase 1.21
    Browser Dashboard MVP.
 18. Phase 1.22
-   Provider/CLI Engine Setup Flow.
+   Cache Layer MVP.
 19. Phase 1.23
-   Partner Benchmark UX.
+   Provider/CLI Setup Flow.
 20. Phase 1.24
-   Mixed Mode / Matchmaker UX.
+   Partner Benchmark UX.
 21. Phase 1.25
+   LanceDB Semantic Memory Optional.
+22. Phase 1.26
+   Mixed Mode / Matchmaker UX.
+23. Phase 1.27
    Final QC / Production Prep.
 
 ## Non-goals
