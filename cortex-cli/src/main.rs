@@ -20,17 +20,18 @@ use cortex_core::{
         local_readonly_tools,
     },
     types::{
-        BudgetMode, MatchmakerRequest, MatchmakerRole, ModelConfig, ModelId, PartnerId,
-        PartnerKind, PartnerProfile, PartnerScoreDimensions, PartnerScorecard, PrivacyMode,
-        ProviderClass, ProviderConfig, ProviderId, ProviderKind, TaskComplexity,
+        BudgetMode, CliEngineConfig, CliEngineRequest, CliEngineResponse, CliEngineResponseStatus,
+        MatchmakerRequest, MatchmakerRole, ModelConfig, ModelId, PartnerId, PartnerKind,
+        PartnerProfile, PartnerScoreDimensions, PartnerScorecard, PrivacyMode, ProviderClass,
+        ProviderConfig, ProviderId, ProviderKind, TaskComplexity,
     },
     valve::hash_input,
 };
 use cortex_storage::{
     arena_runner::{ArenaRunOptions, ArenaRunner},
     db::{
-        ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CouncilStore, Database,
-        JobStore, PartnerStore, ResultStore, ToolInvocationStore,
+        ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CliEngineInvocationStore,
+        CouncilStore, Database, JobStore, PartnerStore, ResultStore, ToolInvocationStore,
     },
     scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
     worker::{WorkerRuntime, load_runtime_into_registry},
@@ -168,6 +169,91 @@ fn complete_job_sync(
         }
         None => Err(anyhow::anyhow!("job not found after creation")),
     }
+}
+
+fn build_cli_prompt(text: Option<String>, input_file: Option<String>) -> anyhow::Result<String> {
+    let prompt = if let Some(path) = input_file {
+        std::fs::read_to_string(path)?
+    } else if let Some(text) = text {
+        text
+    } else {
+        anyhow::bail!("Must provide --text or --input-file");
+    };
+
+    if prompt.trim().is_empty() {
+        anyhow::bail!("Input must not be empty");
+    }
+    Ok(prompt)
+}
+
+fn cli_engine_status_label(status: CliEngineResponseStatus) -> &'static str {
+    match status {
+        CliEngineResponseStatus::Ok => "ok",
+        CliEngineResponseStatus::Unavailable => "unavailable",
+        CliEngineResponseStatus::Timeout => "timeout",
+        CliEngineResponseStatus::Error => "error",
+    }
+}
+
+fn run_cli_engine_with_audit(
+    db: &Database,
+    config: &CliEngineConfig,
+    prompt: &str,
+    project_root: Option<String>,
+    timeout_ms: Option<u64>,
+) -> anyhow::Result<CliEngineResponse> {
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let prompt_capped: String = prompt.chars().take(config.max_input_chars).collect();
+    let prompt_hash = hash_input(&prompt_capped);
+
+    let request = CliEngineRequest {
+        request_id: request_id.clone(),
+        engine_id: config.engine_id.clone(),
+        prompt: prompt_capped,
+        project_root,
+        context_files: Vec::new(),
+        max_output_chars: config.max_output_chars,
+        timeout_ms: timeout_ms.unwrap_or(config.timeout_ms),
+    };
+
+    let response = CliProcessRunner::run(config, &request)?;
+
+    let status = cli_engine_status_label(response.status);
+    let metadata_json = serde_json::json!({
+        "output_hash_kind": response
+            .metadata_json
+            .get("output_hash_kind")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!("unknown")),
+        "working_dir_source": response
+            .metadata_json
+            .get("working_dir_source")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!("unknown")),
+        "working_dir": response
+            .metadata_json
+            .get("working_dir")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!("unknown")),
+    })
+    .to_string();
+
+    let store = CliEngineInvocationStore::new(db.conn());
+    store.insert_cli_engine_invocation(
+        &uuid::Uuid::new_v4().to_string(),
+        &config.engine_id,
+        &format!("{:?}", config.kind),
+        status,
+        Some(&prompt_hash),
+        response.output_hash.as_deref(),
+        Some(&response.output_preview),
+        Some(&response.stderr_preview),
+        response.latency_ms as i64,
+        response.exit_code,
+        &metadata_json,
+    )?;
+
+    Ok(response)
 }
 
 fn print_worker_report(report: &SchedulerReport) {
@@ -1431,6 +1517,19 @@ enum CliEngineAction {
     Doctor,
     #[command(about = "Probe a specific configured CLI engine")]
     Probe { engine_id: String },
+    #[command(about = "Run one configured CLI engine request with audit logging")]
+    Run {
+        #[arg(long)]
+        engine_id: String,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        input_file: Option<String>,
+        #[arg(long)]
+        project_root: Option<String>,
+        #[arg(long)]
+        timeout_ms: Option<u64>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2150,6 +2249,10 @@ fn run() -> anyhow::Result<()> {
                     cli_engines.len(),
                     cli_enabled.len()
                 );
+                println!(
+                    "CLI engine config warnings: {}",
+                    cli_registry.warnings().len()
+                );
                 for engine in cli_engines {
                     println!(
                         "  {}: enabled={} timeout_ms={} max_output_chars={}",
@@ -2158,6 +2261,9 @@ fn run() -> anyhow::Result<()> {
                         engine.timeout_ms,
                         engine.max_output_chars
                     );
+                }
+                for warning in cli_registry.warnings() {
+                    println!("  warning: {warning}");
                 }
             }
         },
@@ -2210,6 +2316,42 @@ fn run() -> anyhow::Result<()> {
                         println!("available: false");
                         println!("path: -");
                         println!("reason: not configured");
+                    }
+                }
+                CliEngineAction::Run {
+                    engine_id,
+                    text,
+                    input_file,
+                    project_root,
+                    timeout_ms,
+                } => {
+                    let prompt = build_cli_prompt(text, input_file)?;
+                    let engine = registry
+                        .list()
+                        .into_iter()
+                        .find(|engine| engine.engine_id == engine_id)
+                        .ok_or_else(|| anyhow::anyhow!("unknown cli engine: {engine_id}"))?;
+
+                    let db = open_db()?;
+                    let response =
+                        run_cli_engine_with_audit(&db, engine, &prompt, project_root, timeout_ms)?;
+
+                    println!("engine_id: {}", response.engine_id);
+                    println!("status: {}", cli_engine_status_label(response.status));
+                    println!(
+                        "output_hash: {}",
+                        response.output_hash.as_deref().unwrap_or("none")
+                    );
+                    println!("output_preview: {}", response.output_preview);
+                    println!("stderr_preview: {}", response.stderr_preview);
+                    println!("latency_ms: {}", response.latency_ms);
+                    println!("exit_code: {}", response.exit_code.unwrap_or(-1));
+
+                    if response.status != CliEngineResponseStatus::Ok {
+                        anyhow::bail!(
+                            "cli engine run failed with status {}",
+                            cli_engine_status_label(response.status)
+                        );
                     }
                 }
             }
@@ -3975,6 +4117,165 @@ mod tests {
                 action: CliEngineAction::Probe { .. }
             }
         ));
+    }
+
+    #[test]
+    fn test_cli_engine_run_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "cli-engine",
+            "run",
+            "--engine-id",
+            "gemini_cli",
+            "--text",
+            "hi",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::CliEngine {
+                action: CliEngineAction::Run { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_cli_engine_runtime_success_is_audited() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let config = cortex_core::types::CliEngineConfig {
+            engine_id: "custom_cli".to_string(),
+            kind: cortex_core::types::CliEngineKind::Custom,
+            display_name: "Custom".to_string(),
+            executable: "/bin/echo".to_string(),
+            args_template: vec!["runtime-ok".to_string()],
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+            timeout_ms: 1_000,
+            max_input_chars: 4_000,
+            max_output_chars: 64,
+            supports_stdin: false,
+            supports_json_output: false,
+            enabled: true,
+            metadata_json: HashMap::new(),
+        };
+
+        let response = run_cli_engine_with_audit(&db, &config, "hello", None, None).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Ok);
+
+        let rows = CliEngineInvocationStore::new(db.conn())
+            .list_cli_engine_invocations(Some("custom_cli"), 10)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, "ok");
+        assert!(!rows[0].input_hash.as_deref().unwrap_or("").is_empty());
+    }
+
+    #[test]
+    fn test_cli_engine_runtime_unavailable_is_audited() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let config = cortex_core::types::CliEngineConfig {
+            engine_id: "missing_cli".to_string(),
+            kind: cortex_core::types::CliEngineKind::Custom,
+            display_name: "Missing".to_string(),
+            executable: "definitely-not-installed-cli".to_string(),
+            args_template: vec![],
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+            timeout_ms: 1_000,
+            max_input_chars: 4_000,
+            max_output_chars: 64,
+            supports_stdin: false,
+            supports_json_output: false,
+            enabled: true,
+            metadata_json: HashMap::new(),
+        };
+
+        let response = run_cli_engine_with_audit(&db, &config, "hello", None, None).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Unavailable);
+
+        let rows = CliEngineInvocationStore::new(db.conn())
+            .list_cli_engine_invocations(Some("missing_cli"), 10)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, "unavailable");
+    }
+
+    #[test]
+    fn test_cli_engine_runtime_timeout_is_audited() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let config = cortex_core::types::CliEngineConfig {
+            engine_id: "sleep_cli".to_string(),
+            kind: cortex_core::types::CliEngineKind::Custom,
+            display_name: "Sleep".to_string(),
+            executable: "/bin/sleep".to_string(),
+            args_template: vec!["2".to_string()],
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+            timeout_ms: 30,
+            max_input_chars: 4_000,
+            max_output_chars: 64,
+            supports_stdin: false,
+            supports_json_output: false,
+            enabled: true,
+            metadata_json: HashMap::new(),
+        };
+
+        let response = run_cli_engine_with_audit(&db, &config, "hello", None, Some(30)).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Timeout);
+
+        let rows = CliEngineInvocationStore::new(db.conn())
+            .list_cli_engine_invocations(Some("sleep_cli"), 10)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, "timeout");
+    }
+
+    #[test]
+    fn test_cli_engine_runtime_stores_prompt_hash_only() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let config = cortex_core::types::CliEngineConfig {
+            engine_id: "hash_cli".to_string(),
+            kind: cortex_core::types::CliEngineKind::Custom,
+            display_name: "Hash".to_string(),
+            executable: "/bin/echo".to_string(),
+            args_template: vec!["safe-output".to_string()],
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+            timeout_ms: 1_000,
+            max_input_chars: 4_000,
+            max_output_chars: 64,
+            supports_stdin: false,
+            supports_json_output: false,
+            enabled: true,
+            metadata_json: HashMap::new(),
+        };
+
+        let prompt_literal = "SECRET_PROMPT_LITERAL";
+        let _ = run_cli_engine_with_audit(&db, &config, prompt_literal, None, None).unwrap();
+
+        let row = CliEngineInvocationStore::new(db.conn())
+            .list_cli_engine_invocations(Some("hash_cli"), 10)
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert!(!row.input_hash.as_deref().unwrap_or("").is_empty());
+        assert!(!row.metadata_json.contains(prompt_literal));
+        assert!(
+            !row.output_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains(prompt_literal)
+        );
+        assert!(
+            !row.stderr_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains(prompt_literal)
+        );
     }
 
     #[test]
