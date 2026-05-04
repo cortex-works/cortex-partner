@@ -794,6 +794,91 @@ pub struct CliEngineResponse {
     pub metadata_json: HashMap<String, serde_json::Value>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineVersionProbeStatus {
+    NotRun,
+    Ok,
+    Unavailable,
+    Timeout,
+    Error,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEnginePromptSmokeStatus {
+    NotRun,
+    Ok,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineMutationGuardStatus {
+    NotRun,
+    Ok,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineValidationLevel {
+    NotInstalled,
+    ProbeOnly,
+    PromptValidated,
+    MutationGuardValidated,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CliEngineValidationStatus {
+    pub engine_id: String,
+    pub executable_available: bool,
+    pub version: Option<String>,
+    pub version_probe_status: CliEngineVersionProbeStatus,
+    pub prompt_smoke_status: CliEnginePromptSmokeStatus,
+    pub mutation_guard_status: CliEngineMutationGuardStatus,
+    pub last_validated_at: Option<String>,
+    pub validation_level: CliEngineValidationLevel,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub metadata_json: HashMap<String, serde_json::Value>,
+}
+
+pub fn classify_validation_level(
+    probe: CliEngineVersionProbeStatus,
+    prompt_result: CliEnginePromptSmokeStatus,
+    mutation_result: CliEngineMutationGuardStatus,
+    executable_available: bool,
+) -> CliEngineValidationLevel {
+    if !executable_available {
+        return CliEngineValidationLevel::NotInstalled;
+    }
+    if prompt_result == CliEnginePromptSmokeStatus::Failed
+        || mutation_result == CliEngineMutationGuardStatus::Failed
+    {
+        return CliEngineValidationLevel::Failed;
+    }
+    if mutation_result == CliEngineMutationGuardStatus::Ok {
+        return CliEngineValidationLevel::MutationGuardValidated;
+    }
+    if prompt_result == CliEnginePromptSmokeStatus::Ok {
+        return CliEngineValidationLevel::PromptValidated;
+    }
+
+    match probe {
+        CliEngineVersionProbeStatus::Ok | CliEngineVersionProbeStatus::Unknown => {
+            CliEngineValidationLevel::ProbeOnly
+        }
+        CliEngineVersionProbeStatus::Timeout
+        | CliEngineVersionProbeStatus::Error
+        | CliEngineVersionProbeStatus::Unavailable => CliEngineValidationLevel::Failed,
+        CliEngineVersionProbeStatus::NotRun => CliEngineValidationLevel::ProbeOnly,
+    }
+}
+
 pub fn cap_cli_output_preview(text: &str, max_chars: usize) -> String {
     if max_chars == 0 {
         return String::new();
@@ -1778,6 +1863,61 @@ mod tests {
         let selected = select_enabled_cli_engines(&[disabled, enabled.clone()]);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].engine_id, enabled.engine_id);
+    }
+
+    #[test]
+    fn test_cli_validation_unavailable_is_not_installed() {
+        let level = classify_validation_level(
+            CliEngineVersionProbeStatus::Unavailable,
+            CliEnginePromptSmokeStatus::NotRun,
+            CliEngineMutationGuardStatus::NotRun,
+            false,
+        );
+        assert_eq!(level, CliEngineValidationLevel::NotInstalled);
+    }
+
+    #[test]
+    fn test_cli_validation_probe_only() {
+        let level = classify_validation_level(
+            CliEngineVersionProbeStatus::Ok,
+            CliEnginePromptSmokeStatus::NotRun,
+            CliEngineMutationGuardStatus::NotRun,
+            true,
+        );
+        assert_eq!(level, CliEngineValidationLevel::ProbeOnly);
+    }
+
+    #[test]
+    fn test_cli_validation_prompt_validated() {
+        let level = classify_validation_level(
+            CliEngineVersionProbeStatus::Ok,
+            CliEnginePromptSmokeStatus::Ok,
+            CliEngineMutationGuardStatus::NotRun,
+            true,
+        );
+        assert_eq!(level, CliEngineValidationLevel::PromptValidated);
+    }
+
+    #[test]
+    fn test_cli_validation_mutation_guard_validated() {
+        let level = classify_validation_level(
+            CliEngineVersionProbeStatus::Ok,
+            CliEnginePromptSmokeStatus::Ok,
+            CliEngineMutationGuardStatus::Ok,
+            true,
+        );
+        assert_eq!(level, CliEngineValidationLevel::MutationGuardValidated);
+    }
+
+    #[test]
+    fn test_cli_validation_prompt_failure_is_failed() {
+        let level = classify_validation_level(
+            CliEngineVersionProbeStatus::Ok,
+            CliEnginePromptSmokeStatus::Failed,
+            CliEngineMutationGuardStatus::NotRun,
+            true,
+        );
+        assert_eq!(level, CliEngineValidationLevel::Failed);
     }
 
     #[test]
