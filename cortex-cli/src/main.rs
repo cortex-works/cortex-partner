@@ -1794,6 +1794,13 @@ enum CliEngineAction {
         #[arg(long)]
         timeout_ms: Option<u64>,
     },
+    #[command(about = "Show persisted CLI engine validation summaries")]
+    ValidationReport {
+        #[arg(long)]
+        engine_id: Option<String>,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
     #[command(about = "Run one configured CLI engine request with audit logging")]
     Run {
         #[arg(long)]
@@ -2662,6 +2669,47 @@ fn run() -> anyhow::Result<()> {
                         validation_mutation_status_label(status.mutation_guard_status)
                     );
                     println!("warnings: {}", status.warnings.join(" | "));
+                }
+                CliEngineAction::ValidationReport { engine_id, limit } => {
+                    let db = open_db()?;
+                    let store = CliEngineValidationStore::new(db.conn());
+
+                    if let Some(engine_id) = engine_id {
+                        println!("engine_id: {engine_id}");
+                        match store.latest_cli_engine_validation(&engine_id)? {
+                            Some(row) => {
+                                println!("validation_id: {}", row.validation_id);
+                                println!("validation_level: {}", row.validation_level);
+                                println!("probe_status: {}", row.probe_status);
+                                println!("prompt_status: {}", row.prompt_status);
+                                println!("mutation_guard_status: {}", row.mutation_guard_status);
+                                println!("executable_available: {}", row.executable_available);
+                                println!(
+                                    "version: {}",
+                                    row.version.unwrap_or_else(|| "unknown".to_string())
+                                );
+                                println!("latency_ms: {}", row.latency_ms);
+                                println!("created_at: {}", row.created_at);
+                            }
+                            None => {
+                                println!("validation: none");
+                            }
+                        }
+                    } else {
+                        let rows = store.list_cli_engine_validations(limit as i64)?;
+                        println!("validation_rows: {}", rows.len());
+                        for row in rows {
+                            println!(
+                                "  {} level={} probe={} prompt={} mutation={} created_at={}",
+                                row.engine_id,
+                                row.validation_level,
+                                row.probe_status,
+                                row.prompt_status,
+                                row.mutation_guard_status,
+                                row.created_at
+                            );
+                        }
+                    }
                 }
                 CliEngineAction::Run {
                     engine_id,
@@ -4491,6 +4539,26 @@ mod tests {
             cli.command,
             Commands::CliEngine {
                 action: CliEngineAction::Validate { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_cli_engine_validation_report_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "cli-engine",
+            "validation-report",
+            "--engine-id",
+            "gemini_cli",
+            "--limit",
+            "5",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::CliEngine {
+                action: CliEngineAction::ValidationReport { .. }
             }
         ));
     }
