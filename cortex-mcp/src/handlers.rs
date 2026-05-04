@@ -86,7 +86,10 @@ pub mod cortex_handlers {
         valve::{ContextFitter, hash_input},
     };
     use cortex_storage::{
-        db::{ArenaStore, CouncilStore, Database, JobStore, ResultStore, ToolInvocationStore},
+        db::{
+            ArenaStore, CliEngineInvocationStore, CouncilStore, Database, JobStore, ResultStore,
+            ToolInvocationStore,
+        },
         scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
         worker::{WorkerRuntime, load_runtime_into_registry},
     };
@@ -109,6 +112,7 @@ pub mod cortex_handlers {
     const RESOURCE_BRIEF_PREVIEW_LIMIT: usize = 240;
     const RESOURCE_COUNCIL_ASSIGNMENT_LIMIT: usize = 25;
     const RESOURCE_COUNCIL_OUTPUT_LIMIT: usize = 25;
+    const RESOURCE_CLI_ENGINE_AUDIT_LIMIT: usize = 25;
     const BATCH_MAX_ITEMS: usize = 20;
     const BATCH_SUMMARY_LIMIT: usize = 20;
 
@@ -449,6 +453,27 @@ pub mod cortex_handlers {
                     "description": "Recent local tool invocations captured in storage",
                     "mimeType": "application/json",
                 }));
+                resources.push(serde_json::json!({
+                    "uri": "cortex://cli-engines/configured",
+                    "name": "Configured CLI Engines",
+                    "description": "Configured CLI engines (safe metadata only)",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
+                    "uri": "cortex://cli-engines/audit/recent",
+                    "name": "Recent CLI Engine Audit",
+                    "description": "Recent CLI engine invocation audit rows",
+                    "mimeType": "application/json",
+                }));
+
+                for engine_id in Self::configured_cli_engine_ids() {
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://cli-engines/audit/{}", engine_id),
+                        "name": format!("CLI Engine Audit {}", engine_id),
+                        "description": format!("CLI engine audit rows for {}", engine_id),
+                        "mimeType": "application/json",
+                    }));
+                }
 
                 for project_id in &project_ids {
                     resources.push(serde_json::json!({
@@ -542,6 +567,15 @@ pub mod cortex_handlers {
                 ResourceUri::ToolAuditRecent => Self::read_tool_audit_recent_resource(db, uri),
                 ResourceUri::ToolAuditProject(project_id) => {
                     Self::read_tool_audit_project_resource(db, &project_id, uri)
+                }
+                ResourceUri::CliEnginesConfigured => {
+                    Self::read_cli_engines_configured_resource(uri)
+                }
+                ResourceUri::CliEngineAuditRecent => {
+                    Self::read_cli_engine_audit_recent_resource(db, uri)
+                }
+                ResourceUri::CliEngineAudit(engine_id) => {
+                    Self::read_cli_engine_audit_resource(db, &engine_id, uri)
                 }
                 ResourceUri::ArenaToolEvents(run_id) => {
                     Self::read_arena_tool_events_resource(db, &run_id, uri)
@@ -1427,6 +1461,21 @@ pub mod cortex_handlers {
                 return Some(ResourceUri::ToolAuditProject(project_id.to_string()));
             }
 
+            if uri == "cortex://cli-engines/configured" {
+                return Some(ResourceUri::CliEnginesConfigured);
+            }
+
+            if uri == "cortex://cli-engines/audit/recent" {
+                return Some(ResourceUri::CliEngineAuditRecent);
+            }
+
+            if let Some(engine_id) = uri.strip_prefix("cortex://cli-engines/audit/")
+                && !engine_id.is_empty()
+                && engine_id != "recent"
+            {
+                return Some(ResourceUri::CliEngineAudit(engine_id.to_string()));
+            }
+
             if let Some(path) = uri.strip_prefix("cortex://arena/")
                 && let Some(run_id) = path.strip_suffix("/tool-events")
                 && !run_id.is_empty()
@@ -1503,6 +1552,130 @@ pub mod cortex_handlers {
                 .list_by_plan(plan_id, RESOURCE_TOOL_AUDIT_LIMIT as i64)
                 .map_err(|e| e.to_string())?;
             Self::render_tool_audit_rows(uri, rows)
+        }
+
+        fn configured_cli_engine_ids() -> Vec<String> {
+            let config_path = std::env::var("CORTEX_CLI_ENGINE_CONFIG_PATH")
+                .unwrap_or_else(|_| "config/default-cli-engines.json".to_string());
+            let path = std::path::Path::new(&config_path);
+            if !path.exists() {
+                return Vec::new();
+            }
+            let Ok(registry) =
+                cortex_core::cli_engine_registry::CliEngineRegistry::load_from_path(path)
+            else {
+                return Vec::new();
+            };
+            registry
+                .list()
+                .iter()
+                .map(|engine| engine.engine_id.clone())
+                .collect()
+        }
+
+        fn read_cli_engines_configured_resource(uri: &str) -> Result<Value, String> {
+            let config_path = std::env::var("CORTEX_CLI_ENGINE_CONFIG_PATH")
+                .unwrap_or_else(|_| "config/default-cli-engines.json".to_string());
+            let path = std::path::Path::new(&config_path);
+
+            let payload = if path.exists() {
+                cortex_core::cli_engine_registry::CliEngineRegistry::load_from_path(path)
+                    .map(|registry| {
+                        registry
+                            .list()
+                            .iter()
+                            .map(|engine| {
+                                serde_json::json!({
+                                    "engine_id": engine.engine_id,
+                                    "kind": format!("{:?}", engine.kind),
+                                    "display_name": engine.display_name,
+                                    "enabled": engine.enabled,
+                                    "supports_stdin": engine.supports_stdin,
+                                    "supports_json_output": engine.supports_json_output,
+                                    "timeout_ms": engine.timeout_ms,
+                                    "max_output_chars": engine.max_output_chars,
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
+        }
+
+        fn read_cli_engine_audit_recent_resource(
+            db: &Database,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = CliEngineInvocationStore::new(db.conn());
+            let rows = store
+                .list_cli_engine_invocations(None, RESOURCE_CLI_ENGINE_AUDIT_LIMIT as i64)
+                .map_err(|e| e.to_string())?;
+            Self::render_cli_engine_audit_rows(uri, rows)
+        }
+
+        fn read_cli_engine_audit_resource(
+            db: &Database,
+            engine_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = CliEngineInvocationStore::new(db.conn());
+            let rows = store
+                .list_cli_engine_invocations(
+                    Some(engine_id),
+                    RESOURCE_CLI_ENGINE_AUDIT_LIMIT as i64,
+                )
+                .map_err(|e| e.to_string())?;
+            Self::render_cli_engine_audit_rows(uri, rows)
+        }
+
+        fn render_cli_engine_audit_rows(
+            uri: &str,
+            rows: Vec<cortex_storage::db::CliEngineInvocationRow>,
+        ) -> Result<Value, String> {
+            let payload = rows
+                .into_iter()
+                .map(|row| {
+                    let output_preview_raw = row.output_preview.unwrap_or_default();
+                    let stderr_preview_raw = row.stderr_preview.unwrap_or_default();
+                    let (output_preview, output_truncated) =
+                        Self::cap_text(&output_preview_raw, RESOURCE_TEXT_PREVIEW_LIMIT);
+                    let (stderr_preview, stderr_truncated) =
+                        Self::cap_text(&stderr_preview_raw, RESOURCE_TEXT_PREVIEW_LIMIT);
+                    serde_json::json!({
+                        "invocation_id": row.invocation_id,
+                        "engine_id": row.engine_id,
+                        "kind": row.kind,
+                        "status": row.status,
+                        "input_hash": row.input_hash,
+                        "output_hash": row.output_hash,
+                        "output_preview": output_preview,
+                        "output_preview_truncated": output_truncated,
+                        "stderr_preview": stderr_preview,
+                        "stderr_preview_truncated": stderr_truncated,
+                        "latency_ms": row.latency_ms,
+                        "exit_code": row.exit_code,
+                        "metadata_present": row.metadata_json != "{}",
+                        "created_at": row.created_at,
+                    })
+                })
+                .collect::<Vec<_>>();
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
         }
 
         fn render_tool_audit_rows(
@@ -1853,6 +2026,9 @@ pub mod cortex_handlers {
         ToolsCapabilities,
         ToolAuditRecent,
         ToolAuditProject(String),
+        CliEnginesConfigured,
+        CliEngineAuditRecent,
+        CliEngineAudit(String),
         ArenaToolEvents(String),
         CouncilSummary(String),
         CouncilToolAudit(String),
@@ -2141,6 +2317,8 @@ pub mod cortex_handlers {
             assert!(uris.contains(&"cortex://project/proj/brief".to_string()));
             assert!(uris.contains(&"cortex://capabilities/local-readonly-tools".to_string()));
             assert!(uris.contains(&"cortex://tools/audit/recent".to_string()));
+            assert!(uris.contains(&"cortex://cli-engines/configured".to_string()));
+            assert!(uris.contains(&"cortex://cli-engines/audit/recent".to_string()));
 
             let result_response = handlers.handle(&resource_request(
                 3,
@@ -2212,6 +2390,98 @@ pub mod cortex_handlers {
                 .unwrap()
                 .to_string();
             assert_eq!(audit_text, "[]");
+        }
+
+        #[test]
+        fn test_resources_read_cli_engines_configured_and_audit() {
+            let _guard = env_lock().lock().unwrap();
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let config_path = dir.path().join("cli-engines.json");
+
+            std::fs::write(
+                &config_path,
+                serde_json::json!([{
+                    "engine_id": "gemini_cli",
+                    "kind": "gemini_cli",
+                    "display_name": "Gemini CLI",
+                    "executable": "gemini",
+                    "args_template": [],
+                    "env_var_names": ["PATH"],
+                    "working_dir_policy": "project_root_only",
+                    "timeout_ms": 120000,
+                    "max_input_chars": 64000,
+                    "max_output_chars": 8000,
+                    "supports_stdin": true,
+                    "supports_json_output": true,
+                    "enabled": false,
+                    "metadata_json": {}
+                }])
+                .to_string(),
+            )
+            .unwrap();
+
+            unsafe {
+                std::env::set_var("CORTEX_CLI_ENGINE_CONFIG_PATH", config_path.as_os_str());
+            }
+
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            let cli_store = CliEngineInvocationStore::new(db.conn());
+            cli_store
+                .insert_cli_engine_invocation(
+                    "cli-inv-1",
+                    "gemini_cli",
+                    "gemini_cli",
+                    "error",
+                    Some("input-hash"),
+                    Some("output-hash"),
+                    Some("preview only"),
+                    Some("stderr preview"),
+                    25,
+                    Some(1),
+                    "{}",
+                )
+                .unwrap();
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+
+            let configured = handlers.handle(&resource_request(
+                8,
+                "resources/read",
+                Some("cortex://cli-engines/configured"),
+            ));
+            assert!(configured.error.is_none());
+            let configured_text = configured.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(configured_text.contains("gemini_cli"));
+
+            let audit = handlers.handle(&resource_request(
+                9,
+                "resources/read",
+                Some("cortex://cli-engines/audit/recent"),
+            ));
+            assert!(audit.error.is_none());
+            let audit_text = audit.result.unwrap()["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(audit_text.contains("gemini_cli"));
+            assert!(!audit_text.contains("\"prompt\""));
+            assert!(!audit_text.contains("\"output_text\""));
+
+            let per_engine = handlers.handle(&resource_request(
+                10,
+                "resources/read",
+                Some("cortex://cli-engines/audit/gemini_cli"),
+            ));
+            assert!(per_engine.error.is_none());
+
+            unsafe {
+                std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH");
+            }
         }
 
         #[test]
