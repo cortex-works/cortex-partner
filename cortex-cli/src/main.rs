@@ -980,6 +980,7 @@ fn parse_partner_kind(kind: &str) -> PartnerKind {
     match kind {
         "mock" => PartnerKind::Mock,
         "cli_agent" => PartnerKind::CliAgent,
+        "cli_engine" => PartnerKind::CliEngine,
         "local_model" => PartnerKind::LocalModel,
         _ => PartnerKind::ProviderModel,
     }
@@ -1147,6 +1148,61 @@ fn sync_partner_profiles(db: &Database, registry: &ProviderRegistry) -> anyhow::
             )?;
             synced += 1;
         }
+    }
+
+    Ok(synced)
+}
+
+fn cli_engine_partner_sync_enabled() -> bool {
+    std::env::var("CORTEX_ENABLE_CLI_ENGINES")
+        .map(|value| {
+            let normalized = value.trim().to_ascii_lowercase();
+            normalized == "1" || normalized == "true" || normalized == "yes"
+        })
+        .unwrap_or(false)
+}
+
+fn sync_cli_engine_partner_profiles(
+    db: &Database,
+    cli_registry: &CliEngineRegistry,
+) -> anyhow::Result<usize> {
+    if !cli_engine_partner_sync_enabled() {
+        return Ok(0);
+    }
+
+    let store = PartnerStore::new(db.conn());
+    let mut synced = 0usize;
+
+    for engine in cli_registry.list_enabled() {
+        let probe = CliProcessRunner::probe(engine);
+        if !probe.available {
+            continue;
+        }
+
+        let partner_id = format!("cli:{}", engine.engine_id);
+        let metadata = serde_json::json!({
+            "engine_id": engine.engine_id,
+            "engine_kind": format!("{:?}", engine.kind),
+            "probe_path": probe.path,
+            "supports_json_output": engine.supports_json_output,
+        });
+
+        store.upsert_partner_profile(
+            &partner_id,
+            &partner_id,
+            Some("cli-default"),
+            &format!("{} / cli-default", engine.display_name),
+            "cli_engine",
+            "cli",
+            "cli",
+            true,
+            false,
+            &serde_json::to_string(&vec!["cli-default".to_string()])?,
+            &serde_json::to_string(&vec!["delegated_flows".to_string()])?,
+            &serde_json::to_string(&vec!["needs_benchmark".to_string()])?,
+            &metadata.to_string(),
+        )?;
+        synced += 1;
     }
 
     Ok(synced)
@@ -1817,8 +1873,12 @@ fn run() -> anyhow::Result<()> {
             PartnerAction::Sync => {
                 let db = open_db()?;
                 let registry = load_registry()?;
+                let cli_registry = load_cli_engine_registry()?;
                 let synced = sync_partner_profiles(&db, &registry)?;
-                println!("partner_profiles_synced: {}", synced);
+                let synced_cli = sync_cli_engine_partner_profiles(&db, &cli_registry)?;
+                println!("partner_profiles_synced: {}", synced + synced_cli);
+                println!("provider_model_profiles_synced: {}", synced);
+                println!("cli_engine_profiles_synced: {}", synced_cli);
             }
             PartnerAction::List => {
                 let db = open_db()?;
@@ -2938,11 +2998,72 @@ fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        collections::HashMap,
+        env, fs,
+        sync::{LazyLock, Mutex},
+    };
+
     use super::*;
     use crate::council::collector::stable_council_output_id;
     use crate::council::executor::queue_council_plan_jobs;
 
     const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
+
+    static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<String>)>,
+    }
+
+    impl EnvGuard {
+        fn set(values: &[(&'static str, Option<&str>)]) -> Self {
+            let saved = values
+                .iter()
+                .map(|(name, _)| (*name, env::var(name).ok()))
+                .collect::<Vec<_>>();
+
+            for (name, value) in values {
+                match value {
+                    Some(value) => unsafe { env::set_var(name, value) },
+                    None => unsafe { env::remove_var(name) },
+                }
+            }
+
+            Self { saved }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (name, value) in &self.saved {
+                match value {
+                    Some(value) => unsafe { env::set_var(name, value) },
+                    None => unsafe { env::remove_var(name) },
+                }
+            }
+        }
+    }
+
+    fn write_cli_engine_test_config(path: &std::path::Path, enabled: bool, executable: &str) {
+        let config = vec![cortex_core::types::CliEngineConfig {
+            engine_id: "custom_cli".to_string(),
+            kind: cortex_core::types::CliEngineKind::Custom,
+            display_name: "Custom CLI".to_string(),
+            executable: executable.to_string(),
+            args_template: vec![],
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+            timeout_ms: cortex_core::types::CliEngineConfig::DEFAULT_TIMEOUT_MS,
+            max_input_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
+            max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
+            supports_stdin: false,
+            supports_json_output: false,
+            enabled,
+            metadata_json: HashMap::new(),
+        }];
+        fs::write(path, serde_json::to_string(&config).unwrap()).unwrap();
+    }
 
     fn test_model(model_id: &str) -> ModelConfig {
         ModelConfig {
@@ -3214,6 +3335,70 @@ mod tests {
             model_level.model_id.as_deref(),
             Some("llama-3.1-8b-instant")
         );
+    }
+
+    #[test]
+    fn test_default_sync_excludes_disabled_cli_engines() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let _guard = EnvGuard::set(&[("CORTEX_ENABLE_CLI_ENGINES", Some("true"))]);
+
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let mut cli_registry = CliEngineRegistry::new();
+        cli_registry
+            .load_configs(vec![cortex_core::types::CliEngineConfig {
+                engine_id: "custom_cli".to_string(),
+                kind: cortex_core::types::CliEngineKind::Custom,
+                display_name: "Custom CLI".to_string(),
+                executable: "/bin/echo".to_string(),
+                args_template: vec![],
+                env_var_names: vec!["PATH".to_string()],
+                working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+                timeout_ms: cortex_core::types::CliEngineConfig::DEFAULT_TIMEOUT_MS,
+                max_input_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
+                max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
+                supports_stdin: false,
+                supports_json_output: false,
+                enabled: false,
+                metadata_json: HashMap::new(),
+            }])
+            .unwrap();
+
+        let synced = sync_cli_engine_partner_profiles(&db, &cli_registry).unwrap();
+        assert_eq!(synced, 0);
+
+        let store = PartnerStore::new(db.conn());
+        assert!(store.list_partner_profiles(20).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_opt_in_sync_includes_available_cli_engine_partner() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let tmp = std::env::temp_dir().join("cortex-cli-engine-partner-sync.json");
+        write_cli_engine_test_config(&tmp, true, "/bin/echo");
+        let _guard = EnvGuard::set(&[
+            ("CORTEX_ENABLE_CLI_ENGINES", Some("true")),
+            (
+                "CORTEX_CLI_ENGINE_CONFIG_PATH",
+                Some(tmp.to_str().unwrap_or_default()),
+            ),
+        ]);
+
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let cli_registry = load_cli_engine_registry().unwrap();
+        let synced = sync_cli_engine_partner_profiles(&db, &cli_registry).unwrap();
+        assert_eq!(synced, 1);
+
+        let store = PartnerStore::new(db.conn());
+        let profile = store
+            .get_partner_profile("cli:custom_cli")
+            .unwrap()
+            .unwrap();
+        assert_eq!(profile.partner_kind, "cli_engine");
+        assert_eq!(profile.provider_class, "cli");
+        assert_eq!(profile.model_id.as_deref(), Some("cli-default"));
+        let _ = fs::remove_file(tmp);
     }
 
     fn test_profile_row() -> cortex_storage::db::PartnerProfileRow {

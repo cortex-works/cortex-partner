@@ -708,6 +708,7 @@ pub enum PartnerKind {
     ProviderModel,
     LocalModel,
     CliAgent,
+    CliEngine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
