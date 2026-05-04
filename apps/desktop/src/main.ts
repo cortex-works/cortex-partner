@@ -1,6 +1,26 @@
 import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { computeWizardProgress, type WizardStep } from "./progress";
+import {
+  boolBadge,
+  copyButtonHtml,
+  copyCmd,
+  envVarHint,
+  escapeHtml,
+  jsonPreview,
+  presentBadge,
+  sanitizeDisplayText,
+  sanitizeSnippetRaw,
+  safetyNotice,
+  statusBadge,
+  stepCard,
+} from "./ui_helpers";
+import {
+  buildCliProbeCommand,
+  buildCliPromptValidationCommand,
+  hasPlaceholderMcpPath,
+  providerHelp,
+} from "./onboarding_helpers";
 
 const rootElement = document.querySelector("#app");
 if (!rootElement) {
@@ -60,122 +80,12 @@ const pageTitles = [
   "Finish",
 ];
 
-const SECRET_LITERAL = "SECRET_SHOULD_NOT_APPEAR";
 const MAX_UI_MESSAGE_CHARS = 220;
 const MAX_UI_REASON_CHARS = 160;
 const MAX_UI_WARNING_CHARS = 120;
-const MAX_JSON_PREVIEW_CHARS = 500;
-
-// ——— Core helpers ———
-
-function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function sanitizeUiText(input: unknown, maxChars: number): string {
-  const raw = String(input ?? "");
-  const safe = raw.split(SECRET_LITERAL).join("[REDACTED_SECRET]");
-  return safe.length <= maxChars ? safe : safe.slice(0, maxChars) + "...";
-}
-
-function sanitizeDisplayText(input: unknown, maxChars: number): string {
-  return sanitizeUiText(input, maxChars);
-}
-
-function sanitizeSnippetRaw(input: string): string {
-  return input.split(SECRET_LITERAL).join("[REDACTED_SECRET]");
-}
 
 function setActionMessage(message: unknown): void {
   state.actionMessage = sanitizeDisplayText(message, MAX_UI_MESSAGE_CHARS);
-}
-
-// ——— UI component helpers (Module 6) ———
-
-function statusBadge(
-  status: "ok" | "warning" | "error" | "pending",
-  override?: string,
-): string {
-  const labels: Record<string, string> = {
-    ok: "ok",
-    warning: "warn",
-    error: "error",
-    pending: "pending",
-  };
-  return "<span class=\"badge badge-" + status + "\">" + escapeHtml(override ?? labels[status]) + "</span>";
-}
-
-function boolBadge(flag: unknown, yesLabel = "yes", noLabel = "no"): string {
-  return Boolean(flag) ? statusBadge("ok", yesLabel) : statusBadge("warning", noLabel);
-}
-
-function presentBadge(present: unknown): string {
-  return Boolean(present) ? statusBadge("ok", "present") : statusBadge("warning", "missing");
-}
-
-function jsonPreview(value: unknown, maxChars = MAX_JSON_PREVIEW_CHARS): string {
-  const raw = JSON.stringify(value, null, 2);
-  const preview = raw.length > maxChars ? raw.slice(0, maxChars) + "\n... [truncated]" : raw;
-  return "<pre class=\"json\">" + escapeHtml(preview) + "</pre>";
-}
-
-function copyButtonHtml(id: string, label = "Copy"): string {
-  return "<button class=\"btn-copy\" id=\"" + escapeHtml(id) + "\" type=\"button\">" + escapeHtml(label) + "</button>";
-}
-
-function envVarHint(varName: string, helpText: string): string {
-  const exportLine = "export " + varName + "=your_key_here";
-  return (
-    "\n    <div class=\"env-hint\">" +
-    "\n      <div class=\"env-hint-row\">" +
-    "\n        <code class=\"env-var-name\">" + escapeHtml(varName) + "</code>" +
-    (helpText ? "\n        <span class=\"env-help-text\">" + escapeHtml(helpText) + "</span>" : "") +
-    "\n      </div>" +
-    "\n      <div class=\"copy-row\">" +
-    "\n        <code class=\"copy-target\">" + escapeHtml(exportLine) + "</code>" +
-    "\n        <button class=\"btn-copy-inline\" data-copy=\"" + escapeHtml(exportLine) + "\" type=\"button\">Copy</button>" +
-    "\n      </div>" +
-    "\n    </div>"
-  );
-}
-
-function copyCmd(cmd: string, label = "Copy"): string {
-  return (
-    "\n    <div class=\"copy-row copy-cmd-row\">" +
-    "\n      <code class=\"copy-target\">" + escapeHtml(cmd) + "</code>" +
-    "\n      <button class=\"btn-copy-inline\" data-copy=\"" + escapeHtml(cmd) + "\" type=\"button\">" + escapeHtml(label) + "</button>" +
-    "\n    </div>"
-  );
-}
-
-function safetyNotice(items: string[]): string {
-  return (
-    "\n    <div class=\"safety-notice\">" +
-    "\n      <strong>Safety guarantees:</strong>" +
-    "\n      <ul>" + items.map((item) => "<li>" + escapeHtml(item) + "</li>").join("") + "</ul>" +
-    "\n    </div>"
-  );
-}
-
-function stepCard(step: WizardStep): string {
-  const icons: Record<string, string> = { ok: "✓", warning: "⚠", error: "✗", pending: "○" };
-  const icon = icons[step.status] ?? "○";
-  return (
-    "\n    <div class=\"step-card step-" + step.status + "\">" +
-    "\n      <div class=\"step-card-header\">" +
-    "\n        <span class=\"step-icon\">" + icon + "</span>" +
-    "\n        <strong>" + escapeHtml(step.title) + "</strong>" +
-    "\n        " + statusBadge(step.status) +
-    "\n      </div>" +
-    "\n      <p class=\"step-summary\">" + escapeHtml(step.short_summary) + "</p>" +
-    "\n      <p class=\"step-next\"><em>Next:</em> " + escapeHtml(step.actionable_next_step) + "</p>" +
-    "\n    </div>"
-  );
 }
 
 // ——— Progress model (Module 1) ———
@@ -190,45 +100,6 @@ function updateProgress(): void {
     mcpResources: state.mcpResources,
     mcpSnippet: state.mcpSnippet,
   });
-}
-
-// ——— Provider help texts (Module 2) ———
-
-const PROVIDER_HELP: Record<string, { helpText: string; docsHint: string }> = {
-  openrouter: {
-    helpText: "Cloud routing hub. Free tier available. Set OPENROUTER_API_KEY.",
-    docsHint: "Get key at: openrouter.ai/keys",
-  },
-  openrouter_free: {
-    helpText: "Cloud routing hub. Free tier available. Set OPENROUTER_API_KEY.",
-    docsHint: "Get key at: openrouter.ai/keys",
-  },
-  groq: {
-    helpText: "Fast inference. Generous free tier. Set GROQ_API_KEY.",
-    docsHint: "Get key at: console.groq.com",
-  },
-  groq_free: {
-    helpText: "Fast inference. Generous free tier. Set GROQ_API_KEY.",
-    docsHint: "Get key at: console.groq.com",
-  },
-  cerebras: {
-    helpText: "High-throughput inference. Set CEREBRAS_API_KEY.",
-    docsHint: "Get key at: cloud.cerebras.ai",
-  },
-  cerebras_free: {
-    helpText: "High-throughput inference. Set CEREBRAS_API_KEY.",
-    docsHint: "Get key at: cloud.cerebras.ai",
-  },
-  ollama_local: {
-    helpText: "Local model server. No API key required.",
-    docsHint: "Install at: ollama.com",
-  },
-};
-
-function providerHelp(id: string): { helpText: string; docsHint: string } | null {
-  if (id in PROVIDER_HELP) return PROVIDER_HELP[id] ?? null;
-  const base = id.replace(/_free$/, "").replace(/_cloud$/, "").replace(/_pro$/, "");
-  return PROVIDER_HELP[base] ?? null;
 }
 
 // ——— Page renderers ———
@@ -348,8 +219,8 @@ function renderCliEngines(): string {
             const promptStatus = validation ? String(validation["prompt_status"] ?? "not_run") : "not_run";
             const createdAt = validation ? String(validation["created_at"] ?? "") : "";
             const cardStatus: "ok" | "warning" = available ? "ok" : "warning";
-            const probeCmd = "cargo run --bin cortex -- cli-engine probe " + id;
-            const promptCmdTemplate = "cargo run --bin cortex -- cli-engine run --engine-id " + id + " --text \"test\"";
+            const probeCmd = buildCliProbeCommand(id);
+            const promptCmdTemplate = buildCliPromptValidationCommand(id);
 
             return (
               "\n              <article class=\"card cli-card card-" + cardStatus + "\">" +
@@ -445,13 +316,9 @@ function renderMcpSetup(): string {
     ? "<pre class=\"json\">" + escapeHtml(state.mcpSnippetRaw) + "</pre>"
     : "<p class=\"muted\">Generate a snippet to view copy-ready JSON.</p>";
 
-  let pathWarning = "";
-  if (state.mcpSnippet) {
-    const cmdStr = JSON.stringify(state.mcpSnippet);
-    if (cmdStr.includes("/path/to/") || cmdStr.includes("CORTEX_MCP_PATH")) {
-      pathWarning = "<p class=\"warn-text\">⚠ Snippet contains a placeholder path. Replace with your actual cortex-mcp binary path.</p>";
-    }
-  }
+  const pathWarning = state.mcpSnippet && hasPlaceholderMcpPath(state.mcpSnippet)
+    ? "<p class=\"warn-text\">⚠ Snippet contains a placeholder path. Replace with your actual cortex-mcp binary path.</p>"
+    : "";
 
   const checklist =
     "\n    <div class=\"checklist\">" +
@@ -607,6 +474,7 @@ function render(): void {
     })
     .join("");
 
+  // allowlist: this assignment is safe because every dynamic value is escaped via escapeHtml or generated from trusted helper templates.
   root.innerHTML =
     "\n    <main class=\"container\">" +
     "\n      <header>" +
