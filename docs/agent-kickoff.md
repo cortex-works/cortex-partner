@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.16 Complete (Desktop Packaging + Setup Wizard QC)
+## Current Phase: 1.17A Complete (Desktop Packaging Live Build Validation)
 
-Phase 1.16 is complete. The desktop setup wizard remains read-only, now includes secret-safe diagnostics export, stronger pattern-based secret redaction, and an env-gated packaging smoke path with optional env-gated `tauri build` execution. Provider status output remains env-name plus present/missing only, with no default provider completion or CLI prompt execution. Next recommended phase: **Phase 1.17 Setup Wizard UI Polish + Provider Onboarding Flow**.
+Phase 1.17A is complete. Default verification remains safe and skip-by-default for desktop/package smokes, while enabled live validation paths were confirmed on a real machine: desktop smoke, package smoke without bundle build, and optional full `tauri:build` package path. Package smoke reporting is now clearer (mode summary, per-step PASS + elapsed, total elapsed, artifact path, failure-line trap). Setup wizard safety guarantees remain unchanged (read-only, secret-safe outputs, no default provider completion or CLI prompt execution). Next recommended phase: **Phase 1.17B Setup Wizard UI Polish + Provider Onboarding Flow**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`

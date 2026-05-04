@@ -1,6 +1,23 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.16 Complete — Desktop Packaging + Setup Wizard QC
+## Status: Phase 1.17A Complete — Desktop Packaging Live Build Validation
+
+### Phase 1.17A Complete — Desktop Packaging Live Build Validation
+
+- Re-verified full baseline matrix with expected optional smoke skips by default
+- Validated enabled desktop smoke path (`CORTEX_ENABLE_DESKTOP_SMOKE=true`)
+- Validated enabled desktop package smoke path without bundle build (`CORTEX_ENABLE_DESKTOP_PACKAGE_SMOKE=true`)
+- Validated optional full package build path (`CORTEX_DESKTOP_PACKAGE_BUILD=true`) on local machine
+- Improved `scripts/desktop-package-smoke.sh` reporting with:
+	- mode summary (enabled flags)
+	- per-step PASS + elapsed seconds
+	- total elapsed time
+	- artifact path reporting on successful package build
+	- explicit failure-line trap output
+- Confirmed policy preservation:
+	- package/build validation remains opt-in and env-gated
+	- default checks remain skip-by-default for desktop/package smokes
+	- setup wizard remains read-only
 
 ### Phase 1.16 Complete — Desktop Packaging + Setup Wizard QC
 
