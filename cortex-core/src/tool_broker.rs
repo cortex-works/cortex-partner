@@ -1,12 +1,81 @@
-use std::process::Command;
-
 use serde::{Deserialize, Serialize};
+
+use crate::valve::hash_input;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolId(pub String);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProjectRoot(pub String);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ToolSafetyClass {
+    ReadOnly,
+    MetadataOnly,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ToolExecutionStatus {
+    Ok,
+    Denied,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolPolicyDecision {
+    pub allowed: bool,
+    pub reason: String,
+    pub safety_class: ToolSafetyClass,
+    pub capped_output: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolBrokerConfig {
+    pub max_output_chars_default: usize,
+    pub max_output_chars_hard: usize,
+    pub git_timeout_ms: u64,
+}
+
+impl Default for ToolBrokerConfig {
+    fn default() -> Self {
+        Self {
+            max_output_chars_default: 1200,
+            max_output_chars_hard: 8000,
+            git_timeout_ms: 1500,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolRequest {
+    pub request_id: String,
+    pub tool_id: ToolId,
+    pub project_id: String,
+    pub project_root: ProjectRoot,
+    pub caller: String,
+    pub args_json: serde_json::Value,
+    pub max_output_chars: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolResult {
+    pub request_id: String,
+    pub tool_id: ToolId,
+    pub status: ToolExecutionStatus,
+    pub output_hash: Option<String>,
+    pub output_preview: String,
+    pub output_json: serde_json::Value,
+    pub latency_ms: u64,
+    pub policy_decision: ToolPolicyDecision,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LocalReadonlyTool {
     pub tool_id: String,
     pub description: String,
     pub input_schema: serde_json::Value,
+    pub output_schema: serde_json::Value,
+    pub safety_class: ToolSafetyClass,
 }
 
 pub fn local_readonly_tools() -> Vec<LocalReadonlyTool> {
@@ -19,6 +88,15 @@ pub fn local_readonly_tools() -> Vec<LocalReadonlyTool> {
                 "properties": {"path": {"type": "string"}, "max_chars": {"type": "integer", "default": 4000}},
                 "required": ["path"]
             }),
+            output_schema: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "content": {"type": "string"},
+                    "truncated": {"type": "boolean"}
+                }
+            }),
+            safety_class: ToolSafetyClass::ReadOnly,
         },
         LocalReadonlyTool {
             tool_id: "local.readonly.fs.list".to_string(),
@@ -28,14 +106,32 @@ pub fn local_readonly_tools() -> Vec<LocalReadonlyTool> {
                 "properties": {"path": {"type": "string"}},
                 "required": ["path"]
             }),
+            output_schema: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "entries": {"type": "array", "items": {"type": "string"}}
+                }
+            }),
+            safety_class: ToolSafetyClass::MetadataOnly,
         },
         LocalReadonlyTool {
             tool_id: "local.readonly.git.diff".to_string(),
-            description: "Return git diff output for the current repository".to_string(),
+            description: "Return compact git diff output for the current repository".to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {"cwd": {"type": "string"}}
             }),
+            output_schema: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "cwd": {"type": "string"},
+                    "exit_code": {"type": "integer"},
+                    "diff": {"type": "string"},
+                    "truncated": {"type": "boolean"}
+                }
+            }),
+            safety_class: ToolSafetyClass::MetadataOnly,
         },
     ]
 }
@@ -46,28 +142,63 @@ pub fn is_local_readonly_tool_id(tool_id: &str) -> bool {
         .any(|tool| tool.tool_id == tool_id)
 }
 
-pub fn execute_local_readonly_tool(
-    tool_id: &str,
-    args: &serde_json::Value,
-) -> anyhow::Result<serde_json::Value> {
-    match tool_id {
+pub fn hash_and_preview(text: &str, max_chars: usize) -> (String, String, bool) {
+    let preview: String = text.chars().take(max_chars).collect();
+    let capped = text.chars().count() > max_chars;
+    (hash_input(text), preview, capped)
+}
+
+pub fn cap_output_text(text: &str, max_chars: usize) -> (String, bool) {
+    let capped_text: String = text.chars().take(max_chars).collect();
+    let capped = text.chars().count() > max_chars;
+    (capped_text, capped)
+}
+
+pub fn denied_tool_result(request: &ToolRequest, reason: &str, latency_ms: u64) -> ToolResult {
+    ToolResult {
+        request_id: request.request_id.clone(),
+        tool_id: request.tool_id.clone(),
+        status: ToolExecutionStatus::Denied,
+        output_hash: None,
+        output_preview: reason.to_string(),
+        output_json: serde_json::json!({"error": reason}),
+        latency_ms,
+        policy_decision: ToolPolicyDecision {
+            allowed: false,
+            reason: reason.to_string(),
+            safety_class: ToolSafetyClass::MetadataOnly,
+            capped_output: false,
+        },
+    }
+}
+
+pub fn execute_local_readonly_tool_request(
+    request: &ToolRequest,
+    config: &ToolBrokerConfig,
+) -> anyhow::Result<ToolResult> {
+    let started = std::time::Instant::now();
+    let max_chars = request
+        .max_output_chars
+        .clamp(1, config.max_output_chars_hard.max(1));
+
+    let response_json = match request.tool_id.0.as_str() {
         "local.readonly.fs.read" => {
-            let path = args
+            let path = request
+                .args_json
                 .get("path")
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("missing path"))?;
-            let max_chars = args
-                .get("max_chars")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(4000) as usize;
             let content = std::fs::read_to_string(path)?;
-            let compact: String = content.chars().take(max_chars).collect();
-            Ok(
-                serde_json::json!({"path": path, "content": compact, "truncated": content.chars().count() > max_chars}),
-            )
+            let (content_capped, content_was_capped) = cap_output_text(&content, max_chars);
+            serde_json::json!({
+                "path": path,
+                "content": content_capped,
+                "truncated": content_was_capped,
+            })
         }
         "local.readonly.fs.list" => {
-            let path = args
+            let path = request
+                .args_json
                 .get("path")
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("missing path"))?;
@@ -77,34 +208,123 @@ pub fn execute_local_readonly_tool(
                 entries.push(entry.file_name().to_string_lossy().to_string());
             }
             entries.sort();
-            Ok(serde_json::json!({"path": path, "entries": entries}))
+            let mut payload = serde_json::to_string(&entries)?;
+            let (capped_entries, was_capped) = cap_output_text(&payload, max_chars);
+            if was_capped {
+                payload = capped_entries;
+            }
+            serde_json::json!({"path": path, "entries_json": payload, "truncated": was_capped})
         }
         "local.readonly.git.diff" => {
-            let cwd = args
+            let cwd = request
+                .args_json
                 .get("cwd")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or(".");
-            let output = Command::new("git")
+            let output = std::process::Command::new("git")
                 .arg("--no-pager")
                 .arg("diff")
                 .current_dir(cwd)
                 .output()?;
             let text = String::from_utf8_lossy(&output.stdout).to_string();
-            let compact: String = text.chars().take(6000).collect();
-            Ok(serde_json::json!({
+            let (compact, truncated) = cap_output_text(&text, max_chars);
+            serde_json::json!({
                 "cwd": cwd,
                 "exit_code": output.status.code().unwrap_or(1),
                 "diff": compact,
-                "truncated": text.chars().count() > 6000,
-            }))
+                "truncated": truncated,
+            })
         }
-        _ => anyhow::bail!("unknown local read-only tool id: {tool_id}"),
-    }
+        _ => {
+            return Ok(denied_tool_result(
+                request,
+                &format!("unknown local read-only tool id: {}", request.tool_id.0),
+                started.elapsed().as_millis() as u64,
+            ));
+        }
+    };
+
+    let response_text = serde_json::to_string(&response_json)?;
+    let (output_hash, output_preview, capped_output) = hash_and_preview(&response_text, max_chars);
+    let safety_class = local_readonly_tools()
+        .into_iter()
+        .find(|tool| tool.tool_id == request.tool_id.0)
+        .map(|tool| tool.safety_class)
+        .unwrap_or(ToolSafetyClass::MetadataOnly);
+
+    Ok(ToolResult {
+        request_id: request.request_id.clone(),
+        tool_id: request.tool_id.clone(),
+        status: ToolExecutionStatus::Ok,
+        output_hash: Some(output_hash),
+        output_preview,
+        output_json: response_json,
+        latency_ms: started.elapsed().as_millis() as u64,
+        policy_decision: ToolPolicyDecision {
+            allowed: true,
+            reason: "allowed_by_catalog".to_string(),
+            safety_class,
+            capped_output,
+        },
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_local_readonly_tool_id, local_readonly_tools};
+    use super::{
+        ProjectRoot, ToolBrokerConfig, ToolExecutionStatus, ToolId, ToolRequest, cap_output_text,
+        denied_tool_result, execute_local_readonly_tool_request, hash_and_preview,
+        is_local_readonly_tool_id, local_readonly_tools,
+    };
+
+    #[test]
+    fn request_roundtrip_json() {
+        let request = ToolRequest {
+            request_id: "req-1".to_string(),
+            tool_id: ToolId("local.readonly.fs.read".to_string()),
+            project_id: "proj".to_string(),
+            project_root: ProjectRoot(".".to_string()),
+            caller: "test".to_string(),
+            args_json: serde_json::json!({"path": "README.md"}),
+            max_output_chars: 200,
+        };
+        let encoded = serde_json::to_string(&request).unwrap();
+        let decoded: ToolRequest = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.request_id, "req-1");
+        assert_eq!(decoded.tool_id.0, "local.readonly.fs.read");
+    }
+
+    #[test]
+    fn denied_result_shape() {
+        let request = ToolRequest {
+            request_id: "req-deny".to_string(),
+            tool_id: ToolId("local.readonly.unknown".to_string()),
+            project_id: "proj".to_string(),
+            project_root: ProjectRoot(".".to_string()),
+            caller: "test".to_string(),
+            args_json: serde_json::json!({}),
+            max_output_chars: 50,
+        };
+        let denied = denied_tool_result(&request, "not_allowed", 7);
+        assert_eq!(denied.status, ToolExecutionStatus::Denied);
+        assert!(!denied.policy_decision.allowed);
+        assert_eq!(denied.output_hash, None);
+    }
+
+    #[test]
+    fn output_cap_helper() {
+        let (text, capped) = cap_output_text("abcdefgh", 4);
+        assert_eq!(text, "abcd");
+        assert!(capped);
+    }
+
+    #[test]
+    fn hash_preview_helper() {
+        let (hash, preview, capped) = hash_and_preview("hello world", 5);
+        assert!(!hash.is_empty());
+        assert_eq!(preview, "hello");
+        assert!(capped);
+    }
 
     #[test]
     fn readonly_catalog_has_expected_namespace() {
@@ -121,5 +341,30 @@ mod tests {
     fn readonly_tool_id_check_is_exact() {
         assert!(is_local_readonly_tool_id("local.readonly.fs.read"));
         assert!(!is_local_readonly_tool_id("worker.answer_simple"));
+    }
+
+    #[test]
+    fn request_result_execution_roundtrip_shape() {
+        let path =
+            std::env::temp_dir().join(format!("cortex-toolbroker-{}.txt", uuid::Uuid::new_v4()));
+        std::fs::write(&path, "line1\nline2\nline3").unwrap();
+
+        let request = ToolRequest {
+            request_id: "req-2".to_string(),
+            tool_id: ToolId("local.readonly.fs.read".to_string()),
+            project_id: "proj".to_string(),
+            project_root: ProjectRoot(".".to_string()),
+            caller: "test".to_string(),
+            args_json: serde_json::json!({"path": path.to_string_lossy()}),
+            max_output_chars: 10,
+        };
+        let result =
+            execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default()).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let encoded = serde_json::to_string(&result).unwrap();
+        let decoded: super::ToolResult = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.request_id, "req-2");
+        assert_eq!(decoded.status, ToolExecutionStatus::Ok);
+        assert!(decoded.output_hash.is_some());
     }
 }
