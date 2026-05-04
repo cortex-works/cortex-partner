@@ -159,8 +159,10 @@ import json, sys
 payload = json.load(sys.stdin)
 contents = payload["result"]["contents"]
 assert len(contents) == 1
-assert contents[0]["mimeType"] == "text/plain"
-assert "worker.answer_simple" in contents[0]["text"]
+assert contents[0]["mimeType"] == "application/json"
+payload = json.loads(contents[0]["text"])
+assert "brief_hash" in payload
+assert "brief_preview" in payload
 ' <<<"$RESOURCE_BRIEF"
 echo "PASS: resources/read project brief"
 

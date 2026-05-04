@@ -1980,7 +1980,8 @@ pub mod cortex_handlers {
                 .to_string();
             let result_payload: serde_json::Value = serde_json::from_str(&result_text).unwrap();
             let provider_chain = result_payload["provider_chain"].as_array().unwrap();
-            assert_eq!(result_payload["output"], "compact output");
+            assert!(result_payload["output_hash"].as_str().is_some());
+            assert_eq!(result_payload["output_chars"], 14);
             assert_eq!(result_payload["full_output_available"], true);
             assert_eq!(provider_chain.len(), 1);
             assert_eq!(provider_chain[0]["provider"], "mock");
@@ -1998,8 +1999,8 @@ pub mod cortex_handlers {
                 .as_str()
                 .unwrap()
                 .to_string();
-            assert!(events_text.contains("Job created"));
-            assert!(events_text.contains("Job finished"));
+            assert!(events_text.contains("message_preview"));
+            assert!(events_text.contains("message_hash"));
 
             let brief_response = handlers.handle(&resource_request(
                 5,
@@ -2011,7 +2012,8 @@ pub mod cortex_handlers {
                 .as_str()
                 .unwrap()
                 .to_string();
-            assert!(brief_text.contains("worker.answer_simple"));
+            assert!(brief_text.contains("brief_hash"));
+            assert!(brief_text.contains("brief_preview"));
 
             let caps_response = handlers.handle(&resource_request(
                 6,
@@ -2023,7 +2025,7 @@ pub mod cortex_handlers {
                 .as_str()
                 .unwrap()
                 .to_string();
-            assert!(caps_text.contains("local.readonly.fs.read"));
+            assert!(caps_text.contains("project.read_file_excerpt"));
 
             let audit_response = handlers.handle(&resource_request(
                 7,
