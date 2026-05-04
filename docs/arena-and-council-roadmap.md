@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1.11-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8/1.9/1.10 matchmaker+council/tool-broker groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, complete council execution correctness, secure local read-only broker hardening, and controlled invocation safety semantics.
+Phase 1.12A-QC builds on completed Phase 1.7-QC Arena MVP evidence and the Phase 1.8/1.9/1.10/1.11 matchmaker+council/tool-broker safety groundwork. The current surface includes compact built-in suites, deterministic judging, persisted arena runs/cases/judgments/tool events, deterministic task classification, deterministic matchmaker ranking/explain commands, complete council execution correctness, secure local read-only broker hardening, controlled invocation safety semantics, and safe opt-in CLI engine runtime groundwork.
 Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control; scheduler-backed Arena execution is future work.
 
 ## Modules
@@ -151,10 +151,10 @@ The current CLI flow is intentionally compact and operator-driven:
    Secure Local Tool Broker + Module Boundary Hardening (canonical IDs, path policy, audit hardening, MCP resource safety).
 6. Phase 1.11-QC
    Controlled Tool Invocation Safety (audited simulation path, safe max-call semantics, denied-aware scoring, secret-leak regression coverage).
-7. Phase 1.12
-   Provider/CLI adapter groundwork.
-8. Alternative next priority
-   Tauri setup wizard.
+7. Phase 1.12A-QC
+   Safe CLI engine runtime (complete): deadlock-safe drains, hash semantics, safe-mode arg policy, audited runtime path, and redacted MCP resources.
+8. Alternative next priorities
+   Phase 1.12B Tauri setup wizard MVP or Phase 1.13 real CLI engine validation.
 
 ## Non-goals
 

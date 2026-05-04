@@ -1,6 +1,20 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.12A Complete — Provider/CLI Adapter Groundwork
+## Status: Phase 1.12A-QC Complete — Safe CLI Engine Runtime
+
+### Phase 1.12A-QC Complete — Safe CLI Engine Runtime
+
+- Runner pipe deadlock risk removed via concurrent stdout/stderr draining
+- `output_hash` now represents full streamed stdout hash (`full_stream_sha256`), while only capped previews are retained
+- Working-directory policy hardened with project-root canonicalization and directory validation
+- CLI safe-mode validation added for `args_template` (write-capable flags denied by default)
+- Unsafe enabled CLI args require explicit override: `CORTEX_ALLOW_UNSAFE_CLI_ENGINE_ARGS=true`
+- `cortex cli-engine run --engine-id <id> --text|--input-file ...` added for explicit audited runtime execution
+- CLI engine runtime executions now produce `cli_engine_invocations` audit rows for success/unavailable/timeout/error
+- CLI engine smoke remains optional and env-gated; prompt path requires explicit engine selection
+- MCP CLI engine audit resources now redact/cap previews and return clean empty results for unknown engines
+
+### Phase 1.12A Complete — Provider/CLI Adapter Groundwork
 
 ### Phase 1.12A Complete — Provider/CLI Adapter Groundwork
 
@@ -181,6 +195,7 @@ Developer CLI for testing jobs, providers, and config.
 - `cortex cli-engine list` — List configured CLI engines
 - `cortex cli-engine doctor` — Check CLI engine availability and configuration
 - `cortex cli-engine probe <engine_id>` — Probe a specific CLI engine executable
+- `cortex cli-engine run --engine-id <engine_id> --text|--input-file ...` — Explicit audited runtime invocation (opt-in)
 - `cortex provider models --provider <provider_id>` — List discovered provider/local model IDs
 - `cortex provider verify-models --provider <provider_id> [--soft]` — Compare configured models with provider/local model list
 - `cortex job submit --tool <tool_id> --text <input>` — Submit job (exits non-zero on errors)
@@ -270,7 +285,8 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 
 ## Next Recommended Phase
 
-- Phase 1.13 — quality and hardening pass after CLI adapter groundwork
+- Phase 1.12B — Tauri setup wizard MVP
+- Alternative: Phase 1.13 — Real CLI engine validation and provider hardening
 - Alternative priority track: Tauri setup wizard (if UI onboarding is prioritized)
 
 ## Real Provider Smoke

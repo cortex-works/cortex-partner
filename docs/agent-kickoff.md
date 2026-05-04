@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.11-QC Complete (Controlled Tool Invocation Safety)
+## Current Phase: 1.12A-QC Complete (Safe CLI Engine Runtime)
 
-Phase 1.11-QC is complete. The next recommended phase is **Phase 1.12 — Provider/CLI adapter groundwork**. Alternative priority track: **Tauri setup wizard**.
+Phase 1.12A-QC is complete. CLI engines are disabled by default, safe-mode validation is enforced, runtime audit storage remains hash/preview-only, and optional real-engine smoke remains env-gated. Next recommended phases: **Phase 1.12B Tauri Setup Wizard MVP** or **Phase 1.13 Real CLI Engine Validation**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -135,7 +135,7 @@ cortex job result <job_id>
 1. Keep deterministic Matchmaker and Council dry-run flows stable and regression-tested
 2. Integrate controlled broker execution into council assignment workflow
 3. Add richer policy evaluation and audit analysis for tool invocation traces
-4. Add CLI engine adapters (Gemini CLI, Aider, opencode CLI)
+5. Add real CLI engine validation and compatibility hardening (opt-in only)
 5. Add HeatMap/MAB routing (Phase 2)
 6. Add Tauri UI (Phase 2)
 7. Keep Playwright / tauri-mcp and write-capable tools out of default Phase 1 scope
