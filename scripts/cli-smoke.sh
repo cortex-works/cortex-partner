@@ -225,5 +225,70 @@ if [ -z "${RUN_TEXT:-}" ]; then
 fi
 echo "PASS: run sync"
 
+echo "--- council dry-run --no-persist ---"
+COUNCIL_NOPERSIST_OUTPUT=$($BIN council dry-run --task "summarize build logs" --max-partners 2 --no-persist)
+echo "$COUNCIL_NOPERSIST_OUTPUT"
+echo "$COUNCIL_NOPERSIST_OUTPUT" | grep -q "^plan_id: "
+echo "$COUNCIL_NOPERSIST_OUTPUT" | grep -q "^council_plan_persisted: false$"
+echo "PASS: council dry-run --no-persist"
+
+echo "--- council dry-run (persisted) ---"
+COUNCIL_PERSIST_OUTPUT=$($BIN council dry-run --task "summarize build logs for release" --max-partners 2)
+echo "$COUNCIL_PERSIST_OUTPUT"
+echo "$COUNCIL_PERSIST_OUTPUT" | grep -q "^plan_id: "
+echo "$COUNCIL_PERSIST_OUTPUT" | grep -q "^council_plan_persisted: true$"
+COUNCIL_PLAN_ID=$(echo "$COUNCIL_PERSIST_OUTPUT" | awk '/^plan_id: /{print $2}')
+if [ -z "${COUNCIL_PLAN_ID:-}" ]; then
+    echo "FAIL: council plan_id missing"
+    exit 1
+fi
+echo "COUNCIL_PLAN_ID=$COUNCIL_PLAN_ID"
+echo "PASS: council dry-run persisted"
+
+echo "--- council list ---"
+COUNCIL_LIST_OUTPUT=$($BIN council list)
+echo "$COUNCIL_LIST_OUTPUT"
+echo "$COUNCIL_LIST_OUTPUT" | grep -q "plan_id: $COUNCIL_PLAN_ID"
+echo "PASS: council list"
+
+echo "--- council status ---"
+COUNCIL_STATUS_OUTPUT=$($BIN council status "$COUNCIL_PLAN_ID")
+echo "$COUNCIL_STATUS_OUTPUT"
+echo "$COUNCIL_STATUS_OUTPUT" | grep -q "^plan_id: $COUNCIL_PLAN_ID$"
+echo "$COUNCIL_STATUS_OUTPUT" | grep -q "^status: planned$"
+echo "$COUNCIL_STATUS_OUTPUT" | grep -q "^dry_run: true$"
+echo "$COUNCIL_STATUS_OUTPUT" | grep -q "^synthesis_status: none$"
+echo "PASS: council status"
+
+echo "--- council assignments ---"
+COUNCIL_ASGN_OUTPUT=$($BIN council assignments "$COUNCIL_PLAN_ID")
+echo "$COUNCIL_ASGN_OUTPUT"
+echo "$COUNCIL_ASGN_OUTPUT" | grep -q "assignment_id:"
+echo "PASS: council assignments"
+
+echo "--- council report ---"
+COUNCIL_REPORT_OUTPUT=$($BIN council report "$COUNCIL_PLAN_ID")
+echo "$COUNCIL_REPORT_OUTPUT"
+echo "$COUNCIL_REPORT_OUTPUT" | grep -q "^--- council report ---$"
+echo "$COUNCIL_REPORT_OUTPUT" | grep -q "^plan_id: $COUNCIL_PLAN_ID$"
+if echo "$COUNCIL_REPORT_OUTPUT" | grep -q "role=.*partner.*task_excerpt="; then
+    echo "FAIL: council report leaked full prompt"
+    exit 1
+fi
+echo "PASS: council report"
+
+echo "--- council execute without --execute is refused ---"
+COUNCIL_EXEC_NOARG_OUTPUT=$($BIN council execute "$COUNCIL_PLAN_ID" 2>&1 || true)
+echo "$COUNCIL_EXEC_NOARG_OUTPUT"
+echo "$COUNCIL_EXEC_NOARG_OUTPUT" | grep -q "execution requires --execute"
+echo "PASS: council execute without flag refused"
+
+echo "--- council run --task (dry-run only) ---"
+COUNCIL_RUN_OUTPUT=$($BIN council run --task "check if tests pass" --max-partners 2)
+echo "$COUNCIL_RUN_OUTPUT"
+echo "$COUNCIL_RUN_OUTPUT" | grep -q "^plan_id: "
+echo "$COUNCIL_RUN_OUTPUT" | grep -q "council_run_mode: dry_run"
+echo "PASS: council run dry-run"
+
 echo ""
 echo "=== All CLI smoke tests passed ==="

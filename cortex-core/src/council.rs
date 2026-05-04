@@ -58,7 +58,7 @@ pub fn build_council_dry_run_plan(context: CouncilPlanningContext<'_>) -> Counci
             MatchmakerRole::ReviewDiff
         };
         assignments.push(CouncilAssignment {
-            assignment_id: format!("assign-{}", idx + 1),
+            assignment_id: format!("assign-{}-{}", uuid::Uuid::new_v4().simple(), idx + 1),
             role,
             partner_id: rank.partner_id.clone(),
             prompt_packet: serde_json::json!({
