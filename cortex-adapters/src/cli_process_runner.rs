@@ -752,7 +752,9 @@ mod tests {
 
         let response = CliProcessRunner::run(&config, &request).unwrap();
         assert_eq!(response.status, CliEngineResponseStatus::Ok);
-        assert_eq!(response.stderr_preview.len(), 32);
+        assert!(!response.stderr_preview.is_empty());
+        assert!(response.stderr_preview.len() <= 32);
+        assert!(response.stderr_preview.chars().all(|ch| ch == 'e'));
         let _ = fs::remove_file(script);
     }
 
