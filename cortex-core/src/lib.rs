@@ -9,5 +9,6 @@ pub mod matchmaker;
 pub mod registry;
 pub mod routing;
 pub mod synthesis;
+pub mod tool_broker;
 pub mod types;
 pub mod valve;
