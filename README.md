@@ -109,8 +109,12 @@ npm run check
 npm run tauri:dev
 
 # Browser-first dashboard direction (active roadmap target)
-# Command shape for future phase implementation:
+# Local dashboard API (Phase 1.20):
 cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
+cargo run --bin cortex -- dashboard routes
+
+# Optional dashboard API smoke:
+./scripts/dashboard-smoke.sh
 
 cargo run --bin cortex -- job submit --tool worker.answer_simple --text "What is Rust?"
 # Returns job_id and status

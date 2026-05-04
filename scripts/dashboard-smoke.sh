@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "=== Dashboard API Smoke Test ==="
+
+cargo build --release --bin cortex >/dev/null
+
+BIN="$(pwd)/target/release/cortex"
+TMPDIR=$(mktemp -d)
+PORT="${CORTEX_DASHBOARD_SMOKE_PORT:-8787}"
+HOST="127.0.0.1"
+SECRET_LITERAL="SECRET_SHOULD_NOT_APPEAR"
+
+cleanup() {
+    if [ -n "${SERVER_PID:-}" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+        kill "$SERVER_PID" >/dev/null 2>&1 || true
+        wait "$SERVER_PID" 2>/dev/null || true
+    fi
+    rm -rf "$TMPDIR"
+}
+trap cleanup EXIT
+
+export CORTEX_DATA_DIR="$TMPDIR"
+export OPENROUTER_API_KEY="$SECRET_LITERAL"
+
+echo "--- dashboard routes ---"
+ROUTES_OUTPUT=$($BIN dashboard routes)
+echo "$ROUTES_OUTPUT"
+echo "$ROUTES_OUTPUT" | grep -q '^GET /api/status$'
+echo "$ROUTES_OUTPUT" | grep -q '^POST /api/cli-engines/probe$'
+echo "PASS: dashboard routes"
+
+echo "--- starting dashboard server ---"
+"$BIN" dashboard serve --host "$HOST" --port "$PORT" >"$TMPDIR/dashboard-server.log" 2>&1 &
+SERVER_PID=$!
+
+wait_for_server() {
+    local url="$1"
+    local retries=50
+    while [ "$retries" -gt 0 ]; do
+        if curl -sS "$url" >/dev/null 2>&1; then
+            return 0
+        fi
+        retries=$((retries - 1))
+        sleep 0.2
+    done
+    echo "FAIL: dashboard server did not become ready"
+    echo "--- server log ---"
+    cat "$TMPDIR/dashboard-server.log"
+    exit 1
+}
+
+request_json() {
+    local method="$1"
+    local path="$2"
+    local body="${3:-}"
+    local response
+    if [ -n "$body" ]; then
+        response=$(curl -sS -X "$method" -H 'content-type: application/json' -d "$body" "http://$HOST:$PORT$path" -w '\n%{http_code}')
+    else
+        response=$(curl -sS -X "$method" "http://$HOST:$PORT$path" -w '\n%{http_code}')
+    fi
+
+    RESPONSE_BODY=$(echo "$response" | sed '$d')
+    RESPONSE_CODE=$(echo "$response" | tail -n 1)
+}
+
+assert_contains() {
+    local haystack="$1"
+    local needle="$2"
+    if ! printf '%s' "$haystack" | grep -F -q "$needle"; then
+        echo "FAIL: expected response to contain: $needle"
+        echo "Response body: $haystack"
+        exit 1
+    fi
+}
+
+assert_code() {
+    local expected="$1"
+    if [ "$RESPONSE_CODE" != "$expected" ]; then
+        echo "FAIL: expected status $expected but got $RESPONSE_CODE"
+        echo "Response body: $RESPONSE_BODY"
+        exit 1
+    fi
+}
+
+wait_for_server "http://$HOST:$PORT/api/status"
+
+echo "--- GET endpoints ---"
+for path in \
+    /api/status \
+    /api/config/status \
+    /api/providers \
+    /api/cli-engines \
+    /api/cli-engines/validations \
+    /api/tools \
+    /api/partners \
+    /api/arena/runs \
+    /api/council/plans \
+    /api/cache/status
+ do
+    request_json GET "$path"
+    assert_code 200
+    assert_contains "$RESPONSE_BODY" '"ok":true'
+    echo "PASS: GET $path"
+done
+
+echo "--- POST /api/config/validate ---"
+request_json POST /api/config/validate '{}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"provider_config_loaded"'
+echo "PASS: POST /api/config/validate"
+
+echo "--- POST /api/cli-engines/probe ---"
+request_json POST /api/cli-engines/probe '{"engine_id":"gemini_cli"}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
+echo "PASS: POST /api/cli-engines/probe"
+
+echo "--- POST /api/cache/refresh ---"
+request_json POST /api/cache/refresh '{}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"cache layer planned"'
+echo "PASS: POST /api/cache/refresh"
+
+echo "--- unknown route returns JSON 404 ---"
+request_json GET /api/not-a-route
+assert_code 404
+assert_contains "$RESPONSE_BODY" '"status":"not_found"'
+echo "PASS: unknown route 404"
+
+echo "--- provider endpoint does not leak env value ---"
+request_json GET /api/providers
+assert_code 200
+if printf '%s' "$RESPONSE_BODY" | grep -F -q "$SECRET_LITERAL"; then
+    echo "FAIL: secret literal leaked in /api/providers response"
+    exit 1
+fi
+echo "PASS: provider secret redaction"
+
+echo "=== Dashboard API Smoke Test PASSED ==="

@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.19 Active — Web Dashboard Pivot
+## Status: Phase 1.20 Complete — Local HTTP API MVP
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -18,7 +18,7 @@
 
 Active roadmap after pivot:
 	- Phase 1.19 Web Dashboard Pivot
-	- Phase 1.20 Local HTTP API MVP
+	- Phase 1.20 Local HTTP API MVP (complete)
 	- Phase 1.21 Browser Dashboard MVP
 	- Phase 1.22 Cache Layer MVP
 	- Phase 1.23 Provider/CLI Setup Flow
@@ -33,6 +33,32 @@ Prototype guardrails:
 	- local verification only
 	- minimal QA during prototype phases
 	- final QC deferred to Phase 1.27
+
+### Phase 1.20 Complete — Local HTTP API MVP
+
+- Added local dashboard server command:
+	- `cortex dashboard serve --host 127.0.0.1 --port 8787`
+- Added route listing command:
+	- `cortex dashboard routes`
+- Added GET endpoints:
+	- `/api/status`
+	- `/api/config/status`
+	- `/api/providers`
+	- `/api/cli-engines`
+	- `/api/cli-engines/validations`
+	- `/api/tools`
+	- `/api/partners`
+	- `/api/arena/runs`
+	- `/api/council/plans`
+	- `/api/cache/status`
+- Added safe POST endpoints:
+	- `/api/config/validate`
+	- `/api/cli-engines/probe` (probe/version only, prompt execution remains disabled)
+	- `/api/cache/refresh` (placeholder status)
+- Added localhost/LAN guardrails and local-origin CORS policy.
+- Added endpoint safety tests for JSON 404s and secret/prompt redaction behavior.
+- Added local dashboard smoke script:
+	- `./scripts/dashboard-smoke.sh`
 
 ### Phase 1.18 Complete — Desktop Release Packaging Matrix
 
