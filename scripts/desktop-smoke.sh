@@ -15,8 +15,14 @@ if [[ ! -d "$APP_DIR" ]]; then
 fi
 
 if [[ ! -d "$APP_DIR/node_modules" ]]; then
-    echo "-- npm install"
-    npm --prefix "$APP_DIR" install
+    if [[ "${CORTEX_DESKTOP_SMOKE_INSTALL:-false}" == "true" ]]; then
+        echo "-- npm ci"
+        npm --prefix "$APP_DIR" ci
+    else
+        echo "FAIL: node_modules missing for desktop smoke"
+        echo "Set CORTEX_DESKTOP_SMOKE_INSTALL=true to allow npm ci, or run: npm --prefix $APP_DIR ci"
+        exit 1
+    fi
 fi
 
 echo "-- npm typecheck"

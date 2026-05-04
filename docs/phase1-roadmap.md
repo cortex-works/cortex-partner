@@ -1,6 +1,27 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.15 Complete — Tauri Setup Wizard MVP
+## Status: Phase 1.15-QC Complete — Setup Wizard Safety + Build Hardening
+
+### Phase 1.15-QC Complete — Setup Wizard Safety + Build Hardening
+
+- Refactored `apps/desktop/src-tauri/src/main.rs` into focused modules:
+	- `commands.rs`
+	- `setup_status.rs`
+	- `snippets.rs`
+	- `security.rs`
+- Hardened executable detection:
+	- Unix requires existing regular file plus execute bit
+	- Windows requires existing regular file plus executable extension semantics
+	- directories never count as executables
+	- canonical path returned when available
+- Added backend/UI redaction and capping helpers for probe warnings/reasons and user-facing messages
+- Provider status remains env-name plus present/missing only; no raw secret values returned
+- Hardened desktop smoke dependency policy:
+	- default skip remains unchanged
+	- when enabled and `node_modules` missing, install only with `CORTEX_DESKTOP_SMOKE_INSTALL=true`
+	- otherwise fail with explicit remediation command
+
+### Phase 1.15 Complete — Tauri Setup Wizard MVP
 
 ### Phase 1.15 Complete — Tauri Setup Wizard MVP
 

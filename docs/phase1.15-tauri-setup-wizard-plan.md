@@ -54,3 +54,25 @@ Deliver the first user-friendly desktop setup flow for cortex-partner without bu
 ## Next Recommended Phase
 
 - `Phase 1.16 Setup Wizard QC + real packaging`
+
+## Phase 1.15-QC Addendum (Safety + Build Hardening)
+
+- Refactored backend into focused files:
+  - `apps/desktop/src-tauri/src/commands.rs`
+  - `apps/desktop/src-tauri/src/setup_status.rs`
+  - `apps/desktop/src-tauri/src/snippets.rs`
+  - `apps/desktop/src-tauri/src/security.rs`
+- Kept `apps/desktop/src-tauri/src/main.rs` thin with command registration only
+- Hardened executable discovery for setup status and snippet defaults:
+  - Unix: regular file + executable bit required
+  - Windows: regular file + executable extension semantics
+  - Directories are always rejected
+  - Canonical path returned when available
+- Added backend/UI redaction helpers:
+  - redact secret literals
+  - cap warning/reason/message lengths
+  - no raw env values rendered
+- Desktop smoke dependency behavior hardened:
+  - still skip-by-default unless `CORTEX_ENABLE_DESKTOP_SMOKE=true`
+  - if `node_modules` is missing, install only when `CORTEX_DESKTOP_SMOKE_INSTALL=true`
+  - otherwise fail with clear remediation instruction

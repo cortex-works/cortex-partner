@@ -1,41 +1,38 @@
-# Cortex Partner Desktop Setup Wizard
+# Desktop Setup Wizard
 
-This app is the Phase 1.15 setup wizard MVP.
+The desktop setup wizard is a read-only Tauri onboarding surface for cortex-partner.
 
-## Scope
-
-- Read-only setup diagnostics and status pages
-- Provider and CLI engine inspection
-- Validation summary viewing
-- MCP config snippet generation
-
-## Non-goals in MVP
-
-- Full workflow UI
-- Autonomous execution UI
-- Real provider execution by default
-- Real CLI engine prompt runs by default
-
-## Local development
+## Local Commands
 
 ```bash
 cd apps/desktop
-npm install
-npm run dev
-```
-
-## Build
-
-```bash
-cd apps/desktop
+npm ci
+npm run typecheck
 npm run build
+npm run tauri:dev
 ```
 
-## Optional desktop shell build
+## Desktop Smoke Gate
+
+Desktop smoke stays skip-by-default and only runs when explicitly enabled:
 
 ```bash
-cd apps/desktop
-npm run tauri dev
+export CORTEX_ENABLE_DESKTOP_SMOKE=true
+./scripts/desktop-smoke.sh
 ```
 
-The desktop smoke script at `scripts/desktop-smoke.sh` is env-gated and skip-by-default.
+If dependencies are missing, smoke can install with explicit opt-in:
+
+```bash
+export CORTEX_ENABLE_DESKTOP_SMOKE=true
+export CORTEX_DESKTOP_SMOKE_INSTALL=true
+./scripts/desktop-smoke.sh
+```
+
+## Safety Guarantees
+
+- Read-only setup flow
+- No raw API key values rendered in UI/backend output
+- Provider status exposes only env variable name and present/missing status
+- No real provider completion execution by default
+- No CLI prompt execution by default

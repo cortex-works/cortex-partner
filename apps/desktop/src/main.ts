@@ -49,6 +49,11 @@ const pageTitles = [
   "Finish",
 ];
 
+const SECRET_LITERAL = "SECRET_SHOULD_NOT_APPEAR";
+const MAX_UI_MESSAGE_CHARS = 220;
+const MAX_UI_REASON_CHARS = 160;
+const MAX_UI_WARNING_CHARS = 120;
+
 function escapeHtml(input: string): string {
   return input
     .replace(/&/g, "&amp;")
@@ -56,6 +61,23 @@ function escapeHtml(input: string): string {
     .replace(/>/g, "&gt;")
     .replace(/\"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function sanitizeUiText(input: unknown, maxChars: number): string {
+  const raw = String(input ?? "");
+  const redacted = raw.split(SECRET_LITERAL).join("[REDACTED_SECRET]");
+  if (redacted.length <= maxChars) {
+    return redacted;
+  }
+  return `${redacted.slice(0, maxChars)}...`;
+}
+
+function sanitizeSnippetRaw(input: string): string {
+  return input.split(SECRET_LITERAL).join("[REDACTED_SECRET]");
+}
+
+function setActionMessage(message: unknown): void {
+  state.actionMessage = sanitizeUiText(message, MAX_UI_MESSAGE_CHARS);
 }
 
 function jsonBlock(value: unknown): string {
@@ -138,7 +160,15 @@ function renderCliEngines(): string {
               <p>version: ${escapeHtml(String(probe.version ?? "unknown"))}</p>
               <p>safety: ${escapeHtml(String(probe.safety_status ?? "unknown"))}</p>
               <p>latency_ms: ${escapeHtml(String(probe.latency_ms ?? 0))}</p>
-              <p>reason: ${escapeHtml(String(probe.reason ?? "ok"))}</p>
+              <p>reason: ${escapeHtml(sanitizeUiText(probe.reason ?? "ok", MAX_UI_REASON_CHARS))}</p>
+              <p>warnings: ${escapeHtml(
+                Array.isArray(probe.warnings)
+                  ? probe.warnings
+                      .slice(0, 5)
+                      .map((warning) => sanitizeUiText(warning, MAX_UI_WARNING_CHARS))
+                      .join(" | ") || "none"
+                  : "none",
+              )}</p>
             </article>
           `,
           )
@@ -296,10 +326,10 @@ async function loadInitialData(): Promise<void> {
     state.validations = validations;
     state.mcpResources = mcpResources;
     state.mcpSnippet = snippet;
-    state.mcpSnippetRaw = JSON.stringify(snippet, null, 2);
-    state.actionMessage = "Setup data loaded.";
+    state.mcpSnippetRaw = sanitizeSnippetRaw(JSON.stringify(snippet, null, 2));
+    setActionMessage("Setup data loaded.");
   } catch (error) {
-    state.actionMessage = `Failed to load wizard data: ${String(error)}`;
+    setActionMessage(`Failed to load wizard data: ${String(error)}`);
   } finally {
     state.loading = false;
     render();
@@ -309,9 +339,9 @@ async function loadInitialData(): Promise<void> {
 async function onValidateConfig(): Promise<void> {
   try {
     state.configStatus = await invoke<AnyObject>("validate_config");
-    state.actionMessage = "Config validation refreshed.";
+    setActionMessage("Config validation refreshed.");
   } catch (error) {
-    state.actionMessage = `Config validation failed: ${String(error)}`;
+    setActionMessage(`Config validation failed: ${String(error)}`);
   }
   render();
 }
@@ -319,9 +349,9 @@ async function onValidateConfig(): Promise<void> {
 async function onProbeCliEngines(): Promise<void> {
   try {
     state.cliEngineProbes = await invoke<AnyObject[]>("probe_cli_engines");
-    state.actionMessage = "CLI probe completed.";
+    setActionMessage("CLI probe completed.");
   } catch (error) {
-    state.actionMessage = `CLI probe failed: ${String(error)}`;
+    setActionMessage(`CLI probe failed: ${String(error)}`);
   }
   render();
 }
@@ -329,9 +359,9 @@ async function onProbeCliEngines(): Promise<void> {
 async function onRefreshValidationReport(): Promise<void> {
   try {
     state.validations = await invoke<AnyObject[]>("refresh_validation_report", { limit: 25 });
-    state.actionMessage = "Validation summaries refreshed.";
+    setActionMessage("Validation summaries refreshed.");
   } catch (error) {
-    state.actionMessage = `Refresh failed: ${String(error)}`;
+    setActionMessage(`Refresh failed: ${String(error)}`);
   }
   render();
 }
@@ -339,25 +369,25 @@ async function onRefreshValidationReport(): Promise<void> {
 async function onGenerateSnippet(client: "claude_desktop" | "generic_stdio"): Promise<void> {
   try {
     state.mcpSnippet = await invoke<AnyObject>("generate_mcp_config_snippet", { client });
-    state.mcpSnippetRaw = JSON.stringify(state.mcpSnippet, null, 2);
-    state.actionMessage = `Generated ${client} MCP snippet.`;
+    state.mcpSnippetRaw = sanitizeSnippetRaw(JSON.stringify(state.mcpSnippet, null, 2));
+    setActionMessage(`Generated ${client} MCP snippet.`);
   } catch (error) {
-    state.actionMessage = `Snippet generation failed: ${String(error)}`;
+    setActionMessage(`Snippet generation failed: ${String(error)}`);
   }
   render();
 }
 
 async function onCopySnippet(): Promise<void> {
   if (!state.mcpSnippetRaw) {
-    state.actionMessage = "No snippet to copy yet.";
+    setActionMessage("No snippet to copy yet.");
     render();
     return;
   }
   try {
     await navigator.clipboard.writeText(state.mcpSnippetRaw);
-    state.actionMessage = "Snippet copied to clipboard.";
+    setActionMessage("Snippet copied to clipboard.");
   } catch {
-    state.actionMessage = "Clipboard write failed. Copy manually from the snippet panel.";
+    setActionMessage("Clipboard write failed. Copy manually from the snippet panel.");
   }
   render();
 }

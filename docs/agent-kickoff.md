@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.15 Complete (Tauri Setup Wizard MVP)
+## Current Phase: 1.15-QC Complete (Setup Wizard Safety + Build Hardening)
 
-Phase 1.15 is complete. The desktop setup wizard under `apps/desktop` is read-only by design and focused on onboarding: system/config checks, provider and CLI engine inspection, validation summaries, and MCP config snippet generation. No secret values are rendered, and no real provider completion or CLI engine prompt execution is performed by default. Next recommended phase: **Phase 1.16 Setup Wizard QC + real packaging**.
+Phase 1.15-QC is complete. The desktop setup wizard under `apps/desktop` remains read-only and now uses modular backend command wiring, hardened executable detection across Unix/Windows semantics, and redaction/capping helpers for probe warnings/reasons and UI action messages. Provider status output remains env-name plus present/missing only, without secret exposure or default real execution. Next recommended phase: **Phase 1.16 Setup Wizard real packaging**.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -118,7 +118,12 @@ cortex job result <job_id>
 
 # Optional desktop smoke (skip-by-default)
 export CORTEX_ENABLE_DESKTOP_SMOKE=true
+# Optional dependency install when node_modules is missing
+export CORTEX_DESKTOP_SMOKE_INSTALL=true
 ./scripts/desktop-smoke.sh
+
+# Script syntax check
+bash -n scripts/desktop-smoke.sh
 ```
 
 ### Design Constraints
