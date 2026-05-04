@@ -557,6 +557,124 @@ pub struct AdapterHealth {
     pub latency_ms: u64,
 }
 
+// ---- CLI Engine Adapter Types ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineKind {
+    GeminiCli,
+    OpencodeCli,
+    AiderCli,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CliWorkingDirPolicy {
+    #[default]
+    ProjectRootOnly,
+    SafeCurrentDir,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CliEngineConfig {
+    pub engine_id: String,
+    pub kind: CliEngineKind,
+    pub display_name: String,
+    pub executable: String,
+    pub args_template: Vec<String>,
+    pub env_var_names: Vec<String>,
+    pub working_dir_policy: CliWorkingDirPolicy,
+    pub timeout_ms: u64,
+    pub max_input_chars: usize,
+    pub max_output_chars: usize,
+    pub supports_stdin: bool,
+    pub supports_json_output: bool,
+    pub enabled: bool,
+    #[serde(default)]
+    pub metadata_json: HashMap<String, serde_json::Value>,
+}
+
+impl CliEngineConfig {
+    pub const DEFAULT_TIMEOUT_MS: u64 = 120_000;
+    pub const DEFAULT_MAX_INPUT_CHARS: usize = 64_000;
+    pub const DEFAULT_MAX_OUTPUT_CHARS: usize = 8_000;
+    pub const MIN_TIMEOUT_MS: u64 = 1_000;
+
+    pub fn with_safe_defaults(mut self) -> Self {
+        if self.timeout_ms < Self::MIN_TIMEOUT_MS {
+            self.timeout_ms = Self::DEFAULT_TIMEOUT_MS;
+        }
+        if self.max_input_chars == 0 {
+            self.max_input_chars = Self::DEFAULT_MAX_INPUT_CHARS;
+        }
+        if self.max_output_chars == 0 {
+            self.max_output_chars = Self::DEFAULT_MAX_OUTPUT_CHARS;
+        }
+        self
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CliEngineProbe {
+    pub engine_id: String,
+    pub available: bool,
+    pub version: Option<String>,
+    pub path: Option<String>,
+    pub reason: Option<String>,
+    pub latency_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CliEngineRequest {
+    pub request_id: String,
+    pub engine_id: String,
+    pub prompt: String,
+    pub project_root: Option<String>,
+    pub context_files: Vec<String>,
+    pub max_output_chars: usize,
+    pub timeout_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliEngineResponseStatus {
+    Ok,
+    Unavailable,
+    Timeout,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CliEngineResponse {
+    pub request_id: String,
+    pub engine_id: String,
+    pub status: CliEngineResponseStatus,
+    pub output_hash: Option<String>,
+    pub output_preview: String,
+    pub output_text: Option<String>,
+    pub stderr_preview: String,
+    pub latency_ms: u64,
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub metadata_json: HashMap<String, serde_json::Value>,
+}
+
+pub fn cap_cli_output_preview(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    text.chars().take(max_chars).collect()
+}
+
+pub fn select_enabled_cli_engines(configs: &[CliEngineConfig]) -> Vec<CliEngineConfig> {
+    configs
+        .iter()
+        .filter(|config| config.enabled)
+        .cloned()
+        .collect()
+}
+
 // ---- Route Policy ----
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
@@ -1408,6 +1526,114 @@ mod tests {
         PartnerRank::stable_sort(&mut ranks);
         assert_eq!(ranks[0].partner_id, "partner-a");
         assert_eq!(ranks[1].partner_id, "partner-b");
+    }
+
+    #[test]
+    fn test_cli_engine_types_json_roundtrip() {
+        let config = CliEngineConfig {
+            engine_id: "gemini_cli".to_string(),
+            kind: CliEngineKind::GeminiCli,
+            display_name: "Gemini CLI".to_string(),
+            executable: "gemini".to_string(),
+            args_template: vec!["--json".to_string()],
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: CliWorkingDirPolicy::ProjectRootOnly,
+            timeout_ms: 120_000,
+            max_input_chars: 64_000,
+            max_output_chars: 8_000,
+            supports_stdin: true,
+            supports_json_output: true,
+            enabled: false,
+            metadata_json: HashMap::new(),
+        };
+
+        let encoded = serde_json::to_string(&config).unwrap();
+        let decoded: CliEngineConfig = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.engine_id, "gemini_cli");
+        assert_eq!(decoded.kind, CliEngineKind::GeminiCli);
+        assert!(!decoded.enabled);
+
+        let response = CliEngineResponse {
+            request_id: "req-1".to_string(),
+            engine_id: "gemini_cli".to_string(),
+            status: CliEngineResponseStatus::Ok,
+            output_hash: Some("abc".to_string()),
+            output_preview: "preview".to_string(),
+            output_text: Some("full output".to_string()),
+            stderr_preview: String::new(),
+            latency_ms: 10,
+            exit_code: Some(0),
+            metadata_json: HashMap::new(),
+        };
+        let encoded_response = serde_json::to_string(&response).unwrap();
+        let decoded_response: CliEngineResponse = serde_json::from_str(&encoded_response).unwrap();
+        assert_eq!(decoded_response.status, CliEngineResponseStatus::Ok);
+        assert_eq!(decoded_response.exit_code, Some(0));
+    }
+
+    #[test]
+    fn test_cap_cli_output_preview_helper() {
+        let capped = cap_cli_output_preview("abcdef", 3);
+        assert_eq!(capped, "abc");
+        assert_eq!(cap_cli_output_preview("abcdef", 0), "");
+    }
+
+    #[test]
+    fn test_cli_engine_timeout_defaults_sane() {
+        let config = CliEngineConfig {
+            engine_id: "opencode_cli".to_string(),
+            kind: CliEngineKind::OpencodeCli,
+            display_name: "opencode".to_string(),
+            executable: "opencode".to_string(),
+            args_template: vec![],
+            env_var_names: vec![],
+            working_dir_policy: CliWorkingDirPolicy::ProjectRootOnly,
+            timeout_ms: 100,
+            max_input_chars: 0,
+            max_output_chars: 0,
+            supports_stdin: true,
+            supports_json_output: false,
+            enabled: false,
+            metadata_json: HashMap::new(),
+        }
+        .with_safe_defaults();
+
+        assert_eq!(config.timeout_ms, CliEngineConfig::DEFAULT_TIMEOUT_MS);
+        assert_eq!(
+            config.max_input_chars,
+            CliEngineConfig::DEFAULT_MAX_INPUT_CHARS
+        );
+        assert_eq!(
+            config.max_output_chars,
+            CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS
+        );
+    }
+
+    #[test]
+    fn test_select_enabled_cli_engines_excludes_disabled_configs() {
+        let disabled = CliEngineConfig {
+            engine_id: "aider_cli".to_string(),
+            kind: CliEngineKind::AiderCli,
+            display_name: "Aider".to_string(),
+            executable: "aider".to_string(),
+            args_template: vec![],
+            env_var_names: vec![],
+            working_dir_policy: CliWorkingDirPolicy::ProjectRootOnly,
+            timeout_ms: 120_000,
+            max_input_chars: 64_000,
+            max_output_chars: 8_000,
+            supports_stdin: true,
+            supports_json_output: false,
+            enabled: false,
+            metadata_json: HashMap::new(),
+        };
+        let mut enabled = disabled.clone();
+        enabled.engine_id = "gemini_cli".to_string();
+        enabled.enabled = true;
+
+        let selected = select_enabled_cli_engines(&[disabled, enabled.clone()]);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].engine_id, enabled.engine_id);
     }
 
     #[test]
