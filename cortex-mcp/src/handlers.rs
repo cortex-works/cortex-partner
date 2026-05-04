@@ -465,6 +465,12 @@ pub mod cortex_handlers {
                     "description": "Recent CLI engine invocation audit rows",
                     "mimeType": "application/json",
                 }));
+                resources.push(serde_json::json!({
+                    "uri": "cortex://cli-engines/validation/recent",
+                    "name": "Recent CLI Engine Validation",
+                    "description": "Recent CLI engine validation outcomes",
+                    "mimeType": "application/json",
+                }));
 
                 for engine_id in Self::configured_cli_engine_ids() {
                     resources.push(serde_json::json!({
@@ -491,6 +497,12 @@ pub mod cortex_handlers {
                         "uri": format!("cortex://arena/{}/tool-events", run.arena_run_id),
                         "name": format!("Arena {} tool events", run.arena_run_id),
                         "description": format!("Compact arena tool-use events for {}", run.suite_id),
+                        "mimeType": "application/json",
+                    }));
+                    resources.push(serde_json::json!({
+                        "uri": format!("cortex://arena/cli-engine/{}", run.arena_run_id),
+                        "name": format!("Arena CLI Engine {}", run.arena_run_id),
+                        "description": format!("CLI engine arena summary for {}", run.suite_id),
                         "mimeType": "application/json",
                     }));
                 }
@@ -574,11 +586,17 @@ pub mod cortex_handlers {
                 ResourceUri::CliEngineAuditRecent => {
                     Self::read_cli_engine_audit_recent_resource(db, uri)
                 }
+                ResourceUri::CliEngineValidationRecent => {
+                    Self::read_cli_engine_validation_recent_resource(db, uri)
+                }
                 ResourceUri::CliEngineAudit(engine_id) => {
                     Self::read_cli_engine_audit_resource(db, &engine_id, uri)
                 }
                 ResourceUri::ArenaToolEvents(run_id) => {
                     Self::read_arena_tool_events_resource(db, &run_id, uri)
+                }
+                ResourceUri::ArenaCliEngine(run_id) => {
+                    Self::read_arena_cli_engine_resource(db, &run_id, uri)
                 }
                 ResourceUri::CouncilSummary(plan_id) => {
                     Self::read_council_summary_resource(db, &plan_id, uri)
@@ -1469,6 +1487,10 @@ pub mod cortex_handlers {
                 return Some(ResourceUri::CliEngineAuditRecent);
             }
 
+            if uri == "cortex://cli-engines/validation/recent" {
+                return Some(ResourceUri::CliEngineValidationRecent);
+            }
+
             if let Some(engine_id) = uri.strip_prefix("cortex://cli-engines/audit/")
                 && !engine_id.is_empty()
                 && engine_id != "recent"
@@ -1481,6 +1503,12 @@ pub mod cortex_handlers {
                 && !run_id.is_empty()
             {
                 return Some(ResourceUri::ArenaToolEvents(run_id.to_string()));
+            }
+
+            if let Some(run_id) = uri.strip_prefix("cortex://arena/cli-engine/")
+                && !run_id.is_empty()
+            {
+                return Some(ResourceUri::ArenaCliEngine(run_id.to_string()));
             }
 
             if let Some(path) = uri.strip_prefix("cortex://council/")
@@ -1636,6 +1664,80 @@ pub mod cortex_handlers {
                 )
                 .map_err(|e| e.to_string())?;
             Self::render_cli_engine_audit_rows(uri, rows)
+        }
+
+        fn read_cli_engine_validation_recent_resource(
+            db: &Database,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let store = CliEngineInvocationStore::new(db.conn());
+            let rows = store
+                .list_cli_engine_invocations(None, RESOURCE_CLI_ENGINE_AUDIT_LIMIT as i64)
+                .map_err(|e| e.to_string())?;
+            let payload = rows
+                .into_iter()
+                .map(|row| {
+                    let metadata = serde_json::from_str::<serde_json::Value>(&row.metadata_json)
+                        .unwrap_or_else(|_| serde_json::json!({}));
+                    serde_json::json!({
+                        "invocation_id": row.invocation_id,
+                        "engine_id": row.engine_id,
+                        "status": row.status,
+                        "latency_ms": row.latency_ms,
+                        "mutation_detected": metadata
+                            .get("mutation_detected")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                        "scheduler_path": metadata
+                            .get("scheduler_path")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                        "created_at": row.created_at,
+                    })
+                })
+                .collect::<Vec<_>>();
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
+        }
+
+        fn read_arena_cli_engine_resource(
+            db: &Database,
+            run_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let arena = ArenaStore::new(db.conn());
+            let report = arena
+                .run_report(run_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("arena run not found: {run_id}"))?;
+
+            let overall_score =
+                serde_json::from_str::<serde_json::Value>(&report.run.metadata_json)
+                    .ok()
+                    .and_then(|metadata| metadata.get("overall_score").cloned())
+                    .unwrap_or(serde_json::Value::Null);
+
+            let payload = serde_json::json!({
+                "run_id": report.run.arena_run_id,
+                "suite_id": report.run.suite_id,
+                "partner_id": report.judgments.first().map(|judgment| judgment.partner_id.clone()),
+                "run_state": report.run.status,
+                "judgment_count": report.judgments.len(),
+                "overall_score": overall_score,
+            });
+
+            Ok(serde_json::json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+                }]
+            }))
         }
 
         fn render_cli_engine_audit_rows(
@@ -2030,8 +2132,10 @@ pub mod cortex_handlers {
         ToolAuditProject(String),
         CliEnginesConfigured,
         CliEngineAuditRecent,
+        CliEngineValidationRecent,
         CliEngineAudit(String),
         ArenaToolEvents(String),
+        ArenaCliEngine(String),
         CouncilSummary(String),
         CouncilToolAudit(String),
     }

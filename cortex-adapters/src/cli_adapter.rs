@@ -307,7 +307,8 @@ mod tests {
     async fn test_generic_adapter_with_fake_executable() {
         let mut config = test_config("/bin/cat");
         config.max_output_chars = 2_000;
-        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config.with_safe_defaults());
+        let adapter =
+            GenericCliAdapter::new("cli:test", "cli-default", config.with_safe_defaults());
 
         let response = adapter
             .complete(ModelRequest {

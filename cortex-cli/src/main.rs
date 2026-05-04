@@ -195,6 +195,38 @@ fn cli_engine_status_label(status: CliEngineResponseStatus) -> &'static str {
     }
 }
 
+fn cli_engine_mutation_override_enabled() -> bool {
+    std::env::var("CORTEX_ALLOW_CLI_ENGINE_MUTATION")
+        .ok()
+        .map(|value| {
+            matches!(
+                value.to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn snapshot_git_status(project_root: &str) -> Option<String> {
+    let inside = std::process::Command::new("git")
+        .args(["-C", project_root, "rev-parse", "--is-inside-work-tree"])
+        .output()
+        .ok()?;
+    if !inside.status.success() {
+        return None;
+    }
+
+    let status = std::process::Command::new("git")
+        .args(["-C", project_root, "status", "--porcelain"])
+        .output()
+        .ok()?;
+    if !status.status.success() {
+        return None;
+    }
+
+    Some(String::from_utf8_lossy(&status.stdout).to_string())
+}
+
 fn run_cli_engine_with_audit(
     db: &Database,
     config: &CliEngineConfig,
@@ -216,7 +248,36 @@ fn run_cli_engine_with_audit(
         timeout_ms: timeout_ms.unwrap_or(config.timeout_ms),
     };
 
-    let response = CliProcessRunner::run(config, &request)?;
+    let pre_git_status = request
+        .project_root
+        .as_deref()
+        .and_then(snapshot_git_status);
+
+    let mut response = CliProcessRunner::run(config, &request)?;
+
+    let post_git_status = request
+        .project_root
+        .as_deref()
+        .and_then(snapshot_git_status);
+
+    let mutation_detected = match (pre_git_status.as_deref(), post_git_status.as_deref()) {
+        (Some(before), Some(after)) => before != after,
+        _ => false,
+    };
+    let mutation_override = cli_engine_mutation_override_enabled();
+    let mutation_allowed = mutation_override || !config.mutation_guard || config.allow_mutation;
+
+    if mutation_detected && !mutation_allowed {
+        response.status = CliEngineResponseStatus::Error;
+        if response.stderr_preview.is_empty() {
+            response.stderr_preview = "mutation guard detected repository changes".to_string();
+        } else {
+            response.stderr_preview = format!(
+                "{}\nmutation guard detected repository changes",
+                response.stderr_preview
+            );
+        }
+    }
 
     let status = cli_engine_status_label(response.status);
     let metadata_json = serde_json::json!({
@@ -235,6 +296,11 @@ fn run_cli_engine_with_audit(
             .get("working_dir")
             .cloned()
             .unwrap_or_else(|| serde_json::json!("unknown")),
+        "mutation_guard": config.mutation_guard,
+        "allow_mutation": config.allow_mutation,
+        "mutation_override": mutation_override,
+        "mutation_allowed": mutation_allowed,
+        "mutation_detected": mutation_detected,
     })
     .to_string();
 
@@ -3202,26 +3268,28 @@ mod tests {
     }
 
     fn write_cli_engine_test_config(path: &std::path::Path, enabled: bool, executable: &str) {
-        let config = vec![cortex_core::types::CliEngineConfig {
-            engine_id: "custom_cli".to_string(),
-            kind: cortex_core::types::CliEngineKind::Custom,
-            display_name: "Custom CLI".to_string(),
-            executable: executable.to_string(),
-            args_template: vec![],
-            env_var_names: vec!["PATH".to_string()],
-            working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
-            timeout_ms: cortex_core::types::CliEngineConfig::DEFAULT_TIMEOUT_MS,
-            max_input_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
-            max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
-            supports_stdin: false,
-            supports_json_output: false,
-            command_profiles: vec![],
-            mutation_guard: true,
-            allow_mutation: false,
-            enabled,
-            metadata_json: HashMap::new(),
-        }
-        .with_safe_defaults()];
+        let config = vec![
+            cortex_core::types::CliEngineConfig {
+                engine_id: "custom_cli".to_string(),
+                kind: cortex_core::types::CliEngineKind::Custom,
+                display_name: "Custom CLI".to_string(),
+                executable: executable.to_string(),
+                args_template: vec![],
+                env_var_names: vec!["PATH".to_string()],
+                working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+                timeout_ms: cortex_core::types::CliEngineConfig::DEFAULT_TIMEOUT_MS,
+                max_input_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
+                max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
+                supports_stdin: false,
+                supports_json_output: false,
+                command_profiles: vec![],
+                mutation_guard: true,
+                allow_mutation: false,
+                enabled,
+                metadata_json: HashMap::new(),
+            }
+            .with_safe_defaults(),
+        ];
         fs::write(path, serde_json::to_string(&config).unwrap()).unwrap();
     }
 
@@ -3506,26 +3574,28 @@ mod tests {
         db.migrate().unwrap();
         let mut cli_registry = CliEngineRegistry::new();
         cli_registry
-            .load_configs(vec![cortex_core::types::CliEngineConfig {
-                engine_id: "custom_cli".to_string(),
-                kind: cortex_core::types::CliEngineKind::Custom,
-                display_name: "Custom CLI".to_string(),
-                executable: "/bin/echo".to_string(),
-                args_template: vec![],
-                env_var_names: vec!["PATH".to_string()],
-                working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
-                timeout_ms: cortex_core::types::CliEngineConfig::DEFAULT_TIMEOUT_MS,
-                max_input_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
-                max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
-                supports_stdin: false,
-                supports_json_output: false,
-                command_profiles: vec![],
-                mutation_guard: true,
-                allow_mutation: false,
-                enabled: false,
-                metadata_json: HashMap::new(),
-            }
-            .with_safe_defaults()])
+            .load_configs(vec![
+                cortex_core::types::CliEngineConfig {
+                    engine_id: "custom_cli".to_string(),
+                    kind: cortex_core::types::CliEngineKind::Custom,
+                    display_name: "Custom CLI".to_string(),
+                    executable: "/bin/echo".to_string(),
+                    args_template: vec![],
+                    env_var_names: vec!["PATH".to_string()],
+                    working_dir_policy: cortex_core::types::CliWorkingDirPolicy::SafeCurrentDir,
+                    timeout_ms: cortex_core::types::CliEngineConfig::DEFAULT_TIMEOUT_MS,
+                    max_input_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
+                    max_output_chars: cortex_core::types::CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
+                    supports_stdin: false,
+                    supports_json_output: false,
+                    command_profiles: vec![],
+                    mutation_guard: true,
+                    allow_mutation: false,
+                    enabled: false,
+                    metadata_json: HashMap::new(),
+                }
+                .with_safe_defaults(),
+            ])
             .unwrap();
 
         let synced = sync_cli_engine_partner_profiles(&db, &cli_registry).unwrap();

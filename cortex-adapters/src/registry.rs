@@ -207,26 +207,28 @@ mod tests {
     }
 
     fn write_cli_config(path: &std::path::Path, enabled: bool, executable: &str) {
-        let config = vec![CliEngineConfig {
-            engine_id: "custom_cli".to_string(),
-            kind: CliEngineKind::Custom,
-            display_name: "custom".to_string(),
-            executable: executable.to_string(),
-            args_template: vec![],
-            env_var_names: vec!["PATH".to_string()],
-            working_dir_policy: CliWorkingDirPolicy::SafeCurrentDir,
-            timeout_ms: CliEngineConfig::DEFAULT_TIMEOUT_MS,
-            max_input_chars: CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
-            max_output_chars: CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
-            supports_stdin: false,
-            supports_json_output: false,
-            command_profiles: vec![],
-            mutation_guard: true,
-            allow_mutation: false,
-            enabled,
-            metadata_json: HashMap::new(),
-        }
-        .with_safe_defaults()];
+        let config = vec![
+            CliEngineConfig {
+                engine_id: "custom_cli".to_string(),
+                kind: CliEngineKind::Custom,
+                display_name: "custom".to_string(),
+                executable: executable.to_string(),
+                args_template: vec![],
+                env_var_names: vec!["PATH".to_string()],
+                working_dir_policy: CliWorkingDirPolicy::SafeCurrentDir,
+                timeout_ms: CliEngineConfig::DEFAULT_TIMEOUT_MS,
+                max_input_chars: CliEngineConfig::DEFAULT_MAX_INPUT_CHARS,
+                max_output_chars: CliEngineConfig::DEFAULT_MAX_OUTPUT_CHARS,
+                supports_stdin: false,
+                supports_json_output: false,
+                command_profiles: vec![],
+                mutation_guard: true,
+                allow_mutation: false,
+                enabled,
+                metadata_json: HashMap::new(),
+            }
+            .with_safe_defaults(),
+        ];
         fs::write(path, serde_json::to_string(&config).unwrap()).unwrap();
     }
 

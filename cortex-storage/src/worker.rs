@@ -15,10 +15,10 @@ use cortex_core::{
         ModelId, ModelRequest, ModelResponse, ProviderId, ProviderRuntime, RoutePolicy,
         RuntimeObservedLimits,
     },
-    valve::ContextFitter,
+    valve::{ContextFitter, hash_input},
 };
 
-use crate::db::{Database, JobStore, ResultStore, RuntimeStore};
+use crate::db::{CliEngineInvocationStore, Database, JobStore, ResultStore, RuntimeStore};
 
 #[derive(Debug, Default)]
 pub struct WorkerRuntimeReport {
@@ -237,6 +237,7 @@ impl WorkerRuntime {
         request.user = Self::job_input_text(job.metadata.as_deref());
         request.metadata = Some(Self::request_metadata(request.metadata, &job));
         request.system = Some(Self::request_system_prompt(request.system, &job.tool_id));
+        let request_input_text = request.user.clone();
         let estimated_input_tokens = Self::estimate_request_tokens(&request);
         let provider_id = adapter.provider_id();
         let model_id = adapter.model_id();
@@ -244,6 +245,16 @@ impl WorkerRuntime {
         let response = match Self::run_completion(adapter, request) {
             Ok(response) => response,
             Err(err) => {
+                Self::audit_scheduler_cli_engine_attempt(
+                    db,
+                    &provider_id,
+                    &model_id,
+                    &request_input_text,
+                    None,
+                    Some(&err.to_string()),
+                    None,
+                    Self::cli_engine_status_from_error(&err),
+                );
                 if let AdapterError::RateLimited {
                     retry_after_secs,
                     rate_limits,
@@ -268,6 +279,16 @@ impl WorkerRuntime {
         } else {
             response.text.clone()
         };
+        Self::audit_scheduler_cli_engine_attempt(
+            db,
+            &provider_id,
+            &model_id,
+            &request_input_text,
+            Some(&response_text),
+            None,
+            Some(response.latency_ms as i64),
+            "ok",
+        );
         let compact_output = ContextFitter::compact_result(&response_text, 800);
         let summary = ContextFitter::compact_result(&response_text, 250);
         let provider_chain_entry = Self::provider_chain_entry(
@@ -320,6 +341,54 @@ impl WorkerRuntime {
         let _ = store.set_job_result_id(job_id, &result_id.to_string());
 
         Ok(CompletionOutcome::Completed(provider_chain_entry))
+    }
+
+    fn cli_engine_status_from_error(err: &AdapterError) -> &'static str {
+        match err {
+            AdapterError::NotConnected => "unavailable",
+            AdapterError::Timeout => "timeout",
+            _ => "error",
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn audit_scheduler_cli_engine_attempt(
+        db: &Database,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        input_text: &str,
+        output_text: Option<&str>,
+        stderr_preview: Option<&str>,
+        latency_ms: Option<i64>,
+        status: &str,
+    ) {
+        let Some(engine_id) = provider_id.0.strip_prefix("cli:") else {
+            return;
+        };
+
+        let output_hash = output_text.map(hash_input);
+        let output_preview = output_text.map(|text| ContextFitter::compact_result(text, 256));
+        let metadata_json = serde_json::json!({
+            "scheduler_path": true,
+            "provider_id": provider_id.0,
+            "model_id": model_id.0,
+        })
+        .to_string();
+
+        let store = CliEngineInvocationStore::new(db.conn());
+        let _ = store.insert_cli_engine_invocation(
+            &uuid::Uuid::new_v4().to_string(),
+            engine_id,
+            "Scheduler",
+            status,
+            Some(&hash_input(input_text)),
+            output_hash.as_deref(),
+            output_preview.as_deref(),
+            stderr_preview,
+            latency_ms.unwrap_or(0),
+            None,
+            &metadata_json,
+        );
     }
 
     fn is_terminal_state(state: &str) -> bool {
