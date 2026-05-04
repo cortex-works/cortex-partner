@@ -4,6 +4,8 @@ Status: deprecated/frozen as active direction after Phase 1.19 Web Dashboard Piv
 This document is retained as historical reference only.
 Existing desktop/Tauri code remains available for possible future reuse, but no additional desktop packaging work should be done in the active prototype scope.
 
+Browser-first local dashboard work replaced this track because the backend already runs locally, a browser UI removes platform packaging burden, and the active prototype does not need installer/signing/notarization complexity.
+
 ## Summary
 
 Phase 1.18 provides desktop release packaging matrix scaffolding without requiring packaging in default verification.
@@ -78,6 +80,8 @@ CORTEX_DESKTOP_PACKAGE_CHECKSUMS=true \
 ## CI Workflow Skeleton
 
 Workflow file: `.github/workflows/desktop-release-smoke.yml`
+
+Current status: manual, experimental, and deprecated for active prototype work.
 
 Properties:
 
