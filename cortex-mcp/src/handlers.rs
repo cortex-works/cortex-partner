@@ -125,6 +125,10 @@ pub mod cortex_handlers {
             (capped, truncated)
         }
 
+        fn redact_sensitive_text(text: &str) -> String {
+            text.replace("SECRET_SHOULD_NOT_APPEAR", "[REDACTED_SECRET]")
+        }
+
         pub fn new() -> Self {
             Self {
                 db: Arc::new(Mutex::new(None)),
@@ -1508,10 +1512,10 @@ pub mod cortex_handlers {
             let payload: Vec<Value> = rows
                 .into_iter()
                 .map(|row| {
-                    let (preview, preview_truncated) = Self::cap_text(
-                        row.output_preview.as_deref().unwrap_or(""),
-                        RESOURCE_TEXT_PREVIEW_LIMIT,
-                    );
+                    let sanitized_preview =
+                        Self::redact_sensitive_text(row.output_preview.as_deref().unwrap_or(""));
+                    let (preview, preview_truncated) =
+                        Self::cap_text(&sanitized_preview, RESOURCE_TEXT_PREVIEW_LIMIT);
                     serde_json::json!({
                         "invocation_id": row.invocation_id,
                         "project_id": row.project_id,
@@ -1551,10 +1555,26 @@ pub mod cortex_handlers {
                 .into_iter()
                 .take(RESOURCE_TOOL_AUDIT_LIMIT)
                 .map(|event| {
-                    let (payload_preview, payload_truncated) = Self::cap_text(
-                        event.payload_json.as_deref().unwrap_or(""),
-                        RESOURCE_TEXT_PREVIEW_LIMIT,
-                    );
+                    let payload_value = event
+                        .payload_json
+                        .as_deref()
+                        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                        .unwrap_or(Value::Null);
+                    let status = payload_value
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    let audit_id = payload_value
+                        .get("audit_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let raw_preview = payload_value
+                        .get("output_preview")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let sanitized_preview = Self::redact_sensitive_text(raw_preview);
+                    let (output_preview, output_preview_truncated) =
+                        Self::cap_text(&sanitized_preview, RESOURCE_TEXT_PREVIEW_LIMIT);
                     serde_json::json!({
                         "arena_tool_event_id": event.arena_tool_event_id,
                         "arena_run_id": event.arena_run_id,
@@ -1567,9 +1587,11 @@ pub mod cortex_handlers {
                         "allowed": event.allowed,
                         "latency_ms": event.latency_ms,
                         "event_type": event.event_type,
+                        "status": status,
+                        "audit_id": audit_id,
                         "payload_hash": event.payload_json.as_deref().map(hash_input),
-                        "payload_preview": payload_preview,
-                        "payload_preview_truncated": payload_truncated,
+                        "output_preview": output_preview,
+                        "output_preview_truncated": output_preview_truncated,
                         "created_at": event.created_at,
                     })
                 })
@@ -2325,6 +2347,7 @@ pub mod cortex_handlers {
             db.migrate().unwrap();
 
             let tool_store = ToolInvocationStore::new(db.conn());
+            let long_preview = format!("denied unsafe path {} {}", SECRET_LITERAL, "x".repeat(300));
             tool_store
                 .insert_invocation(
                     "inv-proj-1",
@@ -2334,7 +2357,7 @@ pub mod cortex_handlers {
                     "denied",
                     Some("hash-in"),
                     None,
-                    Some("denied unsafe path"),
+                    Some(&long_preview),
                     "denied_by_policy",
                     5,
                     "{}",
@@ -2349,7 +2372,7 @@ pub mod cortex_handlers {
                     "denied",
                     Some("hash-in"),
                     None,
-                    Some("denied unsafe path"),
+                    Some(&long_preview),
                     "denied_by_policy",
                     5,
                     "{}",
@@ -2380,7 +2403,15 @@ pub mod cortex_handlers {
                     false,
                     7,
                     "tool_call_simulated",
-                    Some(r#"{"status":"denied","output_preview":"denied unsafe path"}"#),
+                    Some(
+                        &serde_json::json!({
+                            "status": "denied",
+                            "output_preview": format!("{} {}", SECRET_LITERAL, "y".repeat(300)),
+                            "args_json": {"path": ".env"},
+                            "output_json": {"raw": SECRET_LITERAL}
+                        })
+                        .to_string(),
+                    ),
                 )
                 .unwrap();
 
@@ -2398,6 +2429,9 @@ pub mod cortex_handlers {
                 .to_string();
             assert!(project_audit_text.contains("denied"));
             assert!(!project_audit_text.contains(SECRET_LITERAL));
+            assert!(!project_audit_text.contains("args_json"));
+            assert!(!project_audit_text.contains("output_json"));
+            assert!(project_audit_text.contains("\"output_preview_truncated\": true"));
 
             let arena_events = handlers.handle(&resource_request(
                 81,
@@ -2411,6 +2445,11 @@ pub mod cortex_handlers {
                 .to_string();
             assert!(arena_events_text.contains("denied"));
             assert!(!arena_events_text.contains(SECRET_LITERAL));
+            assert!(!arena_events_text.contains("payload_json"));
+            assert!(!arena_events_text.contains("args_json"));
+            assert!(!arena_events_text.contains("output_json"));
+            assert!(arena_events_text.contains("\"output_preview\""));
+            assert!(arena_events_text.contains("\"output_preview_truncated\": true"));
 
             let council_audit = handlers.handle(&resource_request(
                 82,
@@ -2424,6 +2463,9 @@ pub mod cortex_handlers {
                 .to_string();
             assert!(council_audit_text.contains("denied"));
             assert!(!council_audit_text.contains(SECRET_LITERAL));
+            assert!(!council_audit_text.contains("args_json"));
+            assert!(!council_audit_text.contains("output_json"));
+            assert!(council_audit_text.contains("\"output_preview_truncated\": true"));
         }
 
         #[test]
