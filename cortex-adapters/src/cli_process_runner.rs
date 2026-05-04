@@ -1,19 +1,18 @@
 use std::{
     collections::HashMap,
     env,
-    io::{Read, Write},
+    io::{self, Read, Write},
+    path::PathBuf,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
-use cortex_core::{
-    types::{
-        CliEngineConfig, CliEngineProbe, CliEngineRequest, CliEngineResponse,
-        CliEngineResponseStatus, CliWorkingDirPolicy, cap_cli_output_preview,
-    },
-    valve::hash_input,
+use cortex_core::types::{
+    CliEngineConfig, CliEngineProbe, CliEngineRequest, CliEngineResponse, CliEngineResponseStatus,
+    CliWorkingDirPolicy, cap_cli_output_preview,
 };
+use sha2::{Digest, Sha256};
 
 use crate::traits::AdapterError;
 
@@ -99,7 +98,7 @@ pub fn run_cli_engine_process(
         .stderr(Stdio::piped());
 
     apply_allowlisted_env(&mut command, &config.env_var_names);
-    apply_working_dir_policy(&mut command, config, request)?;
+    let working_dir_resolution = apply_working_dir_policy(&mut command, config, request)?;
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -129,21 +128,26 @@ pub fn run_cli_engine_process(
 
     let timeout_ms = request.timeout_ms.max(CliEngineConfig::MIN_TIMEOUT_MS);
     let timeout = Duration::from_millis(timeout_ms);
+    let max_output_chars = request.max_output_chars.min(config.max_output_chars);
+
+    let stdout_handle = child
+        .stdout
+        .take()
+        .map(|stdout| spawn_stream_drain(stdout, max_output_chars));
+    let stderr_handle = child
+        .stderr
+        .take()
+        .map(|stderr| spawn_stream_drain(stderr, max_output_chars));
+
     let (status, timed_out) = wait_for_child(&mut child, timeout)
         .map_err(|err| AdapterError::ProviderError(format!("process wait failed: {err}")))?;
-    let (stdout_raw, stderr_raw) = read_piped_output(&mut child);
 
-    let max_output_chars = request.max_output_chars.min(config.max_output_chars);
-    let stdout_text = String::from_utf8_lossy(&stdout_raw).to_string();
-    let stderr_text = String::from_utf8_lossy(&stderr_raw).to_string();
+    let stdout_result = join_drain(stdout_handle)?;
+    let stderr_result = join_drain(stderr_handle)?;
 
-    let output_preview = cap_cli_output_preview(&stdout_text, max_output_chars);
-    let stderr_preview = cap_cli_output_preview(&stderr_text, max_output_chars);
-    let output_hash = if output_preview.is_empty() {
-        None
-    } else {
-        Some(hash_input(&output_preview))
-    };
+    let output_preview = cap_cli_output_preview(&stdout_result.preview, max_output_chars);
+    let stderr_preview = cap_cli_output_preview(&stderr_result.preview, max_output_chars);
+    let output_hash = stdout_result.full_output_hash;
 
     let response_status = if timed_out {
         CliEngineResponseStatus::Timeout
@@ -152,6 +156,20 @@ pub fn run_cli_engine_process(
     } else {
         CliEngineResponseStatus::Error
     };
+
+    let mut metadata_json = HashMap::new();
+    metadata_json.insert(
+        "output_hash_kind".to_string(),
+        serde_json::Value::String("full_stream_sha256".to_string()),
+    );
+    metadata_json.insert(
+        "working_dir_source".to_string(),
+        serde_json::Value::String(working_dir_resolution.source.to_string()),
+    );
+    metadata_json.insert(
+        "working_dir".to_string(),
+        serde_json::Value::String(working_dir_resolution.path),
+    );
 
     Ok(CliEngineResponse {
         request_id: request.request_id.clone(),
@@ -163,8 +181,18 @@ pub fn run_cli_engine_process(
         stderr_preview,
         latency_ms: start.elapsed().as_millis() as u64,
         exit_code: status.code(),
-        metadata_json: HashMap::new(),
+        metadata_json,
     })
+}
+
+struct StreamDrainResult {
+    preview: String,
+    full_output_hash: Option<String>,
+}
+
+struct WorkingDirResolution {
+    source: &'static str,
+    path: String,
 }
 
 fn apply_allowlisted_env(command: &mut Command, allowlist: &[String]) {
@@ -180,7 +208,7 @@ fn apply_working_dir_policy(
     command: &mut Command,
     config: &CliEngineConfig,
     request: &CliEngineRequest,
-) -> Result<(), AdapterError> {
+) -> Result<WorkingDirResolution, AdapterError> {
     match config.working_dir_policy {
         CliWorkingDirPolicy::ProjectRootOnly => {
             let Some(root) = request.project_root.as_ref() else {
@@ -188,15 +216,48 @@ fn apply_working_dir_policy(
                     "project_root is required by working_dir_policy".to_string(),
                 ));
             };
-            command.current_dir(root);
+            let canonical = canonicalize_dir(root)?;
+            command.current_dir(&canonical);
+            Ok(WorkingDirResolution {
+                source: "project_root",
+                path: canonical.to_string_lossy().to_string(),
+            })
         }
         CliWorkingDirPolicy::SafeCurrentDir => {
             if let Some(root) = request.project_root.as_ref() {
-                command.current_dir(root);
+                let canonical = canonicalize_dir(root)?;
+                command.current_dir(&canonical);
+                return Ok(WorkingDirResolution {
+                    source: "project_root",
+                    path: canonical.to_string_lossy().to_string(),
+                });
             }
+
+            let cwd = env::current_dir().map_err(|err| {
+                AdapterError::ProviderError(format!("failed to read current directory: {err}"))
+            })?;
+            command.current_dir(&cwd);
+            Ok(WorkingDirResolution {
+                source: "process_current_dir",
+                path: cwd.to_string_lossy().to_string(),
+            })
         }
     }
-    Ok(())
+}
+
+fn canonicalize_dir(path: &str) -> Result<PathBuf, AdapterError> {
+    let canonical = std::fs::canonicalize(path).map_err(|err| {
+        AdapterError::ProviderError(format!("invalid project_root '{path}': {err}"))
+    })?;
+    let metadata = std::fs::metadata(&canonical).map_err(|err| {
+        AdapterError::ProviderError(format!("failed to inspect project_root '{path}': {err}"))
+    })?;
+    if !metadata.is_dir() {
+        return Err(AdapterError::ProviderError(format!(
+            "project_root must be a directory: {path}"
+        )));
+    }
+    Ok(canonical)
 }
 
 fn is_blocked_shell_executable(executable: &str) -> bool {
@@ -244,18 +305,63 @@ fn wait_for_child(
     }
 }
 
-fn read_piped_output(child: &mut Child) -> (Vec<u8>, Vec<u8>) {
-    let mut stdout_raw = Vec::new();
-    let mut stderr_raw = Vec::new();
+fn spawn_stream_drain<R: Read + Send + 'static>(
+    mut reader: R,
+    preview_cap: usize,
+) -> thread::JoinHandle<Result<StreamDrainResult, io::Error>> {
+    thread::spawn(move || {
+        let mut hasher = Sha256::new();
+        let mut preview = String::new();
+        let mut preview_chars = 0usize;
+        let mut saw_output = false;
+        let mut buffer = [0u8; 4096];
 
-    if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.read_to_end(&mut stdout_raw);
-    }
-    if let Some(mut stderr) = child.stderr.take() {
-        let _ = stderr.read_to_end(&mut stderr_raw);
-    }
+        loop {
+            let read = reader.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            saw_output = true;
+            hasher.update(&buffer[..read]);
 
-    (stdout_raw, stderr_raw)
+            if preview_chars < preview_cap {
+                let chunk = String::from_utf8_lossy(&buffer[..read]);
+                for ch in chunk.chars() {
+                    if preview_chars >= preview_cap {
+                        break;
+                    }
+                    preview.push(ch);
+                    preview_chars += 1;
+                }
+            }
+        }
+
+        let full_output_hash = if saw_output {
+            Some(format!("{:x}", hasher.finalize()))
+        } else {
+            None
+        };
+
+        Ok(StreamDrainResult {
+            preview,
+            full_output_hash,
+        })
+    })
+}
+
+fn join_drain(
+    handle: Option<thread::JoinHandle<Result<StreamDrainResult, io::Error>>>,
+) -> Result<StreamDrainResult, AdapterError> {
+    match handle {
+        Some(handle) => handle
+            .join()
+            .map_err(|_| AdapterError::ProviderError("stream drain thread panicked".to_string()))?
+            .map_err(|err| AdapterError::ProviderError(format!("stream read failed: {err}"))),
+        None => Ok(StreamDrainResult {
+            preview: String::new(),
+            full_output_hash: None,
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -263,6 +369,7 @@ mod tests {
     use std::{
         fs,
         os::unix::fs::PermissionsExt,
+        os::unix::fs::symlink,
         path::PathBuf,
         time::{SystemTime, UNIX_EPOCH},
     };
@@ -312,6 +419,17 @@ mod tests {
         let mut perms = fs::metadata(&path).unwrap().permissions();
         perms.set_mode(0o755);
         fs::set_permissions(&path, perms).unwrap();
+        path
+    }
+
+    fn create_temp_dir(prefix: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        path.push(format!("{prefix}-{ts}"));
+        fs::create_dir_all(&path).unwrap();
         path
     }
 
@@ -390,6 +508,179 @@ mod tests {
         assert_eq!(response.status, CliEngineResponseStatus::Error);
         assert_eq!(response.stderr_preview, "0123");
         let _ = fs::remove_file(script);
+    }
+
+    #[test]
+    fn test_large_stdout_does_not_deadlock_and_is_capped() {
+        let script = create_temp_script(
+            "#!/bin/sh\ni=0\nwhile [ $i -lt 20000 ]; do printf 'x'; i=$((i+1)); done\n",
+        );
+        let mut config = base_config(script.to_str().unwrap());
+        config.max_output_chars = 64;
+        let mut request = base_request();
+        request.max_output_chars = 64;
+        request.timeout_ms = 2_000;
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Ok);
+        assert_eq!(response.output_preview.len(), 64);
+        assert!(response.output_hash.is_some());
+        let _ = fs::remove_file(script);
+    }
+
+    #[test]
+    fn test_large_stderr_does_not_deadlock_and_is_capped() {
+        let script = create_temp_script(
+            "#!/bin/sh\ni=0\nwhile [ $i -lt 20000 ]; do printf 'e' 1>&2; i=$((i+1)); done\n",
+        );
+        let mut config = base_config(script.to_str().unwrap());
+        config.max_output_chars = 32;
+        let mut request = base_request();
+        request.max_output_chars = 32;
+        request.timeout_ms = 2_000;
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Ok);
+        assert_eq!(response.stderr_preview.len(), 32);
+        let _ = fs::remove_file(script);
+    }
+
+    #[test]
+    fn test_output_hash_uses_full_stream_not_capped_preview() {
+        let mut config = base_config("/bin/cat");
+        config.supports_stdin = true;
+        config.max_output_chars = 5;
+
+        let mut request_a = base_request();
+        request_a.prompt = "abcde11111".to_string();
+        request_a.max_output_chars = 5;
+
+        let mut request_b = base_request();
+        request_b.prompt = "abcde22222".to_string();
+        request_b.max_output_chars = 5;
+
+        let response_a = CliProcessRunner::run(&config, &request_a).unwrap();
+        let response_b = CliProcessRunner::run(&config, &request_b).unwrap();
+
+        assert_eq!(response_a.output_preview, "abcde");
+        assert_eq!(response_b.output_preview, "abcde");
+        assert_ne!(response_a.output_hash, response_b.output_hash);
+    }
+
+    #[test]
+    fn test_project_root_only_without_root_errors() {
+        let mut config = base_config("/bin/echo");
+        config.working_dir_policy = CliWorkingDirPolicy::ProjectRootOnly;
+        let request = base_request();
+
+        let err = CliProcessRunner::run(&config, &request).unwrap_err();
+        assert!(format!("{err}").contains("project_root is required"));
+    }
+
+    #[test]
+    fn test_project_root_file_path_errors() {
+        let mut config = base_config("/bin/echo");
+        config.working_dir_policy = CliWorkingDirPolicy::ProjectRootOnly;
+
+        let mut file_path = std::env::temp_dir();
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        file_path.push(format!("cortex-root-file-{ts}"));
+        fs::write(&file_path, "not a directory").unwrap();
+
+        let mut request = base_request();
+        request.project_root = Some(file_path.to_string_lossy().to_string());
+
+        let err = CliProcessRunner::run(&config, &request).unwrap_err();
+        assert!(format!("{err}").contains("must be a directory"));
+        let _ = fs::remove_file(file_path);
+    }
+
+    #[test]
+    fn test_project_root_non_existent_errors() {
+        let mut config = base_config("/bin/echo");
+        config.working_dir_policy = CliWorkingDirPolicy::ProjectRootOnly;
+
+        let mut request = base_request();
+        request.project_root = Some("/definitely/not/a/real/path".to_string());
+
+        let err = CliProcessRunner::run(&config, &request).unwrap_err();
+        assert!(format!("{err}").contains("invalid project_root"));
+    }
+
+    #[test]
+    fn test_project_root_valid_temp_dir_allowed() {
+        let mut config = base_config("/bin/pwd");
+        config.supports_stdin = false;
+        config.working_dir_policy = CliWorkingDirPolicy::ProjectRootOnly;
+        config.max_output_chars = 512;
+
+        let dir = create_temp_dir("cortex-project-root");
+        let mut request = base_request();
+        request.project_root = Some(dir.to_string_lossy().to_string());
+        request.max_output_chars = 512;
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Ok);
+        assert!(
+            response
+                .output_preview
+                .contains(&dir.to_string_lossy().to_string())
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_project_root_symlink_is_canonicalized() {
+        let mut config = base_config("/bin/pwd");
+        config.supports_stdin = false;
+        config.working_dir_policy = CliWorkingDirPolicy::SafeCurrentDir;
+        config.max_output_chars = 512;
+
+        let dir = create_temp_dir("cortex-project-root-link");
+        let target = dir.join("target");
+        fs::create_dir_all(&target).unwrap();
+        let link = dir.join("link");
+        symlink(&target, &link).unwrap();
+
+        let mut request = base_request();
+        request.project_root = Some(link.to_string_lossy().to_string());
+        request.max_output_chars = 512;
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(response.status, CliEngineResponseStatus::Ok);
+        assert!(
+            response
+                .output_preview
+                .contains(&target.to_string_lossy().to_string())
+        );
+        assert_eq!(
+            response
+                .metadata_json
+                .get("working_dir_source")
+                .and_then(serde_json::Value::as_str),
+            Some("project_root")
+        );
+        let _ = fs::remove_file(link);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_safe_current_dir_without_root_marks_metadata() {
+        let mut config = base_config("/bin/echo");
+        config.supports_stdin = false;
+        let request = base_request();
+
+        let response = CliProcessRunner::run(&config, &request).unwrap();
+        assert_eq!(
+            response
+                .metadata_json
+                .get("working_dir_source")
+                .and_then(serde_json::Value::as_str),
+            Some("process_current_dir")
+        );
     }
 
     #[test]
