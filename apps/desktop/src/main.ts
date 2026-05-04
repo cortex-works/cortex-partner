@@ -67,11 +67,18 @@ function escapeHtml(input: string): string {
 
 function sanitizeUiText(input: unknown, maxChars: number): string {
   const raw = String(input ?? "");
-  const redacted = raw.split(SECRET_LITERAL).join("[REDACTED_SECRET]");
-  if (redacted.length <= maxChars) {
-    return redacted;
+  return capDisplayText(raw.split(SECRET_LITERAL).join("[REDACTED_SECRET]"), maxChars);
+}
+
+function capDisplayText(input: string, maxChars: number): string {
+  if (input.length <= maxChars) {
+    return input;
   }
-  return `${redacted.slice(0, maxChars)}...`;
+  return `${input.slice(0, maxChars)}...`;
+}
+
+function sanitizeDisplayText(input: unknown, maxChars: number): string {
+  return sanitizeUiText(input, maxChars);
 }
 
 function sanitizeSnippetRaw(input: string): string {
@@ -79,14 +86,14 @@ function sanitizeSnippetRaw(input: string): string {
 }
 
 function setActionMessage(message: unknown): void {
-  state.actionMessage = sanitizeUiText(message, MAX_UI_MESSAGE_CHARS);
+  state.actionMessage = sanitizeDisplayText(message, MAX_UI_MESSAGE_CHARS);
 }
 
 function jsonBlock(value: unknown): string {
   return `<pre class="json">${escapeHtml(JSON.stringify(value, null, 2))}</pre>`;
 }
 
-function boolBadge(flag: unknown): string {
+function formatStatusBadge(flag: unknown): string {
   const value = Boolean(flag);
   const cls = value ? "badge ok" : "badge warn";
   const label = value ? "yes" : "no";
@@ -107,9 +114,9 @@ function renderProviders(): string {
               <p>id: ${escapeHtml(String(provider.provider_id ?? "unknown"))}</p>
               <p>kind: ${escapeHtml(String(provider.kind ?? "unknown"))}</p>
               <p>class: ${escapeHtml(String(provider.class ?? "unknown"))}</p>
-              <p>enabled: ${boolBadge(provider.enabled)}</p>
+              <p>enabled: ${formatStatusBadge(provider.enabled)}</p>
               <p>api key env: ${escapeHtml(String(provider.api_key_env ?? "none"))}</p>
-              <p>api key present: ${boolBadge(provider.api_key_present)}</p>
+              <p>api key present: ${formatStatusBadge(provider.api_key_present)}</p>
             </article>
           `,
         )
@@ -126,7 +133,7 @@ function renderCliEngines(): string {
         <h3>${escapeHtml(String(engine.display_name ?? engine.engine_id ?? "unknown"))}</h3>
         <p>id: ${escapeHtml(String(engine.engine_id ?? "unknown"))}</p>
         <p>kind: ${escapeHtml(String(engine.kind ?? "unknown"))}</p>
-        <p>enabled: ${boolBadge(engine.enabled)}</p>
+        <p>enabled: ${formatStatusBadge(engine.enabled)}</p>
         <p>executable: ${escapeHtml(String(engine.executable ?? "unknown"))}</p>
       </article>
     `,
@@ -158,16 +165,16 @@ function renderCliEngines(): string {
             (probe) => `
             <article class="card compact">
               <h4>${escapeHtml(String(probe.engine_id ?? "unknown"))}</h4>
-              <p>available: ${boolBadge(probe.available)}</p>
+              <p>available: ${formatStatusBadge(probe.available)}</p>
               <p>version: ${escapeHtml(String(probe.version ?? "unknown"))}</p>
               <p>safety: ${escapeHtml(String(probe.safety_status ?? "unknown"))}</p>
               <p>latency_ms: ${escapeHtml(String(probe.latency_ms ?? 0))}</p>
-              <p>reason: ${escapeHtml(sanitizeUiText(probe.reason ?? "ok", MAX_UI_REASON_CHARS))}</p>
+              <p>reason: ${escapeHtml(sanitizeDisplayText(probe.reason ?? "ok", MAX_UI_REASON_CHARS))}</p>
               <p>warnings: ${escapeHtml(
                 Array.isArray(probe.warnings)
                   ? probe.warnings
                       .slice(0, 5)
-                      .map((warning) => sanitizeUiText(warning, MAX_UI_WARNING_CHARS))
+                      .map((warning) => sanitizeDisplayText(warning, MAX_UI_WARNING_CHARS))
                       .join(" | ") || "none"
                   : "none",
               )}</p>
@@ -222,7 +229,7 @@ function renderSafety(): string {
         <li>No provider completion execution is triggered by default.</li>
         <li>No CLI engine prompt run is triggered by default.</li>
         <li>No raw API key values are displayed.</li>
-        <li>Read-only tool broker capability resource visible: ${boolBadge(readonlyReady)}</li>
+        <li>Read-only tool broker capability resource visible: ${formatStatusBadge(readonlyReady)}</li>
       </ul>
       <p class="muted">This setup wizard is intentionally read-only for Phase 1.15.</p>
     </section>
