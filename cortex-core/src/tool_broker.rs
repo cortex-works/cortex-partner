@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 
 use crate::valve::hash_input;
 
@@ -174,7 +175,10 @@ pub fn local_readonly_tools() -> Vec<LocalReadonlyTool> {
                 "properties": {
                     "cwd": {"type": "string"},
                     "exit_code": {"type": "integer"},
-                    "diff": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "timed_out": {"type": "boolean"},
+                    "clean": {"type": "boolean"},
+                    "error": {"type": ["string", "null"]},
                     "truncated": {"type": "boolean"}
                 }
             }),
@@ -377,6 +381,48 @@ fn extract_error_lines(text: &str, max_lines: usize) -> Vec<serde_json::Value> {
     rows
 }
 
+fn run_git_diff_summary(
+    cwd: &std::path::Path,
+    timeout_ms: u64,
+) -> anyhow::Result<(i32, String, String, bool)> {
+    let mut child = std::process::Command::new("git")
+        .arg("--no-pager")
+        .arg("diff")
+        .arg("--stat")
+        .arg("--shortstat")
+        .current_dir(cwd)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            let mut stdout = String::new();
+            let mut stderr = String::new();
+            if let Some(mut out) = child.stdout.take() {
+                let mut bytes = Vec::new();
+                out.read_to_end(&mut bytes)?;
+                stdout = String::from_utf8_lossy(&bytes).to_string();
+            }
+            if let Some(mut err) = child.stderr.take() {
+                let mut bytes = Vec::new();
+                err.read_to_end(&mut bytes)?;
+                stderr = String::from_utf8_lossy(&bytes).to_string();
+            }
+            return Ok((status.code().unwrap_or(1), stdout, stderr, false));
+        }
+
+        if started.elapsed().as_millis() as u64 > timeout_ms.max(1) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok((124, String::new(), "git diff timed out".to_string(), true));
+        }
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 pub fn execute_local_readonly_tool_request(
     request: &ToolRequest,
     config: &ToolBrokerConfig,
@@ -464,17 +510,26 @@ pub fn execute_local_readonly_tool_request(
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or(".");
             let resolved_cwd = resolve_path_under_root(&project_root, cwd)?;
-            let output = std::process::Command::new("git")
-                .arg("--no-pager")
-                .arg("diff")
-                .current_dir(&resolved_cwd)
-                .output()?;
-            let text = String::from_utf8_lossy(&output.stdout).to_string();
-            let (compact, truncated) = cap_output_text(&text, max_chars);
+            let (exit_code, stdout, stderr, timed_out) =
+                run_git_diff_summary(&resolved_cwd, config.git_timeout_ms)?;
+            let raw_summary = if stdout.trim().is_empty() {
+                "working tree clean".to_string()
+            } else {
+                stdout
+            };
+            let error_text = if exit_code == 0 {
+                None
+            } else {
+                Some(stderr.trim().to_string())
+            };
+            let (compact, truncated) = cap_output_text(&raw_summary, max_chars);
             serde_json::json!({
                 "cwd": resolved_cwd.to_string_lossy(),
-                "exit_code": output.status.code().unwrap_or(1),
-                "diff": compact,
+                "exit_code": exit_code,
+                "summary": compact,
+                "timed_out": timed_out,
+                "clean": raw_summary == "working tree clean",
+                "error": error_text,
                 "truncated": truncated,
             })
         }
@@ -845,6 +900,33 @@ mod tests {
             execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default()).unwrap();
         let matches = result.output_json["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn git_diff_summary_shape() {
+        let root = make_temp_root();
+        let _ = std::process::Command::new("git")
+            .arg("init")
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        std::fs::write(root.join("file.txt"), "hello").unwrap();
+
+        let request = ToolRequest {
+            request_id: "r".to_string(),
+            tool_id: ToolId(TOOL_GIT_DIFF_SUMMARY.to_string()),
+            project_id: "p".to_string(),
+            project_root: ProjectRoot(root.to_string_lossy().to_string()),
+            caller: "t".to_string(),
+            args_json: serde_json::json!({"cwd": "."}),
+            max_output_chars: 400,
+        };
+        let result =
+            execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default()).unwrap();
+        assert!(result.output_json.get("summary").is_some());
+        assert!(result.output_json.get("timed_out").is_some());
+        assert!(result.output_json.get("truncated").is_some());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
