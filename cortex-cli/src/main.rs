@@ -2575,6 +2575,7 @@ fn run() -> anyhow::Result<()> {
             } => {
                 let args_json: serde_json::Value = serde_json::from_str(&args_json)
                     .map_err(|error| anyhow::anyhow!("invalid --args-json payload: {error}"))?;
+                let args_hash = hash_input(&args_json.to_string());
 
                 let request = ToolRequest {
                     request_id: uuid::Uuid::new_v4().to_string(),
@@ -2587,6 +2588,33 @@ fn run() -> anyhow::Result<()> {
                 };
                 let result =
                     execute_local_readonly_tool_request(&request, &ToolBrokerConfig::default())?;
+
+                let db = open_db()?;
+                let invocations = ToolInvocationStore::new(db.conn());
+                let policy = if result.policy_decision.allowed {
+                    format!("allowed:{}", result.policy_decision.reason)
+                } else {
+                    format!("denied:{}", result.policy_decision.reason)
+                };
+                let status = match result.status {
+                    cortex_core::tool_broker::ToolExecutionStatus::Ok => "ok",
+                    cortex_core::tool_broker::ToolExecutionStatus::Denied => "denied",
+                    cortex_core::tool_broker::ToolExecutionStatus::Error => "error",
+                };
+                invocations.insert_invocation(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &request.project_id,
+                    &request.tool_id.0,
+                    &request.caller,
+                    status,
+                    Some(&args_hash),
+                    result.output_hash.as_deref(),
+                    Some(&result.output_preview),
+                    &policy,
+                    result.latency_ms as i64,
+                    "{}",
+                )?;
+
                 println!("{}", serde_json::to_string_pretty(&result)?);
             }
             ToolAction::Audit { project_id, limit } => {

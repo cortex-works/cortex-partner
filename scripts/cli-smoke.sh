@@ -225,6 +225,47 @@ if [ -z "${RUN_TEXT:-}" ]; then
 fi
 echo "PASS: run sync"
 
+echo "--- tools list ---"
+TOOLS_LIST_OUTPUT=$($BIN tools list)
+echo "$TOOLS_LIST_OUTPUT"
+echo "$TOOLS_LIST_OUTPUT" | grep -q "tool_id: project.list_files"
+echo "$TOOLS_LIST_OUTPUT" | grep -q "tool_id: project.read_file_excerpt"
+echo "$TOOLS_LIST_OUTPUT" | grep -q "tool_id: project.search_text"
+echo "$TOOLS_LIST_OUTPUT" | grep -q "tool_id: git.diff_summary"
+echo "$TOOLS_LIST_OUTPUT" | grep -q "tool_id: log.extract_errors"
+echo "PASS: tools list"
+
+echo "--- tools inspect ---"
+TOOLS_INSPECT_OUTPUT=$($BIN tools inspect project.read_file_excerpt)
+echo "$TOOLS_INSPECT_OUTPUT"
+echo "$TOOLS_INSPECT_OUTPUT" | grep -q "^tool_id: project.read_file_excerpt$"
+echo "$TOOLS_INSPECT_OUTPUT" | grep -q "^input_schema: "
+echo "$TOOLS_INSPECT_OUTPUT" | grep -q "^output_schema: "
+echo "PASS: tools inspect"
+
+echo "--- tools run ---"
+TOOLS_RUN_OUTPUT=$($BIN tools run project.read_file_excerpt --project-root "$(pwd)" --args-json '{"path":"README.md"}')
+echo "$TOOLS_RUN_OUTPUT"
+echo "$TOOLS_RUN_OUTPUT" | grep -q '"status": "Ok"'
+echo "$TOOLS_RUN_OUTPUT" | grep -q '"tool_id": "project.read_file_excerpt"'
+if echo "$TOOLS_RUN_OUTPUT" | grep -q '"content": ".*BEGIN PRIVATE'; then
+    echo "FAIL: tools run leaked unexpected sensitive content"
+    exit 1
+fi
+echo "PASS: tools run"
+
+echo "--- tools audit ---"
+TOOLS_AUDIT_OUTPUT=$($BIN tools audit --project-id cli-local --limit 5)
+echo "$TOOLS_AUDIT_OUTPUT"
+echo "$TOOLS_AUDIT_OUTPUT" | grep -q "^invocation_id: "
+echo "$TOOLS_AUDIT_OUTPUT" | grep -q "^project_id: cli-local$"
+echo "$TOOLS_AUDIT_OUTPUT" | grep -q "^tool_id: project.read_file_excerpt$"
+if echo "$TOOLS_AUDIT_OUTPUT" | grep -q "args_json"; then
+    echo "FAIL: tools audit leaked raw args"
+    exit 1
+fi
+echo "PASS: tools audit"
+
 echo "--- council dry-run --no-persist ---"
 COUNCIL_NOPERSIST_OUTPUT=$($BIN council dry-run --task "summarize build logs" --max-partners 2 --no-persist)
 echo "$COUNCIL_NOPERSIST_OUTPUT"
