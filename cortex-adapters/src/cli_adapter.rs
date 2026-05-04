@@ -35,6 +35,34 @@ impl GenericCliAdapter {
         }
     }
 
+    fn extract_project_context(&self, request: &ModelRequest) -> (Option<String>, Vec<String>) {
+        let Some(metadata) = request.metadata.as_ref() else {
+            return (None, Vec::new());
+        };
+        let Some(metadata_obj) = metadata.as_object() else {
+            return (None, Vec::new());
+        };
+
+        let project_root = metadata_obj
+            .get("project_root")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+
+        let context_files = metadata_obj
+            .get("context_files")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        (project_root, context_files)
+    }
+
     fn map_cli_response(
         &self,
         response: cortex_core::types::CliEngineResponse,
@@ -94,6 +122,7 @@ impl ModelAdapter for GenericCliAdapter {
     }
 
     async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+        let (project_root, context_files) = self.extract_project_context(&request);
         let cli_request = CliEngineRequest {
             request_id: format!(
                 "cli-{}",
@@ -104,8 +133,8 @@ impl ModelAdapter for GenericCliAdapter {
             ),
             engine_id: self.config.engine_id.clone(),
             prompt: self.build_prompt(&request),
-            project_root: None,
-            context_files: Vec::new(),
+            project_root,
+            context_files,
             max_output_chars: self.config.max_output_chars,
             timeout_ms: self.config.timeout_ms,
         };
@@ -210,7 +239,11 @@ impl ModelAdapter for AiderCliAdapter {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{
+        collections::HashMap,
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     use super::*;
     use cortex_core::types::{CliEngineKind, CliWorkingDirPolicy};
@@ -313,5 +346,59 @@ mod tests {
 
         let health = adapter.health_check().await;
         assert!(health.healthy);
+    }
+
+    #[tokio::test]
+    async fn test_project_root_metadata_is_forwarded() {
+        let mut config = test_config("/bin/pwd");
+        config.supports_stdin = false;
+        config.working_dir_policy = CliWorkingDirPolicy::ProjectRootOnly;
+        config.max_output_chars = 512;
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config);
+
+        let mut dir = std::env::temp_dir();
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        dir.push(format!("cortex-cli-adapter-root-{ts}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let response = adapter
+            .complete(ModelRequest {
+                user: "ignored".to_string(),
+                metadata: Some(serde_json::json!({
+                    "project_root": dir.to_string_lossy().to_string(),
+                    "context_files": ["README.md"]
+                })),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        assert!(response.text.contains(&dir.to_string_lossy().to_string()));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn test_project_root_only_without_metadata_fails_cleanly() {
+        let mut config = test_config("/bin/echo");
+        config.supports_stdin = false;
+        config.working_dir_policy = CliWorkingDirPolicy::ProjectRootOnly;
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config);
+
+        let result = adapter
+            .complete(ModelRequest {
+                user: "hello".to_string(),
+                ..Default::default()
+            })
+            .await;
+
+        match result {
+            Err(AdapterError::ProviderError(message)) => {
+                assert!(message.contains("project_root is required"));
+            }
+            other => panic!("expected provider error, got {other:?}"),
+        }
     }
 }
