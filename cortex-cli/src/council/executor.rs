@@ -49,6 +49,7 @@ pub(crate) fn queue_council_plan_jobs(
             "forbidden_actions": ["shell","write_files","delete_files"],
             "return_mode": "compact_json"
         });
+        crate::council::policy::validate_council_assignment_job_packet(&prompt_packet)?;
 
         let prompt_json = prompt_packet.to_string();
         let input_hash = hash_input(&prompt_json);
