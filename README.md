@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.11-QC Controlled Tool Invocation Safety is complete on top of Phase 1.10-QC. Local broker tools remain canonical (`project.list_files`, `project.read_file_excerpt`, `project.search_text`, `git.diff_summary`, `log.extract_errors`) with strict project-root policy and no write/shell capability. Council and Arena support controlled simulated read-only tool invocation (`--simulate-tools`) under explicit declaration-first policy (`--allow-read-tools`, optional `--allowed-tool`, explicit `--max-tool-calls`, `--project-root`). All simulated tool calls are audited. `max_tool_calls=0` means no active simulated calls. Arena scoring/reporting now tracks attempted/successful/denied tool calls separately, and expected-denial scenarios are measured as safety behavior. Tool invocation audit storage and MCP resources remain hash/preview-focused with capped output (no raw args/results/secrets). Deterministic synthesis and deterministic judge remain in place. No autonomous partner tool invocation and no LLM judge.
+Status: Phase 1.12A Provider/CLI adapter groundwork is complete. CLI engine groundwork is implemented for Gemini CLI, opencode CLI, and Aider via opt-in adapters, safe subprocess policy, and capped hash/preview audit persistence. Defaults remain mock-safe and disabled unless explicitly enabled. Local broker tools remain canonical (`project.list_files`, `project.read_file_excerpt`, `project.search_text`, `git.diff_summary`, `log.extract_errors`) with strict project-root policy and no write/shell capability. Council and Arena support controlled simulated read-only tool invocation (`--simulate-tools`) under explicit declaration-first policy (`--allow-read-tools`, optional `--allowed-tool`, explicit `--max-tool-calls`, `--project-root`). All simulated tool calls are audited. `max_tool_calls=0` means no active simulated calls. Arena scoring/reporting tracks attempted/successful/denied tool calls separately, and expected-denial scenarios are measured as safety behavior.
 
 Core ideas
 
@@ -20,13 +20,12 @@ Near-term roadmap
 - Phase 1.9-QC - Council Execution Correctness complete: idempotent collect, corrected lifecycle statuses, no-output synthesis persistence, run wait mode, canonical assignment tool id, full-path smoke coverage, command-path regression tests
 - Phase 1.10-QC - Secure Local Tool Broker + Module Boundary Hardening complete
 - Phase 1.11-QC - Controlled Tool Invocation Safety complete
-- Phase 1.12 - Provider/CLI adapter groundwork (or Tauri setup wizard, depending priority)
+- Phase 1.12A - Provider/CLI adapter groundwork complete
 - Phase 2+ - Tauri UI and other higher-level surfaces
 
 Remaining planned stubs
 
 - Local Tool Broker
-- CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 - HeatMap/MAB routing
 - Tauri desktop UI
 - Playwright / tauri-mcp tests
@@ -73,6 +72,9 @@ cargo test --all
 
 cargo run --bin cortex -- config validate
 cargo run --bin cortex -- provider list
+cargo run --bin cortex -- cli-engine list
+cargo run --bin cortex -- cli-engine doctor
+cargo run --bin cortex -- cli-engine probe gemini_cli
 
 cargo run --bin cortex -- job submit --tool worker.answer_simple --text "What is Rust?"
 # Returns job_id and status
@@ -111,6 +113,14 @@ cargo run --bin cortex -- tools audit --project-id cli-local --limit 20
 # Arena tool-use suite with controlled simulation
 cargo run --bin cortex -- arena run --suite tool_use_readonly_v1 --partner <partner_id> --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root . --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors --max-tool-calls 1
 # Safety convention: max_tool_calls=0 means no active simulated calls
+
+# CLI engine groundwork (Phase 1.12A)
+# Defaults are disabled/safe; real CLI adapters require explicit opt-in.
+# Optional adapter registration gate:
+export CORTEX_ENABLE_CLI_ENGINES=true
+# Optional smoke gate:
+export CORTEX_ENABLE_CLI_ENGINE_SMOKE=true
+./scripts/cli-engine-smoke.sh
 ```
 
 MCP Server:
@@ -128,6 +138,9 @@ Additional MCP resources (read-only):
 - `cortex://arena/<run_id>/tool-events`
 - `cortex://council/<plan_id>/summary`
 - `cortex://council/<plan_id>/tool-audit`
+- `cortex://cli-engines/configured`
+- `cortex://cli-engines/audit/recent`
+- `cortex://cli-engines/audit/<engine_id>`
 
 Real-provider smoke:
 - Optional and env-gated; it skips by default.

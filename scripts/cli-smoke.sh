@@ -37,6 +37,25 @@ echo "$DOCTOR_OUTPUT"
 echo "$DOCTOR_OUTPUT" | grep -q "provider_id:"
 echo "PASS: provider doctor --soft"
 
+echo "--- cli-engine list ---"
+CLI_ENGINE_LIST_OUTPUT=$($BIN cli-engine list)
+echo "$CLI_ENGINE_LIST_OUTPUT"
+echo "$CLI_ENGINE_LIST_OUTPUT" | grep -q "Configured CLI engines:"
+echo "PASS: cli-engine list"
+
+echo "--- cli-engine doctor ---"
+CLI_ENGINE_DOCTOR_OUTPUT=$($BIN cli-engine doctor)
+echo "$CLI_ENGINE_DOCTOR_OUTPUT"
+echo "$CLI_ENGINE_DOCTOR_OUTPUT" | grep -q "CLI engine doctor results:"
+echo "PASS: cli-engine doctor"
+
+echo "--- cli-engine probe gemini_cli ---"
+CLI_ENGINE_PROBE_OUTPUT=$($BIN cli-engine probe gemini_cli)
+echo "$CLI_ENGINE_PROBE_OUTPUT"
+echo "$CLI_ENGINE_PROBE_OUTPUT" | grep -q "^engine_id: gemini_cli$"
+echo "$CLI_ENGINE_PROBE_OUTPUT" | grep -q "^available: "
+echo "PASS: cli-engine probe gemini_cli"
+
 echo "--- partner sync ---"
 PARTNER_SYNC_OUTPUT=$($BIN partner sync)
 echo "$PARTNER_SYNC_OUTPUT"

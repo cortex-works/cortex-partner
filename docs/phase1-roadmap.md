@@ -1,6 +1,23 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.11-QC Complete — Controlled Tool Invocation Safety
+## Status: Phase 1.12A Complete — Provider/CLI Adapter Groundwork
+
+### Phase 1.12A Complete — Provider/CLI Adapter Groundwork
+
+- CLI adapter groundwork added for `gemini_cli`, `opencode_cli`, and `aider_cli`
+- Safe subprocess runner enforced with shell-exec blocklist, env allowlist, timeout kill, and output/stderr capping
+- CLI adapter registration remains opt-in (`CORTEX_ENABLE_CLI_ENGINES=true`) and default-safe
+- CLI command group added:
+	- `cortex cli-engine list`
+	- `cortex cli-engine doctor`
+	- `cortex cli-engine probe <engine_id>`
+- CLI invocation audit persistence added with hash/preview-only fields
+- MCP read-only resources added (no new MCP tools):
+	- `cortex://cli-engines/configured`
+	- `cortex://cli-engines/audit/recent`
+	- `cortex://cli-engines/audit/<engine_id>`
+
+### Phase 1.11-QC Complete — Controlled Tool Invocation Safety
 
 ### Phase 1.11-QC Complete — Controlled Tool Invocation Safety
 
@@ -161,6 +178,9 @@ Developer CLI for testing jobs, providers, and config.
 **Commands:**
 - `cortex provider list` — List configured providers
 - `cortex provider doctor` — Check provider health (API key status, limits, models)
+- `cortex cli-engine list` — List configured CLI engines
+- `cortex cli-engine doctor` — Check CLI engine availability and configuration
+- `cortex cli-engine probe <engine_id>` — Probe a specific CLI engine executable
 - `cortex provider models --provider <provider_id>` — List discovered provider/local model IDs
 - `cortex provider verify-models --provider <provider_id> [--soft]` — Compare configured models with provider/local model list
 - `cortex job submit --tool <tool_id> --text <input>` — Submit job (exits non-zero on errors)
@@ -244,14 +264,13 @@ MCP JSON-RPC server over stdio. Durable SQLite storage with 6 default tools and 
 - Advanced provider health scoring
 - HeatMap/MAB routing
 - Local Tool Broker
-- CLI engine adapters (Gemini CLI, Aider, opencode CLI)
 - Tauri desktop UI
 - Playwright / tauri-mcp tests
 - Cortex Arena Council Mode
 
 ## Next Recommended Phase
 
-- Phase 1.12 — Provider/CLI adapter groundwork
+- Phase 1.13 — quality and hardening pass after CLI adapter groundwork
 - Alternative priority track: Tauri setup wizard (if UI onboarding is prioritized)
 
 ## Real Provider Smoke
@@ -276,6 +295,9 @@ cargo build --release
 cortex config validate
 cortex provider list
 cortex provider doctor
+cortex cli-engine list
+cortex cli-engine doctor
+cortex cli-engine probe gemini_cli
 cortex job submit --tool worker.answer_simple --text "What is Rust?"
 cortex job status <job_id>
 cortex job result <job_id>
