@@ -114,13 +114,22 @@ export function computeWizardProgress(input: ProgressInput): WizardStep[] {
   }
 
   const hasCapabilities = mcpResources.includes("cortex://capabilities/local-readonly-tools");
+  const snippetRaw = mcpSnippet ? JSON.stringify(mcpSnippet) : "";
+  const hasPlaceholderPath =
+    snippetRaw.includes("/path/to/") || snippetRaw.includes("CORTEX_MCP_PATH");
   let mcpStep: StepStatus = "pending";
   let mcpSummary = "MCP resources not yet loaded.";
   let mcpNext = "Open MCP Setup page.";
   if (mcpResources.length > 0 && mcpSnippet !== null) {
-    mcpStep = hasCapabilities ? "ok" : "warning";
-    mcpSummary = `${mcpResources.length} MCP resource(s). Snippet ready to copy.`;
-    mcpNext = "Copy snippet and paste into your MCP client config.";
+    if (hasPlaceholderPath) {
+      mcpStep = "warning";
+      mcpSummary = `${mcpResources.length} MCP resource(s). Snippet path still placeholder.`;
+      mcpNext = "Replace placeholder path with your local cortex-mcp binary path.";
+    } else {
+      mcpStep = hasCapabilities ? "ok" : "warning";
+      mcpSummary = `${mcpResources.length} MCP resource(s). Snippet ready to copy.`;
+      mcpNext = "Copy snippet and paste into your MCP client config.";
+    }
   } else if (mcpResources.length > 0) {
     mcpStep = "warning";
     mcpSummary = `${mcpResources.length} MCP resource(s). Generate snippet.`;
