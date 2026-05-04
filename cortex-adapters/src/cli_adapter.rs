@@ -1,0 +1,317 @@
+use crate::{
+    cli_process_runner::CliProcessRunner,
+    traits::{AdapterError, ModelAdapter},
+};
+use async_trait::async_trait;
+use cortex_core::{
+    types::{
+        AdapterHealth, CliEngineConfig, CliEngineRequest, CliEngineResponseStatus, ModelId,
+        ModelRequest, ModelResponse, ModelUsage, ProviderId,
+    },
+    valve::ContextFitter,
+};
+
+pub struct GenericCliAdapter {
+    provider_id: ProviderId,
+    model_id: ModelId,
+    config: CliEngineConfig,
+}
+
+impl GenericCliAdapter {
+    pub fn new(provider_id: &str, model_id: &str, config: CliEngineConfig) -> Self {
+        Self {
+            provider_id: ProviderId::new(provider_id),
+            model_id: ModelId::new(model_id),
+            config,
+        }
+    }
+
+    fn build_prompt(&self, request: &ModelRequest) -> String {
+        match request.system.as_deref() {
+            Some(system) if !system.is_empty() => {
+                format!("System:\n{}\n\nUser:\n{}", system, request.user)
+            }
+            _ => request.user.clone(),
+        }
+    }
+
+    fn map_cli_response(
+        &self,
+        response: cortex_core::types::CliEngineResponse,
+    ) -> Result<ModelResponse, AdapterError> {
+        match response.status {
+            CliEngineResponseStatus::Ok => {
+                let text = response
+                    .output_text
+                    .clone()
+                    .unwrap_or_else(|| response.output_preview.clone());
+                let completion_tokens = ContextFitter::estimate_tokens(&text);
+                Ok(ModelResponse {
+                    text,
+                    tool_calls: None,
+                    usage: Some(ModelUsage {
+                        prompt_tokens: None,
+                        completion_tokens: Some(completion_tokens),
+                        total_tokens: Some(completion_tokens),
+                    }),
+                    raw_headers: None,
+                    finish_reason: Some("stop".to_string()),
+                    latency_ms: response.latency_ms,
+                })
+            }
+            CliEngineResponseStatus::Unavailable => Err(AdapterError::NotConnected),
+            CliEngineResponseStatus::Timeout => Err(AdapterError::Timeout),
+            CliEngineResponseStatus::Error => {
+                let message = if response.stderr_preview.is_empty() {
+                    "cli engine returned error".to_string()
+                } else {
+                    response.stderr_preview
+                };
+                Err(AdapterError::ProviderError(message))
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl ModelAdapter for GenericCliAdapter {
+    fn provider_id(&self) -> ProviderId {
+        self.provider_id.clone()
+    }
+
+    fn model_id(&self) -> ModelId {
+        self.model_id.clone()
+    }
+
+    async fn health_check(&self) -> AdapterHealth {
+        let probe = CliProcessRunner::probe(&self.config);
+        AdapterHealth {
+            provider_id: self.provider_id.clone(),
+            healthy: probe.available,
+            message: probe.reason.unwrap_or_else(|| "ok".to_string()),
+            latency_ms: probe.latency_ms,
+        }
+    }
+
+    async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+        let cli_request = CliEngineRequest {
+            request_id: format!(
+                "cli-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_nanos())
+                    .unwrap_or_default()
+            ),
+            engine_id: self.config.engine_id.clone(),
+            prompt: self.build_prompt(&request),
+            project_root: None,
+            context_files: Vec::new(),
+            max_output_chars: self.config.max_output_chars,
+            timeout_ms: self.config.timeout_ms,
+        };
+
+        let cli_response = CliProcessRunner::run(&self.config, &cli_request)?;
+        self.map_cli_response(cli_response)
+    }
+}
+
+pub struct GeminiCliAdapter {
+    inner: GenericCliAdapter,
+}
+
+impl GeminiCliAdapter {
+    pub fn new(config: CliEngineConfig) -> Self {
+        Self {
+            inner: GenericCliAdapter::new("cli:gemini_cli", "cli-default", config),
+        }
+    }
+}
+
+#[async_trait]
+impl ModelAdapter for GeminiCliAdapter {
+    fn provider_id(&self) -> ProviderId {
+        self.inner.provider_id()
+    }
+
+    fn model_id(&self) -> ModelId {
+        self.inner.model_id()
+    }
+
+    async fn health_check(&self) -> AdapterHealth {
+        self.inner.health_check().await
+    }
+
+    async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+        self.inner.complete(request).await
+    }
+}
+
+pub struct OpencodeCliAdapter {
+    inner: GenericCliAdapter,
+}
+
+impl OpencodeCliAdapter {
+    pub fn new(config: CliEngineConfig) -> Self {
+        Self {
+            inner: GenericCliAdapter::new("cli:opencode_cli", "cli-default", config),
+        }
+    }
+}
+
+#[async_trait]
+impl ModelAdapter for OpencodeCliAdapter {
+    fn provider_id(&self) -> ProviderId {
+        self.inner.provider_id()
+    }
+
+    fn model_id(&self) -> ModelId {
+        self.inner.model_id()
+    }
+
+    async fn health_check(&self) -> AdapterHealth {
+        self.inner.health_check().await
+    }
+
+    async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+        self.inner.complete(request).await
+    }
+}
+
+pub struct AiderCliAdapter {
+    inner: GenericCliAdapter,
+}
+
+impl AiderCliAdapter {
+    pub fn new(config: CliEngineConfig) -> Self {
+        Self {
+            inner: GenericCliAdapter::new("cli:aider_cli", "cli-default", config),
+        }
+    }
+}
+
+#[async_trait]
+impl ModelAdapter for AiderCliAdapter {
+    fn provider_id(&self) -> ProviderId {
+        self.inner.provider_id()
+    }
+
+    fn model_id(&self) -> ModelId {
+        self.inner.model_id()
+    }
+
+    async fn health_check(&self) -> AdapterHealth {
+        self.inner.health_check().await
+    }
+
+    async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, AdapterError> {
+        self.inner.complete(request).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use cortex_core::types::{CliEngineKind, CliWorkingDirPolicy};
+
+    fn test_config(executable: &str) -> CliEngineConfig {
+        CliEngineConfig {
+            engine_id: "test_cli".to_string(),
+            kind: CliEngineKind::Custom,
+            display_name: "Test CLI".to_string(),
+            executable: executable.to_string(),
+            args_template: Vec::new(),
+            env_var_names: vec!["PATH".to_string()],
+            working_dir_policy: CliWorkingDirPolicy::SafeCurrentDir,
+            timeout_ms: 1_000,
+            max_input_chars: 2_000,
+            max_output_chars: 12,
+            supports_stdin: true,
+            supports_json_output: false,
+            enabled: true,
+            metadata_json: HashMap::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_generic_adapter_with_fake_executable() {
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", test_config("/bin/cat"));
+
+        let response = adapter
+            .complete(ModelRequest {
+                user: "hello from test".to_string(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        assert!(response.text.contains("hello from"));
+        assert!(response.usage.is_some());
+    }
+
+    #[tokio::test]
+    async fn test_missing_executable_maps_unavailable() {
+        let adapter = GenericCliAdapter::new(
+            "cli:test",
+            "cli-default",
+            test_config("definitely-not-installed-cli"),
+        );
+
+        let result = adapter
+            .complete(ModelRequest {
+                user: "hello".to_string(),
+                ..Default::default()
+            })
+            .await;
+        assert!(matches!(result, Err(AdapterError::NotConnected)));
+    }
+
+    #[tokio::test]
+    async fn test_timeout_maps_clean_error() {
+        let mut config = test_config("/bin/sleep");
+        config.args_template = vec!["2".to_string()];
+        config.supports_stdin = false;
+        config.timeout_ms = 50;
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config);
+
+        let result = adapter
+            .complete(ModelRequest {
+                user: "hello".to_string(),
+                ..Default::default()
+            })
+            .await;
+
+        assert!(matches!(result, Err(AdapterError::Timeout)));
+    }
+
+    #[tokio::test]
+    async fn test_output_preview_cap() {
+        let mut config = test_config("/bin/echo");
+        config.args_template = vec!["abcdefghijklmnopqrstuvwxyz".to_string()];
+        config.supports_stdin = false;
+        config.max_output_chars = 5;
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config);
+
+        let response = adapter
+            .complete(ModelRequest {
+                user: "hello".to_string(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(response.text.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn test_no_api_keys_required() {
+        let mut config = test_config("/bin/echo");
+        config.args_template = vec!["ok".to_string()];
+        config.supports_stdin = false;
+        let adapter = GenericCliAdapter::new("cli:test", "cli-default", config);
+
+        let health = adapter.health_check().await;
+        assert!(health.healthy);
+    }
+}

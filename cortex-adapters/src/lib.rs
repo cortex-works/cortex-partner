@@ -1,3 +1,4 @@
+pub mod cli_adapter;
 pub mod cli_process_runner;
 pub mod factory;
 pub mod mock;
