@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::{
+    security::redact_secret_literals,
     security::SECRET_LITERAL,
     setup_status::detect_cortex_mcp_path,
 };
@@ -43,20 +44,24 @@ pub fn mcp_snippet_impl(client: Option<String>, mcp_path: Option<String>) -> Res
         })
     };
 
-    let snippet_json = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+    let snippet_json = redact_secret_literals(
+        &serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+    );
     if snippet_json.contains(SECRET_LITERAL) {
         return Err("generated snippet contained secret literal".to_string());
     }
 
+    let command_path = payload
+        .pointer("/mcpServers/cortex-partner/command")
+        .or_else(|| payload.pointer("/server/command"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("<path-to-cortex-mcp>")
+        .to_string();
+
     Ok(McpConfigSnippet {
         client,
         snippet_json,
-        command_path: payload
-            .pointer("/mcpServers/cortex-partner/command")
-            .or_else(|| payload.pointer("/server/command"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("<path-to-cortex-mcp>")
-            .to_string(),
+        command_path: redact_secret_literals(&command_path),
     })
 }
 
