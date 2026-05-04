@@ -283,12 +283,76 @@ echo "$COUNCIL_EXEC_NOARG_OUTPUT"
 echo "$COUNCIL_EXEC_NOARG_OUTPUT" | grep -q "execution requires --execute"
 echo "PASS: council execute without flag refused"
 
+echo "--- council execute --execute ---"
+COUNCIL_EXEC_OUTPUT=$($BIN council execute "$COUNCIL_PLAN_ID" --execute)
+echo "$COUNCIL_EXEC_OUTPUT"
+echo "$COUNCIL_EXEC_OUTPUT" | grep -q "^plan_id: $COUNCIL_PLAN_ID$"
+echo "$COUNCIL_EXEC_OUTPUT" | grep -q "^plan_status: running$"
+EXEC_QUEUED=$(echo "$COUNCIL_EXEC_OUTPUT" | sed -n 's/^assignments_queued: //p' | head -n 1)
+if [ -z "${EXEC_QUEUED:-}" ] || [ "$EXEC_QUEUED" -lt 1 ]; then
+    echo "FAIL: expected assignments_queued >= 1"
+    exit 1
+fi
+echo "PASS: council execute --execute"
+
+echo "--- worker drain --provider-mode mock ---"
+WORKER_DRAIN_OUTPUT=$($BIN worker drain --provider-mode mock)
+echo "$WORKER_DRAIN_OUTPUT"
+echo "$WORKER_DRAIN_OUTPUT" | grep -q "^completed: "
+echo "PASS: worker drain --provider-mode mock"
+
+echo "--- council collect ---"
+COUNCIL_COLLECT_OUTPUT=$($BIN council collect "$COUNCIL_PLAN_ID")
+echo "$COUNCIL_COLLECT_OUTPUT"
+echo "$COUNCIL_COLLECT_OUTPUT" | grep -q "^plan_id: $COUNCIL_PLAN_ID$"
+COLLECTED_COUNT=$(echo "$COUNCIL_COLLECT_OUTPUT" | sed -n 's/^collected: //p' | head -n 1)
+if [ -z "${COLLECTED_COUNT:-}" ] || [ "$COLLECTED_COUNT" -lt 1 ]; then
+    echo "FAIL: expected collected >= 1"
+    exit 1
+fi
+echo "PASS: council collect"
+
+echo "--- council synthesize ---"
+COUNCIL_SYNTH_OUTPUT=$($BIN council synthesize "$COUNCIL_PLAN_ID")
+echo "$COUNCIL_SYNTH_OUTPUT"
+echo "$COUNCIL_SYNTH_OUTPUT" | grep -q "^synthesis_id: "
+echo "$COUNCIL_SYNTH_OUTPUT" | grep -Eq "^plan_status: (done|needs_frontier)$"
+echo "PASS: council synthesize"
+
+echo "--- council report (post-synthesis) ---"
+COUNCIL_REPORT_OUTPUT_POST=$($BIN council report "$COUNCIL_PLAN_ID")
+echo "$COUNCIL_REPORT_OUTPUT_POST"
+echo "$COUNCIL_REPORT_OUTPUT_POST" | grep -q "^--- council report ---$"
+echo "$COUNCIL_REPORT_OUTPUT_POST" | grep -q "^plan_id: $COUNCIL_PLAN_ID$"
+echo "$COUNCIL_REPORT_OUTPUT_POST" | grep -Eq "^status: (done|needs_frontier)$"
+echo "$COUNCIL_REPORT_OUTPUT_POST" | grep -Eq "^  status: (done|needs_frontier)$"
+if echo "$COUNCIL_REPORT_OUTPUT_POST" | grep -q "role=.*partner.*task_excerpt="; then
+    echo "FAIL: council report leaked full prompt"
+    exit 1
+fi
+if echo "$COUNCIL_REPORT_OUTPUT_POST" | grep -q "\"forbidden_actions\""; then
+    echo "FAIL: council report leaked prompt packet"
+    exit 1
+fi
+echo "PASS: council report post-synthesis"
+
 echo "--- council run --task (dry-run only) ---"
 COUNCIL_RUN_OUTPUT=$($BIN council run --task "check if tests pass" --max-partners 2)
 echo "$COUNCIL_RUN_OUTPUT"
 echo "$COUNCIL_RUN_OUTPUT" | grep -q "^plan_id: "
 echo "$COUNCIL_RUN_OUTPUT" | grep -q "council_run_mode: dry_run"
+echo "$COUNCIL_RUN_OUTPUT" | grep -q "^waited: false$"
 echo "PASS: council run dry-run"
+
+echo "--- council run --execute --wait --provider-mode mock ---"
+COUNCIL_RUN_WAIT_OUTPUT=$($BIN council run --task "debug CI log" --max-partners 2 --execute --wait --provider-mode mock)
+echo "$COUNCIL_RUN_WAIT_OUTPUT"
+echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -q "^plan_id: "
+echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -q "^waited: true$"
+echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -q "^synthesis_id: "
+echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -Eq "^plan_status: (done|needs_frontier)$"
+echo "$COUNCIL_RUN_WAIT_OUTPUT" | grep -Eq "^needs_frontier: (true|false)$"
+echo "PASS: council run --execute --wait --provider-mode mock"
 
 echo ""
 echo "=== All CLI smoke tests passed ==="
