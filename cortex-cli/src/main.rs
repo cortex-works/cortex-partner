@@ -1695,6 +1695,11 @@ enum Commands {
         #[command(subcommand)]
         action: CouncilAction,
     },
+    #[command(about = "Local dashboard API commands")]
+    Dashboard {
+        #[command(subcommand)]
+        action: DashboardAction,
+    },
     #[command(about = "Local tool broker commands", visible_alias = "tool")]
     Tools {
         #[command(subcommand)]
@@ -2041,6 +2046,21 @@ enum ToolAction {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+}
+
+#[derive(Subcommand)]
+enum DashboardAction {
+    #[command(about = "Serve the local dashboard API")]
+    Serve {
+        #[arg(long, default_value = dashboard_api::DEFAULT_DASHBOARD_HOST)]
+        host: String,
+        #[arg(long, default_value_t = dashboard_api::DEFAULT_DASHBOARD_PORT)]
+        port: u16,
+        #[arg(long, default_value_t = false)]
+        allow_lan: bool,
+    },
+    #[command(about = "List registered dashboard API routes")]
+    Routes,
 }
 
 fn main() {
@@ -3416,6 +3436,29 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         },
+        Commands::Dashboard { action } => match action {
+            DashboardAction::Serve {
+                host,
+                port,
+                allow_lan,
+            } => {
+                let db_path = data_dir().join("cortex.db");
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()?;
+                runtime.block_on(dashboard_api::serve_dashboard(
+                    db_path,
+                    host,
+                    port,
+                    allow_lan,
+                ))?;
+            }
+            DashboardAction::Routes => {
+                for route in dashboard_api::route_lines() {
+                    println!("{} {}", route.method, route.path);
+                }
+            }
+        },
         Commands::Tools { action } => match action {
             ToolAction::List => {
                 let tools = local_readonly_tools();
@@ -4582,6 +4625,67 @@ mod tests {
                 action: CliEngineAction::Run { .. }
             }
         ));
+    }
+
+    #[test]
+    fn test_dashboard_routes_parses() {
+        let cli = Cli::try_parse_from(["cortex", "dashboard", "routes"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Dashboard {
+                action: DashboardAction::Routes
+            }
+        ));
+    }
+
+    #[test]
+    fn test_dashboard_serve_defaults() {
+        let cli = Cli::try_parse_from(["cortex", "dashboard", "serve"]).unwrap();
+        match cli.command {
+            Commands::Dashboard {
+                action:
+                    DashboardAction::Serve {
+                        host,
+                        port,
+                        allow_lan,
+                    },
+            } => {
+                assert_eq!(host, dashboard_api::DEFAULT_DASHBOARD_HOST);
+                assert_eq!(port, dashboard_api::DEFAULT_DASHBOARD_PORT);
+                assert!(!allow_lan);
+            }
+            _ => panic!("expected dashboard serve defaults"),
+        }
+    }
+
+    #[test]
+    fn test_dashboard_serve_custom_flags() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "dashboard",
+            "serve",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "9999",
+            "--allow-lan",
+        ])
+        .unwrap();
+        match cli.command {
+            Commands::Dashboard {
+                action:
+                    DashboardAction::Serve {
+                        host,
+                        port,
+                        allow_lan,
+                    },
+            } => {
+                assert_eq!(host, "0.0.0.0");
+                assert_eq!(port, 9999);
+                assert!(allow_lan);
+            }
+            _ => panic!("expected dashboard serve custom flags"),
+        }
     }
 
     #[test]
