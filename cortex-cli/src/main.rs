@@ -1342,6 +1342,81 @@ fn synthesize_council_plan(
     })
 }
 
+fn render_council_report(db: &Database, plan_id: &str) -> anyhow::Result<String> {
+    let council = CouncilStore::new(db.conn());
+    let plan = council
+        .get_plan(plan_id)?
+        .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
+    let assignments = council.list_assignments(plan_id)?;
+    let outputs = council.list_outputs(plan_id)?;
+    let synthesis = council.latest_synthesis(plan_id)?;
+
+    let mut lines = vec![
+        "--- council report ---".to_string(),
+        format!("plan_id: {}", plan.plan_id),
+        format!("status: {}", plan.status),
+        format!(
+            "role: {}  complexity: {}  strategy: {}",
+            plan.role, plan.complexity, plan.synthesis_strategy
+        ),
+        format!("task_preview: {}", plan.task_preview),
+        format!("--- assignments ({}) ---", assignments.len()),
+    ];
+
+    for asgn in &assignments {
+        lines.push(format!(
+            "  {} | {} | {} | job={}",
+            asgn.assignment_id,
+            asgn.partner_id,
+            asgn.status,
+            asgn.job_id.as_deref().unwrap_or("none")
+        ));
+    }
+
+    lines.push(format!("--- outputs ({}) ---", outputs.len()));
+    for out in &outputs {
+        lines.push(format!(
+            "  {} | {} | confidence={:.3}",
+            out.assignment_id,
+            out.status,
+            out.confidence.unwrap_or(0.0)
+        ));
+        if let Some(preview) = &out.output_preview {
+            lines.push(format!("    preview: {}", preview));
+        }
+    }
+
+    if let Some(syn) = synthesis {
+        lines.push("--- synthesis ---".to_string());
+        lines.push(format!("  synthesis_id: {}", syn.synthesis_id));
+        lines.push(format!("  status: {}", syn.status));
+        lines.push(format!(
+            "  confidence: {:.3}",
+            syn.confidence.unwrap_or(0.0)
+        ));
+        lines.push(format!("  needs_frontier: {}", syn.needs_frontier));
+        if let Some(result) = &syn.compact_result {
+            lines.push(format!("  compact_result: {}", result));
+        }
+    } else {
+        lines.push("--- synthesis: none ---".to_string());
+    }
+
+    Ok(lines.join("\n"))
+}
+
+fn execute_council_plan(
+    db: &Database,
+    plan_id: &str,
+    execute: bool,
+    queue_event_message: &str,
+) -> anyhow::Result<usize> {
+    if !execute {
+        anyhow::bail!("execution requires --execute flag; use `council dry-run` to preview first");
+    }
+    queue_council_plan_jobs(db, plan_id, queue_event_message)
+}
+
 fn queue_council_plan_jobs(
     db: &Database,
     plan_id: &str,
@@ -2796,55 +2871,8 @@ fn run() -> anyhow::Result<()> {
             }
             CouncilAction::Report { plan_id } => {
                 let db = open_db()?;
-                let council = CouncilStore::new(db.conn());
-                let plan = council
-                    .get_plan(&plan_id)?
-                    .ok_or_else(|| anyhow::anyhow!("plan not found: {plan_id}"))?;
-                let assignments = council.list_assignments(&plan_id)?;
-                let outputs = council.list_outputs(&plan_id)?;
-                let synthesis = council.latest_synthesis(&plan_id)?;
-                println!("--- council report ---");
-                println!("plan_id: {}", plan.plan_id);
-                println!("status: {}", plan.status);
-                println!(
-                    "role: {}  complexity: {}  strategy: {}",
-                    plan.role, plan.complexity, plan.synthesis_strategy
-                );
-                println!("task_preview: {}", plan.task_preview);
-                println!("--- assignments ({}) ---", assignments.len());
-                for asgn in &assignments {
-                    println!(
-                        "  {} | {} | {} | job={}",
-                        asgn.assignment_id,
-                        asgn.partner_id,
-                        asgn.status,
-                        asgn.job_id.as_deref().unwrap_or("none")
-                    );
-                }
-                println!("--- outputs ({}) ---", outputs.len());
-                for out in &outputs {
-                    println!(
-                        "  {} | {} | confidence={:.3}",
-                        out.assignment_id,
-                        out.status,
-                        out.confidence.unwrap_or(0.0)
-                    );
-                    if let Some(preview) = &out.output_preview {
-                        println!("    preview: {}", preview);
-                    }
-                }
-                if let Some(syn) = synthesis {
-                    println!("--- synthesis ---");
-                    println!("  synthesis_id: {}", syn.synthesis_id);
-                    println!("  status: {}", syn.status);
-                    println!("  confidence: {:.3}", syn.confidence.unwrap_or(0.0));
-                    println!("  needs_frontier: {}", syn.needs_frontier);
-                    if let Some(result) = &syn.compact_result {
-                        println!("  compact_result: {}", result);
-                    }
-                } else {
-                    println!("--- synthesis: none ---");
-                }
+                let report = render_council_report(&db, &plan_id)?;
+                println!("{}", report);
             }
             CouncilAction::Assignments { plan_id } => {
                 let db = open_db()?;
@@ -2869,15 +2897,11 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             CouncilAction::Execute { plan_id, execute } => {
-                if !execute {
-                    anyhow::bail!(
-                        "execution requires --execute flag; use `council dry-run` to preview first"
-                    );
-                }
                 let db = open_db()?;
-                let queued = queue_council_plan_jobs(
+                let queued = execute_council_plan(
                     &db,
                     &plan_id,
+                    execute,
                     "council assignment queued via execute command",
                 )?;
                 println!("plan_id: {plan_id}");
@@ -2954,9 +2978,10 @@ fn run() -> anyhow::Result<()> {
                     println!("needs_frontier: false");
                     println!("hint: add --execute to submit worker jobs");
                 } else {
-                    let queued = queue_council_plan_jobs(
+                    let queued = execute_council_plan(
                         &db,
                         &report.plan_id,
+                        true,
                         "council assignment queued via run command",
                     )?;
                     if !wait {
@@ -4176,6 +4201,12 @@ mod tests {
             assert!(asgn.prompt_preview.chars().count() <= 201);
             assert!(!asgn.prompt_hash.is_empty());
         }
+
+        let rendered = render_council_report(&db, &report.plan_id).unwrap();
+        assert!(rendered.contains("--- council report ---"));
+        assert!(rendered.contains(&format!("plan_id: {}", report.plan_id)));
+        assert!(!rendered.contains("task_excerpt="));
+        assert!(!rendered.contains("\"forbidden_actions\""));
     }
 
     #[test]
@@ -4195,10 +4226,12 @@ mod tests {
         .unwrap();
         persist_council_plan(&db, &report, &plan, "build parser").unwrap();
 
-        let council = CouncilStore::new(db.conn());
-        let found = council.get_plan(&report.plan_id).unwrap();
-        assert!(found.is_some());
-        assert_eq!(found.unwrap().status, "planned");
+        let err = execute_council_plan(&db, &report.plan_id, false, "queued by test").unwrap_err();
+        assert!(
+            err.to_string().contains(
+                "execution requires --execute flag; use `council dry-run` to preview first"
+            )
+        );
     }
 
     #[test]
@@ -4701,7 +4734,8 @@ mod tests {
         persist_council_plan(&db, &report, &plan, "summarize logs from build").unwrap();
 
         let before = job_count(&db);
-        let queued = queue_council_plan_jobs(&db, &report.plan_id, "queued by test run").unwrap();
+        let queued =
+            execute_council_plan(&db, &report.plan_id, true, "queued by test run").unwrap();
         assert!(queued > 0);
         assert_eq!(job_count(&db), before + queued as i64);
 
