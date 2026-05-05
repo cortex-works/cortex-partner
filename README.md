@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.27 Prototype UX Polish + Guided Demo Flow is complete. The browser dashboard now shows a Getting Started guide, a Prototype Status summary, improved empty states with actionable hints, sample tasks in the matchmaker form, and live flow completion indicators. Mock execution only — no real provider calls from the UI. Next phase: 1.28 Final Prototype QC / Alpha Prep. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
+Status: Phase 1.28 Alpha Prep is complete. The project is a local prototype — dashboard execution is mock-only. No real provider calls occur from the UI. The browser dashboard shows a Getting Started guide, a Prototype Status summary, matchmaker preview, plan creation, and mock execution. See `docs/phase1.28-alpha-readiness.md` for full alpha readiness notes. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
 
 Core ideas
 
@@ -83,41 +83,43 @@ Repository structure
 ├── cortex-mcp/             - MCP JSON-RPC stdio server (6 default tools)
 └── README.md               - This file
 
-Quickstart (Phase 1)
+Quickstart
+
+**This is a local prototype. Dashboard execution is mock-only. No real provider calls occur from the UI.**
 
 Prerequisites:
-- Rust stable toolchain (edition 2024)
+- Rust stable toolchain (edition 2024, see `rust-toolchain.toml`)
+- Node.js ≥ 18 (for dashboard frontend build and tests)
 - cargo
 
 ```bash
 git clone <repo-url>
 cd cortex-partner
 
+# Build
 cargo build --release
-cargo test --all
 
+# Run tests
+cargo test --all
+cd apps/web && npm install && npm run check && cd ../..
+
+# Start the dashboard (recommended entry point)
+cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
+# Open: http://127.0.0.1:8787
+
+# Follow the Getting Started guide in the dashboard:
+#   1. Check Setup   — review provider/CLI engine status
+#   2. Benchmark     — view partner scoreboard
+#   3. Preview Plan  — enter a task and click Preview Plan (dry-run, no execution)
+#   4. Create Plan   — tick Confirm create, click Create Plan (saved to SQLite)
+#   5. Execute Mock  — tick Confirm execute, click Execute Mock (mock only, no real calls)
+#   6. Status        — read Prototype Status for what is and is not implemented
+
+# CLI tools (optional)
 cargo run --bin cortex -- config validate
 cargo run --bin cortex -- provider list
-cargo run --bin cortex -- cli-engine list
-cargo run --bin cortex -- cli-engine doctor
-cargo run --bin cortex -- cli-engine probe gemini_cli
-cargo run --bin cortex -- cli-engine validate --engine-id gemini_cli
-cargo run --bin cortex -- cli-engine validation-report --limit 5
-cargo run --bin cortex -- cli-engine run --engine-id gemini_cli --text "hello" --project-root .
-
-# Desktop setup wizard (experimental/frozen track)
-cd apps/desktop
-npm ci
-npm run check
-# Optional local desktop launch (frozen track):
-npm run tauri:dev
-
-# Browser-first dashboard direction (active roadmap target)
-# Local dashboard server + browser UI (Phase 1.21):
-cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
 cargo run --bin cortex -- dashboard routes
-# Open browser UI:
-#   http://127.0.0.1:8787
+```
 
 # Optional dashboard API smoke (skip-by-default unless explicitly enabled):
 export CORTEX_ENABLE_DASHBOARD_SMOKE=true
