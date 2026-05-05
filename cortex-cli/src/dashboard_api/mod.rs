@@ -17,8 +17,9 @@ pub use state::DashboardState;
 
 use handlers::{
     get_arena_runs, get_cache_status, get_cli_engine_validations, get_cli_engines,
-    get_config_status, get_council_plans, get_partners, get_providers, get_status, get_tools,
-    not_found, post_cache_refresh, post_cli_engine_probe, post_config_validate,
+    get_config_status, get_council_plans, get_dashboard_asset, get_dashboard_root, get_partners,
+    get_providers, get_status, get_tools, not_found, post_cache_refresh, post_cli_engine_probe,
+    post_config_validate,
 };
 use security::cors_layer;
 
@@ -53,6 +54,8 @@ pub async fn serve_dashboard(
 
 pub fn build_router(state: DashboardState) -> Router {
     Router::new()
+        .route("/", get(get_dashboard_root))
+        .route("/assets/{*path}", get(get_dashboard_asset))
         .route("/api/status", get(get_status))
         .route("/api/config/status", get(get_config_status))
         .route("/api/providers", get(get_providers))
@@ -135,6 +138,35 @@ mod tests {
             .unwrap();
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         (status, value)
+    }
+
+    async fn read_text_response(
+        app: &Router,
+        method: Method,
+        path: &str,
+    ) -> (
+        axum::http::StatusCode,
+        Option<HeaderValue>,
+        String,
+    ) {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
+        let bytes = body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&bytes).to_string();
+        (status, content_type, text)
     }
 
     #[test]
@@ -428,6 +460,46 @@ mod tests {
             json.get("status"),
             Some(&serde_json::Value::String("not_found".to_string()))
         );
+    }
+
+    #[tokio::test]
+    async fn test_dashboard_root_returns_html() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, content_type, body) = read_text_response(&app, Method::GET, "/").await;
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let content_type_text = content_type
+            .as_ref()
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert!(content_type_text.contains("text/html"));
+        assert!(
+            body.contains("Cortex Browser Dashboard")
+                || body.contains("<div id=\"app\"></div>")
+                || body.contains("id=\"app\"")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_unknown_non_api_route_returns_html_or_404() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, content_type, _) =
+            read_text_response(&app, Method::GET, "/dashboard/unknown").await;
+
+        assert!(
+            status == axum::http::StatusCode::OK || status == axum::http::StatusCode::NOT_FOUND
+        );
+        if status == axum::http::StatusCode::OK {
+            let content_type_text = content_type
+                .as_ref()
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default();
+            assert!(content_type_text.contains("text/html"));
+        }
     }
 
     #[test]

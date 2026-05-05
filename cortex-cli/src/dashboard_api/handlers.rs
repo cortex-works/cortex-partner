@@ -1,4 +1,11 @@
-use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
+use std::path::{Component, Path, PathBuf};
+
+use axum::{
+    Json,
+    extract::{Path as AxumPath, State},
+    http::{StatusCode, Uri, header},
+    response::{Html, IntoResponse, Response},
+};
 use chrono::Utc;
 use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
@@ -11,6 +18,72 @@ use crate::dashboard_api::{
     security::{cap_text, env_enabled},
     state::DashboardState,
 };
+
+fn web_dist_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("apps")
+        .join("web")
+        .join("dist")
+}
+
+fn fallback_dashboard_html() -> String {
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Cortex Dashboard</title></head><body><main><h1>Cortex Browser Dashboard</h1><p>Dashboard assets not found. Run <code>npm run build</code> in <code>apps/web</code>.</p><p>API is available at <a href=\"/api/status\">/api/status</a>.</p></main></body></html>".to_string()
+}
+
+fn content_type_for_path(path: &Path) -> &'static str {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some("js") => "application/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        Some("html") => "text/html; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
+    let mut clean = PathBuf::new();
+    for component in Path::new(raw).components() {
+        match component {
+            Component::Normal(seg) => clean.push(seg),
+            _ => return None,
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        return None;
+    }
+    Some(clean)
+}
+
+async fn serve_dashboard_root() -> Response {
+    let index_path = web_dist_dir().join("index.html");
+    if let Ok(contents) = tokio::fs::read_to_string(index_path).await {
+        return Html(contents).into_response();
+    }
+    Html(fallback_dashboard_html()).into_response()
+}
+
+async fn serve_dashboard_asset(asset_path: &str) -> Response {
+    let Some(clean_path) = sanitize_relative_path(asset_path) else {
+        return (StatusCode::NOT_FOUND, Html("asset not found")).into_response();
+    };
+
+    let full_path = web_dist_dir().join("assets").join(clean_path);
+    match tokio::fs::read(&full_path).await {
+        Ok(contents) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, content_type_for_path(&full_path))],
+            contents,
+        )
+            .into_response(),
+        Err(_) => (StatusCode::NOT_FOUND, Html("asset not found")).into_response(),
+    }
+}
 
 fn open_db_for_state(state: &DashboardState) -> Result<cortex_storage::db::Database, ApiError> {
     state
@@ -37,6 +110,14 @@ pub async fn get_status(
             "cli_engines_enabled": env_enabled("CORTEX_ENABLE_CLI_ENGINES"),
         }
     })))
+}
+
+pub async fn get_dashboard_root() -> impl IntoResponse {
+    serve_dashboard_root().await
+}
+
+pub async fn get_dashboard_asset(AxumPath(path): AxumPath<String>) -> impl IntoResponse {
+    serve_dashboard_asset(&path).await
 }
 
 pub async fn get_config_status() -> Result<Json<serde_json::Value>, ApiError> {
@@ -438,7 +519,11 @@ pub async fn post_cache_refresh() -> Result<Json<serde_json::Value>, ApiError> {
     })))
 }
 
-pub async fn not_found() -> impl IntoResponse {
+pub async fn not_found(uri: Uri) -> impl IntoResponse {
+    if !uri.path().starts_with("/api/") {
+        return serve_dashboard_root().await;
+    }
+
     (
         StatusCode::NOT_FOUND,
         Json(json!({
@@ -447,4 +532,5 @@ pub async fn not_found() -> impl IntoResponse {
             "error": "route not found"
         })),
     )
+        .into_response()
 }
