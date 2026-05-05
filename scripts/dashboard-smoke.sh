@@ -110,6 +110,8 @@ for path in \
     /api/partners \
     /api/arena/runs \
     /api/council/plans \
+    /api/benchmarks/partners \
+    /api/benchmarks/compare?task_role=coding \
     /api/cache/status
  do
     request_json GET "$path"
@@ -219,6 +221,19 @@ assert_contains "$RESPONSE_BODY" '"memory_cleared":true'
 assert_contains "$RESPONSE_BODY" '"updated_cache_namespaces"'
 assert_no_secret_in_response
 echo "PASS: POST /api/setup/cache/refresh"
+
+echo "--- POST /api/benchmarks/recommend ---"
+request_json POST /api/benchmarks/recommend '{"task_summary":"Summarize a harmless build log","task_role_hint":"summarization","privacy_mode":"any","max_partners":2}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"classification"'
+assert_contains "$RESPONSE_BODY" '"selected_partners"'
+assert_no_secret_in_response
+if printf '%s' "$RESPONSE_BODY" | grep -F -q '"prompt_execution":true'; then
+    echo "FAIL: benchmark recommend must not report prompt_execution true"
+    exit 1
+fi
+echo "PASS: POST /api/benchmarks/recommend"
 
 echo "--- provider secret not in setup/providers response ---"
 request_json GET /api/setup/providers

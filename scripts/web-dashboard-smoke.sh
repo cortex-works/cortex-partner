@@ -45,6 +45,13 @@ echo "--- npm run check (apps/web) ---"
 (cd "$WEB_DIR" && npm run check)
 echo "PASS: npm run check"
 
+echo "--- verify benchmark section marker in built bundle ---"
+if ! grep -R -q "Benchmark / Partners" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing benchmark section marker"
+    exit 1
+fi
+echo "PASS: benchmark section marker found"
+
 echo "--- build cortex binary ---"
 cargo build --release --bin cortex >/dev/null
 echo "PASS: cargo build --release --bin cortex"
