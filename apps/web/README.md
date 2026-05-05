@@ -49,6 +49,19 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - Privacy and require_tools/prefer_cheap tradeoff guidance is shown inline.
 - Matchmaker rendering uses safe text paths (no dynamic unsafe HTML injection).
 
+## Phase 1.26 Mixed Mode Plan Persistence + Mock Execution MVP Notes
+
+- New dashboard section: `Execution Plans`.
+- Create Plan form: task summary textarea + `Confirm create` checkbox + Create Plan button.
+- Saved Plans list shows plan status, strategy, task preview per row.
+- Cancel button is available for `planned` and `running` plans.
+- Execute Mock button is only shown for `planned` plans; requires `Confirm execute` checkbox.
+- Mock execution does NOT run provider adapters or CLI engines.
+- Mock execution updates plan status locally: `planned -> running -> done`.
+- Configured execution is not implemented; returns `not_enabled` error.
+- Plan rendering uses safe text paths (no dynamic unsafe HTML injection).
+- No plan execution occurs by default; all execution is explicit and manual.
+
 ## Phase 1.21-QC Safety Notes
 
 - Dynamic API values render through safe DOM text paths (no dynamic innerHTML interpolation).

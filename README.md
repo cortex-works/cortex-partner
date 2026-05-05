@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.25-QC Matchmaker Strategy + Privacy Guardrails is complete. Browser dashboard rendering paths use safe DOM text rendering for dynamic API values, setup, benchmark summary/recommendation, and matchmaker dry-run plan preview endpoints are available, and web smoke supports enabled mode validation. Matchmaker strategy priority rules, privacy filtering, rejection categories, and cache safety checks are now hardened while remaining preview-only. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and not the primary direction. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
+Status: Phase 1.26 Mixed Mode Plan Persistence + Mock Execution MVP is complete. Users can now create and manage execution plans explicitly via the dashboard. Plans are persisted in SQLite and can be cancelled or executed in mock mode (which does not run provider adapters or CLI engines). Matchmaker dry-run previews remain available for safe evaluation before plan creation. Phase 1.25-QC Matchmaker Strategy + Privacy Guardrails hardened the preview-only matchmaker logic with strategy priority rules, privacy filtering, and cache safety checks. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and not the primary direction. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
 
 Core ideas
 
@@ -34,8 +34,8 @@ Near-term roadmap (active)
 - Phase 1.24 - Partner Benchmark UX complete
 - Phase 1.25 - Mixed Mode / Matchmaker UX complete
 - Phase 1.25-QC - Matchmaker Strategy + Privacy Guardrails complete
-- Phase 1.26 - Optional LanceDB Semantic Memory or Mixed Mode Execution MVP
-- Phase 1.27 - Final QC / Production Prep
+- Phase 1.26 - Mixed Mode Plan Persistence + Mock Execution MVP complete
+- Phase 1.26-QC - Mixed Mode Execution Safety QC (in progress)
 
 Deprecated or frozen direction (do not expand in prototype phase)
 

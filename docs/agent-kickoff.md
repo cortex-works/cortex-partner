@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.25-QC Complete (Matchmaker Strategy + Privacy Guardrails)
+## Current Phase: 1.26-QC (Mixed Mode Execution Safety QC)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX, Phase 1.25 delivered Mixed Mode / Matchmaker UX with a deterministic dry-run plan endpoint and browser preview section, and Phase 1.25-QC hardened strategy priority rules, privacy filtering, rejection explanations/categories, and cache safety checks while keeping all flows preview-only. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX, Phase 1.25 delivered Mixed Mode / Matchmaker UX with a deterministic dry-run plan endpoint and browser preview section, Phase 1.25-QC hardened strategy priority rules, privacy filtering, rejection explanations/categories, and cache safety checks while keeping all flows preview-only, and Phase 1.26 delivered Mixed Mode Plan Persistence + Mock Execution MVP with explicit plan creation, listing, cancellation, and safe mock execution (which does NOT run providers or CLI engines). Phase 1.26-QC is now hardening plan storage safety and clarifying mock execution scope. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -85,6 +85,21 @@ Phase 1.25-QC hardening facts:
 - Cached matchmaker payloads are validated in tests against secret-like patterns (`SECRET_SHOULD_NOT_APPEAR`, `sk-`, `ghp_`, `AIza`).
 - Browser matchmaker section now shows explicit preview-only text, privacy/tradeoff guidance, selected partner strengths/warnings, rejected partner details, and fallback message when no partner is selected.
 - No provider completion execution, no CLI prompt execution, no mixed-mode job execution, and no plan persistence remain enforced.
+
+Mixed mode plan persistence + mock execution facts (Phase 1.26):
+- Plans can now be created, listed, retrieved, cancelled, and executed via API (not preview-only anymore).
+- `POST /api/matchmaker/create-plan`: persist a dry-run plan. Requires `confirm_create: true` (safety explicit-confirm).
+- `GET /api/matchmaker/plans`: list plans for `project_id=default`. Cached 5s. Returns compact summaries with status/strategy/preview.
+- `GET /api/matchmaker/plans/{plan_id}`: full plan detail. Cached 5s per plan.
+- `POST /api/matchmaker/plans/{plan_id}/cancel`: cancel a `planned` or `running` plan. Returns error if already done/cancelled.
+- `POST /api/matchmaker/plans/{plan_id}/execute`: execute a plan. Requires `confirm_execute: true` (safety explicit-confirm). `execution_mode: "mock"|"configured"`.
+- Mock execution does NOT run provider adapters. Mock execution does NOT run CLI engines. Mock execution only transitions plan status `planned->running->done`.
+- Configured execution is NOT IMPLEMENTED. Returns `not_enabled` if `CORTEX_ENABLE_REAL_PROVIDERS` env is not set.
+- Plans persist in `mixed_mode_plans` SQLite table: `plan_id`, `project_id`, `status`, `task_summary_hash` (SHA-256, never raw text), `task_summary_preview` (capped 120 chars), `selected_partners_json`, `rejected_partners_json`, `execution_plan_json`, `child_job_ids_json`, `created_at`, `updated_at`.
+- Plan statuses: `planned`, `running`, `done`, `failed`, `cancelled`, `ready_to_synthesize`, `needs_frontier`.
+- Dashboard now includes "Execution Plans" section: Create Plan form (textarea + confirm checkbox), Saved Plans list with Cancel and Execute Mock buttons.
+- Total registered routes: 27. cortex-cli tests: 155. Frontend tests: 46.
+- No plan execution occurs by default. No provider jobs are launched by mock execution. All real provider execution remains gated and unimplemented.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`

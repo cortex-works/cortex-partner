@@ -1,8 +1,10 @@
-# Phase 1.26 — Mixed Mode Execution MVP
+# Phase 1.26 — Mixed Mode Plan Persistence + Mock Execution MVP
 
 ## Overview
 
-Phase 1.26 introduces the first real execution pathway in cortex-partner.  
+Phase 1.26 introduces explicit plan persistence and mock execution in cortex-partner.  
+**Mock execution does NOT run provider adapters or CLI engines.**  
+It only updates local plan state for safety evaluation.  
 Execution is **always explicit and always manual** — no plan is ever executed by default.
 
 ## What Was Built
@@ -62,10 +64,10 @@ planned → running → done
 
 ## Mock vs Configured Execution
 
-| `execution_mode` | Behavior |
-|------------------|----------|
-| `mock` | Updates plan status `planned→running→done` locally. No adapter calls. |
-| `configured` | Gated by `CORTEX_ENABLE_REAL_PROVIDERS=true`. Not wired to adapters in MVP. |
+| `execution_mode` | Status | Behavior |
+|------------------|--------|----------|
+| `mock` | ✅ Implemented | Updates plan status `planned→running→done` locally. Does NOT run provider adapters. Does NOT run CLI engines. Safe for testing plan structure. |
+| `configured` | ⏸️ Not Implemented | Gated by `CORTEX_ENABLE_REAL_PROVIDERS=true`. Returns `not_enabled` if not set. Will be wired to adapters in future phases. |
 
 ## Security Properties
 
