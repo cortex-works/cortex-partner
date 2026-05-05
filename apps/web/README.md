@@ -62,6 +62,16 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - Plan rendering uses safe text paths (no dynamic unsafe HTML injection).
 - No plan execution occurs by default; all execution is explicit and manual.
 
+## Phase 1.27 Prototype UX Polish Notes
+
+- Getting Started guide: 6-step card list showing setup/benchmark/preview/create/execute/status steps.
+- Steps 1–2 reflect live API state; steps 3–5 reflect in-memory FlowState (resets on reload).
+- Prototype Status summary: 10-item feature list showing which features are ready, not enabled, or optional future.
+- Mock execution only — no real provider calls; `execution_mode` is hardcoded to `"mock"`.
+- Sample tasks: 4 preset buttons fill the matchmaker textarea without auto-submitting.
+- Improved empty states include actionable hints for providers, partners, plans, and CLI engines.
+- Next phase: 1.28 Final Prototype QC / Alpha Prep.
+
 ## Phase 1.21-QC Safety Notes
 
 - Dynamic API values render through safe DOM text paths (no dynamic innerHTML interpolation).

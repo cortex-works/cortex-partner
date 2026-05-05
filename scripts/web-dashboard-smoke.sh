@@ -101,6 +101,27 @@ if grep -R -q "Execute Real" "$WEB_DIR/dist/assets"; then
 fi
 echo "PASS: Execute Real absent from bundle"
 
+echo "--- verify Getting Started section marker in built bundle ---"
+if ! grep -R -q "Getting Started" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing Getting Started section marker"
+    exit 1
+fi
+echo "PASS: Getting Started section marker found"
+
+echo "--- verify Prototype Status section marker in built bundle ---"
+if ! grep -R -q "Prototype Status" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing Prototype Status section marker"
+    exit 1
+fi
+echo "PASS: Prototype Status section marker found"
+
+echo "--- verify mock-only note in built bundle ---"
+if ! grep -R -q "Mock execution only" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing mock-only note"
+    exit 1
+fi
+echo "PASS: mock-only note found"
+
 echo "--- build cortex binary ---"
 cargo build --release --bin cortex >/dev/null
 echo "PASS: cargo build --release --bin cortex"
