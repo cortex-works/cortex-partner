@@ -380,7 +380,7 @@ Status after pivot: completed but superseded by browser-first roadmap.
 - No write tools, no shell execution from partner models
 - LLM-as-judge remains out of scope for this phase
 - Council/Mixed mode remains out of scope for this phase
-- Tauri UI remains Phase 2+
+- Tauri UI remains optional future post-alpha work
 - Phase 1.5 Scheduler QC is complete
 - Phase 1.6-QC is complete
 
@@ -407,16 +407,16 @@ free, cheap, CLI, or local LLM workers.
 - Partner scorecards are latest rollups per partner/suite, while `arena_runs` remain full historical execution records
 - LLM-as-judge is out of scope for this phase
 - Council/Mixed mode is out of scope for this phase
-- Tauri UI remains Phase 2+
+- Tauri UI remains optional future post-alpha work
 
 ## Non-goals
-- Tauri desktop/mobile UI (Phase 2+)
+- Tauri desktop/mobile UI (optional future post-alpha work)
 - Full autonomous editing tools
 - Visual workflow builder
 - Write-capable dynamic tools
 - Full provider internals exposed to frontier model in auto mode
 - Shell command execution from free/local models
-- HeatMap/MAB routing (Phase 2+)
+- HeatMap/MAB routing (optional future post-alpha work)
 
 ---
 

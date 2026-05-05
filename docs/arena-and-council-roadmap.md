@@ -37,7 +37,7 @@ Desktop setup work through Phase 1.18 is now frozen as experimental reference. E
 - `partner_scorecards` keeps latest partner/suite rollups while `arena_runs` keeps full historical benchmark runs.
 - Council execution is implemented with explicit `--execute` gating and deterministic synthesis lifecycle.
 - Council plans and assignments persist in SQLite and support list/status/report/assignments/collect/synthesize/run paths.
-- Tauri UI remains Phase 2+.
+- Tauri UI remains optional future post-alpha work.
 
 ## Phase 1.24 Benchmark UX Update
 

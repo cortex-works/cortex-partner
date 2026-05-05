@@ -36,7 +36,7 @@ The MVP now runs deterministic, seeded benchmark scenarios and produces real non
 - Council/Mixed mode remains out of scope for this phase.
 - `source=arena_deterministic` is real deterministic benchmark evidence for this phase; `synthetic_dev` remains development-only.
 - `partner_scorecards` keeps latest partner/suite rollups; `arena_runs` keeps historical run records for report replay.
-- Tauri UI remains Phase 2+.
+- Tauri UI remains optional future post-alpha work.
 
 ## Initial Suites
 

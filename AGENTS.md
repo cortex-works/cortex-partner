@@ -45,7 +45,7 @@ If any of these fail, fix before committing.
 - Use `Database::open_in_memory()` for tests; `Database::open(path)` for production.
 
 ## No-Bloat Rules
-- No Tauri UI yet (Phase 2).
+- No Tauri UI yet (optional future post-alpha work).
 - No visual workflow builder.
 - No shell commands from free/local models.
 - No write-capable dynamic tools in Phase 1.

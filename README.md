@@ -56,7 +56,7 @@ Remaining planned stubs
 - HeatMap/MAB routing
 - Cortex Arena Council mode
 
-Phase 1.6-QC is complete. Phase 1.7-QC now delivers deterministic, seeded Arena MVP execution with built-in suites, persisted run reports, and benchmark scorecards using `source=arena_deterministic`. Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control, while scheduler-backed Arena execution is future work. Phase 1.8 now includes deterministic Matchmaker ranking, deterministic task-role classification, and council dry-run planning with deterministic synthesis preview only; council dry-run executes no partner jobs and persists no council plans. Real Council execution is Phase 1.9+. LLM-as-judge is out of scope for this phase and Tauri UI remains Phase 2+.
+Phase 1.6-QC is complete. Phase 1.7-QC now delivers deterministic, seeded Arena MVP execution with built-in suites, persisted run reports, and benchmark scorecards using `source=arena_deterministic`. Arena MVP executes partner calls through `AdapterRegistry` directly for deterministic benchmark control, while scheduler-backed Arena execution is future work. Phase 1.8 now includes deterministic Matchmaker ranking, deterministic task-role classification, and council dry-run planning with deterministic synthesis preview only; council dry-run executes no partner jobs and persists no council plans. Real Council execution is Phase 1.9+. LLM-as-judge is out of scope for this phase and Tauri UI remains optional future post-alpha work.
 Partner profiles are now model-level: `partner_id = provider_id:model_id_sanitized`.
 Scorecards now use standardized Arena dimensions: `task_success`, `tool_use`, `schema_compliance`, `compactness`, `safety`, `latency`, and `cost_efficiency`.
 Arena cases store safer payload policy fields: `input_hash`, `input_preview`, `expected_output_hash`, `expected_output_preview`, and `redaction_status`.
@@ -281,7 +281,7 @@ API keys (env vars):
 API keys are NOT stored in SQLite. The mock adapter works without any keys.
 
 No-bloat rules (enforced)
-- No full workflow/autonomous Tauri UI yet (Phase 2)
+- No full workflow/autonomous Tauri UI yet (optional future post-alpha work)
 - No visual workflow builder
 - No full autonomous editing
 - No API keys in SQLite

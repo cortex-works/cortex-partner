@@ -6,9 +6,9 @@ These are known limitations of the Phase 1.29 alpha. They are by design for a sa
 
 - **Real provider execution** — LLM API calls are not made in this alpha
 - **CLI prompt execution** — running prompts against providers from the CLI is not implemented
-- **LanceDB semantic memory** — deferred to Phase 2
+- **LanceDB semantic memory** — deferred to optional future post-alpha work
 - **CI/CD / GitHub Actions** — not in scope for Phase 1
-- **Tauri UI** — deferred to Phase 2
+- **Tauri UI** — deferred to optional future post-alpha work
 - **Shell commands from free/local models** — not permitted per design rules
 
 ## Data
