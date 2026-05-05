@@ -296,8 +296,8 @@ mod tests {
         assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
     }
 
-    #[tokio::test]
-    async fn test_get_cli_engines_returns_validation_summary_without_probe_fields() {
+    #[test]
+    fn test_get_cli_engines_returns_validation_summary_without_probe_fields() {
         let _lock = lock_env();
         let tmp = TempDir::new().unwrap();
 
@@ -338,7 +338,16 @@ mod tests {
             .unwrap();
 
         let app = build_router(state);
-        let (status, json) = read_json_response(&app, Method::GET, "/api/cli-engines", None).await;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/cli-engines",
+            None,
+        ));
 
         // Safety: test-only environment cleanup in isolated test process.
         unsafe { std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH") };
