@@ -52,6 +52,13 @@ if ! grep -R -q "Benchmark / Partners" "$WEB_DIR/dist/assets"; then
 fi
 echo "PASS: benchmark section marker found"
 
+echo "--- verify mixed mode section marker in built bundle ---"
+if ! grep -R -q "Mixed Mode / Matchmaker" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing mixed mode / matchmaker section marker"
+    exit 1
+fi
+echo "PASS: mixed mode section marker found"
+
 echo "--- build cortex binary ---"
 cargo build --release --bin cortex >/dev/null
 echo "PASS: cargo build --release --bin cortex"

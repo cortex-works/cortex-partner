@@ -235,6 +235,27 @@ if printf '%s' "$RESPONSE_BODY" | grep -F -q '"prompt_execution":true'; then
 fi
 echo "PASS: POST /api/benchmarks/recommend"
 
+echo "--- POST /api/matchmaker/plan ---"
+request_json POST /api/matchmaker/plan '{"task_summary":"review a harmless patch","mode":"auto","privacy_mode":"any","max_partners":3,"prefer_cheap":false,"require_tools":false}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"dry_run":true'
+assert_contains "$RESPONSE_BODY" '"strategy"'
+assert_contains "$RESPONSE_BODY" '"selected_partners"'
+assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
+assert_no_secret_in_response
+if printf '%s' "$RESPONSE_BODY" | grep -F -q '"prompt_execution":true'; then
+    echo "FAIL: matchmaker plan must not report prompt_execution true"
+    exit 1
+fi
+echo "PASS: POST /api/matchmaker/plan"
+
+echo "--- POST /api/matchmaker/plan secret not leaked ---"
+request_json POST /api/matchmaker/plan "{\"task_summary\":\"${SECRET_LITERAL} do something\",\"mode\":\"auto\"}"
+assert_code 200
+assert_no_secret_in_response
+echo "PASS: POST /api/matchmaker/plan secret redaction"
+
 echo "--- provider secret not in setup/providers response ---"
 request_json GET /api/setup/providers
 assert_code 200
