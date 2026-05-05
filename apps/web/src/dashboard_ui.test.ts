@@ -977,5 +977,52 @@ describe("mixed mode plans UI", () => {
     const buttons = Array.from(root.querySelectorAll("button"));
     const realBtn = buttons.find((b) => b.textContent?.includes("Execute Real"));
     expect(realBtn).toBeUndefined();
+
+  });
+});
+
+describe("getting started section", () => {
+  it("renders Getting Started heading", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const section = root.querySelector("#getting-started");
+    expect(section?.textContent).toContain("Getting Started");
+  });
+
+  it("renders all 6 step labels", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const steps = root.querySelectorAll("[data-testid='getting-started-step']");
+    expect(steps.length).toBe(6);
+    const labels = Array.from(steps).map((s) => s.querySelector("h3")?.textContent ?? "");
+    expect(labels).toContain("1. Setup");
+    expect(labels).toContain("2. Benchmark");
+    expect(labels).toContain("3. Matchmaker Preview");
+    expect(labels).toContain("4. Create Plan");
+    expect(labels).toContain("5. Execute Mock");
+    expect(labels).toContain("6. Next Steps");
+  });
+
+  it("mentions mock-only in step 5", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const steps = root.querySelectorAll("[data-testid='getting-started-step']");
+    const step5 = Array.from(steps).find((s) => s.querySelector("h3")?.textContent?.includes("5. Execute Mock"));
+    expect(step5?.textContent).toContain("mock");
+  });
+
+  it("next steps shows unavailable status", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const steps = root.querySelectorAll("[data-testid='getting-started-step']");
+    const step6 = Array.from(steps).find((s) => s.querySelector("h3")?.textContent?.includes("6. Next Steps"));
+    expect(step6?.textContent).toContain("unavailable");
+  });
+
+  it("no Execute Real text in getting started", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const section = root.querySelector("#getting-started");
+    expect(section?.textContent ?? "").not.toContain("Execute Real");
   });
 });

@@ -65,6 +65,7 @@ interface DashboardElements {
   matchmaker: HTMLElement;
   mixedModePlans: HTMLElement;
   safety: HTMLElement;
+  gettingStarted: HTMLElement;
 }
 
 export function mountDashboard(root: HTMLElement, api: DashboardApi): Promise<void> {
@@ -82,6 +83,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
         <p class="hint">Local API at /api/*, browser UI at /</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
+      <section id="getting-started" class="card"></section>
       <section id="overview" class="card"></section>
       <section id="config" class="card"></section>
       <section id="providers" class="card"></section>
@@ -106,6 +108,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
 
   return {
     globalStatus: get("global-status"),
+    gettingStarted: get("getting-started"),
     overview: get("overview"),
     config: get("config"),
     providers: get("providers"),
@@ -123,6 +126,103 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
 function setNotice(target: HTMLElement, message: string, isError = false): void {
   safeSetText(target, message);
   target.classList.toggle("error", isError);
+}
+
+function renderGettingStarted(
+  target: HTMLElement,
+  setupActionsRequired: number,
+  hasPartners: boolean,
+): void {
+  const steps: Array<{
+    label: string;
+    status: string;
+    description: string;
+    anchor: string | null;
+    safeNote: string | null;
+  }> = [
+    {
+      label: "1. Setup",
+      status: setupActionsRequired === 0 ? "ready" : "needs_attention",
+      description: "Check providers and CLI engines. Set API key env vars to enable providers.",
+      anchor: "#setup",
+      safeNote: null,
+    },
+    {
+      label: "2. Benchmark",
+      status: hasPartners ? "ready" : "needs_attention",
+      description: "Review partner benchmark scorecards. Compare and recommend partners.",
+      anchor: "#benchmark",
+      safeNote: "No provider calls made.",
+    },
+    {
+      label: "3. Matchmaker Preview",
+      status: "not_started",
+      description: "Try a dry-run plan. Describes routing without executing any jobs.",
+      anchor: "#matchmaker",
+      safeNote: "Preview only — no partner jobs executed.",
+    },
+    {
+      label: "4. Create Plan",
+      status: "not_started",
+      description: "Persist a safe execution plan. Requires confirmation checkbox.",
+      anchor: "#mixed-mode-plans",
+      safeNote: "No execution until Execute Mock is clicked.",
+    },
+    {
+      label: "5. Execute Mock",
+      status: "not_started",
+      description: "Run mock-only execution. Updates status locally. No real provider calls.",
+      anchor: "#mixed-mode-plans",
+      safeNote: "Mock execution only — no real provider calls.",
+    },
+    {
+      label: "6. Next Steps",
+      status: "unavailable",
+      description: "Real provider execution and CLI prompt execution are not enabled by default.",
+      anchor: null,
+      safeNote: "Set CORTEX_ENABLE_REAL_PROVIDERS=true to unlock configured mode.",
+    },
+  ];
+
+  clearAndAppend(target, createText("h2", "Getting Started"));
+
+  const stepsContainer = document.createElement("div");
+  stepsContainer.className = "grid three-col";
+  stepsContainer.setAttribute("data-testid", "getting-started-steps");
+
+  for (const step of steps) {
+    const card = document.createElement("div");
+    card.setAttribute("data-testid", "getting-started-step");
+
+    card.appendChild(createText("h3", step.label));
+
+    const statusEl = document.createElement("p");
+    statusEl.setAttribute("data-testid", "step-status");
+    safeSetText(statusEl, `Status: ${step.status}`);
+    card.appendChild(statusEl);
+
+    const descEl = document.createElement("p");
+    safeSetText(descEl, step.description);
+    card.appendChild(descEl);
+
+    if (step.safeNote) {
+      const safeEl = document.createElement("p");
+      safeEl.className = "muted";
+      safeSetText(safeEl, step.safeNote);
+      card.appendChild(safeEl);
+    }
+
+    if (step.anchor) {
+      const link = document.createElement("a");
+      link.href = step.anchor;
+      safeSetText(link, "Go to section →");
+      card.appendChild(link);
+    }
+
+    stepsContainer.appendChild(card);
+  }
+
+  target.appendChild(stepsContainer);
 }
 
 function renderOverview(target: HTMLElement, status: StatusResponse): void {
@@ -1054,6 +1154,11 @@ async function refreshDashboard(
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
+    renderGettingStarted(
+      elements.gettingStarted,
+      setupProviders.summary.actions_required,
+      benchmarkPartners.partners.length > 0,
+    );
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
 
