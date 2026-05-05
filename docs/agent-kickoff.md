@@ -94,7 +94,7 @@ Mixed mode plan persistence + mock execution facts (Phase 1.26):
 - `POST /api/matchmaker/plans/{plan_id}/cancel`: cancel a `planned` or `running` plan. Returns error if already done or cancelled.
 - `POST /api/matchmaker/plans/{plan_id}/execute`: execute a plan. Requires `confirm_execute: true` and supports `execution_mode: "mock" | "configured"`.
 - Mock execution does not run provider adapters. Mock execution does not run CLI engines. It only transitions plan status locally: `planned -> running -> done`.
-- Configured real execution is not implemented. It currently returns `not_enabled` unless a future env-gated implementation is added.
+- Configured real execution is not implemented. `execution_mode="configured"` always returns `not_enabled` in this prototype.
 - Plans persist in `mixed_mode_plans` SQLite table: `plan_id`, `project_id`, `status`, `task_summary_hash` (SHA-256, never raw text), `task_summary_preview` (capped/redacted), `selected_partners_json`, `rejected_partners_json`, `execution_plan_json`, `child_job_ids_json`, `created_at`, `updated_at`.
 - Plan statuses are centralized as: `planned`, `running`, `done`, `failed`, `cancelled`, `ready_to_synthesize`, `needs_frontier`.
 - Dashboard includes an `Execution Plans` section with Create Plan, Cancel, and Execute Mock controls.

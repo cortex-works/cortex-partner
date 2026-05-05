@@ -1042,7 +1042,7 @@ describe("prototype status section", () => {
     const items = root.querySelectorAll("[data-testid='proto-status-item']");
     const texts = Array.from(items).map((i) => i.textContent ?? "");
     const realProviderItem = texts.find((t) => t.includes("Real Provider Execution"));
-    expect(realProviderItem).toContain("not enabled");
+    expect(realProviderItem).toContain("not implemented");
   });
 
   it("CLI prompt execution marked not enabled", async () => {
@@ -1051,7 +1051,7 @@ describe("prototype status section", () => {
     const items = root.querySelectorAll("[data-testid='proto-status-item']");
     const texts = Array.from(items).map((i) => i.textContent ?? "");
     const cliItem = texts.find((t) => t.includes("CLI Prompt Execution"));
-    expect(cliItem).toContain("not enabled");
+    expect(cliItem).toContain("not implemented");
   });
 
   it("LanceDB marked optional future", async () => {
@@ -1071,7 +1071,7 @@ describe("prototype status section", () => {
     const mockItem = texts.find((t) => t.includes("Mock Execution"));
     expect(mockItem).toContain("ready");
     const realItem = texts.find((t) => t.includes("Real Provider Execution"));
-    expect(realItem).not.toContain("ready");
+    expect(realItem).toContain("not implemented");
   });
 });
 

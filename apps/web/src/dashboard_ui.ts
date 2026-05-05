@@ -146,8 +146,8 @@ function renderProtoStatus(target: HTMLElement): void {
     { name: "Benchmark UX", status: "ready" },
     { name: "Matchmaker Preview", status: "ready" },
     { name: "Mock Execution", status: "ready" },
-    { name: "Real Provider Execution", status: "not enabled" },
-    { name: "CLI Prompt Execution", status: "not enabled" },
+    { name: "Real Provider Execution", status: "not implemented" },
+    { name: "CLI Prompt Execution", status: "not implemented" },
     { name: "LanceDB Semantic Memory", status: "optional future" },
   ];
 

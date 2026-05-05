@@ -33,7 +33,7 @@ Execution is **always explicit and always manual** — no plan is ever executed 
 **Safety guarantees:**
 - `confirm_create: true` required to create — missing or `false` returns 400
 - `confirm_execute: true` required to execute — missing or `false` returns 400
-- `execution_mode: "configured"` returns `not_enabled` unless future env-gated support is added
+- `execution_mode: "configured"` returns `not_enabled`; real provider execution is not implemented in the dashboard flow
 - Cancelled plans cannot be executed (400)
 - Task summary is stored as SHA-256 hash only — raw text never persisted
 - `prompt_execution: false` is always set in all responses
@@ -68,7 +68,7 @@ planned → running → done
 | `execution_mode` | Status | Behavior |
 |------------------|--------|----------|
 | `mock` | Implemented | Updates plan status `planned -> running -> done` locally. Does not run provider adapters. Does not run CLI engines. |
-| `configured` | Not implemented | Returns `not_enabled` unless a future env-gated implementation is added. |
+| `configured` | Not implemented | Always returns `not_enabled`. Real provider execution is not implemented in the dashboard flow. |
 
 ## Security Properties
 

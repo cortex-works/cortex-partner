@@ -58,7 +58,7 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - Execute Mock button is only shown for `planned` plans and requires a `Confirm execute` checkbox.
 - Mock execution does not run provider adapters or CLI engines.
 - Mock execution updates plan status locally: `planned -> running -> done`.
-- Configured real execution is not implemented; configured mode returns `not_enabled`.
+- Real provider execution is not implemented in the dashboard flow; `execution_mode="configured"` returns `not_enabled`.
 - Plan rendering uses safe text paths (no dynamic unsafe HTML injection).
 - No plan execution occurs by default; all execution is explicit and manual.
 

@@ -27,7 +27,7 @@ Steps 3–5 use in-memory `FlowState` tracking (no persistence, resets on reload
 A concise feature-status list with ten items clarifies what the prototype supports
 today versus what is planned or not enabled:
 
-- Real Provider Execution: not enabled (env var required)
+- Real Provider Execution: not implemented in dashboard flow
 - CLI Prompt Execution: not enabled (no shell execution from UI)
 - LanceDB: optional future (not in Phase 1)
 - Mock execution: ready
@@ -70,7 +70,7 @@ re-render of the Getting Started section to mark that step ready.
 - No "Execute Real" button anywhere in the UI
 - Execution mode hardcoded to `"mock"` in all plan execute calls
 - No secrets surfaced in previews, plans, or button text
-- Configured mode returns `not_enabled` in prototype status
+- Configured execution mode returns `not_enabled`; real execution is not implemented in the dashboard flow
 - All 68 frontend tests pass; all 508 Rust tests pass
 
 ## Test count
