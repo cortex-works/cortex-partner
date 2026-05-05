@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.24 Complete (Partner Benchmark UX)
+## Current Phase: 1.25 Complete (Mixed Mode / Matchmaker UX)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, and Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX, and Phase 1.25 delivered Mixed Mode / Matchmaker UX with a deterministic dry-run plan endpoint and browser preview section. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -64,6 +64,17 @@ Partner benchmark UX facts (Phase 1.24):
 - `synthetic_dev` scorecards are development-only evidence; `arena_deterministic` scorecards have higher confidence.
 - Benchmark summaries are cached under namespace `benchmark` and cleared by `POST /api/cache/refresh`.
 - Browser dashboard now includes a `Benchmark / Partners` section with Scoreboard, Compare, and Recommend panels.
+
+Mixed mode / matchmaker UX facts (Phase 1.25):
+- `POST /api/matchmaker/plan`: deterministic dry-run plan preview — never executes provider completions.
+- Accepts: `task_summary`, `mode` (auto/mixed/manual), `privacy_mode` (local_only/allow_cloud/any), `max_partners`, `prefer_cheap`, `require_tools`.
+- Returns: `dry_run:true`, `prompt_execution:false`, `strategy`, `task_classification`, `selected_partners`, `rejected_partners`, `execution_plan`, `warnings`, `task_summary_preview`.
+- Strategy values: `fallback`, `local_only`, `cheap_routine`, `specialist_split`, `two_partner_review`, `single_partner`.
+- Plans are cached under namespace `matchmaker` (TTL 30s) and cleared by `POST /api/cache/refresh`.
+- Task summary is always redacted and capped in responses (no secrets in preview).
+- Browser dashboard subtitle updated to "Phase 1.25 Mixed Mode / Matchmaker UX".
+- Browser Mixed Mode section includes: task summary textarea, mode/privacy selects, max partners input, prefer cheap/require tools checkboxes, Preview Plan button (no Execute button), result area with strategy badge, classification, selected partner cards, execution plan steps, token saving hint.
+- Total registered routes: 22. Frontend tests: 39. cortex-cli tests: 134.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -220,8 +231,8 @@ cortex dashboard serve --host 127.0.0.1 --port 8787
 2. Phase 1.22: Cache Layer MVP
 3. Phase 1.23: Provider/CLI setup flow in browser UI
 4. Phase 1.24: Partner benchmark UX
-5. Phase 1.25: LanceDB semantic memory optional
-6. Phase 1.26: Mixed mode/matchmaker UX
+5. Phase 1.25: Mixed mode/matchmaker UX
+6. Phase 1.26: LanceDB semantic memory optional (optional future)
 7. Phase 1.27: Final QC/production prep
 10. Keep reports/resources/audits hash/preview-first with no raw args/results/secrets
 11. No autonomous partner tool invocation in Phase 1
