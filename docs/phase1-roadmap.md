@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.27 — Prototype UX Polish + Guided Demo Flow (complete)
+## Status: Phase 1.28 — Final Prototype QC / Alpha Prep (complete)
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -30,7 +30,7 @@ Active roadmap after pivot:
 	- Phase 1.26 Mixed Mode Plan Persistence + Mock Execution MVP (complete)
 	- Phase 1.26-QC Mixed Mode Execution Safety (complete)
 	- Phase 1.27 Prototype UX Polish + Guided Demo Flow (complete)
-	- Phase 1.28 Final Prototype QC / Alpha Prep
+	- Phase 1.28 Final Prototype QC / Alpha Prep (complete)
 
 Prototype guardrails:
 	- no real provider completion or CLI prompt execution by default

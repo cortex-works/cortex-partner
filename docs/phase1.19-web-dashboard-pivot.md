@@ -76,7 +76,8 @@ Keep existing desktop code, but do not expand it in active prototype work.
 - Phase 1.24 Partner Benchmark UX
 - Phase 1.25 LanceDB Semantic Memory Optional
 - Phase 1.26 Mixed Mode / Matchmaker UX
-- Phase 1.27 Final QC / Production Prep
+- Phase 1.27 Prototype UX Polish + Guided Demo Flow (complete)
+- Phase 1.28 Final Prototype QC / Alpha Prep (complete)
 
 ## Prototype Guardrails
 
@@ -88,7 +89,7 @@ Keep existing desktop code, but do not expand it in active prototype work.
 - No real CLI prompt execution by default
 - No secrets in UI
 - Minimal QA during prototype phases
-- Final deep QC is deferred to Phase 1.27 before production
+- Final QC completed in Phase 1.28 (alpha readiness notes in docs/phase1.28-alpha-readiness.md)
 
 ## Notes
 

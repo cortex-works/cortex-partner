@@ -37,7 +37,7 @@ Near-term roadmap (active)
 - Phase 1.26 - Mixed Mode Plan Persistence + Mock Execution MVP complete
 - Phase 1.26-QC - Mixed Mode Execution Safety QC complete
 - Phase 1.27 - Prototype UX Polish + Guided Demo Flow complete
-- Phase 1.28 - Final Prototype QC / Alpha Prep
+- Phase 1.28 - Final Prototype QC / Alpha Prep complete
 
 Deprecated or frozen direction (do not expand in prototype phase)
 
