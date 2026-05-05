@@ -338,7 +338,7 @@ function renderProviders(
   }
 
   if (providers.providers.length === 0) {
-    grid.appendChild(createText("p", "No providers available."));
+    grid.appendChild(createText("p", "No providers configured. Check your provider config file or set an API key env var (e.g. OPENROUTER_API_KEY) and restart the dashboard."));
   }
 
   clearAndAppend(target, createText("h2", "Providers"), grid);
@@ -376,7 +376,7 @@ function renderCliEngines(
   }
 
   if (enginesResponse.engines.length === 0) {
-    grid.appendChild(createText("p", "No engines available."));
+    grid.appendChild(createText("p", "No CLI engines configured. Install a CLI engine (e.g. opencode) and add its executable path to your config."));
   }
 
   clearAndAppend(target, createText("h2", "CLI Engines"), grid);
@@ -594,7 +594,7 @@ function renderBenchmarkScoreboard(
 ): void {
   container.appendChild(createText("h3", "Scoreboard"));
   if (response.partners.length === 0) {
-    container.appendChild(createText("p", response.message ?? "No benchmark summaries yet."));
+    container.appendChild(createText("p", response.message ?? "No benchmark data yet. Add partner profiles and run a benchmark to populate the scoreboard."));
     return;
   }
 
@@ -1155,7 +1155,7 @@ function renderMixedModePlansSection(container: HTMLElement, plansResp: MixedMod
   if (plansResp.plans.length === 0) {
     const empty = document.createElement("p");
     empty.setAttribute("data-testid", "no-plans-message");
-    empty.textContent = "No plans found.";
+    empty.textContent = "No saved plans yet. Use the Create Execution Plan form above to create your first plan.";
     plansCard.appendChild(empty);
   } else {
     for (const plan of plansResp.plans) {

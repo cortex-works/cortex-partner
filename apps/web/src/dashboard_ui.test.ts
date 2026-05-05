@@ -811,7 +811,7 @@ describe("mixed mode plans UI", () => {
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
     const section = root.querySelector("#mixed-mode-plans");
-    expect(section?.querySelector("[data-testid='no-plans-message']")?.textContent).toBe("No plans found.");
+    expect(section?.querySelector("[data-testid='no-plans-message']")?.textContent).toContain("No saved plans yet");
   });
 
   it("renders plan rows for non-empty plans list", async () => {
@@ -1072,5 +1072,42 @@ describe("prototype status section", () => {
     expect(mockItem).toContain("ready");
     const realItem = texts.find((t) => t.includes("Real Provider Execution"));
     expect(realItem).not.toContain("ready");
+  });
+});
+
+describe("improved empty states", () => {
+  it("no partners shows helpful scorecard hint", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getBenchmarkPartners: async () => ({
+        ok: true,
+        status: "ok",
+        partners: [],
+      }),
+    });
+    await mountDashboard(root, api);
+    const bench = root.querySelector("#benchmark");
+    expect(bench?.textContent).toContain("No benchmark data yet");
+  });
+
+  it("no saved plans shows helpful create hint", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const msg = root.querySelector("[data-testid='no-plans-message']");
+    expect(msg?.textContent).toContain("Create Execution Plan");
+  });
+
+  it("no providers shows helpful config hint", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getProviders: async () => ({
+        ok: true,
+        status: "ok",
+        providers: [],
+      }),
+    });
+    await mountDashboard(root, api);
+    const providersEl = root.querySelector("#providers");
+    expect(providersEl?.textContent).toContain("API key env var");
   });
 });
