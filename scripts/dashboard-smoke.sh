@@ -127,6 +127,9 @@ for path in \
 
     if [ "$path" = "/api/cache/status" ]; then
         assert_contains "$RESPONSE_BODY" '"lancedb_semantic_memory":"optional_future"'
+        assert_contains "$RESPONSE_BODY" '"memory_cache"'
+        assert_contains "$RESPONSE_BODY" '"sqlite_kv_cache"'
+        assert_contains "$RESPONSE_BODY" '"enabled":true'
     fi
 
     echo "PASS: GET $path"
@@ -162,9 +165,19 @@ echo "PASS: POST /api/cli-engines/probe missing engine"
 echo "--- POST /api/cache/refresh ---"
 request_json POST /api/cache/refresh '{}'
 assert_code 200
-assert_contains "$RESPONSE_BODY" '"cache layer planned"'
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"memory_cleared":true'
+assert_contains "$RESPONSE_BODY" '"sqlite_expired_purged"'
+assert_contains "$RESPONSE_BODY" '"refreshed_at"'
 assert_no_secret_in_response
 echo "PASS: POST /api/cache/refresh"
+
+echo "--- GET /api/cache/status after refresh shows reset ---"
+request_json GET /api/cache/status
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"lancedb_semantic_memory":"optional_future"'
+assert_no_secret_in_response
+echo "PASS: GET /api/cache/status after refresh"
 
 echo "--- unknown route returns JSON 404 ---"
 request_json GET /api/not-a-route
