@@ -18,3 +18,5 @@ __MACOSX/
 *.swo
 *~
 scripts/tmp/
+apps/web/node_modules/
+apps/web/dist/
