@@ -258,7 +258,7 @@ assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
 assert_contains "$RESPONSE_BODY" '"strategy":"fallback"'
 assert_contains "$RESPONSE_BODY" '"fallback_message"'
 assert_contains "$RESPONSE_BODY" '"rejected_partners"'
-assert_contains "$RESPONSE_BODY" '"category":"privacy"'
+assert_contains "$RESPONSE_BODY" 'No local_only partners matched constraints'
 assert_no_secret_in_response
 echo "PASS: POST /api/matchmaker/plan local_only fallback"
 
@@ -267,9 +267,10 @@ request_json POST /api/matchmaker/plan '{"task_summary":"run tool-assisted diagn
 assert_code 200
 assert_contains "$RESPONSE_BODY" '"dry_run":true'
 assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
-assert_contains "$RESPONSE_BODY" '"strategy"'
+assert_contains "$RESPONSE_BODY" '"strategy":"fallback"'
+assert_contains "$RESPONSE_BODY" '"fallback_message"'
 assert_contains "$RESPONSE_BODY" '"selected_partners"'
-assert_contains "$RESPONSE_BODY" '"role":"tool_specialist"'
+assert_contains "$RESPONSE_BODY" 'require_tools was prioritized over prefer_cheap'
 assert_no_secret_in_response
 if printf '%s' "$RESPONSE_BODY" | grep -F -q '"execute":true'; then
     echo "FAIL: matchmaker preview should not include execute=true indicators"
