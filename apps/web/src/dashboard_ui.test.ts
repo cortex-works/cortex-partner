@@ -1111,3 +1111,55 @@ describe("improved empty states", () => {
     expect(providersEl?.textContent).toContain("API key env var");
   });
 });
+
+describe("matchmaker sample tasks", () => {
+  it("sample task buttons are rendered", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const sampleBtns = root.querySelectorAll("[data-testid='sample-task-btn']");
+    expect(sampleBtns.length).toBe(4);
+  });
+
+  it("clicking sample task fills textarea without calling API", async () => {
+    const root = document.createElement("div");
+    let planCallCount = 0;
+    const api = mockApi({
+      postMatchmakerPlan: async (_req) => {
+        planCallCount++;
+        return {
+          ok: true,
+          status: "ok",
+          plan_id: null,
+          dry_run: true as const,
+          mode: "auto",
+          task_classification: { role: "coding", complexity: "simple", confidence: 0.9, signals: [] },
+          strategy: "single_partner",
+          selected_partners: [],
+          rejected_partners: [],
+          execution_plan: { steps: [], parallelizable: false, requires_frontier_synthesis: false, estimated_token_saving: "none" },
+          fallback_message: null,
+          warnings: [],
+          task_summary_preview: "stub",
+          prompt_execution: false as const,
+        };
+      },
+    });
+    await mountDashboard(root, api);
+    const sampleBtns = root.querySelectorAll("[data-testid='sample-task-btn']");
+    const firstBtn = sampleBtns[0] as HTMLButtonElement;
+    const textarea = root.querySelector("#matchmaker-task-summary") as HTMLTextAreaElement | null;
+    firstBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(textarea?.value).toBe("Summarize this error log");
+    expect(planCallCount).toBe(0);
+  });
+
+  it("sample task button text contains no secrets", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const sampleBtns = root.querySelectorAll("[data-testid='sample-task-btn']");
+    for (const btn of sampleBtns) {
+      expect(btn.textContent ?? "").not.toMatch(/sk-|ghp_|AIza|SECRET/);
+    }
+  });
+});

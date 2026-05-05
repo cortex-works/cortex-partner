@@ -861,6 +861,29 @@ function renderMatchmakerSection(container: HTMLElement, api: DashboardApi): voi
   toolsLabel.appendChild(toolsCheck);
   form.appendChild(toolsLabel);
 
+
+  const sampleTasks = [
+    "Summarize this error log",
+    "Review this small code change",
+    "Classify whether this task needs tools",
+    "Find the cheapest partner for routine cleanup",
+  ];
+
+  const samplesContainer = document.createElement("div");
+  samplesContainer.setAttribute("data-testid", "sample-tasks");
+  samplesContainer.appendChild(createText("p", "Sample tasks:"));
+  for (const task of sampleTasks) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("data-testid", "sample-task-btn");
+    safeSetText(btn, task);
+    btn.addEventListener("click", () => {
+      summaryArea.value = task;
+    });
+    samplesContainer.appendChild(btn);
+  }
+  form.appendChild(samplesContainer);
+
   const planButton = document.createElement("button");
   planButton.id = "matchmaker-plan-btn";
   planButton.textContent = "Preview Plan";
