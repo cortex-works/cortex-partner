@@ -34,7 +34,7 @@ pub async fn serve_dashboard(
 ) -> anyhow::Result<()> {
     validate_bind_host(&host, allow_lan)?;
 
-    let state = DashboardState::new(db_path, allow_lan);
+    let state = DashboardState::try_new(db_path, allow_lan)?;
     let app = build_router(state);
 
     let bind_addr = format!("{}:{}", host, port);
@@ -335,5 +335,40 @@ mod tests {
     #[test]
     fn test_registered_routes_unchanged() {
         assert_eq!(registered_routes().len(), 13);
+    }
+
+    #[test]
+    fn test_state_try_new_runs_migration_once_at_startup() {
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("startup-migrated.db");
+        let state = DashboardState::try_new(db_path, false).unwrap();
+        let db = state.open_db().unwrap();
+
+        let table_count: i64 = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(table_count > 0);
+    }
+
+    #[test]
+    fn test_state_try_new_invalid_path_returns_error() {
+        let tmp = TempDir::new().unwrap();
+        let non_dir_parent = tmp.path().join("not-a-directory");
+        std::fs::write(&non_dir_parent, "x").unwrap();
+
+        let bad_path = non_dir_parent.join("cortex.db");
+        let message = match DashboardState::try_new(bad_path, false) {
+            Ok(_) => panic!("expected DashboardState::try_new to fail for invalid path"),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message.contains("failed to create data directory")
+                || message.contains("failed to open database")
+        );
     }
 }

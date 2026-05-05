@@ -2,9 +2,7 @@ use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
 use chrono::Utc;
 use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
-use cortex_storage::db::{
-    ArenaStore, CliEngineValidationStore, CouncilStore, Database, PartnerStore,
-};
+use cortex_storage::db::{ArenaStore, CliEngineValidationStore, CouncilStore, PartnerStore};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -14,20 +12,10 @@ use crate::dashboard_api::{
     state::DashboardState,
 };
 
-fn open_db_for_state(state: &DashboardState) -> Result<Database, ApiError> {
-    if let Some(parent) = state.db_path.parent()
-        && let Err(error) = std::fs::create_dir_all(parent)
-    {
-        return Err(ApiError::internal(format!(
-            "failed to create data directory: {error}"
-        )));
-    }
-
-    let db = Database::open(&state.db_path)
-        .map_err(|error| ApiError::internal(format!("failed to open database: {error}")))?;
-    db.migrate()
-        .map_err(|error| ApiError::internal(format!("failed to migrate database: {error}")))?;
-    Ok(db)
+fn open_db_for_state(state: &DashboardState) -> Result<cortex_storage::db::Database, ApiError> {
+    state
+        .open_db()
+        .map_err(|error| ApiError::internal(format!("{error}")))
 }
 
 pub async fn get_status(
