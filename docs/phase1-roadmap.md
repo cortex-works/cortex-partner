@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.20 Complete — Local HTTP API MVP
+## Status: Phase 1.20-QC Complete — Dashboard API Cleanup + Performance Guardrails
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -19,6 +19,7 @@
 Active roadmap after pivot:
 	- Phase 1.19 Web Dashboard Pivot
 	- Phase 1.20 Local HTTP API MVP (complete)
+	- Phase 1.20-QC Dashboard API Cleanup + Performance Guardrails (complete)
 	- Phase 1.21 Browser Dashboard MVP
 	- Phase 1.22 Cache Layer MVP
 	- Phase 1.23 Provider/CLI Setup Flow
@@ -59,6 +60,19 @@ Prototype guardrails:
 - Added endpoint safety tests for JSON 404s and secret/prompt redaction behavior.
 - Added local dashboard smoke script:
 	- `./scripts/dashboard-smoke.sh`
+
+### Phase 1.20-QC Complete — Dashboard API Cleanup + Performance Guardrails
+
+- Split dashboard API module into focused files:
+	- `mod.rs`, `routes.rs`, `state.rs`, `response.rs`, `security.rs`, `handlers.rs`
+- Dashboard DB migration now runs at startup through state initialization (`DashboardState::try_new`).
+- `GET /api/cli-engines` no longer auto-probes executables; it returns config + validation summary only.
+- Manual probing remains in `POST /api/cli-engines/probe`.
+- Added centralized dashboard warning/error redaction and capping (`redact_and_cap`).
+- Tightened localhost bind/origin guardrail tests.
+- Strengthened dashboard smoke script with explicit env-gate (`CORTEX_ENABLE_DASHBOARD_SMOKE=true`) and added safety assertions.
+- Next planned phase remains:
+	- Phase 1.21 Browser Dashboard MVP
 
 ### Phase 1.18 Complete — Desktop Release Packaging Matrix
 

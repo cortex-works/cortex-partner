@@ -1,8 +1,17 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.19 Active (Web Dashboard Pivot)
+## Current Phase: 1.20-QC Complete (Dashboard API Cleanup + Performance Guardrails)
 
-Phase 1.19 is a strategic pivot to a browser-first local Web Dashboard. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope. Active direction is a local Rust HTTP backend serving browser UI over localhost. Planned serve command shape: **`cortex dashboard serve --host 127.0.0.1 --port 8787`**.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, and Phase 1.20-QC completed module split + safety/performance guardrails. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope.
+
+Dashboard API QC facts:
+- `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
+- dashboard API module is split into `mod.rs`, `routes.rs`, `state.rs`, `response.rs`, `security.rs`, `handlers.rs`.
+- DB migration runs at startup in `DashboardState::try_new`.
+- `GET /api/cli-engines` is summary-only and does not auto-probe executables.
+- `POST /api/cli-engines/probe` is manual probe path (no prompt execution by default).
+- warning/error text paths are redacted and capped.
+- dashboard smoke is env-gated via `CORTEX_ENABLE_DASHBOARD_SMOKE=true`.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -156,8 +165,8 @@ cortex dashboard serve --host 127.0.0.1 --port 8787
 
 ### Next Steps (Active)
 1. Keep deterministic Matchmaker and Council dry-run flows stable and regression-tested
-2. Phase 1.20: Local HTTP API MVP for dashboard backend
-3. Phase 1.21: Browser Dashboard MVP
+2. Phase 1.21: Browser Dashboard MVP
+3. Phase 1.22: Cache Layer MVP
 4. Phase 1.22: Cache Layer MVP
 5. Phase 1.23: Provider/CLI setup flow in browser UI
 6. Phase 1.24: Partner benchmark UX

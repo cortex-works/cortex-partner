@@ -93,3 +93,14 @@ Keep existing desktop code, but do not expand it in active prototype work.
 ## Notes
 
 Existing desktop/Tauri code remains available as experimental/frozen reference and should not be deleted in this phase.
+
+Phase 1.20 and Phase 1.20-QC are now complete on top of this pivot:
+
+- local dashboard API command and routes are implemented
+- dashboard API module split is complete
+- startup DB migration guardrail is in place
+- `GET /api/cli-engines` is summary-only (no auto-probe)
+- manual probe remains in `POST /api/cli-engines/probe`
+- warning/error text paths are redacted and capped
+
+Next active phase: Phase 1.21 Browser Dashboard MVP.

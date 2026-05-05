@@ -124,3 +124,12 @@ The planned cache stack is:
 2. In-memory TTL cache for hot reads
 3. SQLite durable KV cache for summaries and snapshots
 4. Optional LanceDB semantic memory later
+
+## Current Implementation Note (Phase 1.20-QC)
+
+- cache status is exposed through dashboard API endpoint `GET /api/cache/status`
+- response remains intentionally placeholder-focused
+- `lancedb_semantic_memory` currently reports `optional_future`
+- SQLite remains source of truth; no LanceDB replacement is in scope
+
+Next implementation phase for cache work: Phase 1.22 Cache Layer MVP.

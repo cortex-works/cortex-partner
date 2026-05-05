@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.19 Web Dashboard Pivot is active. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and not the primary direction. The project is now browser-first, with a local Rust backend serving a localhost HTTP interface for a lightweight Web Dashboard prototype. Existing Tauri code remains available for future reuse, but no additional desktop packaging work should be done in the active prototype scope.
+Status: Phase 1.20-QC Dashboard API Cleanup + Performance Guardrails is complete. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and not the primary direction. The project remains browser-first, with a local Rust backend serving a localhost HTTP interface for a lightweight Web Dashboard prototype. Existing Tauri code remains available for future reuse, but no additional desktop packaging work should be done in the active prototype scope.
 
 Core ideas
 
@@ -26,7 +26,7 @@ Near-term roadmap (active)
 - Phase 1.16 - Desktop packaging + setup wizard QC complete
 - Phase 1.17B-QC - Setup Wizard UI Robustness + Static Safety Tests complete
 - Phase 1.19 - Web Dashboard Pivot
-- Phase 1.20 - Local HTTP API MVP
+- Phase 1.20-QC - Dashboard API Cleanup + Performance Guardrails complete
 - Phase 1.21 - Browser Dashboard MVP
 - Phase 1.22 - Cache Layer MVP
 - Phase 1.23 - Provider/CLI Setup Flow
@@ -113,8 +113,15 @@ npm run tauri:dev
 cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
 cargo run --bin cortex -- dashboard routes
 
-# Optional dashboard API smoke:
+# Optional dashboard API smoke (skip-by-default unless explicitly enabled):
+export CORTEX_ENABLE_DASHBOARD_SMOKE=true
 ./scripts/dashboard-smoke.sh
+
+# Dashboard API QC behavior:
+# - DB migration runs once at dashboard startup
+# - GET /api/cli-engines is summary-only (no auto-probe subprocesses)
+# - POST /api/cli-engines/probe is the manual probe path
+# - warning/error text is redacted and capped
 
 cargo run --bin cortex -- job submit --tool worker.answer_simple --text "What is Rust?"
 # Returns job_id and status

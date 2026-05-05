@@ -1,26 +1,22 @@
 # Phase 1.20 — Local HTTP API MVP
 
-## Goal
+## Status
 
-Phase 1.20 introduces the plan for a local Rust HTTP API that the browser dashboard will consume.
+Phase 1.20 is complete.
+Phase 1.20-QC is complete.
 
-This phase is still planning only.
-It does not implement the API server in this document.
+This phase now represents implemented behavior, not planning-only scope.
 
-## API Shape
-
-The MVP should use JSON REST over localhost.
-The recommended implementation path is `axum`.
-
-The browser dashboard and any future local operator surface should consume the same local HTTP API.
-
-## Proposed Serve Command
+## Implemented Commands
 
 ```bash
 cortex dashboard serve --host 127.0.0.1 --port 8787
+cortex dashboard routes
 ```
 
-## Planned Read-Only Endpoints
+## Implemented Endpoints
+
+Read-only:
 
 - `GET /api/status`
 - `GET /api/config/status`
@@ -33,50 +29,43 @@ cortex dashboard serve --host 127.0.0.1 --port 8787
 - `GET /api/council/plans`
 - `GET /api/cache/status`
 
-These endpoints are intended to expose safe status, catalog, and summary data for the dashboard.
-
-## Planned Manual Safe Actions
+Safe manual actions:
 
 - `POST /api/config/validate`
 - `POST /api/cli-engines/probe`
 - `POST /api/cache/refresh`
-- `POST /api/arena/run`
-- `POST /api/council/plan`
 
-These actions should remain operator-driven and safe by default.
-They should not trigger real provider completion execution by default.
-They should not trigger real CLI prompt execution by default.
+## Security and Guardrails
 
-## Security
-
-MVP security posture:
-
-- bind to `127.0.0.1` by default
-- no auth for localhost-only MVP
-- no secrets returned in responses
+- bind defaults to localhost
+- non-local bind requires explicit `--allow-lan`
+- local-origin CORS policy enforced
+- no secrets in API responses
 - no provider completion by default
 - no CLI prompt execution by default
-- CORS locked down
-- later optional auth token if a broader local exposure model is needed
+- warning/error strings are redacted and capped
 
-## Caching and Data Boundaries
+## Phase 1.20-QC Outcomes
 
-- SQLite remains the source of truth
-- In-memory cache can accelerate hot status/dashboard reads
-- SQLite durable KV cache can persist computed summaries and snapshots
-- Optional LanceDB support may arrive later for semantic memory only
+- dashboard API split into focused modules:
+  - `mod.rs`
+  - `routes.rs`
+  - `state.rs`
+  - `response.rs`
+  - `security.rs`
+  - `handlers.rs`
+- DB migration moved to dashboard startup (`DashboardState::try_new`)
+- `GET /api/cli-engines` no longer auto-probes executables
+- manual probe remains only in `POST /api/cli-engines/probe`
+- dashboard smoke script strengthened and env-gated:
+  - `CORTEX_ENABLE_DASHBOARD_SMOKE=true ./scripts/dashboard-smoke.sh`
 
-## Tech Recommendation
+## Data Boundaries
 
-- `axum`
-- JSON REST
-- optional SSE later for status streaming
-- no gRPC for browser MVP
+- SQLite remains source of truth
+- cache endpoint remains placeholder (`lancedb_semantic_memory: optional_future`)
+- LanceDB remains optional and additive only in later phases
 
-## Non-Goals
+## Next Phase
 
-- no remote multi-user deployment in MVP
-- no external auth provider integration in MVP
-- no desktop-specific API surface
-- no secrets UI
-- no write-capable autonomous actions
+Phase 1.21 — Browser Dashboard MVP
