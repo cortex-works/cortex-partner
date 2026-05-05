@@ -156,7 +156,9 @@ mod tests {
     };
     use cortex_core::types::CliEngineConfig;
     use cortex_core::valve::hash_input;
-    use cortex_storage::db::{CliEngineValidationStore, Database, PartnerStore};
+    use cortex_storage::db::{
+        CliEngineValidationStore, Database, MixedModePlanStore, PartnerStore,
+    };
     use serde_json::json;
     use tempfile::TempDir;
     use tower::util::ServiceExt;
@@ -835,6 +837,15 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
+
+        // Seed demo partners first so preview can return selected matchmaker partners.
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+
         let (status, json) = runtime.block_on(read_json_response(
             &app,
             Method::POST,
@@ -845,16 +856,33 @@ mod tests {
         assert_eq!(json["ok"], json!(true));
         assert_eq!(json["prompt_execution"], false);
         assert_eq!(json["dry_run"], json!(true));
+        let selected = json["selected_partners"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            !selected.is_empty(),
+            "preview should include selected partners after seeding"
+        );
     }
 
     #[test]
-    fn test_alpha_demo_flow_create_plan_mock_only() {
+    fn test_alpha_demo_flow_create_plan_persists_matchmaker_payload() {
         let tmp = TempDir::new().unwrap();
-        let app = build_router(test_state(&tmp));
+        let state = test_state(&tmp);
+        let app = build_router(state.clone());
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+
         let (status, json) = runtime.block_on(read_json_response(
             &app,
             Method::POST,
@@ -865,7 +893,62 @@ mod tests {
         assert_eq!(json["ok"], json!(true));
         assert_eq!(json["execution_mode"], "mock_only");
         assert_eq!(json["prompt_execution"], false);
-        assert!(json["plan_id"].as_str().is_some());
+        let plan_id = json["plan_id"].as_str().unwrap();
+
+        let db = state.open_db().unwrap();
+        let plan_row = MixedModePlanStore::new(db.conn())
+            .get_mixed_mode_plan(plan_id)
+            .unwrap()
+            .expect("persisted plan row");
+
+        let selected: serde_json::Value =
+            serde_json::from_str(&plan_row.selected_partners_json).unwrap();
+        let steps: serde_json::Value = serde_json::from_str(&plan_row.execution_plan_json).unwrap();
+        assert!(!selected.as_array().unwrap().is_empty());
+        assert!(!steps.as_array().unwrap().is_empty());
+
+        // Raw sample task text must never be persisted in preview/hash columns.
+        assert!(
+            !plan_row
+                .task_summary_preview
+                .contains("Review this small code change")
+        );
+        assert!(
+            !plan_row
+                .request_hash
+                .contains("Review this small code change")
+        );
+        assert!(
+            !plan_row
+                .task_summary_hash
+                .contains("Review this small code change")
+        );
+    }
+
+    #[test]
+    fn test_alpha_demo_flow_create_plan_without_demo_data_returns_helpful_error() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/create-plan",
+            None,
+        ));
+
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(json["ok"], json!(false));
+        assert!(
+            json["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Seed demo data")
+        );
     }
 
     #[test]

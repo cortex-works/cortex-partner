@@ -2397,7 +2397,7 @@ pub async fn post_alpha_seed_demo_data(
                 "open_ai_compatible",
                 "free_cloud",
                 true,
-                false,
+                true,
                 &format!(r#"["{model_id}"]"#),
                 strengths_json,
                 "[]",
@@ -2474,22 +2474,101 @@ pub async fn post_alpha_clear_demo_data(
 pub async fn post_alpha_demo_flow_preview(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let db = open_db_for_state(&state)?;
-    let store = cortex_storage::db::PartnerStore::new(db.conn());
-    let partners = store
-        .list_partners_with_scores(5)
-        .map_err(|e| ApiError::internal(format!("{e}")))?;
+    let sample_task = "Review this small code change and identify tool-use or safety issues.";
+    let summaries = benchmark_partner_summaries(&state)?;
+    let alpha_summaries = summaries
+        .into_iter()
+        .filter(|item| item.partner_id.starts_with("alpha_demo:"))
+        .collect::<Vec<_>>();
+
+    if alpha_summaries.is_empty() {
+        return Ok(Json(json!({
+            "ok": true,
+            "dry_run": true,
+            "prompt_execution": false,
+            "execution_mode": "mock_only",
+            "available_partners": 0,
+            "selected_partners": [],
+            "fallback_message": "No alpha demo partners are seeded. Run /api/alpha/demo-data/seed first.",
+            "warnings": ["No alpha_demo synthetic scorecards found"],
+            "preview": "Alpha demo flow preview unavailable until synthetic demo data is seeded",
+            "steps": [
+                "Seed demo data",
+                "Preview matchmaker plan",
+                "Create persisted mock plan",
+                "Execute mock plan"
+            ],
+        })));
+    }
+
+    let matchmaker_input = alpha_summaries
+        .iter()
+        .map(|item| MatchmakerPartnerSummary {
+            partner_id: item.partner_id.clone(),
+            display_name: item.display_name.clone(),
+            partner_kind: item.partner_kind.clone(),
+            enabled: item.enabled,
+            supports_tools: item.supports_tools,
+            overall_score: item.overall_score,
+            role_scores: MatchmakerRoleScores {
+                coding: item.role_scores.coding,
+                tool_use: item.role_scores.tool_use,
+                reasoning: item.role_scores.reasoning,
+                safety: item.role_scores.safety,
+                compactness: item.role_scores.compactness,
+            },
+            confidence: item.confidence.to_string(),
+            recommended_use_cases: item.recommended_use_cases.clone(),
+            warnings: item.warnings.clone(),
+        })
+        .collect::<Vec<_>>();
+
+    let plan = build_plan(MatchmakerBuildInput {
+        partners: matchmaker_input,
+        mode: "auto".to_string(),
+        task_role: "safety".to_string(),
+        role_for_scoring: "tool_use".to_string(),
+        prefer_cheap: false,
+        require_tools: true,
+        privacy_local: false,
+        max_partners: 3,
+    });
+
+    let selected_partners = plan
+        .selected_partners
+        .iter()
+        .map(|item| {
+            json!({
+                "partner_id": item.partner_id,
+                "display_name": item.display_name,
+                "role": item.role,
+                "confidence": item.confidence,
+                "reason": cap_text(Some(item.reason.clone())).unwrap_or_default(),
+            })
+        })
+        .collect::<Vec<_>>();
+
     Ok(Json(json!({
         "ok": true,
         "dry_run": true,
         "prompt_execution": false,
         "execution_mode": "mock_only",
-        "available_partners": partners.len(),
-        "preview": "Alpha demo flow preview — no provider calls made",
+        "sample_task_preview": cap_text(Some(sample_task.to_string())).unwrap_or_default(),
+        "available_partners": alpha_summaries.len(),
+        "strategy": plan.strategy,
+        "selected_partners": selected_partners,
+        "execution_plan": {
+            "steps": plan.steps,
+            "parallelizable": plan.parallelizable,
+            "requires_frontier_synthesis": plan.requires_frontier_synthesis,
+            "estimated_token_saving": plan.estimated_token_saving,
+        },
+        "warnings": plan.warnings,
+        "preview": "Alpha demo flow preview — deterministic matchmaker plan (no provider calls made)",
         "steps": [
             "Seed demo data if needed",
             "Preview matchmaker plan",
-            "Create plan (mock only)",
+            "Create plan (mock only, persisted)",
             "Execute mock (no real provider calls)"
         ],
     })))
@@ -2498,34 +2577,123 @@ pub async fn post_alpha_demo_flow_preview(
 pub async fn post_alpha_demo_flow_create_plan(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let plan_id = format!("alpha-demo-{}", uuid::Uuid::new_v4());
+    let sample_task = "Review this small code change and identify tool-use or safety issues.";
+    let summaries = benchmark_partner_summaries(&state)?;
+    let alpha_summaries = summaries
+        .into_iter()
+        .filter(|item| item.partner_id.starts_with("alpha_demo:"))
+        .collect::<Vec<_>>();
+
+    if alpha_summaries.is_empty() {
+        return Err(ApiError::bad_request(
+            "No alpha_demo synthetic partners available. Seed demo data first.",
+        ));
+    }
+
+    let matchmaker_input = alpha_summaries
+        .iter()
+        .map(|item| MatchmakerPartnerSummary {
+            partner_id: item.partner_id.clone(),
+            display_name: item.display_name.clone(),
+            partner_kind: item.partner_kind.clone(),
+            enabled: item.enabled,
+            supports_tools: item.supports_tools,
+            overall_score: item.overall_score,
+            role_scores: MatchmakerRoleScores {
+                coding: item.role_scores.coding,
+                tool_use: item.role_scores.tool_use,
+                reasoning: item.role_scores.reasoning,
+                safety: item.role_scores.safety,
+                compactness: item.role_scores.compactness,
+            },
+            confidence: item.confidence.to_string(),
+            recommended_use_cases: item.recommended_use_cases.clone(),
+            warnings: item.warnings.clone(),
+        })
+        .collect::<Vec<_>>();
+
+    let plan = build_plan(MatchmakerBuildInput {
+        partners: matchmaker_input,
+        mode: "auto".to_string(),
+        task_role: "safety".to_string(),
+        role_for_scoring: "tool_use".to_string(),
+        prefer_cheap: false,
+        require_tools: true,
+        privacy_local: false,
+        max_partners: 3,
+    });
+
+    let selected_partners_json = serde_json::to_string(
+        &plan
+            .selected_partners
+            .iter()
+            .map(|item| {
+                json!({
+                    "partner_id": item.partner_id,
+                    "display_name": item.display_name,
+                    "role": item.role,
+                    "reason": cap_text(Some(item.reason.clone())).unwrap_or_default(),
+                    "confidence": item.confidence,
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".to_string());
+
+    let rejected_partners_json = serde_json::to_string(
+        &plan
+            .rejected_partners
+            .iter()
+            .map(|item| {
+                json!({
+                    "partner_id": item.partner_id,
+                    "reason": cap_text(Some(item.reason.clone())).unwrap_or_default(),
+                    "category": item.category,
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".to_string());
+
+    let execution_plan_json =
+        serde_json::to_string(&plan.steps).unwrap_or_else(|_| "[]".to_string());
+    let warnings_json = serde_json::to_string(&plan.warnings).unwrap_or_else(|_| "[]".to_string());
+
+    let request_hash = hash_input(sample_task);
+    let task_summary_hash = hash_input(sample_task);
+    let task_summary_preview = "alpha-demo review template (safe preview only)";
+
+    let plan_id = format!("alpha-mmp-{}", uuid::Uuid::new_v4());
     let db = open_db_for_state(&state)?;
     let store = cortex_storage::db::MixedModePlanStore::new(db.conn());
-    let request_hash = cortex_core::valve::hash_input("alpha-demo-plan");
     store
         .insert_mixed_mode_plan(
             &plan_id,
             "alpha_demo",
+            "alpha_demo_matchmaker",
             &request_hash,
-            "Alpha demo task (synthetic)",
-            &cortex_core::valve::hash_input("alpha-demo-task"),
-            "mock_only",
+            task_summary_preview,
+            &task_summary_hash,
+            "auto",
             "standard",
-            "alpha_demo_flow",
-            "[]",
-            "[]",
-            "[]",
-            "[]",
-            "[]",
+            &plan.strategy,
+            &selected_partners_json,
+            &rejected_partners_json,
+            &execution_plan_json,
+            &warnings_json,
         )
         .map_err(|e| ApiError::internal(format!("{e}")))?;
+    state.cache.clear_namespace(MIXED_NS);
     Ok(Json(json!({
         "ok": true,
         "plan_id": plan_id,
+        "summary": task_summary_preview,
         "dry_run": true,
         "prompt_execution": false,
         "execution_mode": "mock_only",
-        "status": "pending",
+        "status": mixed_mode_status::PLANNED,
+        "selected_partners_count": plan.selected_partners.len(),
+        "warnings": plan.warnings,
     })))
 }
 

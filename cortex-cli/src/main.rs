@@ -2204,7 +2204,7 @@ fn seed_alpha_demo_data(db: &Database) -> anyhow::Result<usize> {
             "open_ai_compatible",
             partner_class,
             true,
-            false,
+            true,
             &format!(r#"["{model_id}"]"#),
             strengths_json,
             "[]",
