@@ -29,8 +29,8 @@ Near-term roadmap (active)
 - Phase 1.20-QC - Dashboard API Cleanup + Performance Guardrails complete
 - Phase 1.21 - Browser Dashboard MVP complete
 - Phase 1.21-QC - Browser Dashboard Frontend Safety complete
-- Phase 1.22 - Cache Layer MVP
-- Phase 1.23 - Provider/CLI Setup Flow
+- Phase 1.22 - Cache Layer MVP complete
+- Phase 1.23 - Provider/CLI Setup Flow complete
 - Phase 1.24 - Partner Benchmark UX
 - Phase 1.25 - LanceDB Semantic Memory Optional
 - Phase 1.26 - Mixed Mode / Matchmaker UX

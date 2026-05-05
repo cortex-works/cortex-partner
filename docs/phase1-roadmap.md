@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.22 Complete — Cache Layer MVP
+## Status: Phase 1.23 Complete — Provider/CLI Setup Flow
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 

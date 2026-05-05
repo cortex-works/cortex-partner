@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.22 Complete (Cache Layer MVP)
+## Current Phase: 1.23 Complete (Provider/CLI Setup Flow)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, and Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, and Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -41,6 +41,18 @@ Cache layer MVP facts (Phase 1.22):
 - LanceDB not added; `lancedb_semantic_memory` = `"optional_future"`.
 - API keys never cached; raw prompts/outputs never cached.
 - Browser dashboard cache section shows live metrics grid.
+
+Provider/CLI setup flow facts (Phase 1.23):
+- `GET /api/setup/providers`: provider status, env var name (no values), setup hints. Cache TTL 10s.
+- `GET /api/setup/cli-engines`: engine status, probe/validation command templates, no prompt execution. Cache TTL 15s.
+- `POST /api/setup/config/validate`: re-validates config, clears `setup` namespace.
+- `POST /api/setup/cli-engines/probe`: probes one engine executable (probe_only, `prompt_execution: false`).
+- `POST /api/setup/cache/refresh`: clears both `dashboard` and `setup` namespaces.
+- API key values never returned. Only env var name + boolean present/absent.
+- Prompt validation is always opt-in and manual.
+- Total registered routes: 18.
+- Browser dashboard subtitle: "Phase 1.23 Provider/CLI Setup Flow".
+- 28 frontend tests, 111 cortex-cli tests.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
