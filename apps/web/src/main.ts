@@ -14,6 +14,7 @@ import type {
   ConfigValidateResponse,
   StatusResponse,
 } from "./types";
+import { formatStatus, sanitizeForHtml } from "./safety";
 import "./styles.css";
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -63,16 +64,19 @@ function renderOverview(status: StatusResponse): void {
   }
 
   const flags = Object.entries(status.feature_flags)
-    .map(([name, value]) => `<li><strong>${name}</strong>: ${value}</li>`)
+    .map(
+      ([name, value]) =>
+        `<li><strong>${sanitizeForHtml(name)}</strong>: ${sanitizeForHtml(formatStatus(value))}</li>`,
+    )
     .join("");
 
   overviewEl.innerHTML = `
     <h2>Overview</h2>
     <div class="grid two-col">
-      <p><strong>API status:</strong> ${status.status}</p>
-      <p><strong>App version:</strong> ${status.version}</p>
-      <p><strong>Uptime:</strong> ${status.uptime_seconds}s</p>
-      <p><strong>Timestamp:</strong> ${status.timestamp}</p>
+      <p><strong>API status:</strong> ${sanitizeForHtml(status.status)}</p>
+      <p><strong>App version:</strong> ${sanitizeForHtml(status.version)}</p>
+      <p><strong>Uptime:</strong> ${sanitizeForHtml(status.uptime_seconds)}s</p>
+      <p><strong>Timestamp:</strong> ${sanitizeForHtml(status.timestamp)}</p>
     </div>
     <h3>Feature Flags</h3>
     <ul>${flags}</ul>
@@ -115,14 +119,14 @@ async function refreshDashboard(): Promise<void> {
 
     if (configEl) {
       const warnings = config.warnings
-        .map((warning) => `<li>${warning}</li>`)
+        .map((warning) => `<li>${sanitizeForHtml(warning)}</li>`)
         .join("");
       configEl.innerHTML = `
         <h2>Config</h2>
-        <p><strong>Provider config loaded:</strong> ${config.provider_config.loaded}</p>
-        <p><strong>CLI config loaded:</strong> ${config.cli_engine_config.loaded}</p>
-        <p><strong>Provider count:</strong> ${config.provider_config.provider_count}</p>
-        <p><strong>CLI engine count:</strong> ${config.cli_engine_config.engine_count}</p>
+        <p><strong>Provider config loaded:</strong> ${sanitizeForHtml(formatStatus(config.provider_config.loaded))}</p>
+        <p><strong>CLI config loaded:</strong> ${sanitizeForHtml(formatStatus(config.cli_engine_config.loaded))}</p>
+        <p><strong>Provider count:</strong> ${sanitizeForHtml(config.provider_config.provider_count)}</p>
+        <p><strong>CLI engine count:</strong> ${sanitizeForHtml(config.cli_engine_config.engine_count)}</p>
         <p><strong>Warnings:</strong></p>
         <ul>${warnings || "<li>None</li>"}</ul>
         <button id="validate-config" type="button">Validate Config</button>
@@ -155,11 +159,11 @@ async function refreshDashboard(): Promise<void> {
         .map(
           (provider) => `
             <article class="item-card">
-              <h3>${provider.display_name}</h3>
-              <p><strong>ID:</strong> ${provider.provider_id}</p>
-              <p><strong>api_key_env:</strong> ${provider.api_key_env ?? "none"}</p>
-              <p><strong>api_key_present:</strong> ${provider.api_key_present}</p>
-              <p><strong>model_count:</strong> ${provider.model_count}</p>
+              <h3>${sanitizeForHtml(provider.display_name)}</h3>
+              <p><strong>ID:</strong> ${sanitizeForHtml(provider.provider_id)}</p>
+              <p><strong>api_key_env:</strong> ${sanitizeForHtml(provider.api_key_env ?? "none")}</p>
+              <p><strong>api_key_present:</strong> ${sanitizeForHtml(formatStatus(provider.api_key_present))}</p>
+              <p><strong>model_count:</strong> ${sanitizeForHtml(provider.model_count)}</p>
             </article>
           `,
         )
@@ -176,12 +180,12 @@ async function refreshDashboard(): Promise<void> {
           const latest = latestByEngine.get(engine.engine_id);
           return `
             <article class="item-card">
-              <h3>${engine.display_name}</h3>
-              <p><strong>ID:</strong> ${engine.engine_id}</p>
-              <p><strong>enabled:</strong> ${engine.enabled}</p>
-              <p><strong>executable:</strong> ${engine.executable}</p>
-              <p><strong>validation level:</strong> ${engine.validation_level ?? "unknown"}</p>
-              <p><strong>latest probe status:</strong> ${latest?.probe_status ?? engine.last_probe_status ?? "none"}</p>
+              <h3>${sanitizeForHtml(engine.display_name)}</h3>
+              <p><strong>ID:</strong> ${sanitizeForHtml(engine.engine_id)}</p>
+              <p><strong>enabled:</strong> ${sanitizeForHtml(formatStatus(engine.enabled))}</p>
+              <p><strong>executable:</strong> ${sanitizeForHtml(engine.executable)}</p>
+              <p><strong>validation level:</strong> ${sanitizeForHtml(engine.validation_level ?? "unknown")}</p>
+              <p><strong>latest probe status:</strong> ${sanitizeForHtml(latest?.probe_status ?? engine.last_probe_status ?? "none")}</p>
             </article>
           `;
         })
@@ -193,7 +197,7 @@ async function refreshDashboard(): Promise<void> {
       const toolRows = tools.tools
         .map(
           (tool) =>
-            `<li><strong>${tool.tool_id}</strong> (${tool.safety_class}) - ${tool.description}</li>`,
+            `<li><strong>${sanitizeForHtml(tool.tool_id)}</strong> (${sanitizeForHtml(tool.safety_class)}) - ${sanitizeForHtml(tool.description)}</li>`,
         )
         .join("");
       toolsEl.innerHTML = `<h2>Tools</h2><ul>${toolRows || "<li>No tools found.</li>"}</ul>`;
@@ -202,10 +206,10 @@ async function refreshDashboard(): Promise<void> {
     if (cacheEl) {
       cacheEl.innerHTML = `
         <h2>Cache</h2>
-        <p><strong>enabled:</strong> ${cache.enabled}</p>
-        <p><strong>memory cache:</strong> ${cache.memory_cache}</p>
-        <p><strong>sqlite kv cache:</strong> ${cache.sqlite_kv_cache}</p>
-        <p><strong>semantic memory:</strong> ${cache.lancedb_semantic_memory}</p>
+        <p><strong>enabled:</strong> ${sanitizeForHtml(formatStatus(cache.enabled))}</p>
+        <p><strong>memory cache:</strong> ${sanitizeForHtml(cache.memory_cache)}</p>
+        <p><strong>sqlite kv cache:</strong> ${sanitizeForHtml(cache.sqlite_kv_cache)}</p>
+        <p><strong>semantic memory:</strong> ${sanitizeForHtml(cache.lancedb_semantic_memory)}</p>
         <button id="refresh-cache" type="button">Refresh Cache (Placeholder)</button>
         <div id="refresh-cache-result" class="muted"></div>
       `;
@@ -251,7 +255,7 @@ function renderCacheRefreshResult(
     return;
   }
 
-  target.textContent = `Cache refresh result: ${result.message}`;
+  target.textContent = `Cache refresh result: ${sanitizeForHtml(result.message)}`;
 }
 
 void refreshDashboard();

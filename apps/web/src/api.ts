@@ -10,6 +10,7 @@ import type {
   StatusResponse,
   ToolsResponse,
 } from "./types";
+import { capText, redactSecretLikeText } from "./safety";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -22,10 +23,7 @@ export class DashboardApiError extends Error {
 
 function compactErrorMessage(raw: string): string {
   const trimmed = raw.replace(/\s+/g, " ").trim();
-  if (trimmed.length <= 220) {
-    return trimmed;
-  }
-  return `${trimmed.slice(0, 220)}...`;
+  return capText(redactSecretLikeText(trimmed), 220);
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
