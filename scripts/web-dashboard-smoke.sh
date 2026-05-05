@@ -59,6 +59,20 @@ if ! grep -R -q "Mixed Mode / Matchmaker" "$WEB_DIR/dist/assets"; then
 fi
 echo "PASS: mixed mode section marker found"
 
+echo "--- verify preview-only marker in built bundle ---"
+if ! grep -R -q "Preview only - no partner jobs executed" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing preview-only marker"
+    exit 1
+fi
+echo "PASS: preview-only marker found"
+
+echo "--- verify execute affordance is not present in built bundle ---"
+if grep -R -q "Execute Plan" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle unexpectedly contains Execute Plan affordance"
+    exit 1
+fi
+echo "PASS: execute affordance not present"
+
 echo "--- build cortex binary ---"
 cargo build --release --bin cortex >/dev/null
 echo "PASS: cargo build --release --bin cortex"
