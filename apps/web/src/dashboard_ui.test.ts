@@ -916,4 +916,66 @@ describe("mixed mode plans UI", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(infoSpan?.textContent).toContain("Confirm execute");
   });
+
+  it("execute sends execution_mode mock not configured", async () => {
+    const root = document.createElement("div");
+    const executeCalls: Array<{ planId: string; body: { confirm_execute: boolean; execution_mode: string } }> = [];
+    const api = mockApi({
+      getMatchmakerPlans: async () => ({
+        ok: true,
+        plans: [
+          {
+            plan_id: "mmp-exec2",
+            project_id: "default",
+            status: "planned",
+            mode: "auto",
+            strategy: "single_partner",
+            task_summary_preview: "mode check",
+            selected_partners_count: 1,
+            created_at: "2025-01-01T00:00:00Z",
+            updated_at: "2025-01-01T00:00:00Z",
+          },
+        ],
+      }),
+      postMatchmakerPlanExecute: async (planId, body) => {
+        executeCalls.push({ planId, body });
+        return { ok: true, plan_id: planId, status: "done", execution_mode: "mock", child_job_ids: [], message: "done", prompt_execution: false };
+      },
+    });
+    await mountDashboard(root, api);
+    const confirmCheck = root.querySelector("[data-testid='confirm-execute-check']") as HTMLInputElement | null;
+    const execBtn = root.querySelector("[data-testid='execute-plan-btn']") as HTMLButtonElement | null;
+    if (confirmCheck) confirmCheck.checked = true;
+    execBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(executeCalls.length).toBe(1);
+    expect(executeCalls[0]?.body.execution_mode).toBe("mock");
+    expect(executeCalls[0]?.body.execution_mode).not.toBe("configured");
+  });
+
+  it("no Execute Real button rendered for planned plan", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getMatchmakerPlans: async () => ({
+        ok: true,
+        plans: [
+          {
+            plan_id: "mmp-exec3",
+            project_id: "default",
+            status: "planned",
+            mode: "auto",
+            strategy: "single_partner",
+            task_summary_preview: "real check",
+            selected_partners_count: 1,
+            created_at: "2025-01-01T00:00:00Z",
+            updated_at: "2025-01-01T00:00:00Z",
+          },
+        ],
+      }),
+    });
+    await mountDashboard(root, api);
+    const buttons = Array.from(root.querySelectorAll("button"));
+    const realBtn = buttons.find((b) => b.textContent?.includes("Execute Real"));
+    expect(realBtn).toBeUndefined();
+  });
 });

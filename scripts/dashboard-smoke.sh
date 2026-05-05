@@ -336,6 +336,16 @@ assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
 assert_no_secret_in_response
 echo "PASS: POST /api/matchmaker/plans/{plan_id}/execute mock"
 
+echo "--- POST /api/matchmaker/plans/{plan_id}/execute configured returns not_enabled ---"
+request_json POST /api/matchmaker/create-plan '{"task_summary":"configured exec smoke","confirm_create":true}'
+assert_code 200
+CONFIG_PLAN_ID=$(printf '%s' "$RESPONSE_BODY" | python3 -c "import sys,json; print(json.load(sys.stdin)['plan_id'])")
+request_json POST "/api/matchmaker/plans/$CONFIG_PLAN_ID/execute" '{"confirm_execute":true,"execution_mode":"configured"}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"status":"not_enabled"'
+assert_no_secret_in_response
+echo "PASS: POST execute configured returns not_enabled"
+
 echo "--- POST /api/matchmaker/plans/{plan_id}/cancel on done plan returns 400 ---"
 request_json POST "/api/matchmaker/plans/$CREATED_PLAN_ID/cancel" '{}'
 assert_code 400

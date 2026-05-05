@@ -94,6 +94,13 @@ if ! grep -R -q "Execute Mock" "$WEB_DIR/dist/assets"; then
 fi
 echo "PASS: Execute Mock button marker found"
 
+echo "--- verify Execute Real is absent from built bundle ---"
+if grep -R -q "Execute Real" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle unexpectedly contains Execute Real affordance"
+    exit 1
+fi
+echo "PASS: Execute Real absent from bundle"
+
 echo "--- build cortex binary ---"
 cargo build --release --bin cortex >/dev/null
 echo "PASS: cargo build --release --bin cortex"
