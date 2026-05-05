@@ -66,4 +66,8 @@ Total registered routes: 18 (up from 13 in Phase 1.22).
 
 ## Next Phase
 
-Phase 1.24: Partner Benchmark UX
+Phase 1.24: Partner Benchmark UX (completed)
+
+- Added benchmark summary/compare/recommend endpoints under `/api/benchmarks/*`.
+- Added browser Benchmark / Partners UI section.
+- Benchmark UX remains read-only summary/recommendation: no benchmark runner execution by default.

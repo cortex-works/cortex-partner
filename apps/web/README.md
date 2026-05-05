@@ -29,6 +29,15 @@ npm run build
 
 The dashboard consumes local API routes under `/api/*` from `cortex dashboard serve`.
 
+## Phase 1.24 Benchmark UX Notes
+
+- New dashboard section: `Benchmark / Partners`.
+- Scoreboard reads `/api/benchmarks/partners` (summary only).
+- Compare uses `/api/benchmarks/compare` with deterministic role selection.
+- Recommend uses `/api/benchmarks/recommend` with privacy filter and partner cap.
+- No provider completion execution or CLI prompt execution is triggered by benchmark UI actions.
+- Benchmark UI uses safe render helpers (text-only dynamic rendering).
+
 ## Phase 1.21-QC Safety Notes
 
 - Dynamic API values render through safe DOM text paths (no dynamic innerHTML interpolation).

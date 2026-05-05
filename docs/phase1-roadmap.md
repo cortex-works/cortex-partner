@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.23 Complete — Provider/CLI Setup Flow
+## Status: Phase 1.24 Complete — Partner Benchmark UX
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -23,9 +23,9 @@ Active roadmap after pivot:
 	- Phase 1.21 Browser Dashboard MVP (complete)
 	- Phase 1.21-QC Browser Dashboard Frontend Safety (complete)
 	- Phase 1.22 Cache Layer MVP (complete)
-	- Phase 1.23 Provider/CLI Setup Flow
-	- Phase 1.24 Partner Benchmark UX
-	- Phase 1.25 LanceDB Semantic Memory Optional
+	- Phase 1.23 Provider/CLI Setup Flow (complete)
+	- Phase 1.24 Partner Benchmark UX (complete)
+	- Phase 1.25 LanceDB Semantic Memory Optional (or Mixed Mode UX, based on priority)
 	- Phase 1.26 Mixed Mode / Matchmaker UX
 	- Phase 1.27 Final QC / Production Prep
 

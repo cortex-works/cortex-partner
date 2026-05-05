@@ -129,9 +129,16 @@ The planned cache stack is:
 ## Current Implementation Note (Phase 1.20-QC)
 
 - cache status is exposed through dashboard API endpoint `GET /api/cache/status`
-- response remains intentionally placeholder-focused
 - `lancedb_semantic_memory` currently reports `optional_future`
 - SQLite remains source of truth; no LanceDB replacement is in scope
+
+## Phase 1.24 Benchmark Cache Note
+
+- Benchmark summary endpoints are cached under namespace `benchmark`.
+- `GET /api/benchmarks/partners` and `GET /api/benchmarks/compare` use memory TTL cache (45s) and SQLite KV snapshot cache.
+- `POST /api/cache/refresh` clears both `dashboard` and `benchmark` namespaces.
+- `POST /api/setup/cache/refresh` keeps setup/dashboard behavior and does not need benchmark invalidation.
+- Cached benchmark JSON remains secret-safe: no API keys, no raw prompts, no provider output payloads.
 
 ## Browser Dashboard Note (Phase 1.21)
 

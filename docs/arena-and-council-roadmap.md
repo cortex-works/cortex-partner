@@ -39,6 +39,17 @@ Desktop setup work through Phase 1.18 is now frozen as experimental reference. E
 - Council plans and assignments persist in SQLite and support list/status/report/assignments/collect/synthesize/run paths.
 - Tauri UI remains Phase 2+.
 
+## Phase 1.24 Benchmark UX Update
+
+- Browser dashboard now provides benchmark summary and recommendation UX without running expensive benchmarks by default.
+- New read/summary API surface:
+   - `GET /api/benchmarks/partners`
+   - `GET /api/benchmarks/compare?task_role=...`
+   - `POST /api/benchmarks/recommend`
+- Benchmark UX consumes existing `partner_profiles` and `partner_scorecards` only.
+- No LLM-as-judge, no provider completion execution by default, and no CLI prompt execution by default.
+- Confidence labeling distinguishes synthetic development evidence from arena deterministic evidence.
+
 ## Score Dimensions
 
 The stored scorecard shape now standardizes these dimensions in `dimensions_json`:

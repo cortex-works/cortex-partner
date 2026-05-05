@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.23 Complete (Provider/CLI Setup Flow)
+## Current Phase: 1.24 Complete (Partner Benchmark UX)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, and Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, and Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -53,6 +53,17 @@ Provider/CLI setup flow facts (Phase 1.23):
 - Total registered routes: 18.
 - Browser dashboard subtitle: "Phase 1.23 Provider/CLI Setup Flow".
 - 28 frontend tests, 111 cortex-cli tests.
+
+Partner benchmark UX facts (Phase 1.24):
+- `GET /api/benchmarks/partners`: read-only benchmark scoreboard summary from existing scorecards only.
+- `GET /api/benchmarks/compare?task_role=...`: deterministic role-based comparison (`coding`, `tool_use`, `reasoning`, `summarization`, `safety`, `cheap_routine`, `mixed`).
+- `POST /api/benchmarks/recommend`: deterministic recommendation with privacy filter (`local_only|allow_cloud|any`) and max-partners cap.
+- No benchmark execution is triggered by dashboard benchmark endpoints.
+- No provider completion and no CLI prompt execution are triggered by benchmark endpoints.
+- No LLM-as-judge is used in this phase.
+- `synthetic_dev` scorecards are development-only evidence; `arena_deterministic` scorecards have higher confidence.
+- Benchmark summaries are cached under namespace `benchmark` and cleared by `POST /api/cache/refresh`.
+- Browser dashboard now includes a `Benchmark / Partners` section with Scoreboard, Compare, and Recommend panels.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
