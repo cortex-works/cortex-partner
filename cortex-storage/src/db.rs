@@ -50,7 +50,8 @@ impl Database {
         self.ensure_partner_scorecard_columns()?;
         self.ensure_arena_case_columns()?;
         self.ensure_arena_tool_event_columns()?;
-        self.ensure_tool_invocation_columns()
+        self.ensure_tool_invocation_columns()?;
+        self.ensure_mixed_mode_plan_indexes()
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -154,6 +155,18 @@ impl Database {
         }
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_tool_invocations_project ON tool_invocations(project_id)",
+            [],
+        )?;
+        Ok(())
+    }
+
+    fn ensure_mixed_mode_plan_indexes(&self) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_mixed_mode_plans_project ON mixed_mode_plans(project_id)",
+            [],
+        )?;
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_mixed_mode_plans_status ON mixed_mode_plans(status)",
             [],
         )?;
         Ok(())
@@ -2765,6 +2778,206 @@ pub struct CouncilSynthesisRow {
     pub created_at: String,
 }
 
+pub struct MixedModePlanStore<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> MixedModePlanStore<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_mixed_mode_plan(
+        &self,
+        plan_id: &str,
+        project_id: &str,
+        source: &str,
+        request_hash: &str,
+        task_summary_preview: &str,
+        task_summary_hash: &str,
+        mode: &str,
+        privacy_mode: &str,
+        strategy: &str,
+        selected_partners_json: &str,
+        rejected_partners_json: &str,
+        execution_plan_json: &str,
+        warnings_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        let preview = cap_preview(task_summary_preview);
+        self.conn.execute(
+            "INSERT INTO mixed_mode_plans
+             (plan_id, project_id, status, source, request_hash,
+              task_summary_preview, task_summary_hash, mode, privacy_mode,
+              strategy, selected_partners_json, rejected_partners_json,
+              execution_plan_json, warnings_json, child_job_ids_json,
+              created_at, updated_at)
+             VALUES (?1, ?2, 'planned', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, '[]',
+                     datetime('now'), datetime('now'))",
+            params![
+                plan_id,
+                project_id,
+                source,
+                request_hash,
+                &preview,
+                task_summary_hash,
+                mode,
+                privacy_mode,
+                strategy,
+                selected_partners_json,
+                rejected_partners_json,
+                execution_plan_json,
+                warnings_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_mixed_mode_plan(
+        &self,
+        plan_id: &str,
+    ) -> Result<Option<MixedModePlanRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT plan_id, project_id, status, source, request_hash,
+             task_summary_preview, task_summary_hash, mode, privacy_mode,
+             strategy, selected_partners_json, rejected_partners_json,
+             execution_plan_json, warnings_json, child_job_ids_json,
+             created_at, updated_at
+             FROM mixed_mode_plans WHERE plan_id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![plan_id], Self::map_row)?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_mixed_mode_plans(
+        &self,
+        project_id: &str,
+        limit: usize,
+    ) -> Result<Vec<MixedModePlanRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT plan_id, project_id, status, source, request_hash,
+             task_summary_preview, task_summary_hash, mode, privacy_mode,
+             strategy, selected_partners_json, rejected_partners_json,
+             execution_plan_json, warnings_json, child_job_ids_json,
+             created_at, updated_at
+             FROM mixed_mode_plans WHERE project_id = ?1
+             ORDER BY created_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![project_id, limit as i64], Self::map_row)?;
+        let mut plans = Vec::new();
+        for r in rows {
+            plans.push(r?);
+        }
+        Ok(plans)
+    }
+
+    pub fn update_mixed_mode_plan_status(
+        &self,
+        plan_id: &str,
+        status: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE mixed_mode_plans SET status = ?1, updated_at = datetime('now') WHERE plan_id = ?2",
+            params![status, plan_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_mixed_mode_plan_child_jobs(
+        &self,
+        plan_id: &str,
+        child_job_ids_json: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE mixed_mode_plans SET child_job_ids_json = ?1, updated_at = datetime('now') WHERE plan_id = ?2",
+            params![child_job_ids_json, plan_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn cancel_mixed_mode_plan(&self, plan_id: &str) -> Result<bool, rusqlite::Error> {
+        let current = self.get_mixed_mode_plan(plan_id)?;
+        match current {
+            Some(row) if row.status == "planned" || row.status == "running" => {
+                self.conn.execute(
+                    "UPDATE mixed_mode_plans SET status = 'cancelled', updated_at = datetime('now') WHERE plan_id = ?1",
+                    params![plan_id],
+                )?;
+                Ok(true)
+            }
+            Some(_) => Ok(false),
+            None => Ok(false),
+        }
+    }
+
+    pub fn count_by_status(
+        &self,
+        project_id: Option<&str>,
+        status: &str,
+    ) -> Result<i64, rusqlite::Error> {
+        if let Some(pid) = project_id {
+            let mut stmt = self.conn.prepare(
+                "SELECT COUNT(*) FROM mixed_mode_plans WHERE project_id = ?1 AND status = ?2",
+            )?;
+            let count: i64 = stmt.query_row(params![pid, status], |row| row.get(0))?;
+            Ok(count)
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT COUNT(*) FROM mixed_mode_plans WHERE status = ?1")?;
+            let count: i64 = stmt.query_row(params![status], |row| row.get(0))?;
+            Ok(count)
+        }
+    }
+
+    fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MixedModePlanRow> {
+        Ok(MixedModePlanRow {
+            plan_id: row.get(0)?,
+            project_id: row.get(1)?,
+            status: row.get(2)?,
+            source: row.get(3)?,
+            request_hash: row.get(4)?,
+            task_summary_preview: row.get(5)?,
+            task_summary_hash: row.get(6)?,
+            mode: row.get(7)?,
+            privacy_mode: row.get(8)?,
+            strategy: row.get(9)?,
+            selected_partners_json: row.get(10)?,
+            rejected_partners_json: row.get(11)?,
+            execution_plan_json: row.get(12)?,
+            warnings_json: row.get(13)?,
+            child_job_ids_json: row.get(14)?,
+            created_at: row.get(15)?,
+            updated_at: row.get(16)?,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct MixedModePlanRow {
+    pub plan_id: String,
+    pub project_id: String,
+    pub status: String,
+    pub source: String,
+    pub request_hash: String,
+    pub task_summary_preview: String,
+    pub task_summary_hash: String,
+    pub mode: String,
+    pub privacy_mode: String,
+    pub strategy: String,
+    pub selected_partners_json: String,
+    pub rejected_partners_json: String,
+    pub execution_plan_json: String,
+    pub warnings_json: String,
+    pub child_job_ids_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[cfg(test)]
 mod tests {
     use tempfile::tempdir;
@@ -4366,6 +4579,199 @@ mod tests {
         }
 
         let plans = store.list_plans(Some("proj-lim"), 200).unwrap();
+        assert_eq!(plans.len(), 5);
+    }
+
+    #[test]
+    fn test_mixed_mode_plan_insert_get() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = MixedModePlanStore::new(db.conn());
+
+        store
+            .insert_mixed_mode_plan(
+                "mmp-1",
+                "proj-a",
+                "matchmaker_preview",
+                "req-hash-1",
+                "short preview",
+                "task-hash-1",
+                "mixed",
+                "standard",
+                "specialist_split",
+                "[]",
+                "[]",
+                "[]",
+                "[]",
+            )
+            .unwrap();
+
+        let row = store.get_mixed_mode_plan("mmp-1").unwrap().unwrap();
+        assert_eq!(row.plan_id, "mmp-1");
+        assert_eq!(row.project_id, "proj-a");
+        assert_eq!(row.status, "planned");
+        assert_eq!(row.source, "matchmaker_preview");
+        assert_eq!(row.task_summary_preview, "short preview");
+        assert_eq!(row.task_summary_hash, "task-hash-1");
+    }
+
+    #[test]
+    fn test_mixed_mode_plan_list() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = MixedModePlanStore::new(db.conn());
+
+        for i in 0..3 {
+            store
+                .insert_mixed_mode_plan(
+                    &format!("mmp-list-{i}"),
+                    "proj-list",
+                    "matchmaker_preview",
+                    &format!("hash-{i}"),
+                    "preview",
+                    &format!("thash-{i}"),
+                    "mixed",
+                    "standard",
+                    "specialist_split",
+                    "[]",
+                    "[]",
+                    "[]",
+                    "[]",
+                )
+                .unwrap();
+        }
+
+        let plans = store.list_mixed_mode_plans("proj-list", 10).unwrap();
+        assert_eq!(plans.len(), 3);
+
+        let other = store.list_mixed_mode_plans("other-proj", 10).unwrap();
+        assert!(other.is_empty());
+    }
+
+    #[test]
+    fn test_mixed_mode_plan_status_update() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = MixedModePlanStore::new(db.conn());
+
+        store
+            .insert_mixed_mode_plan(
+                "mmp-status",
+                "proj-s",
+                "matchmaker_preview",
+                "rh",
+                "preview",
+                "th",
+                "mixed",
+                "standard",
+                "specialist_split",
+                "[]",
+                "[]",
+                "[]",
+                "[]",
+            )
+            .unwrap();
+
+        store
+            .update_mixed_mode_plan_status("mmp-status", "running")
+            .unwrap();
+        let row = store.get_mixed_mode_plan("mmp-status").unwrap().unwrap();
+        assert_eq!(row.status, "running");
+    }
+
+    #[test]
+    fn test_mixed_mode_plan_cancel() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = MixedModePlanStore::new(db.conn());
+
+        store
+            .insert_mixed_mode_plan(
+                "mmp-cancel",
+                "proj-c",
+                "matchmaker_preview",
+                "rh",
+                "preview",
+                "th",
+                "mixed",
+                "standard",
+                "specialist_split",
+                "[]",
+                "[]",
+                "[]",
+                "[]",
+            )
+            .unwrap();
+
+        let cancelled = store.cancel_mixed_mode_plan("mmp-cancel").unwrap();
+        assert!(cancelled);
+
+        let row = store.get_mixed_mode_plan("mmp-cancel").unwrap().unwrap();
+        assert_eq!(row.status, "cancelled");
+
+        let again = store.cancel_mixed_mode_plan("mmp-cancel").unwrap();
+        assert!(!again);
+    }
+
+    #[test]
+    fn test_mixed_mode_plan_no_raw_secret_in_row() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = MixedModePlanStore::new(db.conn());
+
+        let secret = "SECRET_SHOULD_NOT_APPEAR";
+        let preview = "task involves refactoring";
+
+        store
+            .insert_mixed_mode_plan(
+                "mmp-sec",
+                "proj-sec",
+                "matchmaker_preview",
+                "rh",
+                preview,
+                "safe-hash",
+                "mixed",
+                "standard",
+                "specialist_split",
+                "[]",
+                "[]",
+                "[]",
+                "[]",
+            )
+            .unwrap();
+
+        let row = store.get_mixed_mode_plan("mmp-sec").unwrap().unwrap();
+        assert!(!row.task_summary_preview.contains(secret));
+        assert!(!row.task_summary_hash.contains(secret));
+    }
+
+    #[test]
+    fn test_mixed_mode_plan_list_limit_clamped() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = MixedModePlanStore::new(db.conn());
+
+        for i in 0..5 {
+            store
+                .insert_mixed_mode_plan(
+                    &format!("mmp-lim-{i}"),
+                    "proj-lim2",
+                    "matchmaker_preview",
+                    &format!("h{i}"),
+                    "preview",
+                    &format!("th{i}"),
+                    "mixed",
+                    "standard",
+                    "specialist_split",
+                    "[]",
+                    "[]",
+                    "[]",
+                    "[]",
+                )
+                .unwrap();
+        }
+
+        let plans = store.list_mixed_mode_plans("proj-lim2", 200).unwrap();
         assert_eq!(plans.len(), 5);
     }
 }

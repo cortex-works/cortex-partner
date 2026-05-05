@@ -353,4 +353,27 @@ CREATE TABLE IF NOT EXISTS cache_entries (
 
 CREATE INDEX IF NOT EXISTS idx_cache_entries_expires_at ON cache_entries(expires_at);
 CREATE INDEX IF NOT EXISTS idx_cache_entries_namespace ON cache_entries(namespace);
+
+CREATE TABLE IF NOT EXISTS mixed_mode_plans (
+    plan_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    source TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    task_summary_preview TEXT NOT NULL,
+    task_summary_hash TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    privacy_mode TEXT NOT NULL,
+    strategy TEXT NOT NULL,
+    selected_partners_json TEXT NOT NULL DEFAULT '[]',
+    rejected_partners_json TEXT NOT NULL DEFAULT '[]',
+    execution_plan_json TEXT NOT NULL DEFAULT '[]',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    child_job_ids_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mixed_mode_plans_project ON mixed_mode_plans(project_id);
+CREATE INDEX IF NOT EXISTS idx_mixed_mode_plans_status ON mixed_mode_plans(status);
 ";
