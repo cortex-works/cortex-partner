@@ -5,13 +5,14 @@ import type {
   CacheRefreshResponse,
   CliEngineValidation,
   ConfigValidateResponse,
+  MatchmakerPlanResponse,
   SetupActionResponse,
   SetupCliEnginesResponse,
   SetupProvidersResponse,
   StatusResponse,
 } from "./types";
 import type * as apiModule from "./api";
-import { formatStatus } from "./safety";
+import { escapeHtml, formatStatus } from "./safety";
 import {
   appendText,
   clearAndAppend,
@@ -39,6 +40,7 @@ export type DashboardApi = Pick<
   | "getBenchmarkPartners"
   | "getBenchmarkCompare"
   | "postBenchmarkRecommend"
+  | "postMatchmakerPlan"
 >;
 
 interface DashboardElements {
@@ -51,6 +53,7 @@ interface DashboardElements {
   cache: HTMLElement;
   setup: HTMLElement;
   benchmark: HTMLElement;
+  matchmaker: HTMLElement;
   safety: HTMLElement;
 }
 
@@ -65,7 +68,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     <main class="shell">
       <header class="hero">
         <h1>Cortex Partner Dashboard</h1>
-        <p class="subtitle">Phase 1.24 Partner Benchmark UX</p>
+        <p class="subtitle">Phase 1.25 Mixed Mode / Matchmaker UX</p>
         <p class="hint">Local API at /api/*, browser UI at /</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
@@ -77,6 +80,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="cache" class="card"></section>
       <section id="setup" class="card"></section>
       <section id="benchmark" class="card"></section>
+      <section id="matchmaker" class="card"></section>
       <section id="safety" class="card"></section>
     </main>
   `;
@@ -99,6 +103,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     cache: get("cache"),
     setup: get("setup"),
     benchmark: get("benchmark"),
+    matchmaker: get("matchmaker"),
     safety: get("safety"),
   };
 }
@@ -640,6 +645,187 @@ function renderBenchmarkSection(
   container.appendChild(recommendCard);
 }
 
+function renderMatchmakerSection(container: HTMLElement, api: DashboardApi): void {
+  clearAndAppend(container, createText("h2", "Mixed Mode / Matchmaker"));
+
+  const planCard = document.createElement("div");
+  planCard.className = "card";
+  planCard.appendChild(createText("h3", "Plan Preview (dry-run only)"));
+
+  const form = document.createElement("div");
+  form.setAttribute("data-testid", "matchmaker-form");
+
+  const summaryLabel = document.createElement("label");
+  summaryLabel.textContent = "Task summary:";
+  const summaryArea = document.createElement("textarea");
+  summaryArea.id = "matchmaker-task-summary";
+  summaryArea.rows = 3;
+  summaryArea.placeholder = "Describe the task you want to route (no secrets)";
+  summaryLabel.appendChild(summaryArea);
+  form.appendChild(summaryLabel);
+
+  const modeLabel = document.createElement("label");
+  modeLabel.textContent = "Mode:";
+  const modeSelect = document.createElement("select");
+  modeSelect.id = "matchmaker-mode";
+  for (const opt of ["auto", "mixed", "manual"]) {
+    const o = document.createElement("option");
+    o.value = opt;
+    o.textContent = opt;
+    modeSelect.appendChild(o);
+  }
+  modeLabel.appendChild(modeSelect);
+  form.appendChild(modeLabel);
+
+  const privacyLabel = document.createElement("label");
+  privacyLabel.textContent = "Privacy mode:";
+  const privacySelect = document.createElement("select");
+  privacySelect.id = "matchmaker-privacy-mode";
+  for (const opt of ["any", "local_only", "allow_cloud"]) {
+    const o = document.createElement("option");
+    o.value = opt;
+    o.textContent = opt;
+    privacySelect.appendChild(o);
+  }
+  privacyLabel.appendChild(privacySelect);
+  form.appendChild(privacyLabel);
+
+  const maxLabel = document.createElement("label");
+  maxLabel.textContent = "Max partners:";
+  const maxInput = document.createElement("input");
+  maxInput.id = "matchmaker-max-partners";
+  maxInput.type = "number";
+  maxInput.min = "1";
+  maxInput.max = "5";
+  maxInput.value = "3";
+  maxLabel.appendChild(maxInput);
+  form.appendChild(maxLabel);
+
+  const cheapLabel = document.createElement("label");
+  cheapLabel.textContent = "Prefer cheap:";
+  const cheapCheck = document.createElement("input");
+  cheapCheck.id = "matchmaker-prefer-cheap";
+  cheapCheck.type = "checkbox";
+  cheapLabel.appendChild(cheapCheck);
+  form.appendChild(cheapLabel);
+
+  const toolsLabel = document.createElement("label");
+  toolsLabel.textContent = "Require tools:";
+  const toolsCheck = document.createElement("input");
+  toolsCheck.id = "matchmaker-require-tools";
+  toolsCheck.type = "checkbox";
+  toolsLabel.appendChild(toolsCheck);
+  form.appendChild(toolsLabel);
+
+  const planButton = document.createElement("button");
+  planButton.id = "matchmaker-plan-btn";
+  planButton.textContent = "Preview Plan";
+  form.appendChild(planButton);
+
+  const dryRunNotice = document.createElement("p");
+  dryRunNotice.id = "matchmaker-dry-run-notice";
+  dryRunNotice.setAttribute("data-testid", "dry-run-label");
+  dryRunNotice.textContent = "dry_run / preview only — no provider calls will be made";
+  form.appendChild(dryRunNotice);
+
+  const resultArea = document.createElement("div");
+  resultArea.id = "matchmaker-result";
+
+  planCard.appendChild(form);
+  planCard.appendChild(resultArea);
+
+  planButton.addEventListener("click", () => {
+    void (async () => {
+      planButton.disabled = true;
+      safeSetText(resultArea, "Planning...");
+      try {
+        const resp = await api.postMatchmakerPlan({
+          task_summary: summaryArea.value.trim(),
+          mode: (modeSelect.value as "auto" | "mixed" | "manual"),
+          privacy_mode: (privacySelect.value as "local_only" | "allow_cloud" | "any"),
+          max_partners: parseInt(maxInput.value, 10) || 3,
+          prefer_cheap: cheapCheck.checked,
+          require_tools: toolsCheck.checked,
+        });
+        renderMatchmakerResult(resultArea, resp);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        safeSetText(resultArea, `Plan failed: ${message}`);
+      } finally {
+        planButton.disabled = false;
+      }
+    })();
+  });
+
+  container.appendChild(planCard);
+}
+
+function renderMatchmakerResult(container: HTMLElement, resp: MatchmakerPlanResponse): void {
+  container.innerHTML = "";
+
+  const strategyEl = document.createElement("p");
+  strategyEl.setAttribute("data-testid", "strategy-badge");
+  strategyEl.textContent = `Strategy: ${resp.strategy}`;
+  container.appendChild(strategyEl);
+
+  const classEl = document.createElement("p");
+  classEl.textContent = `Task: ${resp.task_classification.role} / ${resp.task_classification.complexity} (confidence ${resp.task_classification.confidence.toFixed(2)})`;
+  container.appendChild(classEl);
+
+  if (resp.selected_partners.length > 0) {
+    const h = document.createElement("h3");
+    h.textContent = "Selected Partners";
+    container.appendChild(h);
+    for (const p of resp.selected_partners) {
+      const card = document.createElement("div");
+      card.setAttribute("data-testid", "selected-partner-card");
+      const name = document.createElement("strong");
+      name.textContent = escapeHtml(p.display_name);
+      card.appendChild(name);
+      const role = document.createElement("span");
+      role.textContent = ` — ${escapeHtml(p.role)} (${escapeHtml(p.confidence)})`;
+      card.appendChild(role);
+      const reason = document.createElement("p");
+      reason.textContent = escapeHtml(p.reason);
+      card.appendChild(reason);
+      if (p.warnings.length > 0) {
+        const warn = document.createElement("ul");
+        for (const w of p.warnings) {
+          const li = document.createElement("li");
+          li.textContent = escapeHtml(w);
+          warn.appendChild(li);
+        }
+        card.appendChild(warn);
+      }
+      container.appendChild(card);
+    }
+  }
+
+  if (resp.execution_plan.steps.length > 0) {
+    const h = document.createElement("h3");
+    h.textContent = "Execution Plan";
+    container.appendChild(h);
+    const ol = document.createElement("ol");
+    for (const step of resp.execution_plan.steps) {
+      const li = document.createElement("li");
+      li.textContent = escapeHtml(step.description);
+      ol.appendChild(li);
+    }
+    container.appendChild(ol);
+    const savings = document.createElement("p");
+    savings.textContent = `Estimated token saving: ${escapeHtml(resp.execution_plan.estimated_token_saving)}`;
+    container.appendChild(savings);
+  }
+
+  if (resp.warnings.length > 0) {
+    container.appendChild(renderList(resp.warnings, { emptyText: "No warnings" }));
+  }
+
+  const preview = document.createElement("p");
+  preview.textContent = `Preview: ${escapeHtml(resp.task_summary_preview)}`;
+  container.appendChild(preview);
+}
+
 async function refreshDashboard(
   elements: DashboardElements,
   api: DashboardApi,
@@ -710,6 +896,7 @@ async function refreshDashboard(
     });
     renderSetupCliEngines(elements.setup, setupCliEngines);
     renderBenchmarkSection(elements.benchmark, benchmarkPartners, api);
+    renderMatchmakerSection(elements.matchmaker, api);
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);

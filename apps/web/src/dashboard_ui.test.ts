@@ -240,6 +240,31 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       warnings: [],
       task_summary_preview: "short summary",
     }),
+    postMatchmakerPlan: async () => ({
+      ok: true,
+      status: "ok",
+      plan_id: null,
+      dry_run: true as const,
+      mode: "auto",
+      task_classification: {
+        role: "coding",
+        complexity: "simple",
+        confidence: 0.8,
+        signals: [],
+      },
+      strategy: "single_partner",
+      selected_partners: [],
+      rejected_partners: [],
+      execution_plan: {
+        steps: [],
+        parallelizable: false,
+        requires_frontier_synthesis: false,
+        estimated_token_saving: "none",
+      },
+      warnings: [],
+      task_summary_preview: "stub plan",
+      prompt_execution: false as const,
+    }),
   };
 
   return {
@@ -572,5 +597,104 @@ describe("dashboard render safety", () => {
       ? Array.from(privacySelect.options).map((option) => option.value)
       : [];
     expect(values).toContain("local_only");
+  });
+});
+
+describe("matchmaker section", () => {
+  it("dry-run label is visible", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const matchmaker = root.querySelector("#matchmaker");
+    const label = matchmaker?.querySelector("[data-testid='dry-run-label']");
+    expect(label).toBeTruthy();
+    expect(label?.textContent).toContain("dry_run");
+    expect(label?.textContent).toContain("preview only");
+  });
+
+  it("no execute button present", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const matchmaker = root.querySelector("#matchmaker");
+    const buttons = matchmaker?.querySelectorAll("button");
+    const buttonTexts = buttons
+      ? Array.from(buttons).map((b) => b.textContent?.toLowerCase() ?? "")
+      : [];
+    expect(buttonTexts.some((t) => t.includes("execute"))).toBe(false);
+    expect(buttonTexts.some((t) => t.includes("preview") || t.includes("plan"))).toBe(true);
+  });
+
+  it("local_only privacy option is present", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const matchmaker = root.querySelector("#matchmaker");
+    const selects = matchmaker?.querySelectorAll("select");
+    const privacySelect = selects
+      ? Array.from(selects).find((s) =>
+          Array.from(s.options).some((o) => o.value === "local_only"),
+        )
+      : undefined;
+    expect(privacySelect).toBeTruthy();
+  });
+
+  it("max_partners input is present", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const matchmaker = root.querySelector("#matchmaker");
+    const input = matchmaker?.querySelector("#matchmaker-max-partners") as HTMLInputElement | null;
+    expect(input).toBeTruthy();
+    expect(input?.type).toBe("number");
+  });
+
+  it("malicious partner data does not inject unsafe markup", async () => {
+    const root = document.createElement("div");
+    const plan = await mockApi().postMatchmakerPlan({
+      task_summary: "<img onerror=alert(1)>",
+      mode: "auto",
+      privacy_mode: "any",
+      max_partners: 3,
+      prefer_cheap: false,
+      require_tools: false,
+    });
+    plan.selected_partners = [
+      {
+        partner_id: "evil",
+        display_name: '<script>alert("xss")</script>',
+        role: "primary",
+        reason: "<b>malicious</b>",
+        confidence: "high",
+        expected_strengths: [],
+        warnings: [],
+      },
+    ];
+    const api = mockApi({ postMatchmakerPlan: async () => plan });
+    await mountDashboard(root, api);
+
+    const matchmaker = root.querySelector("#matchmaker");
+    const planBtn = matchmaker?.querySelector("#matchmaker-plan-btn") as HTMLButtonElement | null;
+    planBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(matchmaker?.querySelector("script")).toBeNull();
+    expect(matchmaker?.querySelector("img")).toBeNull();
+  });
+
+  it("malicious task summary does not appear in result area", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const matchmaker = root.querySelector("#matchmaker");
+    const textarea = matchmaker?.querySelector("textarea") as HTMLTextAreaElement | null;
+    if (textarea) {
+      textarea.value = "SECRET_SHOULD_NOT_APPEAR in task";
+    }
+    const planBtn = matchmaker?.querySelector("#matchmaker-plan-btn") as HTMLButtonElement | null;
+    planBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(matchmaker?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
   });
 });

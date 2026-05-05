@@ -302,3 +302,63 @@ export interface BenchmarkRecommendResponse {
   warnings: string[];
   task_summary_preview?: string;
 }
+
+export interface MatchmakerPlanRequest {
+  task_summary: string;
+  mode: "auto" | "mixed" | "manual";
+  privacy_mode: "local_only" | "allow_cloud" | "any";
+  max_partners: number;
+  prefer_cheap: boolean;
+  require_tools: boolean;
+}
+
+export interface MatchmakerSelectedPartner {
+  partner_id: string;
+  display_name: string;
+  role: string;
+  reason: string;
+  confidence: string;
+  expected_strengths: string[];
+  warnings: string[];
+}
+
+export interface MatchmakerRejectedPartner {
+  partner_id: string;
+  reason: string;
+}
+
+export interface ExecutionPlanStep {
+  step: number;
+  action: string;
+  description: string;
+  partner_id: string | null;
+  role: string | null;
+}
+
+export interface MatchmakerExecutionPlan {
+  steps: ExecutionPlanStep[];
+  parallelizable: boolean;
+  requires_frontier_synthesis: boolean;
+  estimated_token_saving: string;
+}
+
+export interface MatchmakerPlanResponse {
+  ok: boolean;
+  status: string;
+  plan_id: string | null;
+  dry_run: true;
+  mode: string;
+  task_classification: {
+    role: string;
+    complexity: string;
+    confidence: number;
+    signals: string[];
+  };
+  strategy: string;
+  selected_partners: MatchmakerSelectedPartner[];
+  rejected_partners: MatchmakerRejectedPartner[];
+  execution_plan: MatchmakerExecutionPlan;
+  warnings: string[];
+  task_summary_preview: string;
+  prompt_execution: false;
+}

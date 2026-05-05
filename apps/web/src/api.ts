@@ -10,6 +10,8 @@ import type {
   CliEnginesResponse,
   ConfigStatusResponse,
   ConfigValidateResponse,
+  MatchmakerPlanRequest,
+  MatchmakerPlanResponse,
   ProvidersResponse,
   SetupActionResponse,
   SetupCliEnginesResponse,
@@ -186,6 +188,15 @@ export function postBenchmarkRecommend(
   input: BenchmarkRecommendRequest,
 ): Promise<BenchmarkRecommendResponse> {
   return requestJson<BenchmarkRecommendResponse>("/api/benchmarks/recommend", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function postMatchmakerPlan(
+  input: MatchmakerPlanRequest,
+): Promise<MatchmakerPlanResponse> {
+  return requestJson<MatchmakerPlanResponse>("/api/matchmaker/plan", {
     method: "POST",
     body: JSON.stringify(input),
   });
