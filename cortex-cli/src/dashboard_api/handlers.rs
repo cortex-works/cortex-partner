@@ -14,6 +14,7 @@ use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::classifier::classify_task;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
 use cortex_core::types::PartnerScoreDimensions;
+use cortex_core::valve::hash_input;
 use cortex_storage::{
     cache_store::CacheStore,
     db::{ArenaStore, CliEngineValidationStore, CouncilStore, PartnerStore},
@@ -29,6 +30,7 @@ use crate::dashboard_api::{
 
 const CACHE_NS: &str = "dashboard";
 const BENCHMARK_NS: &str = "benchmark";
+const MATCH_NS: &str = "matchmaker";
 
 fn durable_cache_get(state: &DashboardState, key: &str) -> Option<serde_json::Value> {
     let db = state.open_db().ok()?;
@@ -659,6 +661,7 @@ pub async fn post_cache_refresh(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     state.cache.clear_namespace(CACHE_NS);
     state.cache.clear_namespace(BENCHMARK_NS);
+    state.cache.clear_namespace(MATCH_NS);
 
     let sqlite_expired_purged = if let Ok(db) = state.open_db() {
         let store = CacheStore::new(db.conn());
@@ -681,7 +684,7 @@ pub async fn post_cache_refresh(
         "sqlite_expired_purged": sqlite_expired_purged,
         "refreshed_at": refreshed_at,
         "memory_entries_remaining": mem_stats.entries,
-        "updated_cache_namespaces": ["dashboard", "benchmark"],
+        "updated_cache_namespaces": ["dashboard", "benchmark", "matchmaker"],
     })))
 }
 
@@ -1664,6 +1667,370 @@ pub async fn post_benchmark_recommend(
         "warnings": warnings,
         "task_summary_preview": redacted_preview,
     })))
+}
+
+// ── Matchmaker Plan helpers ──────────────────────────────────────────────────
+
+fn matchmaker_privacy_is_local(privacy_mode: &str) -> bool {
+    matches!(privacy_mode.trim(), "local_only")
+}
+
+fn matchmaker_strategy(
+    task_role: &str,
+    prefer_cheap: bool,
+    privacy_local: bool,
+    partner_count: usize,
+) -> &'static str {
+    if partner_count == 0 {
+        return "fallback";
+    }
+    if privacy_local {
+        return "local_only";
+    }
+    if prefer_cheap {
+        return "cheap_routine";
+    }
+    match task_role {
+        "tool_use" => "specialist_split",
+        "safety" => "specialist_split",
+        "mixed" if partner_count >= 2 => "specialist_split",
+        _ if partner_count >= 2 => "two_partner_review",
+        _ => "single_partner",
+    }
+}
+
+fn matchmaker_role_for_partner(strategy: &str, rank: usize, task_role: &str) -> &'static str {
+    match (strategy, rank) {
+        ("cheap_routine", _) => "cheap_worker",
+        ("local_only", _) => "primary_worker",
+        ("specialist_split", 0) => {
+            if task_role == "tool_use" {
+                "tool_specialist"
+            } else if task_role == "safety" {
+                "safety_checker"
+            } else if task_role == "summarization" {
+                "summarizer"
+            } else {
+                "primary_worker"
+            }
+        }
+        ("specialist_split", _) => "reviewer",
+        ("two_partner_review", 0) => "primary_worker",
+        ("two_partner_review", _) => "reviewer",
+        _ => "primary_worker",
+    }
+}
+
+fn matchmaker_explain_selection(
+    partner_id: &str,
+    role: &str,
+    strategy: &str,
+    rank: usize,
+    weighted_score: f64,
+    task_role: &str,
+) -> String {
+    let _ = partner_id;
+    match (strategy, rank) {
+        ("fallback", _) => "No eligible partners after applying constraints.".to_string(),
+        ("local_only", _) => {
+            format!("Local-only mode: partner selected for {role} (score={weighted_score:.3})")
+        }
+        ("cheap_routine", _) => {
+            format!(
+                "Cheap-routine mode: budget partner for {task_role} (score={weighted_score:.3})"
+            )
+        }
+        ("specialist_split", 0) => {
+            format!("Specialist split: primary {role} for {task_role} (score={weighted_score:.3})")
+        }
+        ("specialist_split", _) => {
+            format!("Specialist split: {role} review pass (score={weighted_score:.3})")
+        }
+        ("two_partner_review", 0) => {
+            format!("Two-partner review: primary worker (score={weighted_score:.3})")
+        }
+        ("two_partner_review", _) => {
+            format!("Two-partner review: reviewer pass (score={weighted_score:.3})")
+        }
+        _ => format!("Single partner for {task_role} (score={weighted_score:.3})"),
+    }
+}
+
+fn build_execution_plan_steps(
+    strategy: &str,
+    selected_roles: &[(&str, &str)],
+) -> Vec<serde_json::Value> {
+    match strategy {
+        "fallback" => vec![json!({
+            "step": 1,
+            "action": "fallback_no_partners",
+            "description": "No partners available. Provide scorecards before planning.",
+            "partner_id": null,
+            "role": null,
+        })],
+        "cheap_routine" => selected_roles
+            .iter()
+            .enumerate()
+            .map(|(i, (pid, role))| {
+                json!({
+                    "step": i + 1,
+                    "action": "assign_cheap_worker",
+                    "description": "Route to cheapest eligible partner.",
+                    "partner_id": pid,
+                    "role": role,
+                })
+            })
+            .collect(),
+        "local_only" | "single_partner" => selected_roles
+            .iter()
+            .enumerate()
+            .map(|(i, (pid, role))| {
+                json!({
+                    "step": i + 1,
+                    "action": "assign_primary",
+                    "description": "Route task to primary partner.",
+                    "partner_id": pid,
+                    "role": role,
+                })
+            })
+            .collect(),
+        "two_partner_review" => {
+            let mut steps = Vec::new();
+            for (i, (pid, role)) in selected_roles.iter().enumerate() {
+                let action = if i == 0 {
+                    "primary_work"
+                } else {
+                    "review_pass"
+                };
+                let desc = if i == 0 {
+                    "Primary partner executes task."
+                } else {
+                    "Reviewer partner evaluates output."
+                };
+                steps.push(json!({
+                    "step": i + 1,
+                    "action": action,
+                    "description": desc,
+                    "partner_id": pid,
+                    "role": role,
+                }));
+            }
+            steps
+        }
+        _ => {
+            let mut steps = Vec::new();
+            for (i, (pid, role)) in selected_roles.iter().enumerate() {
+                steps.push(json!({
+                    "step": i + 1,
+                    "action": "specialist_assign",
+                    "description": format!("Assign specialist role={role}."),
+                    "partner_id": pid,
+                    "role": role,
+                }));
+            }
+            steps
+        }
+    }
+}
+
+fn matchmaker_token_saving_hint(strategy: &str) -> &'static str {
+    match strategy {
+        "cheap_routine" => "high: routes to cheapest eligible partner, minimal token spend",
+        "single_partner" => "medium: single partner avoids synthesis overhead",
+        "local_only" => "high: local-only execution, no cloud token spend",
+        "two_partner_review" => "low: two-partner pass increases token usage",
+        "specialist_split" => "medium: specialists may be cheaper per-domain than generalists",
+        "fallback" => "none: no partners selected",
+        _ => "unknown",
+    }
+}
+
+// ── POST /api/matchmaker/plan ────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct MatchmakerPlanRequest {
+    task_summary: String,
+    mode: Option<String>,
+    privacy_mode: Option<String>,
+    max_partners: Option<usize>,
+    prefer_cheap: Option<bool>,
+    require_tools: Option<bool>,
+}
+
+pub async fn post_matchmaker_plan(
+    State(state): State<DashboardState>,
+    Json(payload): Json<MatchmakerPlanRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const MEM_TTL: Duration = Duration::from_secs(30);
+
+    let privacy_raw = payload
+        .privacy_mode
+        .as_deref()
+        .unwrap_or("standard")
+        .trim()
+        .to_ascii_lowercase();
+    let privacy_local = matchmaker_privacy_is_local(&privacy_raw);
+    let max_partners = payload.max_partners.unwrap_or(3).clamp(1, 10);
+    let prefer_cheap = payload.prefer_cheap.unwrap_or(false);
+    let require_tools = payload.require_tools.unwrap_or(false);
+    let mode = payload
+        .mode
+        .as_deref()
+        .unwrap_or("auto")
+        .trim()
+        .to_ascii_lowercase();
+
+    let cache_key = {
+        let raw = format!(
+            "plan:{}:{}:{}:{}:{}:{}",
+            payload.task_summary, privacy_raw, max_partners, prefer_cheap, require_tools, mode
+        );
+        format!("matchmaker_plan:{}", hash_input(&raw))
+    };
+
+    if let Some(v) = state.cache_get_json(MATCH_NS, &cache_key) {
+        return Ok(Json(v));
+    }
+
+    let classifier_hint = if require_tools {
+        Some("extract_errors")
+    } else {
+        None
+    };
+    let classification = classify_task(&payload.task_summary, classifier_hint);
+    let task_role = format!("{:?}", classification.role).to_ascii_lowercase();
+
+    let summaries = benchmark_partner_summaries(&state)?;
+    let role_for_scoring = if require_tools {
+        "tool_use"
+    } else {
+        &task_role
+    };
+
+    let mut filtered: Vec<BenchmarkPartnerSummary> = summaries
+        .into_iter()
+        .filter(|item| {
+            if privacy_local {
+                item.partner_kind == "local_model" || item.partner_kind == "cli_engine"
+            } else {
+                true
+            }
+        })
+        .collect();
+
+    filtered.sort_by(|a, b| {
+        role_weighted_score(b, role_for_scoring)
+            .partial_cmp(&role_weighted_score(a, role_for_scoring))
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.display_name.cmp(&b.display_name))
+    });
+
+    let selected_items: Vec<&BenchmarkPartnerSummary> =
+        filtered.iter().take(max_partners).collect();
+    let rejected_items: Vec<&BenchmarkPartnerSummary> =
+        filtered.iter().skip(max_partners).collect();
+
+    let strategy = matchmaker_strategy(
+        &task_role,
+        prefer_cheap,
+        privacy_local,
+        selected_items.len(),
+    );
+
+    let selected_partners: Vec<serde_json::Value> = selected_items
+        .iter()
+        .enumerate()
+        .map(|(rank, item)| {
+            let role = matchmaker_role_for_partner(strategy, rank, &task_role);
+            let score = role_weighted_score(item, role_for_scoring);
+            let reason = matchmaker_explain_selection(
+                &item.partner_id,
+                role,
+                strategy,
+                rank,
+                score,
+                &task_role,
+            );
+            json!({
+                "partner_id": item.partner_id,
+                "display_name": item.display_name,
+                "role": role,
+                "reason": cap_text(Some(reason)).unwrap_or_default(),
+                "confidence": item.confidence,
+                "expected_strengths": item.recommended_use_cases,
+                "warnings": item.warnings,
+            })
+        })
+        .collect();
+
+    let rejected_partners: Vec<serde_json::Value> = rejected_items
+        .iter()
+        .map(|item| {
+            json!({
+                "partner_id": item.partner_id,
+                "reason": "below max_partners limit",
+            })
+        })
+        .collect();
+
+    let roles_for_plan: Vec<(&str, &str)> = selected_items
+        .iter()
+        .enumerate()
+        .map(|(rank, item)| {
+            (
+                item.partner_id.as_str(),
+                matchmaker_role_for_partner(strategy, rank, &task_role),
+            )
+        })
+        .collect();
+
+    let steps = build_execution_plan_steps(strategy, &roles_for_plan);
+    let parallelizable = matches!(strategy, "specialist_split");
+    let requires_frontier_synthesis = matches!(strategy, "two_partner_review" | "specialist_split");
+    let token_saving = matchmaker_token_saving_hint(strategy);
+
+    let mut warnings: Vec<String> = Vec::new();
+    if privacy_local && selected_partners.is_empty() {
+        warnings.push(
+            "No local_only partners matched constraints. Add local_model or cli_engine partners."
+                .to_string(),
+        );
+    }
+    if selected_partners.is_empty() {
+        warnings
+            .push("No partners available. Seed partner profiles and scorecards first.".to_string());
+    }
+
+    let redacted_preview = cap_text(Some(payload.task_summary)).unwrap_or_default();
+
+    let value = json!({
+        "ok": true,
+        "status": "ok",
+        "plan_id": null,
+        "dry_run": true,
+        "mode": mode,
+        "task_classification": {
+            "role": task_role,
+            "complexity": format!("{:?}", classification.complexity).to_ascii_lowercase(),
+            "confidence": classification.confidence,
+            "signals": classification.signals,
+        },
+        "strategy": strategy,
+        "selected_partners": selected_partners,
+        "rejected_partners": rejected_partners,
+        "execution_plan": {
+            "steps": steps,
+            "parallelizable": parallelizable,
+            "requires_frontier_synthesis": requires_frontier_synthesis,
+            "estimated_token_saving": token_saving,
+        },
+        "warnings": warnings,
+        "task_summary_preview": redacted_preview,
+        "prompt_execution": false,
+    });
+
+    state.cache_put_json(MATCH_NS, &cache_key, &value, MEM_TTL);
+    Ok(Json(value))
 }
 
 pub async fn not_found(uri: Uri) -> impl IntoResponse {

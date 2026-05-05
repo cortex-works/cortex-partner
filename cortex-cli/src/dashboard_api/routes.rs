@@ -72,6 +72,10 @@ const ROUTES: &[DashboardRoute] = &[
         path: "/api/benchmarks/recommend",
     },
     DashboardRoute {
+        method: "POST",
+        path: "/api/matchmaker/plan",
+    },
+    DashboardRoute {
         method: "GET",
         path: "/api/setup/providers",
     },

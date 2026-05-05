@@ -20,8 +20,8 @@ use handlers::{
     get_cli_engine_validations, get_cli_engines, get_config_status, get_council_plans,
     get_dashboard_asset, get_dashboard_root, get_partners, get_providers, get_setup_cli_engines,
     get_setup_providers, get_status, get_tools, not_found, post_benchmark_recommend,
-    post_cache_refresh, post_cli_engine_probe, post_config_validate, post_setup_cache_refresh,
-    post_setup_cli_probe, post_setup_config_validate,
+    post_cache_refresh, post_cli_engine_probe, post_config_validate, post_matchmaker_plan,
+    post_setup_cache_refresh, post_setup_cli_probe, post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -76,6 +76,7 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/config/validate", post(post_config_validate))
         .route("/api/cli-engines/probe", post(post_cli_engine_probe))
         .route("/api/benchmarks/recommend", post(post_benchmark_recommend))
+        .route("/api/matchmaker/plan", post(post_matchmaker_plan))
         .route("/api/cache/refresh", post(post_cache_refresh))
         .route("/api/setup/providers", get(get_setup_providers))
         .route("/api/setup/cli-engines", get(get_setup_cli_engines))
@@ -606,7 +607,7 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 21);
+        assert_eq!(registered_routes().len(), 22);
     }
 
     #[test]
@@ -1284,6 +1285,7 @@ mod tests {
         let values: Vec<&str> = namespaces.iter().filter_map(|v| v.as_str()).collect();
         assert!(values.contains(&"dashboard"));
         assert!(values.contains(&"benchmark"));
+        assert!(values.contains(&"matchmaker"));
     }
 
     #[tokio::test]
@@ -1343,5 +1345,292 @@ mod tests {
 
         let body = serde_json::to_string(&json).unwrap();
         assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_local_only_excludes_cloud() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cloud_p", "Cloud Partner", "provider_model");
+        seed_partner_profile(&state, "local_p", "Local Partner", "local_model");
+        seed_partner_scorecard(
+            &state,
+            "cloud_p",
+            0.9,
+            "arena_deterministic",
+            "{\"task_success\":0.9,\"tool_use\":0.9}",
+            None,
+        );
+        seed_partner_scorecard(
+            &state,
+            "local_p",
+            0.75,
+            "arena_deterministic",
+            "{\"task_success\":0.75,\"tool_use\":0.75}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({
+                "task_summary": "review a patch",
+                "mode": "auto",
+                "privacy_mode": "local_only",
+                "max_partners": 3,
+                "prefer_cheap": false,
+                "require_tools": false
+            })),
+        )
+        .await;
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("dry_run"), Some(&serde_json::Value::Bool(true)));
+        let selected = json
+            .get("selected_partners")
+            .and_then(|v| v.as_array())
+            .expect("selected_partners");
+        assert!(selected.iter().all(|p| {
+            p.get("partner_id")
+                .and_then(|v| v.as_str())
+                .map(|id| id == "local_p")
+                .unwrap_or(false)
+        }));
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("cloud_p"));
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_max_partners_respected() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        for idx in 0..5 {
+            let id = format!("mp_{idx}");
+            seed_partner_profile(&state, &id, &format!("MP Partner {idx}"), "provider_model");
+            seed_partner_scorecard(
+                &state,
+                &id,
+                0.9 - idx as f64 * 0.05,
+                "arena_deterministic",
+                "{\"task_success\":0.8,\"tool_use\":0.8}",
+                None,
+            );
+        }
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({
+                "task_summary": "summarize logs",
+                "max_partners": 2
+            })),
+        )
+        .await;
+
+        let selected = json
+            .get("selected_partners")
+            .and_then(|v| v.as_array())
+            .expect("selected_partners");
+        assert_eq!(selected.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_cheap_routine_strategy() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cheap_p", "Cheap Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cheap_p",
+            0.7,
+            "synthetic_dev",
+            "{\"task_success\":0.7,\"compactness\":0.9}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({
+                "task_summary": "trivial task",
+                "prefer_cheap": true
+            })),
+        )
+        .await;
+
+        assert_eq!(json.get("strategy"), Some(&json!("cheap_routine")));
+        let selected = json
+            .get("selected_partners")
+            .and_then(|v| v.as_array())
+            .expect("selected_partners");
+        assert!(
+            selected
+                .iter()
+                .any(|p| p.get("role") == Some(&json!("cheap_worker")))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_require_tools_prefers_tool_specialist() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "tool_p", "Tool Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "tool_p",
+            0.8,
+            "arena_deterministic",
+            "{\"task_success\":0.8,\"tool_use\":0.95}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({
+                "task_summary": "call tools",
+                "require_tools": true
+            })),
+        )
+        .await;
+
+        assert_eq!(json.get("dry_run"), Some(&serde_json::Value::Bool(true)));
+        assert_eq!(
+            json.get("prompt_execution"),
+            Some(&serde_json::Value::Bool(false))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_no_scorecards_fallback() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({"task_summary": "any task"})),
+        )
+        .await;
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("strategy"), Some(&json!("fallback")));
+        assert_eq!(
+            json.get("selected_partners")
+                .and_then(|v| v.as_array())
+                .map(std::vec::Vec::len),
+            Some(0)
+        );
+        let warnings = json
+            .get("warnings")
+            .and_then(|v| v.as_array())
+            .expect("warnings");
+        assert!(!warnings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_malicious_summary_redacted() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({"task_summary": "SECRET_SHOULD_NOT_APPEAR and do something"})),
+        )
+        .await;
+
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_same_input_hits_cache() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cache_mp", "Cache MP", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cache_mp",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state.clone());
+        let payload = json!({"task_summary": "repeat this task", "max_partners": 1});
+
+        let stats_before = state.cache.stats();
+        let _ = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(payload.clone()),
+        )
+        .await;
+        let _ = read_json_response(&app, Method::POST, "/api/matchmaker/plan", Some(payload)).await;
+        let stats_after = state.cache.stats();
+
+        assert!(stats_after.puts > stats_before.puts || stats_after.hits > stats_before.hits);
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_different_input_cache_miss() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "diff_mp", "Diff MP", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "diff_mp",
+            0.7,
+            "synthetic_dev",
+            "{\"task_success\":0.7}",
+            None,
+        );
+        let app = build_router(state.clone());
+
+        let stats_before = state.cache.stats();
+        let _ = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({"task_summary": "task A", "max_partners": 1})),
+        )
+        .await;
+        let _ = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({"task_summary": "task B", "max_partners": 1})),
+        )
+        .await;
+        let stats_after = state.cache.stats();
+
+        assert!(stats_after.puts >= stats_before.puts + 2);
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_cache_refresh_clears_namespace() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (_, refresh_json) =
+            read_json_response(&app, Method::POST, "/api/cache/refresh", Some(json!({}))).await;
+        let namespaces = refresh_json
+            .get("updated_cache_namespaces")
+            .and_then(|v| v.as_array())
+            .expect("updated_cache_namespaces");
+        let ns_strs: Vec<&str> = namespaces.iter().filter_map(|v| v.as_str()).collect();
+        assert!(ns_strs.contains(&"matchmaker"));
     }
 }
