@@ -179,6 +179,56 @@ assert_contains "$RESPONSE_BODY" '"lancedb_semantic_memory":"optional_future"'
 assert_no_secret_in_response
 echo "PASS: GET /api/cache/status after refresh"
 
+echo "--- GET /api/setup/providers ---"
+request_json GET /api/setup/providers
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"providers"'
+assert_contains "$RESPONSE_BODY" '"summary"'
+assert_no_secret_in_response
+echo "PASS: GET /api/setup/providers"
+
+echo "--- GET /api/setup/cli-engines ---"
+request_json GET /api/setup/cli-engines
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"engines"'
+assert_contains "$RESPONSE_BODY" '"summary"'
+assert_no_secret_in_response
+if printf '%s' "$RESPONSE_BODY" | grep -F -q '"prompt_execution":true'; then
+    echo "FAIL: GET /api/setup/cli-engines must not report prompt_execution true"
+    exit 1
+fi
+echo "PASS: GET /api/setup/cli-engines"
+
+echo "--- POST /api/setup/config/validate ---"
+request_json POST /api/setup/config/validate '{}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"provider_config_loaded"'
+assert_contains "$RESPONSE_BODY" '"cli_engine_config_loaded"'
+assert_contains "$RESPONSE_BODY" '"updated_cache_namespaces"'
+assert_no_secret_in_response
+echo "PASS: POST /api/setup/config/validate"
+
+echo "--- POST /api/setup/cache/refresh ---"
+request_json POST /api/setup/cache/refresh '{}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"memory_cleared":true'
+assert_contains "$RESPONSE_BODY" '"updated_cache_namespaces"'
+assert_no_secret_in_response
+echo "PASS: POST /api/setup/cache/refresh"
+
+echo "--- provider secret not in setup/providers response ---"
+request_json GET /api/setup/providers
+assert_code 200
+if printf '%s' "$RESPONSE_BODY" | grep -F -q "$SECRET_LITERAL"; then
+    echo "FAIL: secret literal leaked in /api/setup/providers response"
+    exit 1
+fi
+echo "PASS: setup/providers secret redaction"
+
 echo "--- unknown route returns JSON 404 ---"
 request_json GET /api/not-a-route
 assert_code 404
