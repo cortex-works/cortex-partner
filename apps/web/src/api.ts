@@ -7,6 +7,9 @@ import type {
   ConfigStatusResponse,
   ConfigValidateResponse,
   ProvidersResponse,
+  SetupActionResponse,
+  SetupCliEnginesResponse,
+  SetupProvidersResponse,
   StatusResponse,
   ToolsResponse,
 } from "./types";
@@ -132,6 +135,35 @@ export function postConfigValidate(): Promise<ConfigValidateResponse> {
 
 export function postCacheRefresh(): Promise<CacheRefreshResponse> {
   return requestJson<CacheRefreshResponse>("/api/cache/refresh", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function getSetupProviders(): Promise<SetupProvidersResponse> {
+  return requestJson<SetupProvidersResponse>("/api/setup/providers");
+}
+
+export function getSetupCliEngines(): Promise<SetupCliEnginesResponse> {
+  return requestJson<SetupCliEnginesResponse>("/api/setup/cli-engines");
+}
+
+export function postSetupConfigValidate(): Promise<SetupActionResponse> {
+  return requestJson<SetupActionResponse>("/api/setup/config/validate", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function postSetupCliProbe(engineId: string): Promise<SetupActionResponse> {
+  return requestJson<SetupActionResponse>("/api/setup/cli-engines/probe", {
+    method: "POST",
+    body: JSON.stringify({ engine_id: engineId }),
+  });
+}
+
+export function postSetupCacheRefresh(): Promise<SetupActionResponse> {
+  return requestJson<SetupActionResponse>("/api/setup/cache/refresh", {
     method: "POST",
     body: JSON.stringify({}),
   });

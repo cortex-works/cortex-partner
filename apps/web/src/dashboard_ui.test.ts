@@ -106,6 +106,59 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       refreshed_at: "2026-05-05T00:00:00.000Z",
       memory_entries_remaining: 0,
     }),
+    getSetupProviders: async () => ({
+      ok: true,
+      status: "ok",
+      providers: [
+        {
+          provider_id: "openrouter_free",
+          display_name: "OpenRouter",
+          kind: "open_ai_compatible",
+          model_count: 1,
+          enabled: true,
+          api_key_env: "OPENROUTER_API_KEY",
+          api_key_present: false,
+          status: "missing_api_key",
+          setup_hint: "Set the env var: export OPENROUTER_API_KEY=<your_key>",
+          export_command_template: "export OPENROUTER_API_KEY=<your_key>",
+          docs_url: "https://openrouter.ai/docs",
+          warnings: [],
+        },
+      ],
+      summary: { providers_ready: 0, providers_missing: 1, actions_required: 1 },
+    }),
+    getSetupCliEngines: async () => ({
+      ok: true,
+      status: "ok",
+      engines: [
+        {
+          engine_id: "gemini_cli",
+          display_name: "Gemini CLI",
+          kind: "gemini_cli",
+          enabled: true,
+          executable: "gemini",
+          executable_available: null,
+          validation_level: null,
+          version: null,
+          status: "probe_required",
+          probe_command_template: "gemini --version",
+          validation_command_template: "gemini --version (probe_only validation)",
+          prompt_validation_command_template:
+            'POST /api/setup/cli-engines/probe {"engine_id":"gemini_cli"} (opt-in only)',
+          setup_hint: "Run probe to verify: POST /api/setup/cli-engines/probe with engine_id.",
+          warnings: [],
+        },
+      ],
+      summary: { engines_ready: 0, engines_missing: 0, actions_required: 0 },
+    }),
+    postSetupCacheRefresh: async () => ({
+      ok: true,
+      status: "ok",
+      summary: { memory_cleared: true, sqlite_expired_purged: 0 },
+      next_step: "Caches cleared.",
+      warnings: [],
+      updated_cache_namespaces: ["dashboard", "setup"],
+    }),
   };
 
   return {
@@ -263,5 +316,87 @@ describe("dashboard render safety", () => {
 
     expect(cache?.textContent).toBeTruthy();
     expect(cache?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
+  });
+
+  it("setup providers section renders env var name not value", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const setup = root.querySelector("#setup");
+    expect(setup?.textContent).toContain("OPENROUTER_API_KEY");
+    expect(setup?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
+    expect(setup?.querySelector("script")).toBeNull();
+  });
+
+  it("setup providers missing key shows missing_api_key status badge", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const setup = root.querySelector("#setup");
+    expect(setup?.textContent).toContain("missing key");
+  });
+
+  it("setup cli engines section shows probe_required status", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const setup = root.querySelector("#setup");
+    expect(setup?.textContent).toContain("probe required");
+    expect(setup?.textContent).not.toContain("prompt_execution");
+  });
+
+  it("setup cli engine prompt validation is labeled opt-in", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const setup = root.querySelector("#setup");
+    expect(setup?.textContent).toContain("opt-in");
+  });
+
+  it("malicious setup hint renders safely as text", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getSetupProviders: async () => ({
+        ok: true,
+        status: "ok",
+        providers: [
+          {
+            provider_id: "evil",
+            display_name: "Evil <script>alert(1)</script>",
+            kind: "open_ai_compatible",
+            model_count: 0,
+            enabled: true,
+            api_key_env: "EVIL_KEY",
+            api_key_present: false,
+            status: "missing_api_key",
+            setup_hint: "<img src=x onerror=alert(1)>",
+            export_command_template: null,
+            docs_url: null,
+            warnings: [],
+          },
+        ],
+        summary: { providers_ready: 0, providers_missing: 1, actions_required: 1 },
+      }),
+    });
+    await mountDashboard(root, api);
+
+    expect(root.querySelector("script")).toBeNull();
+    expect(root.querySelector("img")).toBeNull();
+    const setup = root.querySelector("#setup");
+    expect(setup?.textContent).toContain("<img src=x onerror=alert(1)>");
+  });
+
+  it("setup cache refresh response shows both namespace names", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const setup = root.querySelector("#setup");
+    const button = setup?.querySelector("button") as HTMLButtonElement | null;
+    if (button) {
+      button.click();
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    expect(setup?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
   });
 });

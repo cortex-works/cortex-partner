@@ -151,3 +151,67 @@ export interface CacheRefreshResponse {
   refreshed_at: string;
   memory_entries_remaining: number;
 }
+
+export interface ProviderSetupEntry {
+  provider_id: string;
+  display_name: string;
+  kind: string;
+  model_count: number;
+  enabled: boolean;
+  api_key_env?: string | null;
+  api_key_present: boolean;
+  status: string;
+  setup_hint: string;
+  export_command_template?: string | null;
+  docs_url?: string | null;
+  warnings: string[];
+}
+
+export interface CliEngineSetupEntry {
+  engine_id: string;
+  display_name: string;
+  kind: string;
+  enabled: boolean;
+  executable: string;
+  executable_available?: boolean | null;
+  validation_level?: string | null;
+  version?: string | null;
+  status: string;
+  probe_command_template: string;
+  validation_command_template: string;
+  prompt_validation_command_template: string;
+  setup_hint: string;
+  warnings: string[];
+}
+
+export interface SetupSummary {
+  providers_ready?: number;
+  providers_missing?: number;
+  engines_ready?: number;
+  engines_missing?: number;
+  actions_required: number;
+}
+
+export interface SetupProvidersResponse {
+  ok: boolean;
+  status: string;
+  providers: ProviderSetupEntry[];
+  summary: SetupSummary;
+}
+
+export interface SetupCliEnginesResponse {
+  ok: boolean;
+  status: string;
+  engines: CliEngineSetupEntry[];
+  summary: SetupSummary;
+}
+
+export interface SetupActionResponse {
+  ok: boolean;
+  status: string;
+  summary: Record<string, unknown>;
+  next_step: string;
+  warnings: string[];
+  errors?: string[];
+  updated_cache_namespaces: string[];
+}

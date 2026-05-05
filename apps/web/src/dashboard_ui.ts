@@ -2,6 +2,9 @@ import type {
   CacheRefreshResponse,
   CliEngineValidation,
   ConfigValidateResponse,
+  SetupActionResponse,
+  SetupCliEnginesResponse,
+  SetupProvidersResponse,
   StatusResponse,
 } from "./types";
 import type * as apiModule from "./api";
@@ -27,6 +30,9 @@ export type DashboardApi = Pick<
   | "getCacheStatus"
   | "postConfigValidate"
   | "postCacheRefresh"
+  | "getSetupProviders"
+  | "getSetupCliEngines"
+  | "postSetupCacheRefresh"
 >;
 
 interface DashboardElements {
@@ -37,6 +43,7 @@ interface DashboardElements {
   cliEngines: HTMLElement;
   tools: HTMLElement;
   cache: HTMLElement;
+  setup: HTMLElement;
   safety: HTMLElement;
 }
 
@@ -51,7 +58,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     <main class="shell">
       <header class="hero">
         <h1>Cortex Partner Dashboard</h1>
-        <p class="subtitle">Phase 1.22 Cache Layer MVP</p>
+        <p class="subtitle">Phase 1.23 Provider/CLI Setup Flow</p>
         <p class="hint">Local API at /api/*, browser UI at /</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
@@ -61,6 +68,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="cli-engines" class="card"></section>
       <section id="tools" class="card"></section>
       <section id="cache" class="card"></section>
+      <section id="setup" class="card"></section>
       <section id="safety" class="card"></section>
     </main>
   `;
@@ -81,6 +89,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     cliEngines: get("cli-engines"),
     tools: get("tools"),
     cache: get("cache"),
+    setup: get("setup"),
     safety: get("safety"),
   };
 }
@@ -291,12 +300,125 @@ function renderCacheRefreshResult(result: CacheRefreshResponse, target: HTMLElem
   );
 }
 
+function setupStatusBadge(status: string): string {
+  const badges: Record<string, string> = {
+    ready: "✓ ready",
+    missing_api_key: "✗ missing key",
+    local_only: "↻ local only",
+    disabled: "– disabled",
+    probe_required: "? probe required",
+    missing_executable: "✗ missing executable",
+    prompt_validation_optional: "✓ probe ok (validation optional)",
+    unknown: "? unknown",
+  };
+  return badges[status] ?? status;
+}
+
+function renderSetupProviders(
+  container: HTMLElement,
+  setup: SetupProvidersResponse,
+  onSetupRefresh: (resultEl: HTMLElement, button: HTMLButtonElement) => Promise<void>,
+): void {
+  const summaryGrid = document.createElement("div");
+  summaryGrid.className = "grid two-col";
+  summaryGrid.appendChild(renderKeyValue("providers ready", setup.summary.providers_ready ?? 0));
+  summaryGrid.appendChild(
+    renderKeyValue("providers missing key", setup.summary.providers_missing ?? 0),
+  );
+  summaryGrid.appendChild(renderKeyValue("actions required", setup.summary.actions_required));
+
+  const grid = document.createElement("div");
+  grid.className = "grid three-col";
+
+  for (const p of setup.providers) {
+    const rows: HTMLElement[] = [
+      renderKeyValue("status", setupStatusBadge(p.status)),
+      renderKeyValue("enabled", formatStatus(p.enabled)),
+      renderKeyValue("api_key_env", p.api_key_env ?? "none"),
+      renderKeyValue("api_key_present", formatStatus(p.api_key_present)),
+      renderKeyValue("models", p.model_count),
+    ];
+    if (p.setup_hint) {
+      rows.push(renderKeyValue("hint", p.setup_hint));
+    }
+    if (p.export_command_template) {
+      rows.push(renderKeyValue("export template", p.export_command_template));
+    }
+    grid.appendChild(renderCard(p.display_name, rows));
+  }
+
+  if (setup.providers.length === 0) {
+    grid.appendChild(createText("p", "No providers in setup config."));
+  }
+
+  const button = document.createElement("button");
+  button.type = "button";
+  safeSetText(button, "Refresh Setup Cache");
+  const result = document.createElement("div");
+  result.className = "muted";
+  button.addEventListener("click", () => {
+    void onSetupRefresh(result, button);
+  });
+
+  container.appendChild(createText("h3", "Providers"));
+  container.appendChild(summaryGrid);
+  container.appendChild(grid);
+  container.appendChild(button);
+  container.appendChild(result);
+}
+
+function renderSetupCliEngines(
+  container: HTMLElement,
+  setup: SetupCliEnginesResponse,
+): void {
+  const summaryGrid = document.createElement("div");
+  summaryGrid.className = "grid two-col";
+  summaryGrid.appendChild(renderKeyValue("engines ready", setup.summary.engines_ready ?? 0));
+  summaryGrid.appendChild(
+    renderKeyValue("engines missing executable", setup.summary.engines_missing ?? 0),
+  );
+  summaryGrid.appendChild(renderKeyValue("actions required", setup.summary.actions_required));
+
+  const grid = document.createElement("div");
+  grid.className = "grid three-col";
+
+  for (const e of setup.engines) {
+    const rows: HTMLElement[] = [
+      renderKeyValue("status", setupStatusBadge(e.status)),
+      renderKeyValue("enabled", formatStatus(e.enabled)),
+      renderKeyValue("executable", e.executable),
+      renderKeyValue("executable available", formatStatus(e.executable_available ?? false)),
+      renderKeyValue("validation level", e.validation_level ?? "none"),
+      renderKeyValue("version", e.version ?? "unknown"),
+      renderKeyValue("probe cmd", e.probe_command_template),
+      renderKeyValue("prompt validation (opt-in)", e.prompt_validation_command_template),
+    ];
+    if (e.setup_hint) {
+      rows.push(renderKeyValue("hint", e.setup_hint));
+    }
+    grid.appendChild(renderCard(e.display_name, rows));
+  }
+
+  if (setup.engines.length === 0) {
+    grid.appendChild(createText("p", "No CLI engines in setup config."));
+  }
+
+  container.appendChild(createText("h3", "CLI Engines"));
+  container.appendChild(summaryGrid);
+  container.appendChild(grid);
+}
+
+function renderSetupActionResult(result: SetupActionResponse, target: HTMLElement): void {
+  const msg = `Setup cache refreshed: status=${result.status}, namespaces=[${result.updated_cache_namespaces.join(", ")}]`;
+  safeSetText(target, msg);
+}
+
 async function refreshDashboard(
   elements: DashboardElements,
   api: DashboardApi,
 ): Promise<void> {
   try {
-    const [status, config, providers, cliEngines, validations, tools, cache] =
+    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines] =
       await Promise.all([
         api.getStatus(),
         api.getConfigStatus(),
@@ -305,6 +427,8 @@ async function refreshDashboard(
         api.getCliEngineValidations(),
         api.getTools(),
         api.getCacheStatus(),
+        api.getSetupProviders(),
+        api.getSetupCliEngines(),
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
@@ -341,6 +465,22 @@ async function refreshDashboard(
         button.disabled = false;
       }
     });
+
+    clearAndAppend(elements.setup, createText("h2", "Setup"));
+    renderSetupProviders(elements.setup, setupProviders, async (resultEl, button) => {
+      button.disabled = true;
+      safeSetText(resultEl, "Refreshing setup cache...");
+      try {
+        const result = await api.postSetupCacheRefresh();
+        renderSetupActionResult(result, resultEl);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        safeSetText(resultEl, `Refresh failed: ${message}`);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    renderSetupCliEngines(elements.setup, setupCliEngines);
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);
