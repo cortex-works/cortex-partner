@@ -104,6 +104,7 @@ mod tests {
         http::{HeaderValue, Method, Request, header},
     };
     use cortex_core::types::CliEngineConfig;
+    use cortex_core::valve::hash_input;
     use cortex_storage::db::{CliEngineValidationStore, Database, PartnerStore};
     use serde_json::json;
     use tempfile::TempDir;
@@ -1829,6 +1830,82 @@ mod tests {
             .expect("updated_cache_namespaces");
         let ns_strs: Vec<&str> = namespaces.iter().filter_map(|v| v.as_str()).collect();
         assert!(ns_strs.contains(&"matchmaker"));
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_cache_key_is_hashed_not_raw_summary() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cache_key_p", "Cache Key P", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cache_key_p",
+            0.81,
+            "synthetic_dev",
+            "{\"task_success\":0.81}",
+            None,
+        );
+        let app = build_router(state.clone());
+        let task_summary = "SECRET_SHOULD_NOT_APPEAR sk-abc ghp_123 AIzaSyExample";
+
+        let _ = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({"task_summary": task_summary})),
+        )
+        .await;
+
+        let raw = format!(
+            "plan:{}:{}:{}:{}:{}:{}",
+            task_summary, "standard", 3, false, false, "auto"
+        );
+        let cache_key = format!("matchmaker_plan:{}", hash_input(&raw));
+        assert!(!cache_key.contains("SECRET_SHOULD_NOT_APPEAR"));
+        assert!(!cache_key.contains("sk-"));
+        assert!(!cache_key.contains("ghp_"));
+        assert!(!cache_key.contains("AIza"));
+
+        let cached = state
+            .cache_get_json("matchmaker", &cache_key)
+            .expect("expected matchmaker cached response");
+        let body = serde_json::to_string(&cached).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+        assert!(!body.contains("sk-"));
+        assert!(!body.contains("ghp_"));
+        assert!(!body.contains("AIza"));
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_task_summary_preview_is_redacted_and_capped() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "preview_p", "Preview P", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "preview_p",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let long = format!("SECRET_SHOULD_NOT_APPEAR {}", "x".repeat(1200));
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({"task_summary": long})),
+        )
+        .await;
+
+        let preview = json
+            .get("task_summary_preview")
+            .and_then(|v| v.as_str())
+            .expect("task_summary_preview");
+        assert!(!preview.contains("SECRET_SHOULD_NOT_APPEAR"));
+        assert!(preview.len() <= 300);
     }
 
     #[tokio::test]
