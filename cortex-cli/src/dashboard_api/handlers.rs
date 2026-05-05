@@ -1119,6 +1119,8 @@ struct BenchmarkPartnerSummary {
     provider_id: String,
     model_id: Option<String>,
     partner_kind: String,
+    enabled: bool,
+    supports_tools: bool,
     latest_scorecard_source: Option<String>,
     latest_scorecard_created_at: Option<String>,
     overall_score: Option<f64>,
@@ -1268,6 +1270,8 @@ fn benchmark_partner_summaries(
             provider_id: row.provider_id,
             model_id: row.model_id,
             partner_kind: row.partner_kind,
+            enabled: row.enabled,
+            supports_tools: row.supports_tools,
             latest_scorecard_source: source,
             latest_scorecard_created_at: created_at,
             overall_score,
@@ -1292,6 +1296,8 @@ fn benchmark_partner_json_row(item: &BenchmarkPartnerSummary) -> serde_json::Val
         "provider_id": item.provider_id,
         "model_id": item.model_id,
         "partner_kind": item.partner_kind,
+        "enabled": item.enabled,
+        "supports_tools": item.supports_tools,
         "latest_scorecard_source": item.latest_scorecard_source,
         "latest_scorecard_created_at": item.latest_scorecard_created_at,
         "overall_score": item.overall_score,
@@ -1743,6 +1749,8 @@ pub async fn post_matchmaker_plan(
             partner_id: item.partner_id,
             display_name: item.display_name,
             partner_kind: item.partner_kind,
+            enabled: item.enabled,
+            supports_tools: item.supports_tools,
             overall_score: item.overall_score,
             role_scores: MatchmakerRoleScores {
                 coding: item.role_scores.coding,
@@ -1791,6 +1799,7 @@ pub async fn post_matchmaker_plan(
             json!({
                 "partner_id": item.partner_id,
                 "reason": cap_text(Some(item.reason)).unwrap_or_default(),
+                "category": item.category,
             })
         })
         .collect::<Vec<_>>();

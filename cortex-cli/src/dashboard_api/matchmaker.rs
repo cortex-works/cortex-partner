@@ -16,6 +16,8 @@ pub struct MatchmakerPartnerSummary {
     pub partner_id: String,
     pub display_name: String,
     pub partner_kind: String,
+    pub enabled: bool,
+    pub supports_tools: bool,
     pub overall_score: Option<f64>,
     pub role_scores: MatchmakerRoleScores,
     pub confidence: String,
@@ -45,6 +47,7 @@ pub struct MatchmakerSelectedPartner {
 pub struct MatchmakerRejectedPartner {
     pub partner_id: String,
     pub reason: String,
+    pub category: String,
 }
 
 pub struct MatchmakerBuildResult {
@@ -90,19 +93,52 @@ pub fn privacy_is_local(privacy_mode: &str) -> bool {
 }
 
 pub fn build_plan(input: MatchmakerBuildInput) -> MatchmakerBuildResult {
-    let mut filtered: Vec<MatchmakerPartnerSummary> = input
-        .partners
-        .into_iter()
-        .filter(|item| {
-            if input.privacy_local {
-                item.partner_kind == "local_model" || item.partner_kind == "cli_engine"
-            } else {
-                true
-            }
-        })
-        .collect();
+    let mut eligible: Vec<MatchmakerPartnerSummary> = Vec::new();
+    let mut rejected_partners: Vec<MatchmakerRejectedPartner> = Vec::new();
 
-    filtered.sort_by(|a, b| {
+    for item in input.partners {
+        if input.privacy_local
+            && !(item.partner_kind == "local_model" || item.partner_kind == "cli_engine")
+        {
+            rejected_partners.push(MatchmakerRejectedPartner {
+                partner_id: item.partner_id,
+                reason: "excluded by privacy_mode=local_only".to_string(),
+                category: "privacy".to_string(),
+            });
+            continue;
+        }
+
+        if !item.enabled {
+            rejected_partners.push(MatchmakerRejectedPartner {
+                partner_id: item.partner_id,
+                reason: "partner is disabled".to_string(),
+                category: "disabled".to_string(),
+            });
+            continue;
+        }
+
+        if item.overall_score.is_none() {
+            rejected_partners.push(MatchmakerRejectedPartner {
+                partner_id: item.partner_id,
+                reason: "no scorecard available".to_string(),
+                category: "insufficient_score".to_string(),
+            });
+            continue;
+        }
+
+        if input.require_tools && (item.role_scores.tool_use.is_none() || !item.supports_tools) {
+            rejected_partners.push(MatchmakerRejectedPartner {
+                partner_id: item.partner_id,
+                reason: "require_tools=true but tool_use score/support is missing".to_string(),
+                category: "insufficient_score".to_string(),
+            });
+            continue;
+        }
+
+        eligible.push(item);
+    }
+
+    eligible.sort_by(|a, b| {
         role_weighted_score(b, &input.role_for_scoring)
             .partial_cmp(&role_weighted_score(a, &input.role_for_scoring))
             .unwrap_or(std::cmp::Ordering::Equal)
@@ -110,9 +146,9 @@ pub fn build_plan(input: MatchmakerBuildInput) -> MatchmakerBuildResult {
     });
 
     let selected_items: Vec<&MatchmakerPartnerSummary> =
-        filtered.iter().take(input.max_partners).collect();
-    let rejected_items: Vec<&MatchmakerPartnerSummary> =
-        filtered.iter().skip(input.max_partners).collect();
+        eligible.iter().take(input.max_partners).collect();
+    let overflow_items: Vec<&MatchmakerPartnerSummary> =
+        eligible.iter().skip(input.max_partners).collect();
 
     let has_cheap_partner = selected_items
         .iter()
@@ -155,13 +191,11 @@ pub fn build_plan(input: MatchmakerBuildInput) -> MatchmakerBuildResult {
         })
         .collect();
 
-    let rejected_partners: Vec<MatchmakerRejectedPartner> = rejected_items
-        .iter()
-        .map(|item| MatchmakerRejectedPartner {
-            partner_id: item.partner_id.clone(),
-            reason: "below max_partners limit".to_string(),
-        })
-        .collect();
+    rejected_partners.extend(overflow_items.iter().map(|item| MatchmakerRejectedPartner {
+        partner_id: item.partner_id.clone(),
+        reason: "lower ranked than selected partners under max_partners".to_string(),
+        category: "lower_ranked".to_string(),
+    }));
 
     let roles_for_plan: Vec<(&str, &str)> = selected_items
         .iter()
@@ -197,6 +231,22 @@ pub fn build_plan(input: MatchmakerBuildInput) -> MatchmakerBuildResult {
             "No compactness-scored cheap candidate was available; using standard strategy."
                 .to_string(),
         );
+    }
+    if input.require_tools
+        && rejected_partners
+            .iter()
+            .any(|r| r.reason.contains("tool_use score/support is missing"))
+    {
+        warnings.push(
+            "Some partners were rejected because require_tools=true requires tool_use score and tool support."
+                .to_string(),
+        );
+    }
+    if rejected_partners
+        .iter()
+        .any(|r| r.reason == "no scorecard available")
+    {
+        warnings.push("Some partners were rejected because no scorecard is available.".to_string());
     }
 
     MatchmakerBuildResult {

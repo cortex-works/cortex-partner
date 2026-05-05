@@ -131,6 +131,16 @@ mod tests {
         display_name: &str,
         partner_kind: &str,
     ) {
+        seed_partner_profile_with_enabled(state, partner_id, display_name, partner_kind, true);
+    }
+
+    fn seed_partner_profile_with_enabled(
+        state: &DashboardState,
+        partner_id: &str,
+        display_name: &str,
+        partner_kind: &str,
+        enabled: bool,
+    ) {
         let db = state.open_db().unwrap();
         let store = PartnerStore::new(db.conn());
         store
@@ -142,7 +152,7 @@ mod tests {
                 partner_kind,
                 "open_ai_compatible",
                 "free_cloud",
-                true,
+                enabled,
                 true,
                 "[\"mock-model\"]",
                 "[\"coding\",\"reasoning\"]",
@@ -1399,8 +1409,14 @@ mod tests {
                 .map(|id| id == "local_p")
                 .unwrap_or(false)
         }));
-        let body = serde_json::to_string(&json).unwrap();
-        assert!(!body.contains("cloud_p"));
+        let rejected = json
+            .get("rejected_partners")
+            .and_then(|v| v.as_array())
+            .expect("rejected_partners");
+        assert!(rejected.iter().any(|r| {
+            r.get("partner_id") == Some(&json!("cloud_p"))
+                && r.get("category") == Some(&json!("privacy"))
+        }));
     }
 
     #[tokio::test]
@@ -1813,5 +1829,120 @@ mod tests {
             .expect("updated_cache_namespaces");
         let ns_strs: Vec<&str> = namespaces.iter().filter_map(|v| v.as_str()).collect();
         assert!(ns_strs.contains(&"matchmaker"));
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_disabled_partner_rejected_with_category() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile_with_enabled(
+            &state,
+            "disabled_p",
+            "Disabled Partner",
+            "provider_model",
+            false,
+        );
+        seed_partner_scorecard(
+            &state,
+            "disabled_p",
+            0.92,
+            "arena_deterministic",
+            "{\"task_success\":0.92}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({
+                "task_summary": "disabled partner filtering",
+                "max_partners": 1
+            })),
+        )
+        .await;
+
+        let rejected = json
+            .get("rejected_partners")
+            .and_then(|v| v.as_array())
+            .expect("rejected_partners");
+        assert!(rejected.iter().any(|r| {
+            r.get("partner_id") == Some(&json!("disabled_p"))
+                && r.get("category") == Some(&json!("disabled"))
+        }));
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_max_partners_overflow_rejected_lower_ranked() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        for idx in 0..3 {
+            let id = format!("overflow_{idx}");
+            seed_partner_profile(&state, &id, &format!("Overflow {idx}"), "provider_model");
+            seed_partner_scorecard(
+                &state,
+                &id,
+                0.95 - idx as f64 * 0.05,
+                "arena_deterministic",
+                "{\"task_success\":0.9}\n",
+                None,
+            );
+        }
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({
+                "task_summary": "overflow handling",
+                "max_partners": 1
+            })),
+        )
+        .await;
+
+        let rejected = json
+            .get("rejected_partners")
+            .and_then(|v| v.as_array())
+            .expect("rejected_partners");
+        assert!(
+            rejected
+                .iter()
+                .any(|r| r.get("category") == Some(&json!("lower_ranked")))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_matchmaker_plan_rejection_reasons_do_not_leak_secret() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile_with_enabled(
+            &state,
+            "secret_p",
+            "Secret Partner",
+            "provider_model",
+            false,
+        );
+        seed_partner_scorecard(
+            &state,
+            "secret_p",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            Some("SECRET_SHOULD_NOT_APPEAR"),
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/plan",
+            Some(json!({"task_summary": "SECRET_SHOULD_NOT_APPEAR"})),
+        )
+        .await;
+
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
     }
 }
