@@ -91,6 +91,13 @@ mod tests {
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    fn lock_env() -> std::sync::MutexGuard<'static, ()> {
+        match ENV_LOCK.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
     fn test_state(tmp_dir: &TempDir) -> DashboardState {
         let db_path = tmp_dir.path().join("test-cortex.db");
         let db = Database::open(&db_path).unwrap();
@@ -181,7 +188,7 @@ mod tests {
 
     #[test]
     fn test_provider_endpoint_does_not_leak_env_value() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let tmp = TempDir::new().unwrap();
         let app = build_router(test_state(&tmp));
         let secret = "SECRET_SHOULD_NOT_APPEAR";
@@ -220,7 +227,7 @@ mod tests {
 
     #[test]
     fn test_post_cli_probe_missing_executable_returns_clean_json() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let tmp = TempDir::new().unwrap();
         let app = build_router(test_state(&tmp));
 
@@ -270,6 +277,71 @@ mod tests {
 
         let body = serde_json::to_string(&json).unwrap();
         assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_get_cli_engines_returns_validation_summary_without_probe_fields() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+
+        let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-cli-engines.json");
+        let source = std::fs::read_to_string(config_path).unwrap();
+        let mut configs: Vec<CliEngineConfig> = serde_json::from_str(&source).unwrap();
+        let mut config = configs.remove(0);
+        let target_engine_id = "dashboard-get-engine-test".to_string();
+        config.engine_id = target_engine_id.clone();
+        config.display_name = "Dashboard Get Engine Test".to_string();
+        let cfg_path = tmp.path().join("cli-config-get.json");
+        std::fs::write(
+            &cfg_path,
+            serde_json::to_string_pretty(&vec![config]).unwrap(),
+        )
+        .unwrap();
+        // Safety: test-only environment mutation in isolated test process.
+        unsafe { std::env::set_var("CORTEX_CLI_ENGINE_CONFIG_PATH", cfg_path.as_os_str()) };
+
+        let state = test_state(&tmp);
+        let db = state.open_db().unwrap();
+        let validations = CliEngineValidationStore::new(db.conn());
+        validations
+            .insert_cli_engine_validation(
+                "validation-get-engines-1",
+                &target_engine_id,
+                "probe_only",
+                true,
+                Some("1.2.3"),
+                "ok",
+                "not_run",
+                "not_run",
+                10,
+                "{}",
+            )
+            .unwrap();
+
+        let app = build_router(state);
+        let (status, json) = read_json_response(&app, Method::GET, "/api/cli-engines", None).await;
+
+        // Safety: test-only environment cleanup in isolated test process.
+        unsafe { std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH") };
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let engines = json
+            .get("engines")
+            .and_then(|v| v.as_array())
+            .expect("engines should be array");
+        let engine = engines
+            .iter()
+            .find(|item| item.get("engine_id") == Some(&json!(target_engine_id)))
+            .expect("target engine should exist");
+
+        assert_eq!(engine.get("validation_level"), Some(&json!("probe_only")));
+        assert_eq!(engine.get("version"), Some(&json!("1.2.3")));
+        assert_eq!(engine.get("last_probe_status"), Some(&json!("ok")));
+        assert_eq!(engine.get("probe_required"), Some(&json!(false)));
+        assert!(engine.get("available").is_none());
+        assert!(engine.get("prompt_execution").is_none());
     }
 
     #[tokio::test]
@@ -333,11 +405,6 @@ mod tests {
     }
 
     #[test]
-    fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 13);
-    }
-
-    #[test]
     fn test_state_try_new_runs_migration_once_at_startup() {
         let tmp = TempDir::new().unwrap();
         let db_path = tmp.path().join("startup-migrated.db");
@@ -370,5 +437,10 @@ mod tests {
             message.contains("failed to create data directory")
                 || message.contains("failed to open database")
         );
+    }
+
+    #[test]
+    fn test_registered_routes_unchanged() {
+        assert_eq!(registered_routes().len(), 13);
     }
 }

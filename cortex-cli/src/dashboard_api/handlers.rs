@@ -135,29 +135,53 @@ pub async fn get_providers() -> Result<Json<serde_json::Value>, ApiError> {
     })))
 }
 
-pub async fn get_cli_engines() -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn get_cli_engines(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
     let registry = crate::load_cli_engine_registry()
         .map_err(|error| ApiError::internal(format!("failed to load CLI engines: {error}")))?;
+    let db = open_db_for_state(&state)?;
+    let validation_store = CliEngineValidationStore::new(db.conn());
 
     let engines = registry
         .list()
         .into_iter()
-        .map(|config| {
-            let probe = CliProcessRunner::probe(config);
-            json!({
+        .map(|config| -> Result<serde_json::Value, ApiError> {
+            let latest_validation = validation_store
+                .latest_cli_engine_validation(&config.engine_id)
+                .map_err(|error| {
+                    ApiError::internal(format!("failed to load engine validations: {error}"))
+                })?;
+
+            let (validation_level, version, last_probe_status, last_probe_at, probe_required) =
+                if let Some(row) = latest_validation {
+                    let probe_status = row.probe_status;
+                    let probe_required = probe_status != "ok";
+                    (
+                        Some(row.validation_level),
+                        row.version,
+                        Some(probe_status),
+                        Some(row.created_at),
+                        probe_required,
+                    )
+                } else {
+                    (None, None, None, None, true)
+                };
+
+            Ok(json!({
                 "engine_id": config.engine_id,
                 "display_name": config.display_name,
                 "kind": format!("{:?}", config.kind).to_ascii_lowercase(),
                 "enabled": config.enabled,
                 "executable": config.executable,
-                "available": probe.available,
-                "version": probe.version,
-                "safety_status": probe.safety_status,
-                "reason": cap_text(probe.reason),
-                "warnings": probe.warnings.into_iter().map(|w| cap_text(Some(w)).unwrap_or_default()).collect::<Vec<_>>(),
-            })
+                "validation_level": validation_level,
+                "version": version,
+                "last_probe_status": last_probe_status,
+                "last_probe_at": last_probe_at,
+                "probe_required": probe_required,
+            }))
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, ApiError>>()?;
 
     Ok(Json(json!({
         "ok": true,
