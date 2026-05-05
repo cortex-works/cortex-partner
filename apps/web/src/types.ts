@@ -325,6 +325,7 @@ export interface MatchmakerSelectedPartner {
 export interface MatchmakerRejectedPartner {
   partner_id: string;
   reason: string;
+  category: "privacy" | "disabled" | "insufficient_score" | "lower_ranked" | "unsupported" | "unknown";
 }
 
 export interface ExecutionPlanStep {
@@ -357,6 +358,7 @@ export interface MatchmakerPlanResponse {
   strategy: string;
   selected_partners: MatchmakerSelectedPartner[];
   rejected_partners: MatchmakerRejectedPartner[];
+  fallback_message?: string | null;
   execution_plan: MatchmakerExecutionPlan;
   warnings: string[];
   task_summary_preview: string;

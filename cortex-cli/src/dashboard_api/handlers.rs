@@ -1805,6 +1805,14 @@ pub async fn post_matchmaker_plan(
         .collect::<Vec<_>>();
 
     let redacted_preview = cap_text(Some(payload.task_summary)).unwrap_or_default();
+    let fallback_message = if plan.strategy == "fallback" {
+        Some(
+            "No eligible partners matched constraints. Preview only; no partner jobs executed."
+                .to_string(),
+        )
+    } else {
+        None
+    };
 
     let value = json!({
         "ok": true,
@@ -1821,6 +1829,7 @@ pub async fn post_matchmaker_plan(
         "strategy": plan.strategy,
         "selected_partners": selected_partners,
         "rejected_partners": rejected_partners,
+        "fallback_message": fallback_message,
         "execution_plan": {
             "steps": plan.steps,
             "parallelizable": plan.parallelizable,

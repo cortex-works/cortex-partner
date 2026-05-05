@@ -255,6 +255,7 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       strategy: "single_partner",
       selected_partners: [],
       rejected_partners: [],
+      fallback_message: null,
       execution_plan: {
         steps: [],
         parallelizable: false,
@@ -608,8 +609,17 @@ describe("matchmaker section", () => {
     const matchmaker = root.querySelector("#matchmaker");
     const label = matchmaker?.querySelector("[data-testid='dry-run-label']");
     expect(label).toBeTruthy();
-    expect(label?.textContent).toContain("dry_run");
-    expect(label?.textContent).toContain("preview only");
+    expect(label?.textContent).toContain("Preview only");
+    expect(label?.textContent).toContain("no partner jobs executed");
+  });
+
+  it("privacy and tradeoff guidance labels are visible", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const matchmaker = root.querySelector("#matchmaker");
+    expect(matchmaker?.querySelector("#matchmaker-privacy-hint")?.textContent).toContain("local_only excludes cloud partners");
+    expect(matchmaker?.querySelector("#matchmaker-tradeoff-hint")?.textContent).toContain("require_tools takes priority over prefer_cheap");
   });
 
   it("no execute button present", async () => {
@@ -670,6 +680,13 @@ describe("matchmaker section", () => {
         warnings: [],
       },
     ];
+    plan.rejected_partners = [
+      {
+        partner_id: "<img src=x onerror=alert(1)>",
+        category: "privacy",
+        reason: '<script>alert("reject")</script>',
+      },
+    ];
     const api = mockApi({ postMatchmakerPlan: async () => plan });
     await mountDashboard(root, api);
 
@@ -680,6 +697,49 @@ describe("matchmaker section", () => {
 
     expect(matchmaker?.querySelector("script")).toBeNull();
     expect(matchmaker?.querySelector("img")).toBeNull();
+  });
+
+  it("fallback message is visible when strategy falls back", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      postMatchmakerPlan: async () => ({
+        ok: true,
+        status: "ok",
+        plan_id: null,
+        dry_run: true as const,
+        mode: "auto",
+        task_classification: {
+          role: "safety",
+          complexity: "simple",
+          confidence: 0.7,
+          signals: [],
+        },
+        strategy: "fallback",
+        selected_partners: [],
+        rejected_partners: [
+          { partner_id: "p1", reason: "excluded by privacy_mode=local_only", category: "privacy" },
+        ],
+        fallback_message: "No eligible partners matched constraints.",
+        execution_plan: {
+          steps: [],
+          parallelizable: false,
+          requires_frontier_synthesis: false,
+          estimated_token_saving: "none",
+        },
+        warnings: ["No local_only partners matched constraints."],
+        task_summary_preview: "safe preview",
+        prompt_execution: false as const,
+      }),
+    });
+    await mountDashboard(root, api);
+
+    const matchmaker = root.querySelector("#matchmaker");
+    const planBtn = matchmaker?.querySelector("#matchmaker-plan-btn") as HTMLButtonElement | null;
+    planBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    const fallback = matchmaker?.querySelector("[data-testid='matchmaker-fallback']");
+    expect(fallback?.textContent).toContain("No eligible partners matched constraints.");
   });
 
   it("malicious task summary does not appear in result area", async () => {

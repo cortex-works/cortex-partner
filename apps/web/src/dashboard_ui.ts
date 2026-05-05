@@ -725,8 +725,18 @@ function renderMatchmakerSection(container: HTMLElement, api: DashboardApi): voi
   const dryRunNotice = document.createElement("p");
   dryRunNotice.id = "matchmaker-dry-run-notice";
   dryRunNotice.setAttribute("data-testid", "dry-run-label");
-  dryRunNotice.textContent = "dry_run / preview only — no provider calls will be made";
+  dryRunNotice.textContent = "Preview only - no partner jobs executed.";
   form.appendChild(dryRunNotice);
+
+  const privacyHint = document.createElement("p");
+  privacyHint.id = "matchmaker-privacy-hint";
+  privacyHint.textContent = "Privacy mode filters partners before ranking. local_only excludes cloud partners.";
+  form.appendChild(privacyHint);
+
+  const tradeoffHint = document.createElement("p");
+  tradeoffHint.id = "matchmaker-tradeoff-hint";
+  tradeoffHint.textContent = "Tradeoff: require_tools takes priority over prefer_cheap to preserve tool capability.";
+  form.appendChild(tradeoffHint);
 
   const resultArea = document.createElement("div");
   resultArea.id = "matchmaker-result";
@@ -783,12 +793,26 @@ function renderMatchmakerResult(container: HTMLElement, resp: MatchmakerPlanResp
       name.textContent = escapeHtml(p.display_name);
       card.appendChild(name);
       const role = document.createElement("span");
-      role.textContent = ` — ${escapeHtml(p.role)} (${escapeHtml(p.confidence)})`;
+      role.textContent = ` - ${escapeHtml(p.role)} (${escapeHtml(p.confidence)})`;
       card.appendChild(role);
+
+      const confidence = document.createElement("p");
+      confidence.textContent = `Confidence: ${escapeHtml(p.confidence)}`;
+      card.appendChild(confidence);
+
       const reason = document.createElement("p");
       reason.textContent = escapeHtml(p.reason);
       card.appendChild(reason);
+
+      const strengthsHeader = document.createElement("p");
+      strengthsHeader.textContent = "Expected strengths:";
+      card.appendChild(strengthsHeader);
+      card.appendChild(renderList(p.expected_strengths, { emptyText: "No expected strengths provided" }));
+
       if (p.warnings.length > 0) {
+        const warnHeader = document.createElement("p");
+        warnHeader.textContent = "Warnings:";
+        card.appendChild(warnHeader);
         const warn = document.createElement("ul");
         for (const w of p.warnings) {
           const li = document.createElement("li");
@@ -799,6 +823,27 @@ function renderMatchmakerResult(container: HTMLElement, resp: MatchmakerPlanResp
       }
       container.appendChild(card);
     }
+  }
+
+  if (resp.rejected_partners.length > 0) {
+    const h = document.createElement("h3");
+    h.textContent = "Rejected Partners";
+    container.appendChild(h);
+    const rejectedList = document.createElement("ul");
+    rejectedList.setAttribute("data-testid", "rejected-partners");
+    for (const r of resp.rejected_partners) {
+      const li = document.createElement("li");
+      li.textContent = `${escapeHtml(r.partner_id)} - ${escapeHtml(r.category)}: ${escapeHtml(r.reason)}`;
+      rejectedList.appendChild(li);
+    }
+    container.appendChild(rejectedList);
+  }
+
+  if (resp.fallback_message) {
+    const fallback = document.createElement("p");
+    fallback.setAttribute("data-testid", "matchmaker-fallback");
+    fallback.textContent = `Fallback: ${escapeHtml(resp.fallback_message)}`;
+    container.appendChild(fallback);
   }
 
   if (resp.execution_plan.steps.length > 0) {
