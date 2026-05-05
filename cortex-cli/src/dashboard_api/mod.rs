@@ -714,8 +714,54 @@ mod tests {
         assert_eq!(json["ok"], json!(true));
         assert_eq!(json["execution_mode"], "mock_only");
         assert_eq!(json["prompt_execution"], false);
+        assert!(json["provider_count"].is_number());
+        assert!(json["cli_engine_count"].is_number());
+        assert!(json["scorecard_count"].is_number());
+        assert!(json["cache_status_summary"].is_object());
         let body = serde_json::to_string(&json).unwrap();
         assert!(!body.contains("SECRET"));
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+        assert!(!body.contains("OPENROUTER_API_KEY"));
+    }
+
+    #[test]
+    fn test_alpha_report_includes_latest_plan_status_after_create_plan() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/create-plan",
+            None,
+        ));
+
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/alpha/report",
+            None,
+        ));
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["latest_alpha_plan_status"], json!("planned"));
+        assert!(
+            json["latest_alpha_plan_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("alpha-mmp-")
+        );
     }
 
     #[test]

@@ -31,6 +31,7 @@ use cortex_core::{
 };
 use cortex_storage::{
     arena_runner::{ArenaRunOptions, ArenaRunner},
+    cache_store::CacheStore,
     db::{
         ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CliEngineInvocationStore,
         CliEngineValidationStore, CouncilStore, Database, JobStore, PartnerStore, ResultStore,
@@ -2097,7 +2098,6 @@ enum DashboardAction {
     Routes,
 }
 
-const ALPHA_DEMO_PARTNER_ID: &str = "alpha_demo:cheap-routine";
 const ALPHA_DEMO_PARTNER_IDS: [&str; 4] = [
     "alpha_demo:cheap-routine",
     "alpha_demo:tool-specialist",
@@ -2251,45 +2251,102 @@ fn build_alpha_report(db: &Database) -> anyhow::Result<serde_json::Value> {
     let provider_count = load_registry()
         .map(|r| r.list_provider_cards().len())
         .unwrap_or(0);
+    let cli_engine_count = load_cli_engine_registry()
+        .map(|r| r.list().len())
+        .unwrap_or(0);
     let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
     let mixed_store = cortex_storage::db::MixedModePlanStore::new(db.conn());
     let partner_count = partner_store.list_partner_profiles(500)?.len();
-    let plan_count = mixed_store.list_mixed_mode_plans("default", 500)?.len();
-    let demo_data_seeded = partner_store
-        .latest_partner_scorecard(ALPHA_DEMO_PARTNER_ID)
-        .unwrap_or(None)
-        .is_some();
+    let scorecard_count = partner_store.count_scorecards_by_source("synthetic_dev")?;
+    let synthetic_demo_partner_count = ALPHA_DEMO_PARTNER_IDS
+        .iter()
+        .filter(|partner_id| {
+            partner_store
+                .latest_partner_scorecard(partner_id)
+                .unwrap_or(None)
+                .is_some_and(|sc| sc.source == "synthetic_dev")
+        })
+        .count();
+    let plan_count = mixed_store.list_mixed_mode_plans("alpha_demo", 500)?.len();
+    let latest_alpha_plan_status = mixed_store
+        .list_mixed_mode_plans("alpha_demo", 1)?
+        .first()
+        .map(|p| p.status.clone())
+        .unwrap_or_else(|| "none".to_string());
+    let cache_entries = CacheStore::new(db.conn())
+        .count_by_namespace()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(namespace, entries)| serde_json::json!({"namespace": namespace, "entries": entries}))
+        .collect::<Vec<_>>();
+
     Ok(serde_json::json!({
         "app": "cortex-partner",
         "version": env!("CARGO_PKG_VERSION"),
         "timestamp": chrono::Utc::now().to_rfc3339(),
+        "db_path": data_dir().join("cortex.db").display().to_string(),
         "execution_mode": "mock_only",
         "real_provider_execution": "not_implemented",
         "cli_prompt_execution": "not_implemented",
         "prompt_execution": false,
         "provider_count": provider_count,
+        "cli_engine_count": cli_engine_count,
         "partner_count": partner_count,
+        "synthetic_demo_partner_count": synthetic_demo_partner_count,
+        "scorecard_count": scorecard_count,
         "plan_count": plan_count,
-        "demo_data_seeded": demo_data_seeded,
+        "latest_alpha_plan_status": latest_alpha_plan_status,
+        "cache_status_summary": {
+            "sqlite_namespaces": cache_entries,
+        },
+        "demo_data_seeded": synthetic_demo_partner_count >= 3,
         "known_limitations": [
             "Real provider execution is not implemented",
             "CLI prompt execution is not implemented",
-            "LanceDB semantic memory is deferred",
+            "LanceDB semantic memory is optional future work",
             "No CI/CD or GitHub Actions in scope"
-        ],
-        "db_path": data_dir().join("cortex.db").display().to_string(),
+        ]
     }))
 }
 
 fn render_alpha_report_markdown(report: &serde_json::Value) -> String {
     let version = report["version"].as_str().unwrap_or("?");
     let timestamp = report["timestamp"].as_str().unwrap_or("?");
+    let db_path = report["db_path"].as_str().unwrap_or("?");
     let provider_count = report["provider_count"].as_u64().unwrap_or(0);
+    let cli_engine_count = report["cli_engine_count"].as_u64().unwrap_or(0);
     let partner_count = report["partner_count"].as_u64().unwrap_or(0);
+    let synthetic_partner_count = report["synthetic_demo_partner_count"].as_u64().unwrap_or(0);
+    let scorecard_count = report["scorecard_count"].as_i64().unwrap_or(0);
     let plan_count = report["plan_count"].as_u64().unwrap_or(0);
+    let latest_alpha_plan_status = report["latest_alpha_plan_status"]
+        .as_str()
+        .unwrap_or("none");
     let demo_seeded = report["demo_data_seeded"].as_bool().unwrap_or(false);
     format!(
-        "# Cortex Alpha Report\n\n         - **Version**: {version}\n         - **Timestamp**: {timestamp}\n         - **Execution mode**: mock only\n         - **Real provider execution**: not implemented\n         - **CLI prompt execution**: not implemented\n\n         ## Summary\n\n         | Metric | Value |\n         |--------|-------|\n         | Providers | {provider_count} |\n         | Partners | {partner_count} |\n         | Plans | {plan_count} |\n         | Demo data seeded | {demo_seeded} |\n\n         ## Known Limitations\n\n         - Real provider execution is not implemented\n         - CLI prompt execution is not implemented\n         - LanceDB semantic memory is deferred\n         - No CI/CD or GitHub Actions in scope\n"
+        "# Cortex Alpha Report\n\n\
+         - **Version**: {version}\n\
+         - **Timestamp**: {timestamp}\n\
+         - **DB Path**: {db_path}\n\
+         - **Execution mode**: mock only\n\
+         - **Real provider execution**: not implemented\n\
+         - **CLI prompt execution**: not implemented\n\n\
+         ## Summary\n\n\
+         | Metric | Value |\n\
+         |--------|-------|\n\
+         | Providers | {provider_count} |\n\
+         | CLI engines | {cli_engine_count} |\n\
+         | Partners | {partner_count} |\n\
+         | Synthetic demo partners | {synthetic_partner_count} |\n\
+         | Synthetic scorecards | {scorecard_count} |\n\
+         | Plans | {plan_count} |\n\
+         | Latest alpha plan status | {latest_alpha_plan_status} |\n\
+         | Demo data seeded | {demo_seeded} |\n\n\
+         ## Known Limitations\n\n\
+         - Real provider execution is not implemented\n\
+         - CLI prompt execution is not implemented\n\
+         - LanceDB semantic memory is optional future work\n\
+         - No CI/CD or GitHub Actions in scope\n"
     )
 }
 
@@ -5169,6 +5226,11 @@ mod tests {
         assert_eq!(report["execution_mode"], "mock_only");
         assert_eq!(report["prompt_execution"], false);
         assert_eq!(report["real_provider_execution"], "not_implemented");
+        assert!(report["provider_count"].is_number());
+        assert!(report["cli_engine_count"].is_number());
+        assert!(report["scorecard_count"].is_number());
+        assert!(report["latest_alpha_plan_status"].is_string());
+        assert!(report["cache_status_summary"]["sqlite_namespaces"].is_array());
     }
 
     #[test]
@@ -5180,6 +5242,9 @@ mod tests {
         assert!(md.contains("# Cortex Alpha Report"));
         assert!(md.contains("mock only"));
         assert!(md.contains("not implemented"));
+        assert!(md.contains("DB Path"));
+        assert!(md.contains("CLI engines"));
+        assert!(md.contains("Latest alpha plan status"));
         assert!(md.contains("Known Limitations"));
     }
 

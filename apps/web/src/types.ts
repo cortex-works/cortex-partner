@@ -460,14 +460,26 @@ export interface AlphaReportResponse {
   app: string;
   version: string;
   timestamp: string;
+  db_path: string;
   execution_mode: "mock_only";
   real_provider_execution: string;
   cli_prompt_execution: string;
   prompt_execution: false;
+  provider_count: number;
+  cli_engine_count: number;
   partner_count: number;
+  synthetic_demo_partner_count?: number;
+  scorecard_count?: number;
   plan_count: number;
+  latest_alpha_plan_id?: string;
+  latest_alpha_plan_status?: string;
   demo_data_seeded: boolean;
   synthetic_scorecard_count: number;
+  cache_status_summary?: {
+    memory_entries?: number;
+    memory_hits?: number;
+    sqlite_namespaces?: Array<{ namespace: string; entries: number }>;
+  };
   known_limitations: string[];
 }
 

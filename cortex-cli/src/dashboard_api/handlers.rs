@@ -12,8 +12,11 @@ use axum::{
 use chrono::Utc;
 use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::classifier::classify_task;
+use cortex_core::cli_engine_registry::CliEngineRegistry;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
-use cortex_core::types::{PartnerScoreDimensions, cache_namespace, mixed_mode_status};
+use cortex_core::types::{
+    PartnerScoreDimensions, ProviderConfig, cache_namespace, mixed_mode_status,
+};
 use cortex_core::valve::hash_input;
 use cortex_storage::{
     cache_store::CacheStore,
@@ -2792,41 +2795,94 @@ pub async fn get_alpha_report(
     let db = open_db_for_state(&state)?;
     let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
     let mixed_store = cortex_storage::db::MixedModePlanStore::new(db.conn());
+    let provider_config_path = std::env::var("CORTEX_CONFIG_PATH")
+        .unwrap_or_else(|_| "config/default-providers.json".to_string());
+    let provider_count = std::fs::read_to_string(&provider_config_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Vec<ProviderConfig>>(&raw).ok())
+        .map(|configs| configs.len())
+        .unwrap_or(0);
+    let cli_engine_config_path = std::env::var("CORTEX_CLI_ENGINE_CONFIG_PATH")
+        .unwrap_or_else(|_| "config/default-cli-engines.json".to_string());
+    let cli_engine_count = CliEngineRegistry::load_from_path(Path::new(&cli_engine_config_path))
+        .ok()
+        .map(|registry| registry.list().len())
+        .unwrap_or(0);
     let partner_count = partner_store
         .list_partner_profiles(500)
         .map(|v| v.len())
         .unwrap_or(0);
+    let synthetic_demo_partner_count = [
+        "alpha_demo:cheap-routine",
+        "alpha_demo:tool-specialist",
+        "alpha_demo:safety-reviewer",
+        "alpha_demo:balanced-generalist",
+    ]
+    .iter()
+    .filter(|partner_id| {
+        partner_store
+            .latest_partner_scorecard(partner_id)
+            .unwrap_or(None)
+            .is_some_and(|sc| sc.source == "synthetic_dev")
+    })
+    .count();
     let plan_count = mixed_store
-        .list_mixed_mode_plans("default", 500)
+        .list_mixed_mode_plans("alpha_demo", 500)
         .map(|v| v.len())
         .unwrap_or(0);
-    let demo_data_seeded = partner_store
-        .latest_partner_scorecard("alpha_demo:synthetic-partner")
-        .unwrap_or(None)
-        .is_some();
+    let latest_alpha_plan = mixed_store
+        .list_mixed_mode_plans("alpha_demo", 1)
+        .ok()
+        .and_then(|rows| rows.into_iter().next());
+    let latest_alpha_plan_status = latest_alpha_plan
+        .as_ref()
+        .map(|row| row.status.clone())
+        .unwrap_or_else(|| "none".to_string());
+    let latest_alpha_plan_id = latest_alpha_plan
+        .as_ref()
+        .map(|row| row.plan_id.clone())
+        .unwrap_or_else(|| "none".to_string());
     let synthetic_count = partner_store
         .count_scorecards_by_source("synthetic_dev")
         .unwrap_or(0);
+    let cache_stats = state.cache.stats();
+    let sqlite_namespaces = cortex_storage::cache_store::CacheStore::new(db.conn())
+        .count_by_namespace()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(namespace, entries)| json!({"namespace": namespace, "entries": entries}))
+        .collect::<Vec<_>>();
     Ok(Json(json!({
         "ok": true,
         "app": "cortex-partner",
         "version": env!("CARGO_PKG_VERSION"),
         "timestamp": Utc::now().to_rfc3339(),
+        "db_path": state.db_path.display().to_string(),
         "execution_mode": "mock_only",
         "real_provider_execution": "not_implemented",
         "cli_prompt_execution": "not_implemented",
         "prompt_execution": false,
+        "provider_count": provider_count,
+        "cli_engine_count": cli_engine_count,
         "partner_count": partner_count,
+        "synthetic_demo_partner_count": synthetic_demo_partner_count,
+        "scorecard_count": synthetic_count,
         "plan_count": plan_count,
-        "demo_data_seeded": demo_data_seeded,
+        "latest_alpha_plan_id": latest_alpha_plan_id,
+        "latest_alpha_plan_status": latest_alpha_plan_status,
+        "demo_data_seeded": synthetic_demo_partner_count >= 3,
         "synthetic_scorecard_count": synthetic_count,
+        "cache_status_summary": {
+            "memory_entries": cache_stats.entries,
+            "memory_hits": cache_stats.hits,
+            "sqlite_namespaces": sqlite_namespaces,
+        },
         "known_limitations": [
             "Real provider execution is not implemented",
             "CLI prompt execution is not implemented",
-            "LanceDB semantic memory is deferred",
+            "LanceDB semantic memory is optional future work",
             "No CI/CD or GitHub Actions in scope"
         ],
-        "db_path": state.db_path.display().to_string(),
     })))
 }
 
