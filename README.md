@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.20-QC Dashboard API Cleanup + Performance Guardrails is complete. Desktop/Tauri packaging work from Phase 1.18 is now frozen as experimental and not the primary direction. The project remains browser-first, with a local Rust backend serving a localhost HTTP interface for a lightweight Web Dashboard prototype. Existing Tauri code remains available for future reuse, but no additional desktop packaging work should be done in the active prototype scope.
+Status: Phase 1.21 Browser Dashboard MVP is complete. Phase 1.20-QC Dashboard API guardrails remain in place. Desktop/Tauri packaging work from Phase 1.18 is frozen as experimental and not the primary direction. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
 
 Core ideas
 
@@ -109,13 +109,19 @@ npm run check
 npm run tauri:dev
 
 # Browser-first dashboard direction (active roadmap target)
-# Local dashboard API (Phase 1.20):
+# Local dashboard server + browser UI (Phase 1.21):
 cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
 cargo run --bin cortex -- dashboard routes
+# Open browser UI:
+#   http://127.0.0.1:8787
 
 # Optional dashboard API smoke (skip-by-default unless explicitly enabled):
 export CORTEX_ENABLE_DASHBOARD_SMOKE=true
 ./scripts/dashboard-smoke.sh
+
+# Optional browser dashboard smoke (skip-by-default unless explicitly enabled):
+export CORTEX_ENABLE_WEB_DASHBOARD_SMOKE=true
+./scripts/web-dashboard-smoke.sh
 
 # Dashboard API QC behavior:
 # - DB migration runs once at dashboard startup

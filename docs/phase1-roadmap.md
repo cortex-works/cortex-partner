@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.20-QC Complete — Dashboard API Cleanup + Performance Guardrails
+## Status: Phase 1.21 Complete — Browser Dashboard MVP
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -20,7 +20,7 @@ Active roadmap after pivot:
 	- Phase 1.19 Web Dashboard Pivot
 	- Phase 1.20 Local HTTP API MVP (complete)
 	- Phase 1.20-QC Dashboard API Cleanup + Performance Guardrails (complete)
-	- Phase 1.21 Browser Dashboard MVP
+	- Phase 1.21 Browser Dashboard MVP (complete)
 	- Phase 1.22 Cache Layer MVP
 	- Phase 1.23 Provider/CLI Setup Flow
 	- Phase 1.24 Partner Benchmark UX
@@ -72,7 +72,38 @@ Prototype guardrails:
 - Tightened localhost bind/origin guardrail tests.
 - Strengthened dashboard smoke script with explicit env-gate (`CORTEX_ENABLE_DASHBOARD_SMOKE=true`) and added safety assertions.
 - Next planned phase remains:
-	- Phase 1.21 Browser Dashboard MVP
+	- Phase 1.22 Cache Layer MVP
+
+### Phase 1.21 Complete — Browser Dashboard MVP
+
+- Browser dashboard app scaffold added under `apps/web` (Vite + TypeScript).
+- Dashboard server now serves browser UI at `/` and static assets from `apps/web/dist` when available.
+- If web dist is missing, `/` returns a fallback HTML page with build guidance and `/api/status` pointer.
+- API routes remain under `/api/*` and keep JSON behavior, including JSON 404 for unknown API routes.
+- Browser dashboard API client implemented for:
+	- `GET /api/status`
+	- `GET /api/config/status`
+	- `GET /api/providers`
+	- `GET /api/cli-engines`
+	- `GET /api/cli-engines/validations`
+	- `GET /api/tools`
+	- `GET /api/cache/status`
+	- `POST /api/config/validate`
+	- `POST /api/cache/refresh`
+- Browser MVP sections implemented:
+	- Overview, Config, Providers, CLI Engines, Tools, Cache, Safety
+- Browser safety helpers added:
+	- `escapeHtml`, `capText`, `redactSecretLikeText`, `formatStatus`
+- Browser smoke script added:
+	- `./scripts/web-dashboard-smoke.sh` (skip-by-default unless `CORTEX_ENABLE_WEB_DASHBOARD_SMOKE=true`)
+- Preserved defaults:
+	- no provider completion execution by default
+	- no CLI prompt execution by default
+	- no secrets displayed
+	- localhost-first default
+
+Next planned phase:
+	- Phase 1.22 Cache Layer MVP
 
 ### Phase 1.18 Complete — Desktop Release Packaging Matrix
 

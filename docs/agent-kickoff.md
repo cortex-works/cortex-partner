@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.20-QC Complete (Dashboard API Cleanup + Performance Guardrails)
+## Current Phase: 1.21 Complete (Browser Dashboard MVP)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, and Phase 1.20-QC completed module split + safety/performance guardrails. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, and Phase 1.21 delivered the Browser Dashboard MVP. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -12,6 +12,16 @@ Dashboard API QC facts:
 - `POST /api/cli-engines/probe` is manual probe path (no prompt execution by default).
 - warning/error text paths are redacted and capped.
 - dashboard smoke is env-gated via `CORTEX_ENABLE_DASHBOARD_SMOKE=true`.
+
+Browser dashboard MVP facts:
+- Browser UI is served at `/` by `cortex dashboard serve`.
+- API remains under `/api/*`.
+- Static assets are served from `apps/web/dist` when present; fallback HTML is served if dist is missing.
+- Browser app lives in `apps/web` (Vite + TypeScript).
+- Browser smoke is env-gated via `CORTEX_ENABLE_WEB_DASHBOARD_SMOKE=true`.
+- no provider completion execution by default.
+- no CLI prompt execution by default.
+- no secret values rendered in browser UI.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -165,14 +175,12 @@ cortex dashboard serve --host 127.0.0.1 --port 8787
 
 ### Next Steps (Active)
 1. Keep deterministic Matchmaker and Council dry-run flows stable and regression-tested
-2. Phase 1.21: Browser Dashboard MVP
-3. Phase 1.22: Cache Layer MVP
-4. Phase 1.22: Cache Layer MVP
-5. Phase 1.23: Provider/CLI setup flow in browser UI
-6. Phase 1.24: Partner benchmark UX
-7. Phase 1.25: LanceDB semantic memory optional
-8. Phase 1.26: Mixed mode/matchmaker UX
-9. Phase 1.27: Final QC/production prep
+2. Phase 1.22: Cache Layer MVP
+3. Phase 1.23: Provider/CLI setup flow in browser UI
+4. Phase 1.24: Partner benchmark UX
+5. Phase 1.25: LanceDB semantic memory optional
+6. Phase 1.26: Mixed mode/matchmaker UX
+7. Phase 1.27: Final QC/production prep
 10. Keep reports/resources/audits hash/preview-first with no raw args/results/secrets
 11. No autonomous partner tool invocation in Phase 1
 

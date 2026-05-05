@@ -132,4 +132,11 @@ The planned cache stack is:
 - `lancedb_semantic_memory` currently reports `optional_future`
 - SQLite remains source of truth; no LanceDB replacement is in scope
 
+## Browser Dashboard Note (Phase 1.21)
+
+- Browser dashboard UI is now served at `/` by the local dashboard server.
+- Browser UI reads cache placeholder status via `GET /api/cache/status`.
+- cache refresh remains a safe placeholder action via `POST /api/cache/refresh`.
+- no provider completion or CLI prompt execution is enabled by default in browser dashboard flows.
+
 Next implementation phase for cache work: Phase 1.22 Cache Layer MVP.

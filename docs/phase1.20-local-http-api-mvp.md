@@ -68,4 +68,18 @@ Safe manual actions:
 
 ## Next Phase
 
-Phase 1.21 — Browser Dashboard MVP
+Phase 1.21 — Browser Dashboard MVP (complete)
+
+## Phase 1.21 Follow-Up
+
+The local HTTP API from Phase 1.20/1.20-QC is now the backend foundation for the browser dashboard MVP:
+
+- `cortex dashboard serve --host 127.0.0.1 --port 8787` serves browser UI at `/`
+- API remains under `/api/*`
+- static assets are served from `apps/web/dist` when available
+- fallback HTML is returned when `apps/web/dist` is not present
+- no provider completion by default
+- no CLI prompt execution by default
+- no secret values displayed
+
+Next implementation phase: Phase 1.22 — Cache Layer MVP.

@@ -178,9 +178,9 @@ The current CLI flow is intentionally compact and operator-driven:
 17. Phase 1.20-QC
    Dashboard API cleanup + performance guardrails complete (module split, startup migration, summary-only GET cli-engines, redaction/capping, stronger dashboard smoke).
 18. Phase 1.21
-   Browser Dashboard MVP.
+   Browser Dashboard MVP complete: browser UI served at `/` with API under `/api/*`.
 19. Phase 1.22
-   Cache Layer MVP.
+   Cache Layer MVP (next active phase).
 20. Phase 1.23
    Provider/CLI Setup Flow.
 21. Phase 1.24

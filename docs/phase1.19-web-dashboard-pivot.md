@@ -103,4 +103,6 @@ Phase 1.20 and Phase 1.20-QC are now complete on top of this pivot:
 - manual probe remains in `POST /api/cli-engines/probe`
 - warning/error text paths are redacted and capped
 
-Next active phase: Phase 1.21 Browser Dashboard MVP.
+Phase 1.21 Browser Dashboard MVP is now complete on top of this pivot.
+
+Current next active phase: Phase 1.22 Cache Layer MVP.
