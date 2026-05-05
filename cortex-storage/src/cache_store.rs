@@ -242,9 +242,7 @@ mod tests {
                 params![past, now_str()],
             )
             .unwrap();
-        store
-            .put("ns", "live_k", "v", None, Some(300))
-            .unwrap();
+        store.put("ns", "live_k", "v", None, Some(300)).unwrap();
         let now = now_str();
         let purged = store.purge_expired(&now).unwrap();
         assert_eq!(purged, 1);
@@ -272,9 +270,7 @@ mod tests {
         db.migrate().unwrap();
         let store = CacheStore::new(db.conn());
         for i in 0..5 {
-            store
-                .put("ns", &format!("k{i}"), "v", None, None)
-                .unwrap();
+            store.put("ns", &format!("k{i}"), "v", None, None).unwrap();
         }
         let entries = store.list("ns", 3).unwrap();
         assert_eq!(entries.len(), 3);
