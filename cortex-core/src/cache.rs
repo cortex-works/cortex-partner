@@ -11,7 +11,7 @@ struct Entry {
 
 impl Entry {
     fn is_expired(&self) -> bool {
-        self.expires_at.map_or(false, |t| Instant::now() >= t)
+        self.expires_at.is_some_and(|t| Instant::now() >= t)
     }
 }
 

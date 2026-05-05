@@ -54,13 +54,7 @@ impl DashboardState {
             .and_then(|s| serde_json::from_str(&s).ok())
     }
 
-    pub fn cache_put_json(
-        &self,
-        ns: &str,
-        key: &str,
-        value: &serde_json::Value,
-        ttl: Duration,
-    ) {
+    pub fn cache_put_json(&self, ns: &str, key: &str, value: &serde_json::Value, ttl: Duration) {
         if let Ok(s) = serde_json::to_string(value) {
             self.cache.put(ns, key, s, Some(ttl));
         }

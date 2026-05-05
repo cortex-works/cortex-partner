@@ -1,4 +1,7 @@
-use std::{path::{Component, Path, PathBuf}, time::Duration};
+use std::{
+    path::{Component, Path, PathBuf},
+    time::Duration,
+};
 
 use axum::{
     Json,
@@ -24,24 +27,18 @@ use crate::dashboard_api::{
 
 const CACHE_NS: &str = "dashboard";
 
-fn durable_cache_get(
-    state: &DashboardState,
-    key: &str,
-) -> Option<serde_json::Value> {
+fn durable_cache_get(state: &DashboardState, key: &str) -> Option<serde_json::Value> {
     let db = state.open_db().ok()?;
     let store = CacheStore::new(db.conn());
     let entry = store.get_if_not_expired(CACHE_NS, key).ok()??;
     serde_json::from_str(&entry.value_json).ok()
 }
 
-fn durable_cache_put(
-    state: &DashboardState,
-    key: &str,
-    value: &serde_json::Value,
-    ttl_secs: i64,
-) {
+fn durable_cache_put(state: &DashboardState, key: &str, value: &serde_json::Value, ttl_secs: i64) {
     let Ok(db) = state.open_db() else { return };
-    let Ok(json_str) = serde_json::to_string(value) else { return };
+    let Ok(json_str) = serde_json::to_string(value) else {
+        return;
+    };
     let _ = CacheStore::new(db.conn()).put(CACHE_NS, key, &json_str, None, Some(ttl_secs));
 }
 

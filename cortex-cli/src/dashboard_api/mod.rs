@@ -543,8 +543,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let app = build_router(test_state(&tmp));
 
-        let (status, json) =
-            read_json_response(&app, Method::GET, "/api/cache/status", None).await;
+        let (status, json) = read_json_response(&app, Method::GET, "/api/cache/status", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
 

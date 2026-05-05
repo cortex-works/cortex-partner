@@ -81,10 +81,10 @@ impl<'a> CacheStore<'a> {
         match self.get(namespace, key)? {
             None => Ok(None),
             Some(entry) => {
-                if let Some(ref expires_at) = entry.expires_at {
-                    if expires_at.as_str() <= now.as_str() {
-                        return Ok(None);
-                    }
+                if let Some(ref expires_at) = entry.expires_at
+                    && expires_at.as_str() <= now.as_str()
+                {
+                    return Ok(None);
                 }
                 Ok(Some(entry))
             }
@@ -99,11 +99,7 @@ impl<'a> CacheStore<'a> {
         Ok(())
     }
 
-    pub fn list(
-        &self,
-        namespace: &str,
-        limit: usize,
-    ) -> Result<Vec<CacheEntry>, rusqlite::Error> {
+    pub fn list(&self, namespace: &str, limit: usize) -> Result<Vec<CacheEntry>, rusqlite::Error> {
         let limit = limit.min(MAX_LIST_LIMIT);
         let mut stmt = self.conn.prepare(
             "SELECT namespace, cache_key, value_json, input_hash, expires_at, created_at, updated_at
@@ -147,8 +143,9 @@ impl<'a> CacheStore<'a> {
         let mut stmt = self
             .conn
             .prepare("SELECT namespace, COUNT(*) FROM cache_entries GROUP BY namespace")?;
-        let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
         let mut counts = Vec::new();
         for row in rows {
             counts.push(row?);
@@ -226,7 +223,7 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let store = CacheStore::new(db.conn());
-        store.put("ns", "k", "v".into(), None, Some(300)).unwrap();
+        store.put("ns", "k", "v", None, Some(300)).unwrap();
         assert!(store.get_if_not_expired("ns", "k").unwrap().is_some());
     }
 
@@ -246,7 +243,7 @@ mod tests {
             )
             .unwrap();
         store
-            .put("ns", "live_k", "v".into(), None, Some(300))
+            .put("ns", "live_k", "v", None, Some(300))
             .unwrap();
         let now = now_str();
         let purged = store.purge_expired(&now).unwrap();
@@ -260,9 +257,9 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let store = CacheStore::new(db.conn());
-        store.put("ns_a", "k1", "v1".into(), None, None).unwrap();
-        store.put("ns_a", "k2", "v2".into(), None, None).unwrap();
-        store.put("ns_b", "k1", "v3".into(), None, None).unwrap();
+        store.put("ns_a", "k1", "v1", None, None).unwrap();
+        store.put("ns_a", "k2", "v2", None, None).unwrap();
+        store.put("ns_b", "k1", "v3", None, None).unwrap();
         let cleared = store.clear_namespace("ns_a").unwrap();
         assert_eq!(cleared, 2);
         assert!(store.get("ns_a", "k1").unwrap().is_none());
@@ -276,7 +273,7 @@ mod tests {
         let store = CacheStore::new(db.conn());
         for i in 0..5 {
             store
-                .put("ns", &format!("k{i}"), "v".into(), None, None)
+                .put("ns", &format!("k{i}"), "v", None, None)
                 .unwrap();
         }
         let entries = store.list("ns", 3).unwrap();
@@ -290,7 +287,7 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let store = CacheStore::new(db.conn());
-        store.put("ns", "k", "v".into(), None, None).unwrap();
+        store.put("ns", "k", "v", None, None).unwrap();
         store.delete("ns", "k").unwrap();
         assert!(store.get("ns", "k").unwrap().is_none());
     }
@@ -300,9 +297,9 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let store = CacheStore::new(db.conn());
-        store.put("ns_x", "k1", "v".into(), None, None).unwrap();
-        store.put("ns_x", "k2", "v".into(), None, None).unwrap();
-        store.put("ns_y", "k1", "v".into(), None, None).unwrap();
+        store.put("ns_x", "k1", "v", None, None).unwrap();
+        store.put("ns_x", "k2", "v", None, None).unwrap();
+        store.put("ns_y", "k1", "v", None, None).unwrap();
         let counts = store.count_by_namespace().unwrap();
         let ns_x = counts.iter().find(|(ns, _)| ns == "ns_x").map(|(_, c)| *c);
         let ns_y = counts.iter().find(|(ns, _)| ns == "ns_y").map(|(_, c)| *c);
@@ -319,10 +316,7 @@ mod tests {
         store
             .put("dashboard", "status_snapshot", safe_json, None, Some(60))
             .unwrap();
-        let entry = store
-            .get("dashboard", "status_snapshot")
-            .unwrap()
-            .unwrap();
+        let entry = store.get("dashboard", "status_snapshot").unwrap().unwrap();
         assert!(!entry.value_json.contains("SECRET_SHOULD_NOT_APPEAR"));
         assert!(!entry.value_json.contains("sk-"));
     }
