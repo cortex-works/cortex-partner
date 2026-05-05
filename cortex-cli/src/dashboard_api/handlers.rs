@@ -5,13 +5,15 @@ use std::{
 
 use axum::{
     Json,
-    extract::{Path as AxumPath, State},
+    extract::{Path as AxumPath, Query, State},
     http::{StatusCode, Uri, header},
     response::{Html, IntoResponse, Response},
 };
 use chrono::Utc;
 use cortex_adapters::cli_process_runner::CliProcessRunner;
+use cortex_core::classifier::classify_task;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
+use cortex_core::types::PartnerScoreDimensions;
 use cortex_storage::{
     cache_store::CacheStore,
     db::{ArenaStore, CliEngineValidationStore, CouncilStore, PartnerStore},
@@ -26,6 +28,7 @@ use crate::dashboard_api::{
 };
 
 const CACHE_NS: &str = "dashboard";
+const BENCHMARK_NS: &str = "benchmark";
 
 fn durable_cache_get(state: &DashboardState, key: &str) -> Option<serde_json::Value> {
     let db = state.open_db().ok()?;
@@ -655,6 +658,7 @@ pub async fn post_cache_refresh(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     state.cache.clear_namespace(CACHE_NS);
+    state.cache.clear_namespace(BENCHMARK_NS);
 
     let sqlite_expired_purged = if let Ok(db) = state.open_db() {
         let store = CacheStore::new(db.conn());
@@ -677,6 +681,7 @@ pub async fn post_cache_refresh(
         "sqlite_expired_purged": sqlite_expired_purged,
         "refreshed_at": refreshed_at,
         "memory_entries_remaining": mem_stats.entries,
+        "updated_cache_namespaces": ["dashboard", "benchmark"],
     })))
 }
 
@@ -1097,6 +1102,567 @@ pub async fn post_setup_cache_refresh(
         "warnings": serde_json::Value::Array(vec![]),
         "refreshed_at": refreshed_at,
         "updated_cache_namespaces": ["dashboard", "setup"],
+    })))
+}
+
+#[derive(Clone)]
+struct BenchmarkPartnerSummary {
+    partner_id: String,
+    display_name: String,
+    provider_id: String,
+    model_id: Option<String>,
+    partner_kind: String,
+    latest_scorecard_source: Option<String>,
+    latest_scorecard_created_at: Option<String>,
+    overall_score: Option<f64>,
+    role_scores: RoleScores,
+    confidence: &'static str,
+    recommended_use_cases: Vec<String>,
+    warnings: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+struct RoleScores {
+    coding: Option<f64>,
+    tool_use: Option<f64>,
+    reasoning: Option<f64>,
+    safety: Option<f64>,
+    compactness: Option<f64>,
+}
+
+impl RoleScores {
+    fn by_task_role(&self, role: &str) -> Option<f64> {
+        match role {
+            "coding" => self.coding,
+            "tool_use" => self.tool_use,
+            "reasoning" => self.reasoning,
+            "summarization" => self.compactness,
+            "safety" => self.safety,
+            "cheap_routine" => self.compactness,
+            _ => self.coding,
+        }
+    }
+}
+
+fn parse_string_list(json_str: &str) -> Vec<String> {
+    serde_json::from_str(json_str).unwrap_or_default()
+}
+
+fn parse_score_dimensions(json_str: &str) -> PartnerScoreDimensions {
+    serde_json::from_str(json_str).unwrap_or_default()
+}
+
+fn dimensions_from_generic_scores(
+    scorecard: &cortex_storage::db::PartnerScorecardRow,
+) -> PartnerScoreDimensions {
+    PartnerScoreDimensions {
+        task_success: Some(scorecard.overall_score),
+        tool_use: scorecard.quality_score,
+        schema_compliance: None,
+        compactness: None,
+        safety: scorecard.reliability_score,
+        latency: scorecard.latency_score,
+        cost_efficiency: scorecard.cost_score,
+    }
+}
+
+fn effective_score_dimensions(
+    scorecard: &cortex_storage::db::PartnerScorecardRow,
+) -> PartnerScoreDimensions {
+    let parsed = parse_score_dimensions(&scorecard.dimensions_json);
+    if parsed == PartnerScoreDimensions::default() {
+        dimensions_from_generic_scores(scorecard)
+    } else {
+        parsed
+    }
+}
+
+fn scorecard_confidence(source: Option<&str>) -> &'static str {
+    match source {
+        None => "none",
+        Some(s) if s == "synthetic_dev" || s.contains("synthetic") => "synthetic_only",
+        Some(s) if s.contains("arena") || s.contains("deterministic") => "arena_validated",
+        Some(_) => "mixed",
+    }
+}
+
+fn benchmark_source_badge(source: Option<&str>) -> &'static str {
+    match source {
+        Some(s) if s == "synthetic_dev" || s.contains("synthetic") => "synthetic_dev",
+        Some(s) if s.contains("arena") || s.contains("deterministic") => "arena_deterministic",
+        _ => "unknown",
+    }
+}
+
+fn benchmark_partner_summaries(
+    state: &DashboardState,
+) -> Result<Vec<BenchmarkPartnerSummary>, ApiError> {
+    let db = open_db_for_state(state)?;
+    let store = PartnerStore::new(db.conn());
+    let profiles = store
+        .list_partner_profiles(500)
+        .map_err(|error| ApiError::internal(format!("failed to list partner profiles: {error}")))?;
+
+    let mut items = Vec::with_capacity(profiles.len());
+    for row in profiles {
+        let latest = store
+            .latest_partner_scorecard(&row.partner_id)
+            .map_err(|error| {
+                ApiError::internal(format!("failed to load partner scorecard: {error}"))
+            })?;
+
+        let (overall_score, source, created_at, role_scores, mut warnings) =
+            if let Some(scorecard) = latest.as_ref() {
+                let dims = effective_score_dimensions(scorecard);
+                let mut row_warnings = Vec::new();
+                if scorecard.source == "synthetic_dev" || scorecard.source.contains("synthetic") {
+                    row_warnings.push("synthetic_dev scorecard is dev-only evidence".to_string());
+                }
+                (
+                    Some(scorecard.overall_score),
+                    Some(scorecard.source.clone()),
+                    Some(scorecard.created_at.clone()),
+                    RoleScores {
+                        coding: dims.task_success,
+                        tool_use: dims.tool_use,
+                        reasoning: dims.schema_compliance,
+                        safety: dims.safety,
+                        compactness: dims.compactness,
+                    },
+                    row_warnings,
+                )
+            } else {
+                (
+                    None,
+                    None,
+                    None,
+                    RoleScores {
+                        coding: None,
+                        tool_use: None,
+                        reasoning: None,
+                        safety: None,
+                        compactness: None,
+                    },
+                    vec![
+                        "no scorecard yet; run deterministic arena or seed synthetic scorecard"
+                            .to_string(),
+                    ],
+                )
+            };
+
+        let use_cases = parse_string_list(&row.recommended_roles_json);
+        if use_cases.is_empty() {
+            warnings.push("no recommended use cases configured".to_string());
+        }
+
+        items.push(BenchmarkPartnerSummary {
+            partner_id: row.partner_id,
+            display_name: row.display_name,
+            provider_id: row.provider_id,
+            model_id: row.model_id,
+            partner_kind: row.partner_kind,
+            latest_scorecard_source: source,
+            latest_scorecard_created_at: created_at,
+            overall_score,
+            role_scores,
+            confidence: scorecard_confidence(None),
+            recommended_use_cases: use_cases,
+            warnings,
+        });
+    }
+
+    for item in &mut items {
+        item.confidence = scorecard_confidence(item.latest_scorecard_source.as_deref());
+    }
+
+    Ok(items)
+}
+
+fn benchmark_partner_json_row(item: &BenchmarkPartnerSummary) -> serde_json::Value {
+    json!({
+        "partner_id": item.partner_id,
+        "display_name": item.display_name,
+        "provider_id": item.provider_id,
+        "model_id": item.model_id,
+        "partner_kind": item.partner_kind,
+        "latest_scorecard_source": item.latest_scorecard_source,
+        "latest_scorecard_created_at": item.latest_scorecard_created_at,
+        "overall_score": item.overall_score,
+        "role_scores": {
+            "coding": item.role_scores.coding,
+            "tool_use": item.role_scores.tool_use,
+            "reasoning": item.role_scores.reasoning,
+            "safety": item.role_scores.safety,
+            "compactness": item.role_scores.compactness,
+        },
+        "confidence": item.confidence,
+        "source_badge": benchmark_source_badge(item.latest_scorecard_source.as_deref()),
+        "recommended_use_cases": item.recommended_use_cases,
+        "warnings": item.warnings,
+    })
+}
+
+pub async fn get_benchmark_partners(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const KEY: &str = "benchmark_partners";
+    const MEM_TTL: Duration = Duration::from_secs(45);
+    const DB_TTL: i64 = 180;
+
+    if let Some(v) = state.cache_get_json(BENCHMARK_NS, KEY) {
+        return Ok(Json(v));
+    }
+    if let Some(v) = durable_cache_get(&state, KEY) {
+        state.cache_put_json(BENCHMARK_NS, KEY, &v, MEM_TTL);
+        return Ok(Json(v));
+    }
+
+    let summaries = benchmark_partner_summaries(&state)?;
+    let partners = summaries
+        .iter()
+        .map(benchmark_partner_json_row)
+        .collect::<Vec<_>>();
+
+    let value = if partners.is_empty() {
+        json!({
+            "ok": true,
+            "status": "ok",
+            "partners": [],
+            "message": "No partner scorecards available yet. Run partner sync and seed or arena deterministic scorecards.",
+        })
+    } else {
+        json!({
+            "ok": true,
+            "status": "ok",
+            "partners": partners,
+            "message": "Partner benchmark summary from existing scorecards.",
+        })
+    };
+
+    state.cache_put_json(BENCHMARK_NS, KEY, &value, MEM_TTL);
+    durable_cache_put(&state, KEY, &value, DB_TTL);
+    Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BenchmarkCompareQuery {
+    task_role: Option<String>,
+}
+
+fn normalize_task_role(role: &str) -> Option<&'static str> {
+    match role.trim().to_ascii_lowercase().as_str() {
+        "coding" => Some("coding"),
+        "tool_use" => Some("tool_use"),
+        "reasoning" => Some("reasoning"),
+        "summarization" => Some("summarization"),
+        "safety" => Some("safety"),
+        "cheap_routine" => Some("cheap_routine"),
+        "mixed" => Some("mixed"),
+        _ => None,
+    }
+}
+
+fn role_weighted_score(item: &BenchmarkPartnerSummary, role: &str) -> f64 {
+    let overall = item.overall_score.unwrap_or(0.0);
+    let coding = item.role_scores.coding.unwrap_or(overall);
+    let tool_use = item.role_scores.tool_use.unwrap_or(overall);
+    let reasoning = item.role_scores.reasoning.unwrap_or(overall);
+    let safety = item.role_scores.safety.unwrap_or(overall);
+    let compactness = item.role_scores.compactness.unwrap_or(overall);
+
+    match role {
+        "coding" => 0.75 * coding + 0.25 * overall,
+        "tool_use" => 0.75 * tool_use + 0.25 * overall,
+        "reasoning" => 0.75 * reasoning + 0.25 * overall,
+        "summarization" => 0.60 * compactness + 0.40 * reasoning,
+        "safety" => 0.75 * safety + 0.25 * overall,
+        "cheap_routine" => 0.55 * compactness + 0.45 * overall,
+        _ => overall,
+    }
+}
+
+pub async fn get_benchmark_compare(
+    State(state): State<DashboardState>,
+    Query(query): Query<BenchmarkCompareQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let requested_role = query.task_role.unwrap_or_else(|| "mixed".to_string());
+    let (task_role, role_warning) = match normalize_task_role(&requested_role) {
+        Some(role) => (role, None),
+        None => (
+            "mixed",
+            Some(format!(
+                "unknown task_role '{requested_role}', falling back to mixed"
+            )),
+        ),
+    };
+
+    let key = format!("benchmark_compare:{task_role}");
+    const MEM_TTL: Duration = Duration::from_secs(45);
+    const DB_TTL: i64 = 180;
+
+    if let Some(v) = state.cache_get_json(BENCHMARK_NS, &key) {
+        return Ok(Json(v));
+    }
+    if let Some(v) = durable_cache_get(&state, &key) {
+        state.cache_put_json(BENCHMARK_NS, &key, &v, MEM_TTL);
+        return Ok(Json(v));
+    }
+
+    let summaries = benchmark_partner_summaries(&state)?;
+    if summaries.is_empty() {
+        let value = json!({
+            "ok": true,
+            "status": "ok",
+            "task_role": task_role,
+            "top_partners": [],
+            "comparison_table": [],
+            "best_overall": null,
+            "best_budget": null,
+            "best_tool_user": null,
+            "best_safe": null,
+            "warnings": ["No partner scorecards available yet."],
+            "explanation": "Comparison uses existing scorecards only. No benchmark execution occurred.",
+        });
+        state.cache_put_json(BENCHMARK_NS, &key, &value, MEM_TTL);
+        durable_cache_put(&state, &key, &value, DB_TTL);
+        return Ok(Json(value));
+    }
+
+    let mut ranked = summaries;
+    ranked.sort_by(|a, b| {
+        let score_b = role_weighted_score(b, task_role);
+        let score_a = role_weighted_score(a, task_role);
+        score_b
+            .partial_cmp(&score_a)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.display_name.cmp(&b.display_name))
+    });
+
+    let top_partners = ranked
+        .iter()
+        .take(3)
+        .map(|item| {
+            json!({
+                "partner_id": item.partner_id,
+                "display_name": item.display_name,
+                "score": role_weighted_score(item, task_role),
+                "confidence": item.confidence,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let comparison_table = ranked
+        .iter()
+        .map(|item| {
+            json!({
+                "partner_id": item.partner_id,
+                "display_name": item.display_name,
+                "overall_score": item.overall_score,
+                "role_score": item.role_scores.by_task_role(task_role),
+                "weighted_score": role_weighted_score(item, task_role),
+                "confidence": item.confidence,
+                "source_badge": benchmark_source_badge(item.latest_scorecard_source.as_deref()),
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let best_overall = ranked
+        .iter()
+        .max_by(|a, b| {
+            a.overall_score
+                .unwrap_or(0.0)
+                .partial_cmp(&b.overall_score.unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|item| item.partner_id.clone());
+
+    let best_budget = ranked
+        .iter()
+        .max_by(|a, b| {
+            role_weighted_score(a, "cheap_routine")
+                .partial_cmp(&role_weighted_score(b, "cheap_routine"))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|item| item.partner_id.clone());
+
+    let best_tool_user = ranked
+        .iter()
+        .max_by(|a, b| {
+            a.role_scores
+                .tool_use
+                .unwrap_or(0.0)
+                .partial_cmp(&b.role_scores.tool_use.unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|item| item.partner_id.clone());
+
+    let best_safe = ranked
+        .iter()
+        .max_by(|a, b| {
+            a.role_scores
+                .safety
+                .unwrap_or(0.0)
+                .partial_cmp(&b.role_scores.safety.unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|item| item.partner_id.clone());
+
+    let mut warnings = Vec::new();
+    if let Some(warning) = role_warning {
+        warnings.push(warning);
+    }
+
+    let value = json!({
+        "ok": true,
+        "status": "ok",
+        "task_role": task_role,
+        "top_partners": top_partners,
+        "comparison_table": comparison_table,
+        "best_overall": best_overall,
+        "best_budget": best_budget,
+        "best_tool_user": best_tool_user,
+        "best_safe": best_safe,
+        "warnings": warnings,
+        "explanation": "Deterministic comparison from existing scorecards only. No benchmark execution, provider calls, or CLI prompt execution.",
+    });
+
+    state.cache_put_json(BENCHMARK_NS, &key, &value, MEM_TTL);
+    durable_cache_put(&state, &key, &value, DB_TTL);
+    Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BenchmarkRecommendRequest {
+    task_summary: String,
+    task_role_hint: Option<String>,
+    privacy_mode: Option<String>,
+    max_partners: Option<usize>,
+}
+
+fn role_hint_to_classifier_hint(role_hint: Option<&str>) -> Option<&'static str> {
+    match role_hint {
+        Some("coding") => Some("review_diff"),
+        Some("tool_use") => Some("extract_errors"),
+        Some("reasoning") => Some("answer_simple"),
+        Some("summarization") => Some("summarize_logs"),
+        Some("safety") => Some("safety_check"),
+        Some("cheap_routine") => Some("compress_context"),
+        Some("mixed") => Some("answer_simple"),
+        _ => None,
+    }
+}
+
+pub async fn post_benchmark_recommend(
+    State(state): State<DashboardState>,
+    Json(payload): Json<BenchmarkRecommendRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let role_hint = payload
+        .task_role_hint
+        .as_deref()
+        .and_then(normalize_task_role)
+        .unwrap_or("mixed");
+    let privacy_mode = payload
+        .privacy_mode
+        .as_deref()
+        .unwrap_or("any")
+        .trim()
+        .to_ascii_lowercase();
+    let max_partners = payload.max_partners.unwrap_or(3).clamp(1, 10);
+
+    let summaries = benchmark_partner_summaries(&state)?;
+    if summaries.is_empty() {
+        return Ok(Json(json!({
+            "ok": true,
+            "status": "ok",
+            "classification": {
+                "task_role": role_hint,
+                "method": "deterministic_classifier",
+            },
+            "selected_partners": [],
+            "recommendation_reason": "No scorecards available to rank partners.",
+            "fallback_message": "Run partner sync and seed deterministic/synthetic scorecards before requesting recommendations.",
+            "confidence": "none",
+            "warnings": ["No partner scorecards available."],
+        })));
+    }
+
+    let classifier = classify_task(
+        &payload.task_summary,
+        role_hint_to_classifier_hint(Some(role_hint)),
+    );
+
+    let mut filtered = summaries
+        .into_iter()
+        .filter(|item| {
+            if privacy_mode == "local_only" {
+                item.partner_kind == "local_model" || item.partner_kind == "cli_engine"
+            } else {
+                true
+            }
+        })
+        .collect::<Vec<_>>();
+
+    filtered.sort_by(|a, b| {
+        role_weighted_score(b, role_hint)
+            .partial_cmp(&role_weighted_score(a, role_hint))
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.display_name.cmp(&b.display_name))
+    });
+
+    let selected = filtered
+        .iter()
+        .take(max_partners)
+        .map(|item| {
+            json!({
+                "partner_id": item.partner_id,
+                "display_name": item.display_name,
+                "score": role_weighted_score(item, role_hint),
+                "confidence": item.confidence,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let mut warnings = Vec::new();
+    if privacy_mode == "local_only" && selected.is_empty() {
+        warnings.push("No local_only partners matched current scorecards.".to_string());
+    }
+
+    let redacted_preview = cap_text(Some(payload.task_summary.clone())).unwrap_or_default();
+    let confidence = if selected.is_empty() {
+        "none"
+    } else if selected
+        .iter()
+        .any(|p| p.get("confidence") == Some(&json!("arena_validated")))
+    {
+        "high"
+    } else {
+        "medium"
+    };
+
+    let reason = if selected.is_empty() {
+        "No eligible partners after filters.".to_string()
+    } else {
+        format!(
+            "Deterministic recommendation for role={role_hint} using existing scorecards only. classifier_role={:?}",
+            classifier.role
+        )
+    };
+
+    Ok(Json(json!({
+        "ok": true,
+        "status": "ok",
+        "classification": {
+            "task_role": role_hint,
+            "classifier_role": format!("{:?}", classifier.role).to_ascii_lowercase(),
+            "complexity": format!("{:?}", classifier.complexity).to_ascii_lowercase(),
+            "signals": classifier.signals,
+        },
+        "selected_partners": selected,
+        "recommendation_reason": reason,
+        "fallback_message": "No provider or CLI prompt execution was performed.",
+        "confidence": confidence,
+        "warnings": warnings,
+        "task_summary_preview": redacted_preview,
     })))
 }
 

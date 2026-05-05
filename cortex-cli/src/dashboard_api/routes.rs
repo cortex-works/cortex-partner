@@ -45,6 +45,14 @@ const ROUTES: &[DashboardRoute] = &[
     },
     DashboardRoute {
         method: "GET",
+        path: "/api/benchmarks/partners",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/benchmarks/compare",
+    },
+    DashboardRoute {
+        method: "GET",
         path: "/api/cache/status",
     },
     DashboardRoute {
@@ -58,6 +66,10 @@ const ROUTES: &[DashboardRoute] = &[
     DashboardRoute {
         method: "POST",
         path: "/api/cache/refresh",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/benchmarks/recommend",
     },
     DashboardRoute {
         method: "GET",

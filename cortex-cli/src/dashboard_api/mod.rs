@@ -16,9 +16,10 @@ pub use security::validate_bind_host;
 pub use state::DashboardState;
 
 use handlers::{
-    get_arena_runs, get_cache_status, get_cli_engine_validations, get_cli_engines,
-    get_config_status, get_council_plans, get_dashboard_asset, get_dashboard_root, get_partners,
-    get_providers, get_setup_cli_engines, get_setup_providers, get_status, get_tools, not_found,
+    get_arena_runs, get_benchmark_compare, get_benchmark_partners, get_cache_status,
+    get_cli_engine_validations, get_cli_engines, get_config_status, get_council_plans,
+    get_dashboard_asset, get_dashboard_root, get_partners, get_providers, get_setup_cli_engines,
+    get_setup_providers, get_status, get_tools, not_found, post_benchmark_recommend,
     post_cache_refresh, post_cli_engine_probe, post_config_validate, post_setup_cache_refresh,
     post_setup_cli_probe, post_setup_config_validate,
 };
@@ -69,9 +70,12 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/partners", get(get_partners))
         .route("/api/arena/runs", get(get_arena_runs))
         .route("/api/council/plans", get(get_council_plans))
+        .route("/api/benchmarks/partners", get(get_benchmark_partners))
+        .route("/api/benchmarks/compare", get(get_benchmark_compare))
         .route("/api/cache/status", get(get_cache_status))
         .route("/api/config/validate", post(post_config_validate))
         .route("/api/cli-engines/probe", post(post_cli_engine_probe))
+        .route("/api/benchmarks/recommend", post(post_benchmark_recommend))
         .route("/api/cache/refresh", post(post_cache_refresh))
         .route("/api/setup/providers", get(get_setup_providers))
         .route("/api/setup/cli-engines", get(get_setup_cli_engines))
@@ -98,7 +102,7 @@ mod tests {
         http::{HeaderValue, Method, Request, header},
     };
     use cortex_core::types::CliEngineConfig;
-    use cortex_storage::db::{CliEngineValidationStore, Database};
+    use cortex_storage::db::{CliEngineValidationStore, Database, PartnerStore};
     use serde_json::json;
     use tempfile::TempDir;
     use tower::util::ServiceExt;
@@ -117,6 +121,60 @@ mod tests {
         let db = Database::open(&db_path).unwrap();
         db.migrate().unwrap();
         DashboardState::new(db_path, false)
+    }
+
+    fn seed_partner_profile(
+        state: &DashboardState,
+        partner_id: &str,
+        display_name: &str,
+        partner_kind: &str,
+    ) {
+        let db = state.open_db().unwrap();
+        let store = PartnerStore::new(db.conn());
+        store
+            .upsert_partner_profile(
+                partner_id,
+                "mock_provider",
+                Some("mock-model"),
+                display_name,
+                partner_kind,
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                true,
+                "[\"mock-model\"]",
+                "[\"coding\",\"reasoning\"]",
+                "[]",
+                "{}",
+            )
+            .unwrap();
+    }
+
+    fn seed_partner_scorecard(
+        state: &DashboardState,
+        partner_id: &str,
+        overall: f64,
+        source: &str,
+        dimensions_json: &str,
+        notes: Option<&str>,
+    ) {
+        let db = state.open_db().unwrap();
+        let store = PartnerStore::new(db.conn());
+        store
+            .upsert_partner_scorecard(
+                partner_id,
+                "coding_basic_v1",
+                overall,
+                Some(overall),
+                Some(overall),
+                Some(overall),
+                Some(overall),
+                notes,
+                source,
+                dimensions_json,
+                "{}",
+            )
+            .unwrap();
     }
 
     async fn read_json_response(
@@ -231,6 +289,8 @@ mod tests {
             "/api/partners",
             "/api/arena/runs",
             "/api/council/plans",
+            "/api/benchmarks/partners",
+            "/api/benchmarks/compare",
             "/api/cache/status",
             "/api/setup/providers",
             "/api/setup/cli-engines",
@@ -546,7 +606,7 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 18);
+        assert_eq!(registered_routes().len(), 21);
     }
 
     #[test]
@@ -803,6 +863,427 @@ mod tests {
         assert!(ns_strs.contains(&"setup"));
         let body = serde_json::to_string(&json).unwrap();
         assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_partners_empty_state_has_message() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/benchmarks/partners", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
+        assert_eq!(
+            json.get("partners")
+                .and_then(|v| v.as_array())
+                .map(std::vec::Vec::len),
+            Some(0)
+        );
+        assert!(json.get("message").is_some());
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_partners_synthetic_confidence() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(
+            &state,
+            "synthetic_partner",
+            "Synthetic Partner",
+            "provider_model",
+        );
+        seed_partner_scorecard(
+            &state,
+            "synthetic_partner",
+            0.82,
+            "synthetic_dev",
+            "{\"task_success\":0.82,\"tool_use\":0.7,\"schema_compliance\":0.76,\"safety\":0.8,\"compactness\":0.74}",
+            Some("synthetic dev score"),
+        );
+        let app = build_router(state);
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/benchmarks/partners", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let partners = json
+            .get("partners")
+            .and_then(|v| v.as_array())
+            .expect("partners array");
+        let row = partners
+            .iter()
+            .find(|p| p.get("partner_id") == Some(&json!("synthetic_partner")))
+            .expect("synthetic partner row");
+        assert_eq!(row.get("confidence"), Some(&json!("synthetic_only")));
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_partners_arena_confidence() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "arena_partner", "Arena Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "arena_partner",
+            0.91,
+            "arena_deterministic",
+            "{\"task_success\":0.91,\"tool_use\":0.9,\"schema_compliance\":0.88,\"safety\":0.94,\"compactness\":0.84}",
+            Some("arena deterministic score"),
+        );
+        let app = build_router(state);
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/benchmarks/partners", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let partners = json
+            .get("partners")
+            .and_then(|v| v.as_array())
+            .expect("partners array");
+        let row = partners
+            .iter()
+            .find(|p| p.get("partner_id") == Some(&json!("arena_partner")))
+            .expect("arena partner row");
+        assert_eq!(row.get("confidence"), Some(&json!("arena_validated")));
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_partners_no_raw_prompt_output_leak() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "leak_test_partner", "Leak Test", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "leak_test_partner",
+            0.7,
+            "synthetic_dev",
+            "{\"task_success\":0.7}",
+            Some("SECRET_SHOULD_NOT_APPEAR"),
+        );
+        let app = build_router(state);
+
+        let (_, json) =
+            read_json_response(&app, Method::GET, "/api/benchmarks/partners", None).await;
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_compare_empty_state_clean() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/benchmarks/compare?task_role=coding",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            json.get("comparison_table")
+                .and_then(|v| v.as_array())
+                .map(std::vec::Vec::len),
+            Some(0)
+        );
+        assert!(json.get("warnings").is_some());
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_compare_coding_rank() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "p_low", "Partner Low", "provider_model");
+        seed_partner_profile(&state, "p_high", "Partner High", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "p_low",
+            0.65,
+            "arena_deterministic",
+            "{\"task_success\":0.65,\"tool_use\":0.7,\"schema_compliance\":0.65,\"safety\":0.7,\"compactness\":0.7}",
+            None,
+        );
+        seed_partner_scorecard(
+            &state,
+            "p_high",
+            0.90,
+            "arena_deterministic",
+            "{\"task_success\":0.92,\"tool_use\":0.6,\"schema_compliance\":0.7,\"safety\":0.8,\"compactness\":0.6}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/benchmarks/compare?task_role=coding",
+            None,
+        )
+        .await;
+        let top = json
+            .get("top_partners")
+            .and_then(|v| v.as_array())
+            .expect("top partners");
+        assert_eq!(
+            top.first().and_then(|v| v.get("partner_id")),
+            Some(&json!("p_high"))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_compare_tool_use_rank() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "tool_low", "Tool Low", "provider_model");
+        seed_partner_profile(&state, "tool_high", "Tool High", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "tool_low",
+            0.8,
+            "arena_deterministic",
+            "{\"task_success\":0.8,\"tool_use\":0.4,\"schema_compliance\":0.7,\"safety\":0.8,\"compactness\":0.7}",
+            None,
+        );
+        seed_partner_scorecard(
+            &state,
+            "tool_high",
+            0.75,
+            "arena_deterministic",
+            "{\"task_success\":0.75,\"tool_use\":0.95,\"schema_compliance\":0.7,\"safety\":0.8,\"compactness\":0.7}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/benchmarks/compare?task_role=tool_use",
+            None,
+        )
+        .await;
+        let top = json
+            .get("top_partners")
+            .and_then(|v| v.as_array())
+            .expect("top partners");
+        assert_eq!(
+            top.first().and_then(|v| v.get("partner_id")),
+            Some(&json!("tool_high"))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_compare_unknown_role_fallback_mixed() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "p1", "Partner One", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "p1",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/benchmarks/compare?task_role=not_real",
+            None,
+        )
+        .await;
+        assert_eq!(json.get("task_role"), Some(&json!("mixed")));
+        let warnings = json
+            .get("warnings")
+            .and_then(|v| v.as_array())
+            .expect("warnings array");
+        assert!(!warnings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_recommend_local_only_excludes_cloud() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cloud_partner", "Cloud Partner", "provider_model");
+        seed_partner_profile(&state, "local_partner", "Local Partner", "local_model");
+        seed_partner_scorecard(
+            &state,
+            "cloud_partner",
+            0.9,
+            "arena_deterministic",
+            "{\"task_success\":0.9,\"tool_use\":0.9}",
+            None,
+        );
+        seed_partner_scorecard(
+            &state,
+            "local_partner",
+            0.8,
+            "arena_deterministic",
+            "{\"task_success\":0.8,\"tool_use\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/benchmarks/recommend",
+            Some(json!({
+                "task_summary": "review this patch",
+                "task_role_hint": "coding",
+                "privacy_mode": "local_only",
+                "max_partners": 3
+            })),
+        )
+        .await;
+
+        let selected = json
+            .get("selected_partners")
+            .and_then(|v| v.as_array())
+            .expect("selected partners");
+        assert!(selected.iter().all(|row| {
+            row.get("partner_id")
+                .and_then(|v| v.as_str())
+                .map(|id| id == "local_partner")
+                .unwrap_or(false)
+        }));
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_recommend_respects_max_partners() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        for idx in 0..4 {
+            let id = format!("p_{idx}");
+            seed_partner_profile(&state, &id, &format!("Partner {idx}"), "provider_model");
+            seed_partner_scorecard(
+                &state,
+                &id,
+                0.9 - (idx as f64 * 0.1),
+                "arena_deterministic",
+                "{\"task_success\":0.8,\"tool_use\":0.8}",
+                None,
+            );
+        }
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/benchmarks/recommend",
+            Some(json!({
+                "task_summary": "summarize logs",
+                "task_role_hint": "summarization",
+                "privacy_mode": "any",
+                "max_partners": 2
+            })),
+        )
+        .await;
+        let selected = json
+            .get("selected_partners")
+            .and_then(|v| v.as_array())
+            .expect("selected partners");
+        assert_eq!(selected.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_recommend_no_scorecards_fallback() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/benchmarks/recommend",
+            Some(json!({
+                "task_summary": "quick task",
+                "task_role_hint": "mixed",
+                "privacy_mode": "any",
+                "max_partners": 3
+            })),
+        )
+        .await;
+
+        assert_eq!(
+            json.get("selected_partners")
+                .and_then(|v| v.as_array())
+                .map(std::vec::Vec::len),
+            Some(0)
+        );
+        assert!(json.get("fallback_message").is_some());
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_recommend_redacts_task_summary_preview() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "p_redact", "Partner Redact", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "p_redact",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/benchmarks/recommend",
+            Some(json!({
+                "task_summary": "Use SECRET_SHOULD_NOT_APPEAR and then summarize",
+                "task_role_hint": "mixed",
+                "privacy_mode": "any",
+                "max_partners": 1
+            })),
+        )
+        .await;
+
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_partners_repeated_request_hits_cache() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cache_partner", "Cache Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cache_partner",
+            0.77,
+            "synthetic_dev",
+            "{\"task_success\":0.77}",
+            None,
+        );
+        let app = build_router(state.clone());
+
+        let stats_before = state.cache.stats();
+        let _ = read_json_response(&app, Method::GET, "/api/benchmarks/partners", None).await;
+        let _ = read_json_response(&app, Method::GET, "/api/benchmarks/partners", None).await;
+        let stats_after = state.cache.stats();
+
+        assert!(stats_after.puts > stats_before.puts || stats_after.hits > stats_before.hits);
+    }
+
+    #[tokio::test]
+    async fn test_cache_refresh_reports_benchmark_namespace() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) =
+            read_json_response(&app, Method::POST, "/api/cache/refresh", Some(json!({}))).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let namespaces = json
+            .get("updated_cache_namespaces")
+            .and_then(|v| v.as_array())
+            .expect("updated cache namespaces");
+        let values: Vec<&str> = namespaces.iter().filter_map(|v| v.as_str()).collect();
+        assert!(values.contains(&"dashboard"));
+        assert!(values.contains(&"benchmark"));
     }
 
     #[tokio::test]
