@@ -140,6 +140,7 @@ mod tests {
         assert!(is_local_bind_host("127.0.0.1"));
         assert!(is_local_bind_host("localhost"));
         assert!(is_local_bind_host("::1"));
+        assert!(is_local_bind_host("[::1]"));
         assert!(!is_local_bind_host("0.0.0.0"));
     }
 
@@ -155,8 +156,22 @@ mod tests {
             "http://localhost:3000"
         )));
         assert!(is_localhost_origin(&HeaderValue::from_static(
+            "http://localhost:5173"
+        )));
+        assert!(is_localhost_origin(&HeaderValue::from_static(
             "http://127.0.0.1:5173"
         )));
+        assert!(is_localhost_origin(&HeaderValue::from_static(
+            "http://127.0.0.1:8787"
+        )));
+        assert!(is_localhost_origin(&HeaderValue::from_static(
+            "http://[::1]:8787"
+        )));
+        assert!(!is_localhost_origin(&HeaderValue::from_static(
+            "https://evil.example"
+        )));
+        let invalid_origin = HeaderValue::from_bytes(b"http://\xffinvalid.example").unwrap();
+        assert!(!is_localhost_origin(&invalid_origin));
         assert!(!is_localhost_origin(&HeaderValue::from_static(
             "https://example.com"
         )));
