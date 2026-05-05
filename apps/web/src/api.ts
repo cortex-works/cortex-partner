@@ -26,6 +26,32 @@ function compactErrorMessage(raw: string): string {
   return capText(redactSecretLikeText(trimmed), 220);
 }
 
+function extractErrorMessageFromPayload(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const maybe = payload as ApiErrorShape;
+  if (typeof maybe.error === "string" && maybe.error.trim().length > 0) {
+    return maybe.error;
+  }
+  if (typeof maybe.message === "string" && maybe.message.trim().length > 0) {
+    return maybe.message;
+  }
+  return null;
+}
+
+function safeJsonParse(text: string): { ok: true; value: unknown } | { ok: false } {
+  if (!text.trim()) {
+    return { ok: true, value: {} };
+  }
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false };
+  }
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
@@ -41,15 +67,20 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     });
 
     const text = await response.text();
-    const json = text ? (JSON.parse(text) as unknown) : {};
+    const parsed = safeJsonParse(text);
 
     if (!response.ok) {
-      const err = json as ApiErrorShape;
-      const message = err.error ?? err.message ?? `request failed (${response.status})`;
+      const payloadMessage = parsed.ok ? extractErrorMessageFromPayload(parsed.value) : null;
+      const fallbackMessage = text.trim() || `request failed (${response.status})`;
+      const message = payloadMessage ?? fallbackMessage;
       throw new DashboardApiError(compactErrorMessage(message), response.status);
     }
 
-    return json as T;
+    if (!parsed.ok) {
+      throw new DashboardApiError("invalid JSON response", response.status);
+    }
+
+    return parsed.value as T;
   } catch (error) {
     if (error instanceof DashboardApiError) {
       throw error;
@@ -57,7 +88,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new DashboardApiError("request timed out");
     }
-    throw new DashboardApiError("request failed");
+    const message = error instanceof Error ? error.message : "request failed";
+    throw new DashboardApiError(compactErrorMessage(message));
   } finally {
     clearTimeout(timeout);
   }
