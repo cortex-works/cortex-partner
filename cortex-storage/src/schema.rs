@@ -339,4 +339,18 @@ CREATE TABLE IF NOT EXISTS cli_engine_validations (
 
 CREATE INDEX IF NOT EXISTS idx_cli_engine_validations_engine_id ON cli_engine_validations(engine_id);
 CREATE INDEX IF NOT EXISTS idx_cli_engine_validations_created_at ON cli_engine_validations(created_at);
+
+CREATE TABLE IF NOT EXISTS cache_entries (
+    namespace TEXT NOT NULL,
+    cache_key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    input_hash TEXT,
+    expires_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(namespace, cache_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cache_entries_expires_at ON cache_entries(expires_at);
+CREATE INDEX IF NOT EXISTS idx_cache_entries_namespace ON cache_entries(namespace);
 ";
