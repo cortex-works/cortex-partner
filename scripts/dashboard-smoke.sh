@@ -283,6 +283,69 @@ assert_code 200
 assert_no_secret_in_response
 echo "PASS: POST /api/matchmaker/plan secret redaction"
 
+echo "--- POST /api/matchmaker/create-plan without confirm returns 400 ---"
+request_json POST /api/matchmaker/create-plan '{"task_summary":"create without confirm","confirm_create":false}'
+assert_code 400
+echo "PASS: POST /api/matchmaker/create-plan without confirm returns 400"
+
+echo "--- POST /api/matchmaker/create-plan with confirm creates plan ---"
+request_json POST /api/matchmaker/create-plan "{\"task_summary\":\"smoke test create plan\",\"confirm_create\":true}"
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"plan_id"'
+assert_contains "$RESPONSE_BODY" '"status":"planned"'
+assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
+assert_no_secret_in_response
+CREATED_PLAN_ID=$(printf '%s' "$RESPONSE_BODY" | grep -o '"plan_id":"[^"]*"' | cut -d'"' -f4)
+echo "PASS: POST /api/matchmaker/create-plan (plan_id=$CREATED_PLAN_ID)"
+
+echo "--- GET /api/matchmaker/plans ---"
+request_json GET /api/matchmaker/plans
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"plans"'
+assert_no_secret_in_response
+echo "PASS: GET /api/matchmaker/plans"
+
+echo "--- GET /api/matchmaker/plans/{plan_id} ---"
+request_json GET "/api/matchmaker/plans/$CREATED_PLAN_ID"
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"status":"planned"'
+assert_no_secret_in_response
+echo "PASS: GET /api/matchmaker/plans/{plan_id}"
+
+echo "--- GET /api/matchmaker/plans/nonexistent returns 404 ---"
+request_json GET /api/matchmaker/plans/mmp-nonexistent
+assert_code 404
+echo "PASS: GET /api/matchmaker/plans/nonexistent returns 404"
+
+echo "--- POST /api/matchmaker/plans/{plan_id}/execute without confirm returns 400 ---"
+request_json POST "/api/matchmaker/plans/$CREATED_PLAN_ID/execute" '{"confirm_execute":false,"execution_mode":"mock"}'
+assert_code 400
+echo "PASS: POST execute without confirm returns 400"
+
+echo "--- POST /api/matchmaker/plans/{plan_id}/execute mock ---"
+request_json POST "/api/matchmaker/plans/$CREATED_PLAN_ID/execute" '{"confirm_execute":true,"execution_mode":"mock"}'
+assert_code 200
+assert_contains "$RESPONSE_BODY" '"ok":true'
+assert_contains "$RESPONSE_BODY" '"status":"done"'
+assert_contains "$RESPONSE_BODY" '"execution_mode":"mock"'
+assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
+assert_no_secret_in_response
+echo "PASS: POST /api/matchmaker/plans/{plan_id}/execute mock"
+
+echo "--- POST /api/matchmaker/plans/{plan_id}/cancel on done plan returns 400 ---"
+request_json POST "/api/matchmaker/plans/$CREATED_PLAN_ID/cancel" '{}'
+assert_code 400
+echo "PASS: POST cancel done plan returns 400"
+
+echo "--- POST /api/matchmaker/create-plan secret not leaked ---"
+request_json POST /api/matchmaker/create-plan "{\"task_summary\":\"${SECRET_LITERAL} secret task\",\"confirm_create\":true}"
+assert_code 200
+assert_no_secret_in_response
+echo "PASS: POST /api/matchmaker/create-plan secret redaction"
+
 echo "--- provider secret not in setup/providers response ---"
 request_json GET /api/setup/providers
 assert_code 200

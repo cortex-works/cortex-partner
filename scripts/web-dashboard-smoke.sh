@@ -73,6 +73,27 @@ if grep -R -q "Execute Plan" "$WEB_DIR/dist/assets"; then
 fi
 echo "PASS: execute affordance not present"
 
+echo "--- verify mixed mode execution plan UI markers in built bundle ---"
+if ! grep -R -q "Execution Plans" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing Execution Plans section marker"
+    exit 1
+fi
+echo "PASS: Execution Plans section marker found"
+
+echo "--- verify create plan confirm check marker in built bundle ---"
+if ! grep -R -q "Confirm create" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing Confirm create marker"
+    exit 1
+fi
+echo "PASS: Confirm create marker found"
+
+echo "--- verify Execute Mock button marker in built bundle ---"
+if ! grep -R -q "Execute Mock" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing Execute Mock button marker"
+    exit 1
+fi
+echo "PASS: Execute Mock button marker found"
+
 echo "--- build cortex binary ---"
 cargo build --release --bin cortex >/dev/null
 echo "PASS: cargo build --release --bin cortex"
