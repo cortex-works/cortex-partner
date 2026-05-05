@@ -140,6 +140,14 @@ The planned cache stack is:
 - `POST /api/setup/cache/refresh` keeps setup/dashboard behavior and does not need benchmark invalidation.
 - Cached benchmark JSON remains secret-safe: no API keys, no raw prompts, no provider output payloads.
 
+## Phase 1.25-QC Matchmaker Cache Note
+
+- Matchmaker plan previews are cached under namespace `matchmaker`.
+- Cache key is `matchmaker_plan:<sha256>` from request fields and does not contain raw `task_summary` text.
+- Cached JSON remains preview-only (`dry_run: true`, `prompt_execution: false`).
+- Cached JSON is secret-safe: tests validate no raw `SECRET_SHOULD_NOT_APPEAR` and no token-like patterns (`sk-`, `ghp_`, `AIza`).
+- `POST /api/cache/refresh` clears `dashboard`, `benchmark`, and `matchmaker` namespaces.
+
 ## Browser Dashboard Note (Phase 1.21)
 
 - Browser dashboard UI is now served at `/` by the local dashboard server.

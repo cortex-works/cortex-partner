@@ -199,10 +199,12 @@ The current CLI flow is intentionally compact and operator-driven:
 22. Phase 1.24
    Partner Benchmark UX.
 23. Phase 1.25
-   LanceDB Semantic Memory Optional.
-24. Phase 1.26
    Mixed Mode / Matchmaker UX.
-25. Phase 1.27
+24. Phase 1.25-QC
+   Matchmaker Strategy + Privacy Guardrails.
+25. Phase 1.26
+   Optional LanceDB Semantic Memory or Mixed Mode Execution MVP.
+26. Phase 1.27
    Final QC / Production Prep.
 
 ## Non-goals

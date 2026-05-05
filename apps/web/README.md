@@ -38,6 +38,17 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - No provider completion execution or CLI prompt execution is triggered by benchmark UI actions.
 - Benchmark UI uses safe render helpers (text-only dynamic rendering).
 
+## Phase 1.25-QC Matchmaker UX Notes
+
+- Mixed Mode / Matchmaker section remains preview-only.
+- Primary action is `Preview Plan`; no execute action is exposed.
+- Label shown in UI: `Preview only - no partner jobs executed.`
+- UI now renders selected partner role/reason/confidence/expected strengths/warnings.
+- UI renders rejected partners with rejection category and reason.
+- Fallback message is shown when no eligible partners are selected.
+- Privacy and require_tools/prefer_cheap tradeoff guidance is shown inline.
+- Matchmaker rendering uses safe text paths (no dynamic unsafe HTML injection).
+
 ## Phase 1.21-QC Safety Notes
 
 - Dynamic API values render through safe DOM text paths (no dynamic innerHTML interpolation).

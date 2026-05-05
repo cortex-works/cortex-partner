@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.25 Complete (Mixed Mode / Matchmaker UX)
+## Current Phase: 1.25-QC Complete (Matchmaker Strategy + Privacy Guardrails)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX, and Phase 1.25 delivered Mixed Mode / Matchmaker UX with a deterministic dry-run plan endpoint and browser preview section. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX, Phase 1.25 delivered Mixed Mode / Matchmaker UX with a deterministic dry-run plan endpoint and browser preview section, and Phase 1.25-QC hardened strategy priority rules, privacy filtering, rejection explanations/categories, and cache safety checks while keeping all flows preview-only. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -75,6 +75,16 @@ Mixed mode / matchmaker UX facts (Phase 1.25):
 - Browser dashboard subtitle updated to "Phase 1.25 Mixed Mode / Matchmaker UX".
 - Browser Mixed Mode section includes: task summary textarea, mode/privacy selects, max partners input, prefer cheap/require tools checkboxes, Preview Plan button (no Execute button), result area with strategy badge, classification, selected partner cards, execution plan steps, token saving hint.
 - Total registered routes: 22. Frontend tests: 39. cortex-cli tests: 134.
+
+Phase 1.25-QC hardening facts:
+- Strategy priority order is deterministic and explicit: no eligible -> fallback; local_only no local -> fallback warning; require_tools precedence; safety-sensitive routing; cheap routing only when compactness-scored candidate exists; mixed >=2 specialist_split; coding/reasoning >=2 two_partner_review; otherwise single_partner.
+- Privacy filtering and eligibility checks run before ranking/scoring.
+- `rejected_partners` now include `category` in: `privacy`, `disabled`, `insufficient_score`, `lower_ranked`, `unsupported`, `unknown`.
+- Rejection reasons are deterministic and secret-safe (no raw task text).
+- Matchmaker cache key remains SHA-256 based and never includes raw `task_summary`.
+- Cached matchmaker payloads are validated in tests against secret-like patterns (`SECRET_SHOULD_NOT_APPEAR`, `sk-`, `ghp_`, `AIza`).
+- Browser matchmaker section now shows explicit preview-only text, privacy/tradeoff guidance, selected partner strengths/warnings, rejected partner details, and fallback message when no partner is selected.
+- No provider completion execution, no CLI prompt execution, no mixed-mode job execution, and no plan persistence remain enforced.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`
@@ -231,8 +241,8 @@ cortex dashboard serve --host 127.0.0.1 --port 8787
 2. Phase 1.22: Cache Layer MVP
 3. Phase 1.23: Provider/CLI setup flow in browser UI
 4. Phase 1.24: Partner benchmark UX
-5. Phase 1.25: Mixed mode/matchmaker UX
-6. Phase 1.26: LanceDB semantic memory optional (optional future)
+5. Phase 1.25-QC: Matchmaker strategy + privacy guardrails
+6. Phase 1.26: Optional LanceDB semantic memory or Mixed Mode execution MVP
 7. Phase 1.27: Final QC/production prep
 10. Keep reports/resources/audits hash/preview-first with no raw args/results/secrets
 11. No autonomous partner tool invocation in Phase 1
