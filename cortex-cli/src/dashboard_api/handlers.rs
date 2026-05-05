@@ -1,4 +1,4 @@
-use std::path::{Component, Path, PathBuf};
+use std::{path::{Component, Path, PathBuf}, time::Duration};
 
 use axum::{
     Json,
@@ -9,7 +9,10 @@ use axum::{
 use chrono::Utc;
 use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
-use cortex_storage::db::{ArenaStore, CliEngineValidationStore, CouncilStore, PartnerStore};
+use cortex_storage::{
+    cache_store::CacheStore,
+    db::{ArenaStore, CliEngineValidationStore, CouncilStore, PartnerStore},
+};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -18,6 +21,29 @@ use crate::dashboard_api::{
     security::{cap_text, env_enabled},
     state::DashboardState,
 };
+
+const CACHE_NS: &str = "dashboard";
+
+fn durable_cache_get(
+    state: &DashboardState,
+    key: &str,
+) -> Option<serde_json::Value> {
+    let db = state.open_db().ok()?;
+    let store = CacheStore::new(db.conn());
+    let entry = store.get_if_not_expired(CACHE_NS, key).ok()??;
+    serde_json::from_str(&entry.value_json).ok()
+}
+
+fn durable_cache_put(
+    state: &DashboardState,
+    key: &str,
+    value: &serde_json::Value,
+    ttl_secs: i64,
+) {
+    let Ok(db) = state.open_db() else { return };
+    let Ok(json_str) = serde_json::to_string(value) else { return };
+    let _ = CacheStore::new(db.conn()).put(CACHE_NS, key, &json_str, None, Some(ttl_secs));
+}
 
 fn web_dist_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -94,7 +120,19 @@ fn open_db_for_state(state: &DashboardState) -> Result<cortex_storage::db::Datab
 pub async fn get_status(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    Ok(Json(json!({
+    const KEY: &str = "status_snapshot";
+    const MEM_TTL: Duration = Duration::from_secs(1);
+    const DB_TTL: i64 = 5;
+
+    if let Some(v) = state.cache_get_json(CACHE_NS, KEY) {
+        return Ok(Json(v));
+    }
+    if let Some(v) = durable_cache_get(&state, KEY) {
+        state.cache_put_json(CACHE_NS, KEY, &v, MEM_TTL);
+        return Ok(Json(v));
+    }
+
+    let value = json!({
         "ok": true,
         "status": "ok",
         "app": "cortex-partner",
@@ -109,7 +147,10 @@ pub async fn get_status(
             "ollama_enabled": env_enabled("CORTEX_ENABLE_OLLAMA"),
             "cli_engines_enabled": env_enabled("CORTEX_ENABLE_CLI_ENGINES"),
         }
-    })))
+    });
+    state.cache_put_json(CACHE_NS, KEY, &value, MEM_TTL);
+    durable_cache_put(&state, KEY, &value, DB_TTL);
+    Ok(Json(value))
 }
 
 pub async fn get_dashboard_root() -> impl IntoResponse {
@@ -120,7 +161,20 @@ pub async fn get_dashboard_asset(AxumPath(path): AxumPath<String>) -> impl IntoR
     serve_dashboard_asset(&path).await
 }
 
-pub async fn get_config_status() -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn get_config_status(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const KEY: &str = "config_snapshot";
+    const MEM_TTL: Duration = Duration::from_secs(10);
+    const DB_TTL: i64 = 60;
+
+    if let Some(v) = state.cache_get_json(CACHE_NS, KEY) {
+        return Ok(Json(v));
+    }
+    if let Some(v) = durable_cache_get(&state, KEY) {
+        state.cache_put_json(CACHE_NS, KEY, &v, MEM_TTL);
+        return Ok(Json(v));
+    }
     let mut warnings = Vec::new();
 
     let provider_result = crate::load_registry();
@@ -166,7 +220,7 @@ pub async fn get_config_status() -> Result<Json<serde_json::Value>, ApiError> {
         "degraded"
     };
 
-    Ok(Json(json!({
+    let value = json!({
         "ok": true,
         "status": status,
         "provider_config": {
@@ -181,10 +235,27 @@ pub async fn get_config_status() -> Result<Json<serde_json::Value>, ApiError> {
             "warnings": cli_warnings,
         },
         "warnings": warnings,
-    })))
+    });
+    state.cache_put_json(CACHE_NS, KEY, &value, MEM_TTL);
+    durable_cache_put(&state, KEY, &value, DB_TTL);
+    Ok(Json(value))
 }
 
-pub async fn get_providers() -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn get_providers(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const KEY: &str = "provider_summary";
+    const MEM_TTL: Duration = Duration::from_secs(10);
+    const DB_TTL: i64 = 60;
+
+    if let Some(v) = state.cache_get_json(CACHE_NS, KEY) {
+        return Ok(Json(v));
+    }
+    if let Some(v) = durable_cache_get(&state, KEY) {
+        state.cache_put_json(CACHE_NS, KEY, &v, MEM_TTL);
+        return Ok(Json(v));
+    }
+
     let registry = crate::load_registry()
         .map_err(|error| ApiError::internal(format!("failed to load providers: {error}")))?;
 
@@ -209,16 +280,26 @@ pub async fn get_providers() -> Result<Json<serde_json::Value>, ApiError> {
         })
         .collect::<Vec<_>>();
 
-    Ok(Json(json!({
+    let value = json!({
         "ok": true,
         "status": "ok",
         "providers": providers,
-    })))
+    });
+    state.cache_put_json(CACHE_NS, KEY, &value, MEM_TTL);
+    durable_cache_put(&state, KEY, &value, DB_TTL);
+    Ok(Json(value))
 }
 
 pub async fn get_cli_engines(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    const KEY: &str = "cli_engine_summary";
+    const MEM_TTL: Duration = Duration::from_secs(10);
+
+    if let Some(v) = state.cache_get_json(CACHE_NS, KEY) {
+        return Ok(Json(v));
+    }
+
     let registry = crate::load_cli_engine_registry()
         .map_err(|error| ApiError::internal(format!("failed to load CLI engines: {error}")))?;
     let db = open_db_for_state(&state)?;
@@ -264,11 +345,13 @@ pub async fn get_cli_engines(
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
 
-    Ok(Json(json!({
+    let value = json!({
         "ok": true,
         "status": "ok",
         "engines": engines,
-    })))
+    });
+    state.cache_put_json(CACHE_NS, KEY, &value, MEM_TTL);
+    Ok(Json(value))
 }
 
 pub async fn get_cli_engine_validations(
@@ -305,7 +388,21 @@ pub async fn get_cli_engine_validations(
     })))
 }
 
-pub async fn get_tools() -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn get_tools(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const KEY: &str = "tool_catalog_summary";
+    const MEM_TTL: Duration = Duration::from_secs(60);
+    const DB_TTL: i64 = 300;
+
+    if let Some(v) = state.cache_get_json(CACHE_NS, KEY) {
+        return Ok(Json(v));
+    }
+    if let Some(v) = durable_cache_get(&state, KEY) {
+        state.cache_put_json(CACHE_NS, KEY, &v, MEM_TTL);
+        return Ok(Json(v));
+    }
+
     let tools = local_readonly_tools()
         .into_iter()
         .map(|tool| {
@@ -321,11 +418,14 @@ pub async fn get_tools() -> Result<Json<serde_json::Value>, ApiError> {
         })
         .collect::<Vec<_>>();
 
-    Ok(Json(json!({
+    let value = json!({
         "ok": true,
         "status": "ok",
         "tools": tools,
-    })))
+    });
+    state.cache_put_json(CACHE_NS, KEY, &value, MEM_TTL);
+    durable_cache_put(&state, KEY, &value, DB_TTL);
+    Ok(Json(value))
 }
 
 pub async fn get_partners(
@@ -420,14 +520,57 @@ pub async fn get_council_plans(
     })))
 }
 
-pub async fn get_cache_status() -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn get_cache_status(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let mem_stats = state.cache.stats();
+
+    let (sqlite_enabled, sqlite_total, sqlite_by_ns, sqlite_expired) =
+        if let Ok(db) = state.open_db() {
+            let store = CacheStore::new(db.conn());
+            let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+            let ns_counts = store.count_by_namespace().unwrap_or_default();
+            let expired = store.count_expired(&now).unwrap_or(0);
+            let total: i64 = ns_counts.iter().map(|(_, c)| c).sum();
+            let mut ns_map = serde_json::Map::new();
+            for (ns, count) in ns_counts {
+                ns_map.insert(ns, json!(count));
+            }
+            (true, total, serde_json::Value::Object(ns_map), expired)
+        } else {
+            (
+                false,
+                0i64,
+                serde_json::Value::Object(serde_json::Map::new()),
+                0i64,
+            )
+        };
+
+    let last_refresh_at = state
+        .last_cache_refresh_at
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
+
     Ok(Json(json!({
         "ok": true,
         "status": "ok",
-        "enabled": false,
-        "memory_cache": "planned",
-        "sqlite_kv_cache": "planned",
+        "memory_cache": {
+            "enabled": true,
+            "entries": mem_stats.entries,
+            "hits": mem_stats.hits,
+            "misses": mem_stats.misses,
+            "expired": mem_stats.expired,
+            "puts": mem_stats.puts,
+        },
+        "sqlite_kv_cache": {
+            "enabled": sqlite_enabled,
+            "total_entries": sqlite_total,
+            "entries_by_namespace": sqlite_by_ns,
+            "expired_count": sqlite_expired,
+        },
         "lancedb_semantic_memory": "optional_future",
+        "last_refresh_at": last_refresh_at,
     })))
 }
 
@@ -511,11 +654,32 @@ pub async fn post_cli_engine_probe(
     })))
 }
 
-pub async fn post_cache_refresh() -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn post_cache_refresh(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.cache.clear_namespace(CACHE_NS);
+
+    let sqlite_expired_purged = if let Ok(db) = state.open_db() {
+        let store = CacheStore::new(db.conn());
+        let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        store.purge_expired(&now).unwrap_or(0)
+    } else {
+        0
+    };
+
+    let refreshed_at = Utc::now().to_rfc3339();
+    if let Ok(mut guard) = state.last_cache_refresh_at.lock() {
+        *guard = Some(refreshed_at.clone());
+    }
+
+    let mem_stats = state.cache.stats();
     Ok(Json(json!({
         "ok": true,
         "status": "ok",
-        "message": "cache layer planned",
+        "memory_cleared": true,
+        "sqlite_expired_purged": sqlite_expired_purged,
+        "refreshed_at": refreshed_at,
+        "memory_entries_remaining": mem_stats.entries,
     })))
 }
 
