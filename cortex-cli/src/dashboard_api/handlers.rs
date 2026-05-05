@@ -23,6 +23,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::dashboard_api::{
+    matchmaker::{
+        MatchmakerPartnerSummary, MatchmakerPlanRequest, MatchmakerRoleScores, build_cache_key,
+        build_plan, privacy_is_local,
+    },
     response::ApiError,
     security::{cap_text, env_enabled},
     state::DashboardState,
@@ -1669,193 +1673,7 @@ pub async fn post_benchmark_recommend(
     })))
 }
 
-// ── Matchmaker Plan helpers ──────────────────────────────────────────────────
-
-fn matchmaker_privacy_is_local(privacy_mode: &str) -> bool {
-    matches!(privacy_mode.trim(), "local_only")
-}
-
-fn matchmaker_strategy(
-    task_role: &str,
-    prefer_cheap: bool,
-    privacy_local: bool,
-    partner_count: usize,
-) -> &'static str {
-    if partner_count == 0 {
-        return "fallback";
-    }
-    if privacy_local {
-        return "local_only";
-    }
-    if prefer_cheap {
-        return "cheap_routine";
-    }
-    match task_role {
-        "tool_use" => "specialist_split",
-        "safety" => "specialist_split",
-        "mixed" if partner_count >= 2 => "specialist_split",
-        _ if partner_count >= 2 => "two_partner_review",
-        _ => "single_partner",
-    }
-}
-
-fn matchmaker_role_for_partner(strategy: &str, rank: usize, task_role: &str) -> &'static str {
-    match (strategy, rank) {
-        ("cheap_routine", _) => "cheap_worker",
-        ("local_only", _) => "primary_worker",
-        ("specialist_split", 0) => {
-            if task_role == "tool_use" {
-                "tool_specialist"
-            } else if task_role == "safety" {
-                "safety_checker"
-            } else if task_role == "summarization" {
-                "summarizer"
-            } else {
-                "primary_worker"
-            }
-        }
-        ("specialist_split", _) => "reviewer",
-        ("two_partner_review", 0) => "primary_worker",
-        ("two_partner_review", _) => "reviewer",
-        _ => "primary_worker",
-    }
-}
-
-fn matchmaker_explain_selection(
-    partner_id: &str,
-    role: &str,
-    strategy: &str,
-    rank: usize,
-    weighted_score: f64,
-    task_role: &str,
-) -> String {
-    let _ = partner_id;
-    match (strategy, rank) {
-        ("fallback", _) => "No eligible partners after applying constraints.".to_string(),
-        ("local_only", _) => {
-            format!("Local-only mode: partner selected for {role} (score={weighted_score:.3})")
-        }
-        ("cheap_routine", _) => {
-            format!(
-                "Cheap-routine mode: budget partner for {task_role} (score={weighted_score:.3})"
-            )
-        }
-        ("specialist_split", 0) => {
-            format!("Specialist split: primary {role} for {task_role} (score={weighted_score:.3})")
-        }
-        ("specialist_split", _) => {
-            format!("Specialist split: {role} review pass (score={weighted_score:.3})")
-        }
-        ("two_partner_review", 0) => {
-            format!("Two-partner review: primary worker (score={weighted_score:.3})")
-        }
-        ("two_partner_review", _) => {
-            format!("Two-partner review: reviewer pass (score={weighted_score:.3})")
-        }
-        _ => format!("Single partner for {task_role} (score={weighted_score:.3})"),
-    }
-}
-
-fn build_execution_plan_steps(
-    strategy: &str,
-    selected_roles: &[(&str, &str)],
-) -> Vec<serde_json::Value> {
-    match strategy {
-        "fallback" => vec![json!({
-            "step": 1,
-            "action": "fallback_no_partners",
-            "description": "No partners available. Provide scorecards before planning.",
-            "partner_id": null,
-            "role": null,
-        })],
-        "cheap_routine" => selected_roles
-            .iter()
-            .enumerate()
-            .map(|(i, (pid, role))| {
-                json!({
-                    "step": i + 1,
-                    "action": "assign_cheap_worker",
-                    "description": "Route to cheapest eligible partner.",
-                    "partner_id": pid,
-                    "role": role,
-                })
-            })
-            .collect(),
-        "local_only" | "single_partner" => selected_roles
-            .iter()
-            .enumerate()
-            .map(|(i, (pid, role))| {
-                json!({
-                    "step": i + 1,
-                    "action": "assign_primary",
-                    "description": "Route task to primary partner.",
-                    "partner_id": pid,
-                    "role": role,
-                })
-            })
-            .collect(),
-        "two_partner_review" => {
-            let mut steps = Vec::new();
-            for (i, (pid, role)) in selected_roles.iter().enumerate() {
-                let action = if i == 0 {
-                    "primary_work"
-                } else {
-                    "review_pass"
-                };
-                let desc = if i == 0 {
-                    "Primary partner executes task."
-                } else {
-                    "Reviewer partner evaluates output."
-                };
-                steps.push(json!({
-                    "step": i + 1,
-                    "action": action,
-                    "description": desc,
-                    "partner_id": pid,
-                    "role": role,
-                }));
-            }
-            steps
-        }
-        _ => {
-            let mut steps = Vec::new();
-            for (i, (pid, role)) in selected_roles.iter().enumerate() {
-                steps.push(json!({
-                    "step": i + 1,
-                    "action": "specialist_assign",
-                    "description": format!("Assign specialist role={role}."),
-                    "partner_id": pid,
-                    "role": role,
-                }));
-            }
-            steps
-        }
-    }
-}
-
-fn matchmaker_token_saving_hint(strategy: &str) -> &'static str {
-    match strategy {
-        "cheap_routine" => "high: routes to cheapest eligible partner, minimal token spend",
-        "single_partner" => "medium: single partner avoids synthesis overhead",
-        "local_only" => "high: local-only execution, no cloud token spend",
-        "two_partner_review" => "low: two-partner pass increases token usage",
-        "specialist_split" => "medium: specialists may be cheaper per-domain than generalists",
-        "fallback" => "none: no partners selected",
-        _ => "unknown",
-    }
-}
-
 // ── POST /api/matchmaker/plan ────────────────────────────────────────────────
-
-#[derive(Debug, Deserialize)]
-pub struct MatchmakerPlanRequest {
-    task_summary: String,
-    mode: Option<String>,
-    privacy_mode: Option<String>,
-    max_partners: Option<usize>,
-    prefer_cheap: Option<bool>,
-    require_tools: Option<bool>,
-}
 
 pub async fn post_matchmaker_plan(
     State(state): State<DashboardState>,
@@ -1869,7 +1687,7 @@ pub async fn post_matchmaker_plan(
         .unwrap_or("standard")
         .trim()
         .to_ascii_lowercase();
-    let privacy_local = matchmaker_privacy_is_local(&privacy_raw);
+    let privacy_local = privacy_is_local(&privacy_raw);
     let max_partners = payload.max_partners.unwrap_or(3).clamp(1, 10);
     let prefer_cheap = payload.prefer_cheap.unwrap_or(false);
     let require_tools = payload.require_tools.unwrap_or(false);
@@ -1879,14 +1697,15 @@ pub async fn post_matchmaker_plan(
         .unwrap_or("auto")
         .trim()
         .to_ascii_lowercase();
-
-    let cache_key = {
-        let raw = format!(
-            "plan:{}:{}:{}:{}:{}:{}",
-            payload.task_summary, privacy_raw, max_partners, prefer_cheap, require_tools, mode
-        );
-        format!("matchmaker_plan:{}", hash_input(&raw))
-    };
+    let cache_key = build_cache_key(
+        hash_input,
+        &payload.task_summary,
+        &privacy_raw,
+        max_partners,
+        prefer_cheap,
+        require_tools,
+        &mode,
+    );
 
     if let Some(v) = state.cache_get_json(MATCH_NS, &cache_key) {
         return Ok(Json(v));
@@ -1907,99 +1726,61 @@ pub async fn post_matchmaker_plan(
         &task_role
     };
 
-    let mut filtered: Vec<BenchmarkPartnerSummary> = summaries
+    let matchmaker_input = summaries
         .into_iter()
-        .filter(|item| {
-            if privacy_local {
-                item.partner_kind == "local_model" || item.partner_kind == "cli_engine"
-            } else {
-                true
-            }
+        .map(|item| MatchmakerPartnerSummary {
+            partner_id: item.partner_id,
+            display_name: item.display_name,
+            partner_kind: item.partner_kind,
+            overall_score: item.overall_score,
+            role_scores: MatchmakerRoleScores {
+                coding: item.role_scores.coding,
+                tool_use: item.role_scores.tool_use,
+                reasoning: item.role_scores.reasoning,
+                safety: item.role_scores.safety,
+                compactness: item.role_scores.compactness,
+            },
+            confidence: item.confidence.to_string(),
+            recommended_use_cases: item.recommended_use_cases,
+            warnings: item.warnings,
         })
-        .collect();
+        .collect::<Vec<_>>();
 
-    filtered.sort_by(|a, b| {
-        role_weighted_score(b, role_for_scoring)
-            .partial_cmp(&role_weighted_score(a, role_for_scoring))
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.display_name.cmp(&b.display_name))
-    });
-
-    let selected_items: Vec<&BenchmarkPartnerSummary> =
-        filtered.iter().take(max_partners).collect();
-    let rejected_items: Vec<&BenchmarkPartnerSummary> =
-        filtered.iter().skip(max_partners).collect();
-
-    let strategy = matchmaker_strategy(
+    let plan = build_plan(
+        matchmaker_input,
         &task_role,
+        role_for_scoring,
         prefer_cheap,
         privacy_local,
-        selected_items.len(),
+        max_partners,
     );
 
-    let selected_partners: Vec<serde_json::Value> = selected_items
-        .iter()
-        .enumerate()
-        .map(|(rank, item)| {
-            let role = matchmaker_role_for_partner(strategy, rank, &task_role);
-            let score = role_weighted_score(item, role_for_scoring);
-            let reason = matchmaker_explain_selection(
-                &item.partner_id,
-                role,
-                strategy,
-                rank,
-                score,
-                &task_role,
-            );
-            json!({
-                "partner_id": item.partner_id,
-                "display_name": item.display_name,
-                "role": role,
-                "reason": cap_text(Some(reason)).unwrap_or_default(),
-                "confidence": item.confidence,
-                "expected_strengths": item.recommended_use_cases,
-                "warnings": item.warnings,
-            })
-        })
-        .collect();
-
-    let rejected_partners: Vec<serde_json::Value> = rejected_items
-        .iter()
+    let selected_partners = plan
+        .selected_partners
+        .into_iter()
         .map(|item| {
             json!({
                 "partner_id": item.partner_id,
-                "reason": "below max_partners limit",
+                "display_name": item.display_name,
+                "role": item.role,
+                "reason": cap_text(Some(item.reason)).unwrap_or_default(),
+                "confidence": item.confidence,
+                "expected_strengths": item.expected_strengths,
+                "warnings": item.warnings,
             })
         })
-        .collect();
+        .collect::<Vec<_>>();
 
-    let roles_for_plan: Vec<(&str, &str)> = selected_items
-        .iter()
-        .enumerate()
-        .map(|(rank, item)| {
-            (
-                item.partner_id.as_str(),
-                matchmaker_role_for_partner(strategy, rank, &task_role),
-            )
+    let rejected_partners = plan
+        .rejected_partners
+        .into_iter()
+        .map(|item| {
+            json!({
+                "partner_id": item.partner_id,
+                "reason": cap_text(Some(item.reason)).unwrap_or_default(),
+            })
         })
-        .collect();
-
-    let steps = build_execution_plan_steps(strategy, &roles_for_plan);
-    let parallelizable = matches!(strategy, "specialist_split");
-    let requires_frontier_synthesis = matches!(strategy, "two_partner_review" | "specialist_split");
-    let token_saving = matchmaker_token_saving_hint(strategy);
-
-    let mut warnings: Vec<String> = Vec::new();
-    if privacy_local && selected_partners.is_empty() {
-        warnings.push(
-            "No local_only partners matched constraints. Add local_model or cli_engine partners."
-                .to_string(),
-        );
-    }
-    if selected_partners.is_empty() {
-        warnings
-            .push("No partners available. Seed partner profiles and scorecards first.".to_string());
-    }
+        .collect::<Vec<_>>();
 
     let redacted_preview = cap_text(Some(payload.task_summary)).unwrap_or_default();
 
@@ -2015,16 +1796,16 @@ pub async fn post_matchmaker_plan(
             "confidence": classification.confidence,
             "signals": classification.signals,
         },
-        "strategy": strategy,
+        "strategy": plan.strategy,
         "selected_partners": selected_partners,
         "rejected_partners": rejected_partners,
         "execution_plan": {
-            "steps": steps,
-            "parallelizable": parallelizable,
-            "requires_frontier_synthesis": requires_frontier_synthesis,
-            "estimated_token_saving": token_saving,
+            "steps": plan.steps,
+            "parallelizable": plan.parallelizable,
+            "requires_frontier_synthesis": plan.requires_frontier_synthesis,
+            "estimated_token_saving": plan.estimated_token_saving,
         },
-        "warnings": warnings,
+        "warnings": plan.warnings,
         "task_summary_preview": redacted_preview,
         "prompt_execution": false,
     });

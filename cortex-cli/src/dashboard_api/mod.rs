@@ -6,6 +6,7 @@ use axum::{
 };
 
 mod handlers;
+mod matchmaker;
 mod response;
 mod routes;
 mod security;
