@@ -1,0 +1,82 @@
+use serde::Serialize;
+
+#[derive(Clone)]
+pub struct DashboardRoute {
+    pub method: &'static str,
+    pub path: &'static str,
+}
+
+const ROUTES: &[DashboardRoute] = &[
+    DashboardRoute {
+        method: "GET",
+        path: "/api/status",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/config/status",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/providers",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/cli-engines",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/cli-engines/validations",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/tools",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/partners",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/arena/runs",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/council/plans",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/cache/status",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/config/validate",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/cli-engines/probe",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/cache/refresh",
+    },
+];
+
+#[derive(Debug, Serialize)]
+pub struct DashboardRouteLine {
+    pub method: &'static str,
+    pub path: &'static str,
+}
+
+pub fn registered_routes() -> &'static [DashboardRoute] {
+    ROUTES
+}
+
+pub fn route_lines() -> Vec<DashboardRouteLine> {
+    registered_routes()
+        .iter()
+        .map(|route| DashboardRouteLine {
+            method: route.method,
+            path: route.path,
+        })
+        .collect()
+}
