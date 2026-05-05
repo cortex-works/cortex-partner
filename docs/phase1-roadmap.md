@@ -28,8 +28,8 @@ Active roadmap after pivot:
 	- Phase 1.25 Mixed Mode / Matchmaker UX (complete)
 	- Phase 1.25-QC Matchmaker Strategy + Privacy Guardrails (complete)
 	- Phase 1.26 Mixed Mode Plan Persistence + Mock Execution MVP (complete)
-	- Phase 1.26-QC Mixed Mode Execution Safety QC (in progress)
-	- Phase 1.27 TBD
+	- Phase 1.26-QC Mixed Mode Execution Safety (in progress)
+	- Phase 1.27 Final QC / Production Prep
 
 Prototype guardrails:
 	- no real provider completion or CLI prompt execution by default

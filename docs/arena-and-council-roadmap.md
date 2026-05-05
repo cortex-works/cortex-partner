@@ -203,8 +203,10 @@ The current CLI flow is intentionally compact and operator-driven:
 24. Phase 1.25-QC
    Matchmaker Strategy + Privacy Guardrails.
 25. Phase 1.26
-   Optional LanceDB Semantic Memory or Mixed Mode Execution MVP.
-26. Phase 1.27
+   Mixed Mode Plan Persistence + Mock Execution MVP.
+26. Phase 1.26-QC
+   Mixed Mode Execution Safety.
+27. Phase 1.27
    Final QC / Production Prep.
 
 ## Non-goals

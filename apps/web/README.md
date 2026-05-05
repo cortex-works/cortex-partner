@@ -53,12 +53,12 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 
 - New dashboard section: `Execution Plans`.
 - Create Plan form: task summary textarea + `Confirm create` checkbox + Create Plan button.
-- Saved Plans list shows plan status, strategy, task preview per row.
+- Saved Plans list shows plan status, strategy, and task preview per row.
 - Cancel button is available for `planned` and `running` plans.
-- Execute Mock button is only shown for `planned` plans; requires `Confirm execute` checkbox.
-- Mock execution does NOT run provider adapters or CLI engines.
+- Execute Mock button is only shown for `planned` plans and requires a `Confirm execute` checkbox.
+- Mock execution does not run provider adapters or CLI engines.
 - Mock execution updates plan status locally: `planned -> running -> done`.
-- Configured execution is not implemented; returns `not_enabled` error.
+- Configured real execution is not implemented; configured mode returns `not_enabled`.
 - Plan rendering uses safe text paths (no dynamic unsafe HTML injection).
 - No plan execution occurs by default; all execution is explicit and manual.
 

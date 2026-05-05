@@ -3,7 +3,7 @@
 ## Overview
 
 Phase 1.26 introduces explicit plan persistence and mock execution in cortex-partner.  
-**Mock execution does NOT run provider adapters or CLI engines.**  
+Mock execution does **not** run provider adapters or CLI engines.  
 It only updates local plan state for safety evaluation.  
 Execution is **always explicit and always manual** — no plan is ever executed by default.
 
@@ -33,10 +33,11 @@ Execution is **always explicit and always manual** — no plan is ever executed 
 **Safety guarantees:**
 - `confirm_create: true` required to create — missing or `false` returns 400
 - `confirm_execute: true` required to execute — missing or `false` returns 400
-- `execution_mode: "configured"` without `CORTEX_ENABLE_REAL_PROVIDERS=true` returns `not_enabled`
+- `execution_mode: "configured"` returns `not_enabled` unless future env-gated support is added
 - Cancelled plans cannot be executed (400)
 - Task summary is stored as SHA-256 hash only — raw text never persisted
 - `prompt_execution: false` is always set in all responses
+- Mock execution does not run provider adapters or CLI engines
 
 ### Dashboard UI (Module 5)
 
@@ -66,14 +67,15 @@ planned → running → done
 
 | `execution_mode` | Status | Behavior |
 |------------------|--------|----------|
-| `mock` | ✅ Implemented | Updates plan status `planned→running→done` locally. Does NOT run provider adapters. Does NOT run CLI engines. Safe for testing plan structure. |
-| `configured` | ⏸️ Not Implemented | Gated by `CORTEX_ENABLE_REAL_PROVIDERS=true`. Returns `not_enabled` if not set. Will be wired to adapters in future phases. |
+| `mock` | Implemented | Updates plan status `planned -> running -> done` locally. Does not run provider adapters. Does not run CLI engines. |
+| `configured` | Not implemented | Returns `not_enabled` unless a future env-gated implementation is added. |
 
 ## Security Properties
 
 - Raw task summaries are never stored in SQLite (hash only, preview capped at 120 chars)
 - API key env vars never appear in plan responses
 - All execution requires explicit double-confirm (create + execute)
+- No partner jobs are run by default
 - No shell execution from plan content
 - No write-capable MCP tools added
 
@@ -91,3 +93,4 @@ planned → running → done
 | `4ebdc77` | feat: add matchmaker create plan api |
 | `a004b47` | feat: add mixed mode plan management ui |
 | `d202345` | test: add mixed mode execution smoke coverage |
+| `dbcf650` | docs: document phase 1.26 mixed mode execution mvp |
