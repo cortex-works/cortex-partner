@@ -24,8 +24,8 @@ use serde_json::json;
 
 use crate::dashboard_api::{
     matchmaker::{
-        MatchmakerPartnerSummary, MatchmakerPlanRequest, MatchmakerRoleScores, build_cache_key,
-        build_plan, privacy_is_local,
+        MatchmakerBuildInput, MatchmakerPartnerSummary, MatchmakerPlanRequest,
+        MatchmakerRoleScores, build_cache_key, build_plan, privacy_is_local,
     },
     response::ApiError,
     security::{cap_text, env_enabled},
@@ -1718,12 +1718,23 @@ pub async fn post_matchmaker_plan(
     };
     let classification = classify_task(&payload.task_summary, classifier_hint);
     let task_role = format!("{:?}", classification.role).to_ascii_lowercase();
+    let summary_lower = payload.task_summary.to_ascii_lowercase();
+    let effective_task_role = if task_role == "safety"
+        || summary_lower.contains("safety")
+        || summary_lower.contains("privacy")
+        || summary_lower.contains("secret")
+        || summary_lower.contains("redact")
+    {
+        "safety".to_string()
+    } else {
+        task_role.clone()
+    };
 
     let summaries = benchmark_partner_summaries(&state)?;
     let role_for_scoring = if require_tools {
         "tool_use"
     } else {
-        &task_role
+        &effective_task_role
     };
 
     let matchmaker_input = summaries
@@ -1746,14 +1757,16 @@ pub async fn post_matchmaker_plan(
         })
         .collect::<Vec<_>>();
 
-    let plan = build_plan(
-        matchmaker_input,
-        &task_role,
-        role_for_scoring,
+    let plan = build_plan(MatchmakerBuildInput {
+        partners: matchmaker_input,
+        mode: mode.clone(),
+        task_role: effective_task_role.clone(),
+        role_for_scoring: role_for_scoring.to_string(),
         prefer_cheap,
+        require_tools,
         privacy_local,
         max_partners,
-    );
+    });
 
     let selected_partners = plan
         .selected_partners
@@ -1791,7 +1804,7 @@ pub async fn post_matchmaker_plan(
         "dry_run": true,
         "mode": mode,
         "task_classification": {
-            "role": task_role,
+            "role": effective_task_role,
             "complexity": format!("{:?}", classification.complexity).to_ascii_lowercase(),
             "confidence": classification.confidence,
             "signals": classification.signals,

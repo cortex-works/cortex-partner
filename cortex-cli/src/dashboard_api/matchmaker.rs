@@ -58,6 +58,17 @@ pub struct MatchmakerBuildResult {
     pub estimated_token_saving: String,
 }
 
+pub struct MatchmakerBuildInput {
+    pub partners: Vec<MatchmakerPartnerSummary>,
+    pub mode: String,
+    pub task_role: String,
+    pub role_for_scoring: String,
+    pub prefer_cheap: bool,
+    pub require_tools: bool,
+    pub privacy_local: bool,
+    pub max_partners: usize,
+}
+
 pub fn build_cache_key(
     hash_fn: impl Fn(&str) -> String,
     task_summary: &str,
@@ -78,18 +89,12 @@ pub fn privacy_is_local(privacy_mode: &str) -> bool {
     matches!(privacy_mode.trim(), "local_only")
 }
 
-pub fn build_plan(
-    partners: Vec<MatchmakerPartnerSummary>,
-    task_role: &str,
-    role_for_scoring: &str,
-    prefer_cheap: bool,
-    privacy_local: bool,
-    max_partners: usize,
-) -> MatchmakerBuildResult {
-    let mut filtered: Vec<MatchmakerPartnerSummary> = partners
+pub fn build_plan(input: MatchmakerBuildInput) -> MatchmakerBuildResult {
+    let mut filtered: Vec<MatchmakerPartnerSummary> = input
+        .partners
         .into_iter()
         .filter(|item| {
-            if privacy_local {
+            if input.privacy_local {
                 item.partner_kind == "local_model" || item.partner_kind == "cli_engine"
             } else {
                 true
@@ -98,27 +103,46 @@ pub fn build_plan(
         .collect();
 
     filtered.sort_by(|a, b| {
-        role_weighted_score(b, role_for_scoring)
-            .partial_cmp(&role_weighted_score(a, role_for_scoring))
+        role_weighted_score(b, &input.role_for_scoring)
+            .partial_cmp(&role_weighted_score(a, &input.role_for_scoring))
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.display_name.cmp(&b.display_name))
     });
 
     let selected_items: Vec<&MatchmakerPartnerSummary> =
-        filtered.iter().take(max_partners).collect();
+        filtered.iter().take(input.max_partners).collect();
     let rejected_items: Vec<&MatchmakerPartnerSummary> =
-        filtered.iter().skip(max_partners).collect();
+        filtered.iter().skip(input.max_partners).collect();
 
-    let strategy = strategy(task_role, prefer_cheap, privacy_local, selected_items.len());
+    let has_cheap_partner = selected_items
+        .iter()
+        .any(|item| item.role_scores.compactness.is_some());
+
+    let strategy = strategy(
+        &input.mode,
+        &input.task_role,
+        input.prefer_cheap,
+        input.require_tools,
+        input.privacy_local,
+        selected_items.len(),
+        has_cheap_partner,
+    );
 
     let selected_partners: Vec<MatchmakerSelectedPartner> = selected_items
         .iter()
         .enumerate()
         .map(|(rank, item)| {
-            let role = role_for_partner(strategy, rank, task_role).to_string();
-            let score = role_weighted_score(item, role_for_scoring);
-            let reason =
-                explain_selection(&item.partner_id, &role, strategy, rank, score, task_role);
+            let role =
+                role_for_partner(strategy, rank, &input.task_role, input.require_tools).to_string();
+            let score = role_weighted_score(item, &input.role_for_scoring);
+            let reason = explain_selection(
+                &item.partner_id,
+                &role,
+                strategy,
+                rank,
+                score,
+                &input.task_role,
+            );
             MatchmakerSelectedPartner {
                 partner_id: item.partner_id.clone(),
                 display_name: item.display_name.clone(),
@@ -145,14 +169,14 @@ pub fn build_plan(
         .map(|(rank, item)| {
             (
                 item.partner_id.as_str(),
-                role_for_partner(strategy, rank, task_role),
+                role_for_partner(strategy, rank, &input.task_role, input.require_tools),
             )
         })
         .collect();
     let steps = build_execution_plan_steps(strategy, &roles_for_plan);
 
     let mut warnings: Vec<String> = Vec::new();
-    if privacy_local && selected_partners.is_empty() {
+    if input.privacy_local && selected_partners.is_empty() {
         warnings.push(
             "No local_only partners matched constraints. Add local_model or cli_engine partners."
                 .to_string(),
@@ -161,6 +185,18 @@ pub fn build_plan(
     if selected_partners.is_empty() {
         warnings
             .push("No partners available. Seed partner profiles and scorecards first.".to_string());
+    }
+    if input.require_tools && input.prefer_cheap {
+        warnings.push(
+            "require_tools was prioritized over prefer_cheap to preserve tool capability."
+                .to_string(),
+        );
+    }
+    if input.prefer_cheap && !has_cheap_partner && !selected_partners.is_empty() {
+        warnings.push(
+            "No compactness-scored cheap candidate was available; using standard strategy."
+                .to_string(),
+        );
     }
 
     MatchmakerBuildResult {
@@ -176,35 +212,87 @@ pub fn build_plan(
 }
 
 fn strategy(
+    mode: &str,
     task_role: &str,
     prefer_cheap: bool,
+    require_tools: bool,
     privacy_local: bool,
     partner_count: usize,
+    has_cheap_partner: bool,
 ) -> &'static str {
+    // Priority 1: no eligible partners.
     if partner_count == 0 {
         return "fallback";
     }
+
+    // Priority 3: require_tools cannot be overridden by cheap preference.
+    if require_tools {
+        return if partner_count >= 2 {
+            "specialist_split"
+        } else {
+            "single_partner"
+        };
+    }
+
+    // Priority 4: safety/privacy-sensitive tasks favor specialist split.
+    if task_role == "safety" {
+        return if partner_count >= 2 {
+            "specialist_split"
+        } else {
+            "single_partner"
+        };
+    }
+
+    // Priority 5: cheap strategy only when a cheap-eligible partner exists.
+    if prefer_cheap && has_cheap_partner {
+        return "cheap_routine";
+    }
+
+    // Priority 6: explicit mixed mode with >=2 partners.
+    if mode == "mixed" && partner_count >= 2 {
+        return "specialist_split";
+    }
+
+    // Priority 2: privacy local with available local partners.
     if privacy_local {
         return "local_only";
     }
-    if prefer_cheap {
-        return "cheap_routine";
+
+    // Priority 7: coding/reasoning with >=2 partners.
+    if (task_role == "coding" || task_role == "reasoning") && partner_count >= 2 {
+        return "two_partner_review";
     }
+
+    // Existing mixed fallback when enough partners are available.
+    if task_role == "mixed" && partner_count >= 2 {
+        return "specialist_split";
+    }
+
+    // Priority 8: default single partner.
+    if partner_count == 1 {
+        return "single_partner";
+    }
+
     match task_role {
-        "tool_use" => "specialist_split",
-        "safety" => "specialist_split",
-        "mixed" if partner_count >= 2 => "specialist_split",
+        "tool_use" if partner_count >= 2 => "specialist_split",
         _ if partner_count >= 2 => "two_partner_review",
         _ => "single_partner",
     }
 }
 
-fn role_for_partner(strategy: &str, rank: usize, task_role: &str) -> &'static str {
+fn role_for_partner(
+    strategy: &str,
+    rank: usize,
+    task_role: &str,
+    require_tools: bool,
+) -> &'static str {
     match (strategy, rank) {
         ("cheap_routine", _) => "cheap_worker",
         ("local_only", _) => "primary_worker",
+        ("single_partner", 0) if require_tools || task_role == "tool_use" => "tool_specialist",
+        ("single_partner", 0) if task_role == "safety" => "safety_checker",
         ("specialist_split", 0) => {
-            if task_role == "tool_use" {
+            if require_tools || task_role == "tool_use" {
                 "tool_specialist"
             } else if task_role == "safety" {
                 "safety_checker"
