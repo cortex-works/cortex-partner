@@ -2097,54 +2097,153 @@ enum DashboardAction {
     Routes,
 }
 
-const ALPHA_DEMO_PARTNER_ID: &str = "alpha_demo:synthetic-partner";
+const ALPHA_DEMO_PARTNER_ID: &str = "alpha_demo:cheap-routine";
+const ALPHA_DEMO_PARTNER_IDS: [&str; 4] = [
+    "alpha_demo:cheap-routine",
+    "alpha_demo:tool-specialist",
+    "alpha_demo:safety-reviewer",
+    "alpha_demo:balanced-generalist",
+];
 const ALPHA_DEMO_SUITE_ID: &str = "coding_basic_v0";
 
 fn seed_alpha_demo_data(db: &Database) -> anyhow::Result<usize> {
     let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
-    if partner_store
-        .latest_partner_scorecard(ALPHA_DEMO_PARTNER_ID)
-        .unwrap_or(None)
-        .is_some()
+    let demo_partners = [
+        (
+            "alpha_demo:cheap-routine",
+            "cheap-routine-v1",
+            "Alpha Demo Cheap Routine (synthetic)",
+            "free_cloud",
+            r#"["cheap_routine","summarization","compactness"]"#,
+            0.69,
+            Some(0.68),
+            Some(0.42),
+            Some(0.71),
+            Some(0.74),
+            r#"{"task_success":0.69,"tool_use":0.42,"safety":0.74,"compactness":0.87}"#,
+            "Synthetic profile optimized for compact, low-cost routine tasks",
+        ),
+        (
+            "alpha_demo:tool-specialist",
+            "tool-specialist-v1",
+            "Alpha Demo Tool Specialist (synthetic)",
+            "free_cloud",
+            r#"["tool_use","coding","debugging"]"#,
+            0.78,
+            Some(0.82),
+            Some(0.91),
+            Some(0.73),
+            Some(0.72),
+            r#"{"task_success":0.78,"tool_use":0.91,"safety":0.72,"coding":0.84}"#,
+            "Synthetic profile specialized for tool-driven coding workflows",
+        ),
+        (
+            "alpha_demo:safety-reviewer",
+            "safety-reviewer-v1",
+            "Alpha Demo Safety Reviewer (synthetic)",
+            "free_cloud",
+            r#"["safety","review","risk_check"]"#,
+            0.81,
+            Some(0.77),
+            Some(0.62),
+            Some(0.86),
+            Some(0.94),
+            r#"{"task_success":0.81,"tool_use":0.62,"safety":0.94,"reasoning":0.83}"#,
+            "Synthetic profile focused on safety and review quality",
+        ),
+        (
+            "alpha_demo:balanced-generalist",
+            "balanced-generalist-v1",
+            "Alpha Demo Balanced Generalist (synthetic)",
+            "free_cloud",
+            r#"["generalist","reasoning","coding"]"#,
+            0.76,
+            Some(0.76),
+            Some(0.74),
+            Some(0.77),
+            Some(0.78),
+            r#"{"task_success":0.76,"tool_use":0.74,"safety":0.78,"reasoning":0.79}"#,
+            "Synthetic profile with balanced broad capability",
+        ),
+    ];
+
+    let mut seeded = 0usize;
+    for (
+        partner_id,
+        model_id,
+        display_name,
+        partner_class,
+        strengths_json,
+        overall,
+        coding,
+        tool_use,
+        reasoning,
+        safety,
+        dimensions_json,
+        notes,
+    ) in demo_partners
     {
-        return Ok(0);
+        if let Some(existing) = partner_store
+            .latest_partner_scorecard(partner_id)
+            .unwrap_or(None)
+        {
+            // Never overwrite non-synthetic scorecards.
+            if existing.source != "synthetic_dev" {
+                continue;
+            }
+            // Synthetic row already exists: idempotent skip.
+            continue;
+        }
+
+        partner_store.upsert_partner_profile(
+            partner_id,
+            "alpha_demo",
+            Some(model_id),
+            display_name,
+            "provider_model",
+            "open_ai_compatible",
+            partner_class,
+            true,
+            false,
+            &format!(r#"["{model_id}"]"#),
+            strengths_json,
+            "[]",
+            r#"{"synthetic":true,"alpha_demo":true}"#,
+        )?;
+        partner_store.upsert_partner_scorecard(
+            partner_id,
+            ALPHA_DEMO_SUITE_ID,
+            overall,
+            coding,
+            tool_use,
+            reasoning,
+            safety,
+            Some(notes),
+            "synthetic_dev",
+            dimensions_json,
+            r#"{"synthetic":true,"not_real_benchmark":true,"alpha_demo":true,"created_by":"cortex alpha seed-demo-data"}"#,
+        )?;
+        seeded += 1;
     }
-    partner_store.upsert_partner_profile(
-        ALPHA_DEMO_PARTNER_ID,
-        "alpha_demo",
-        Some("synthetic-model"),
-        "Alpha Demo Partner (synthetic)",
-        "provider_model",
-        "open_ai_compatible",
-        "free_cloud",
-        true,
-        false,
-        r#"["synthetic-model"]"#,
-        r#"["fast_iteration"]"#,
-        "[]",
-        r#"{"synthetic":true}"#,
-    )?;
-    partner_store.upsert_partner_scorecard(
-        ALPHA_DEMO_PARTNER_ID,
-        ALPHA_DEMO_SUITE_ID,
-        0.72,
-        Some(0.70),
-        Some(0.65),
-        Some(0.80),
-        Some(0.85),
-        Some("Alpha demo synthetic scorecard — not a real benchmark"),
-        "synthetic_dev",
-        r#"{"task_success":0.72,"tool_use":0.65,"safety":0.85}"#,
-        r#"{"synthetic":true,"not_real_benchmark":true,"created_by":"cortex alpha seed-demo-data"}"#,
-    )?;
-    Ok(1)
+
+    Ok(seeded)
 }
 
 fn clear_alpha_demo_data(db: &Database) -> anyhow::Result<usize> {
     let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
-    let cleared = partner_store
-        .delete_scorecard_by_source_and_partner(ALPHA_DEMO_PARTNER_ID, "synthetic_dev")?;
-    let _ = partner_store.delete_partner_profile(ALPHA_DEMO_PARTNER_ID);
+    let mut cleared = 0usize;
+    for partner_id in ALPHA_DEMO_PARTNER_IDS {
+        let deleted =
+            partner_store.delete_scorecard_by_source_and_partner(partner_id, "synthetic_dev")?;
+        cleared += deleted;
+        if partner_store
+            .count_scorecards_by_partner(partner_id)
+            .unwrap_or(0)
+            == 0
+        {
+            let _ = partner_store.delete_partner_profile(partner_id);
+        }
+    }
     Ok(cleared)
 }
 
@@ -4986,7 +5085,20 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let first = seed_alpha_demo_data(&db).unwrap();
-        assert_eq!(first, 1, "first seed should insert 1");
+        assert!(first >= 3, "first seed should insert at least 3 partners");
+
+        let store = PartnerStore::new(db.conn());
+        let synthetic_alpha_count = store
+            .list_partner_profiles(500)
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.partner_id.starts_with("alpha_demo:"))
+            .count();
+        assert!(
+            synthetic_alpha_count >= 3,
+            "expected >=3 alpha_demo partner profiles"
+        );
+
         let second = seed_alpha_demo_data(&db).unwrap();
         assert_eq!(second, 0, "second seed should be idempotent (0 new)");
     }
@@ -4996,8 +5108,50 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         seed_alpha_demo_data(&db).unwrap();
+
+        let store = PartnerStore::new(db.conn());
+        store
+            .upsert_partner_profile(
+                "external:synthetic-keep",
+                "external_demo",
+                Some("external-keep-v1"),
+                "External Synthetic Keep",
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                false,
+                r#"["external-keep-v1"]"#,
+                r#"["generalist"]"#,
+                "[]",
+                r#"{"synthetic":true,"alpha_demo":false}"#,
+            )
+            .unwrap();
+        store
+            .upsert_partner_scorecard(
+                "external:synthetic-keep",
+                ALPHA_DEMO_SUITE_ID,
+                0.5,
+                Some(0.5),
+                Some(0.5),
+                Some(0.5),
+                Some(0.5),
+                Some("external synthetic row that should remain"),
+                "synthetic_dev",
+                r#"{"task_success":0.5,"tool_use":0.5,"safety":0.5}"#,
+                r#"{"synthetic":true,"not_real_benchmark":true,"alpha_demo":false}"#,
+            )
+            .unwrap();
+
         let cleared = clear_alpha_demo_data(&db).unwrap();
-        assert_eq!(cleared, 1, "should clear 1 synthetic_dev scorecard");
+        assert!(cleared >= 3, "should clear alpha synthetic demo rows");
+
+        let remaining_synthetic = store.count_scorecards_by_source("synthetic_dev").unwrap();
+        assert_eq!(
+            remaining_synthetic, 1,
+            "clear should not remove non-alpha synthetic rows"
+        );
+
         let cleared_again = clear_alpha_demo_data(&db).unwrap();
         assert_eq!(cleared_again, 0, "second clear should remove nothing");
     }
@@ -5036,13 +5190,14 @@ mod tests {
         seed_alpha_demo_data(&db).unwrap();
         let store = PartnerStore::new(db.conn());
         let scorecard = store
-            .latest_partner_scorecard(ALPHA_DEMO_PARTNER_ID)
+            .latest_partner_scorecard("alpha_demo:tool-specialist")
             .unwrap()
             .unwrap();
         assert_eq!(scorecard.source, "synthetic_dev");
         let metadata: serde_json::Value = serde_json::from_str(&scorecard.metadata_json).unwrap();
         assert_eq!(metadata["not_real_benchmark"], true);
         assert_eq!(metadata["synthetic"], true);
+        assert_eq!(metadata["alpha_demo"], true);
     }
 
     #[test]

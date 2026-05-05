@@ -733,6 +733,10 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(json["ok"], json!(true));
         assert_eq!(json["not_real_benchmark"], json!(true));
+        assert!(
+            json["seeded"].as_u64().unwrap_or(0) >= 3,
+            "seed should create >=3 synthetic demo partners"
+        );
 
         // status should now show seeded=true
         let (status2, json2) = runtime.block_on(read_json_response(
@@ -743,6 +747,11 @@ mod tests {
         ));
         assert_eq!(status2, axum::http::StatusCode::OK);
         assert_eq!(json2["demo_data_seeded"], json!(true));
+        assert!(
+            json2["synthetic_partner_count"].as_u64().unwrap_or(0) >= 3,
+            "expected synthetic partner count >=3"
+        );
+        assert_eq!(json2["synthetic_only"], json!(true));
     }
 
     #[test]
@@ -773,7 +782,8 @@ mod tests {
     #[test]
     fn test_alpha_clear_demo_data_via_api() {
         let tmp = TempDir::new().unwrap();
-        let app = build_router(test_state(&tmp));
+        let state = test_state(&tmp);
+        let app = build_router(state.clone());
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -784,6 +794,23 @@ mod tests {
             "/api/alpha/demo-data/seed",
             None,
         ));
+
+        // non-alpha synthetic row must survive clear
+        seed_partner_profile(
+            &state,
+            "external:synthetic-keep",
+            "External Keep",
+            "provider_model",
+        );
+        seed_partner_scorecard(
+            &state,
+            "external:synthetic-keep",
+            0.51,
+            "synthetic_dev",
+            r#"{"task_success":0.51,"tool_use":0.51,"safety":0.51}"#,
+            Some("external synthetic row that should remain"),
+        );
+
         let (status, json) = runtime.block_on(read_json_response(
             &app,
             Method::POST,
@@ -792,7 +819,12 @@ mod tests {
         ));
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(json["ok"], json!(true));
-        assert!(json["cleared"].as_u64().unwrap() >= 1);
+        assert!(json["cleared"].as_u64().unwrap() >= 3);
+
+        let db = state.open_db().unwrap();
+        let store = PartnerStore::new(db.conn());
+        let remaining = store.count_scorecards_by_source("synthetic_dev").unwrap();
+        assert_eq!(remaining, 1, "non-alpha synthetic row should remain");
     }
 
     #[test]

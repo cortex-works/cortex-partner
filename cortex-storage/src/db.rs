@@ -1597,6 +1597,14 @@ impl<'a> PartnerStore<'a> {
             |row| row.get(0),
         )
     }
+
+    pub fn count_scorecards_by_partner(&self, partner_id: &str) -> Result<i64, rusqlite::Error> {
+        self.conn.query_row(
+            "SELECT COUNT(*) FROM partner_scorecards WHERE partner_id = ?1",
+            params![partner_id],
+            |row| row.get(0),
+        )
+    }
 }
 
 pub struct ArenaStore<'a> {

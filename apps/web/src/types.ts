@@ -474,7 +474,9 @@ export interface AlphaReportResponse {
 export interface AlphaDemoDataStatusResponse {
   ok: boolean;
   demo_data_seeded: boolean;
+  synthetic_partner_count?: number;
   synthetic_scorecard_count: number;
+  synthetic_only?: boolean;
   source: string;
   not_real_benchmark: true;
 }
@@ -483,6 +485,8 @@ export interface AlphaDemoDataSeedResponse {
   ok: boolean;
   seeded: number;
   idempotent: boolean;
+  synthetic_partner_count?: number;
+  synthetic_only?: boolean;
   source?: string;
   not_real_benchmark?: true;
   message?: string;

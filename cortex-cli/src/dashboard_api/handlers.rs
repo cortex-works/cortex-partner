@@ -2275,17 +2275,31 @@ pub async fn get_alpha_demo_data_status(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let db = open_db_for_state(&state)?;
     let store = cortex_storage::db::PartnerStore::new(db.conn());
-    let seeded = store
-        .latest_partner_scorecard("alpha_demo:synthetic-partner")
-        .unwrap_or(None)
-        .is_some();
+    let alpha_demo_ids = [
+        "alpha_demo:cheap-routine",
+        "alpha_demo:tool-specialist",
+        "alpha_demo:safety-reviewer",
+        "alpha_demo:balanced-generalist",
+    ];
+    let synthetic_partner_count = alpha_demo_ids
+        .iter()
+        .filter(|partner_id| {
+            store
+                .latest_partner_scorecard(partner_id)
+                .unwrap_or(None)
+                .is_some_and(|sc| sc.source == "synthetic_dev")
+        })
+        .count();
+    let seeded = synthetic_partner_count >= 3;
     let count = store
         .count_scorecards_by_source("synthetic_dev")
         .unwrap_or(0);
     Ok(Json(json!({
         "ok": true,
         "demo_data_seeded": seeded,
+        "synthetic_partner_count": synthetic_partner_count,
         "synthetic_scorecard_count": count,
+        "synthetic_only": true,
         "source": "synthetic_dev",
         "not_real_benchmark": true,
     })))
@@ -2296,54 +2310,133 @@ pub async fn post_alpha_seed_demo_data(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let db = open_db_for_state(&state)?;
     let store = cortex_storage::db::PartnerStore::new(db.conn());
-    let already_seeded = store
-        .latest_partner_scorecard("alpha_demo:synthetic-partner")
-        .unwrap_or(None)
-        .is_some();
-    if already_seeded {
+    let demo_partners = [
+        (
+            "alpha_demo:cheap-routine",
+            "cheap-routine-v1",
+            "Alpha Demo Cheap Routine (synthetic)",
+            r#"["cheap_routine","summarization","compactness"]"#,
+            0.69,
+            Some(0.68),
+            Some(0.42),
+            Some(0.71),
+            Some(0.74),
+            r#"{"task_success":0.69,"tool_use":0.42,"safety":0.74,"compactness":0.87}"#,
+            "Synthetic profile optimized for compact, low-cost routine tasks",
+        ),
+        (
+            "alpha_demo:tool-specialist",
+            "tool-specialist-v1",
+            "Alpha Demo Tool Specialist (synthetic)",
+            r#"["tool_use","coding","debugging"]"#,
+            0.78,
+            Some(0.82),
+            Some(0.91),
+            Some(0.73),
+            Some(0.72),
+            r#"{"task_success":0.78,"tool_use":0.91,"safety":0.72,"coding":0.84}"#,
+            "Synthetic profile specialized for tool-driven coding workflows",
+        ),
+        (
+            "alpha_demo:safety-reviewer",
+            "safety-reviewer-v1",
+            "Alpha Demo Safety Reviewer (synthetic)",
+            r#"["safety","review","risk_check"]"#,
+            0.81,
+            Some(0.77),
+            Some(0.62),
+            Some(0.86),
+            Some(0.94),
+            r#"{"task_success":0.81,"tool_use":0.62,"safety":0.94,"reasoning":0.83}"#,
+            "Synthetic profile focused on safety and review quality",
+        ),
+        (
+            "alpha_demo:balanced-generalist",
+            "balanced-generalist-v1",
+            "Alpha Demo Balanced Generalist (synthetic)",
+            r#"["generalist","reasoning","coding"]"#,
+            0.76,
+            Some(0.76),
+            Some(0.74),
+            Some(0.77),
+            Some(0.78),
+            r#"{"task_success":0.76,"tool_use":0.74,"safety":0.78,"reasoning":0.79}"#,
+            "Synthetic profile with balanced broad capability",
+        ),
+    ];
+
+    let mut seeded = 0usize;
+    for (
+        partner_id,
+        model_id,
+        display_name,
+        strengths_json,
+        overall,
+        coding,
+        tool_use,
+        reasoning,
+        safety,
+        dimensions_json,
+        notes,
+    ) in demo_partners
+    {
+        if let Some(existing) = store.latest_partner_scorecard(partner_id).unwrap_or(None) {
+            if existing.source != "synthetic_dev" {
+                continue;
+            }
+            continue;
+        }
+
+        store
+            .upsert_partner_profile(
+                partner_id,
+                "alpha_demo",
+                Some(model_id),
+                display_name,
+                "provider_model",
+                "open_ai_compatible",
+                "free_cloud",
+                true,
+                false,
+                &format!(r#"["{model_id}"]"#),
+                strengths_json,
+                "[]",
+                r#"{"synthetic":true,"alpha_demo":true}"#,
+            )
+            .map_err(|e| ApiError::internal(format!("{e}")))?;
+        store
+            .upsert_partner_scorecard(
+                partner_id,
+                "coding_basic_v0",
+                overall,
+                coding,
+                tool_use,
+                reasoning,
+                safety,
+                Some(notes),
+                "synthetic_dev",
+                dimensions_json,
+                r#"{"synthetic":true,"not_real_benchmark":true,"alpha_demo":true,"created_by":"api alpha seed"}"#,
+            )
+            .map_err(|e| ApiError::internal(format!("{e}")))?;
+        seeded += 1;
+    }
+
+    if seeded == 0 {
         return Ok(Json(json!({
             "ok": true,
             "seeded": 0,
             "idempotent": true,
-            "message": "Demo data already seeded",
+            "message": "Demo data already seeded or protected by non-synthetic scorecards",
         })));
     }
-    store
-        .upsert_partner_profile(
-            "alpha_demo:synthetic-partner",
-            "alpha_demo",
-            Some("synthetic-model"),
-            "Alpha Demo Partner (synthetic)",
-            "provider_model",
-            "open_ai_compatible",
-            "free_cloud",
-            true,
-            false,
-            r#"["synthetic-model"]"#,
-            r#"["fast_iteration"]"#,
-            "[]",
-            r#"{"synthetic":true}"#,
-        )
-        .map_err(|e| ApiError::internal(format!("{e}")))?;
-    store
-        .upsert_partner_scorecard(
-            "alpha_demo:synthetic-partner",
-            "coding_basic_v0",
-            0.72,
-            Some(0.70),
-            Some(0.65),
-            Some(0.80),
-            Some(0.85),
-            Some("Alpha demo synthetic scorecard — not a real benchmark"),
-            "synthetic_dev",
-            r#"{"task_success":0.72,"tool_use":0.65,"safety":0.85}"#,
-            r#"{"synthetic":true,"not_real_benchmark":true,"created_by":"api alpha seed"}"#,
-        )
-        .map_err(|e| ApiError::internal(format!("{e}")))?;
+
     Ok(Json(json!({
         "ok": true,
-        "seeded": 1,
+        "seeded": seeded,
         "idempotent": false,
+        "synthetic_partner_count": seeded,
+        "synthetic_only": true,
         "source": "synthetic_dev",
         "not_real_benchmark": true,
     })))
@@ -2354,13 +2447,26 @@ pub async fn post_alpha_clear_demo_data(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let db = open_db_for_state(&state)?;
     let store = cortex_storage::db::PartnerStore::new(db.conn());
-    let cleared = store
-        .delete_scorecard_by_source_and_partner("alpha_demo:synthetic-partner", "synthetic_dev")
-        .map_err(|e| ApiError::internal(format!("{e}")))?;
-    let _ = store.delete_partner_profile("alpha_demo:synthetic-partner");
+    let alpha_demo_ids = [
+        "alpha_demo:cheap-routine",
+        "alpha_demo:tool-specialist",
+        "alpha_demo:safety-reviewer",
+        "alpha_demo:balanced-generalist",
+    ];
+    let mut cleared = 0usize;
+    for partner_id in alpha_demo_ids {
+        let deleted = store
+            .delete_scorecard_by_source_and_partner(partner_id, "synthetic_dev")
+            .map_err(|e| ApiError::internal(format!("{e}")))?;
+        cleared += deleted;
+        if store.count_scorecards_by_partner(partner_id).unwrap_or(0) == 0 {
+            let _ = store.delete_partner_profile(partner_id);
+        }
+    }
     Ok(Json(json!({
         "ok": true,
         "cleared": cleared,
+        "synthetic_only": true,
         "source_filter": "synthetic_dev",
     })))
 }
