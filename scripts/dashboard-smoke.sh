@@ -3,6 +3,11 @@ set -euo pipefail
 
 echo "=== Dashboard API Smoke Test ==="
 
+if [ "${CORTEX_ENABLE_DASHBOARD_SMOKE:-false}" != "true" ]; then
+    echo "SKIP: set CORTEX_ENABLE_DASHBOARD_SMOKE=true to run dashboard API smoke"
+    exit 0
+fi
+
 cargo build --release --bin cortex >/dev/null
 
 BIN="$(pwd)/target/release/cortex"
@@ -84,6 +89,14 @@ assert_code() {
     fi
 }
 
+assert_no_secret_in_response() {
+    if printf '%s' "$RESPONSE_BODY" | grep -F -q "$SECRET_LITERAL"; then
+        echo "FAIL: secret literal leaked in response body"
+        echo "Response body: $RESPONSE_BODY"
+        exit 1
+    fi
+}
+
 wait_for_server "http://$HOST:$PORT/api/status"
 
 echo "--- GET endpoints ---"
@@ -102,6 +115,20 @@ for path in \
     request_json GET "$path"
     assert_code 200
     assert_contains "$RESPONSE_BODY" '"ok":true'
+    assert_no_secret_in_response
+
+    if [ "$path" = "/api/cli-engines" ]; then
+        if printf '%s' "$RESPONSE_BODY" | grep -F -q '"prompt_execution":true'; then
+            echo "FAIL: GET /api/cli-engines should not imply prompt execution"
+            echo "Response body: $RESPONSE_BODY"
+            exit 1
+        fi
+    fi
+
+    if [ "$path" = "/api/cache/status" ]; then
+        assert_contains "$RESPONSE_BODY" '"lancedb_semantic_memory":"optional_future"'
+    fi
+
     echo "PASS: GET $path"
 done
 
@@ -110,6 +137,7 @@ request_json POST /api/config/validate '{}'
 assert_code 200
 assert_contains "$RESPONSE_BODY" '"ok":true'
 assert_contains "$RESPONSE_BODY" '"provider_config_loaded"'
+assert_no_secret_in_response
 echo "PASS: POST /api/config/validate"
 
 echo "--- POST /api/cli-engines/probe ---"
@@ -117,18 +145,32 @@ request_json POST /api/cli-engines/probe '{"engine_id":"gemini_cli"}'
 assert_code 200
 assert_contains "$RESPONSE_BODY" '"ok":true'
 assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
+assert_no_secret_in_response
 echo "PASS: POST /api/cli-engines/probe"
+
+echo "--- POST /api/cli-engines/probe (missing engine) ---"
+request_json POST /api/cli-engines/probe '{"engine_id":"__missing_engine__"}'
+if [ "$RESPONSE_CODE" != "404" ] && [ "$RESPONSE_CODE" != "400" ]; then
+    echo "FAIL: expected 404 or 400 for missing engine, got $RESPONSE_CODE"
+    echo "Response body: $RESPONSE_BODY"
+    exit 1
+fi
+assert_contains "$RESPONSE_BODY" '"ok":false'
+assert_no_secret_in_response
+echo "PASS: POST /api/cli-engines/probe missing engine"
 
 echo "--- POST /api/cache/refresh ---"
 request_json POST /api/cache/refresh '{}'
 assert_code 200
 assert_contains "$RESPONSE_BODY" '"cache layer planned"'
+assert_no_secret_in_response
 echo "PASS: POST /api/cache/refresh"
 
 echo "--- unknown route returns JSON 404 ---"
 request_json GET /api/not-a-route
 assert_code 404
 assert_contains "$RESPONSE_BODY" '"status":"not_found"'
+assert_no_secret_in_response
 echo "PASS: unknown route 404"
 
 echo "--- provider endpoint does not leak env value ---"

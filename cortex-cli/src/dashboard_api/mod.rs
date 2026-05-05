@@ -12,7 +12,7 @@ mod security;
 mod state;
 
 pub use routes::route_lines;
-pub use security::{is_local_bind_host, is_localhost_origin, validate_bind_host};
+pub use security::validate_bind_host;
 pub use state::DashboardState;
 
 use handlers::{
@@ -20,8 +20,10 @@ use handlers::{
     get_config_status, get_council_plans, get_partners, get_providers, get_status, get_tools,
     not_found, post_cache_refresh, post_cli_engine_probe, post_config_validate,
 };
-use routes::registered_routes;
 use security::cors_layer;
+
+#[cfg(test)]
+use routes::registered_routes;
 
 pub const DEFAULT_DASHBOARD_HOST: &str = "127.0.0.1";
 pub const DEFAULT_DASHBOARD_PORT: u16 = 8787;
@@ -137,11 +139,11 @@ mod tests {
 
     #[test]
     fn test_local_bind_host_rules() {
-        assert!(is_local_bind_host("127.0.0.1"));
-        assert!(is_local_bind_host("localhost"));
-        assert!(is_local_bind_host("::1"));
-        assert!(is_local_bind_host("[::1]"));
-        assert!(!is_local_bind_host("0.0.0.0"));
+        assert!(super::security::is_local_bind_host("127.0.0.1"));
+        assert!(super::security::is_local_bind_host("localhost"));
+        assert!(super::security::is_local_bind_host("::1"));
+        assert!(super::security::is_local_bind_host("[::1]"));
+        assert!(!super::security::is_local_bind_host("0.0.0.0"));
     }
 
     #[test]
@@ -152,29 +154,29 @@ mod tests {
 
     #[test]
     fn test_localhost_origin_predicate() {
-        assert!(is_localhost_origin(&HeaderValue::from_static(
-            "http://localhost:3000"
-        )));
-        assert!(is_localhost_origin(&HeaderValue::from_static(
-            "http://localhost:5173"
-        )));
-        assert!(is_localhost_origin(&HeaderValue::from_static(
-            "http://127.0.0.1:5173"
-        )));
-        assert!(is_localhost_origin(&HeaderValue::from_static(
-            "http://127.0.0.1:8787"
-        )));
-        assert!(is_localhost_origin(&HeaderValue::from_static(
-            "http://[::1]:8787"
-        )));
-        assert!(!is_localhost_origin(&HeaderValue::from_static(
-            "https://evil.example"
-        )));
+        assert!(super::security::is_localhost_origin(
+            &HeaderValue::from_static("http://localhost:3000")
+        ));
+        assert!(super::security::is_localhost_origin(
+            &HeaderValue::from_static("http://localhost:5173")
+        ));
+        assert!(super::security::is_localhost_origin(
+            &HeaderValue::from_static("http://127.0.0.1:5173")
+        ));
+        assert!(super::security::is_localhost_origin(
+            &HeaderValue::from_static("http://127.0.0.1:8787")
+        ));
+        assert!(super::security::is_localhost_origin(
+            &HeaderValue::from_static("http://[::1]:8787")
+        ));
+        assert!(!super::security::is_localhost_origin(
+            &HeaderValue::from_static("https://evil.example")
+        ));
         let invalid_origin = HeaderValue::from_bytes(b"http://\xffinvalid.example").unwrap();
-        assert!(!is_localhost_origin(&invalid_origin));
-        assert!(!is_localhost_origin(&HeaderValue::from_static(
-            "https://example.com"
-        )));
+        assert!(!super::security::is_localhost_origin(&invalid_origin));
+        assert!(!super::security::is_localhost_origin(
+            &HeaderValue::from_static("https://example.com")
+        ));
     }
 
     #[tokio::test]
