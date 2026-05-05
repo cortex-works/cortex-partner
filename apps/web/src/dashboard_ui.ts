@@ -51,7 +51,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     <main class="shell">
       <header class="hero">
         <h1>Cortex Partner Dashboard</h1>
-        <p class="subtitle">Phase 1.21 Browser Dashboard MVP</p>
+        <p class="subtitle">Phase 1.22 Cache Layer MVP</p>
         <p class="hint">Local API at /api/*, browser UI at /</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
@@ -234,14 +234,38 @@ function renderCache(
   onRefresh: (resultEl: HTMLElement, button: HTMLButtonElement) => Promise<void>,
 ): void {
   const container = document.createElement("div");
-  container.appendChild(renderKeyValue("enabled", formatStatus(cache.enabled)));
-  container.appendChild(renderKeyValue("memory cache", cache.memory_cache));
-  container.appendChild(renderKeyValue("sqlite kv cache", cache.sqlite_kv_cache));
-  container.appendChild(renderKeyValue("semantic memory", cache.lancedb_semantic_memory));
+
+  const memTitle = createText("h3", "Memory Cache");
+  const memGrid = document.createElement("div");
+  memGrid.className = "grid two-col";
+  memGrid.appendChild(renderKeyValue("enabled", formatStatus(cache.memory_cache.enabled)));
+  memGrid.appendChild(renderKeyValue("entries", cache.memory_cache.entries));
+  memGrid.appendChild(renderKeyValue("hits", cache.memory_cache.hits));
+  memGrid.appendChild(renderKeyValue("misses", cache.memory_cache.misses));
+  memGrid.appendChild(renderKeyValue("expired", cache.memory_cache.expired));
+  memGrid.appendChild(renderKeyValue("puts", cache.memory_cache.puts));
+
+  const sqliteTitle = createText("h3", "SQLite KV Cache");
+  const sqliteGrid = document.createElement("div");
+  sqliteGrid.className = "grid two-col";
+  sqliteGrid.appendChild(renderKeyValue("enabled", formatStatus(cache.sqlite_kv_cache.enabled)));
+  sqliteGrid.appendChild(renderKeyValue("total entries", cache.sqlite_kv_cache.total_entries));
+  sqliteGrid.appendChild(renderKeyValue("expired count", cache.sqlite_kv_cache.expired_count));
+
+  const semanticInfo = createText("p", `Semantic memory: ${cache.lancedb_semantic_memory}`);
+  if (cache.last_refresh_at) {
+    container.appendChild(renderKeyValue("last refresh", cache.last_refresh_at));
+  }
+
+  container.appendChild(memTitle);
+  container.appendChild(memGrid);
+  container.appendChild(sqliteTitle);
+  container.appendChild(sqliteGrid);
+  container.appendChild(semanticInfo);
 
   const button = document.createElement("button");
   button.type = "button";
-  safeSetText(button, "Refresh Cache (Placeholder)");
+  safeSetText(button, "Refresh Cache");
 
   const result = document.createElement("div");
   result.className = "muted";
@@ -261,7 +285,10 @@ function renderValidateConfigResult(result: ConfigValidateResponse, target: HTML
 }
 
 function renderCacheRefreshResult(result: CacheRefreshResponse, target: HTMLElement): void {
-  safeSetText(target, `Cache refresh result: ${result.message}`);
+  safeSetText(
+    target,
+    `Cache refreshed at ${result.refreshed_at}: memory cleared=${result.memory_cleared}, sqlite expired purged=${result.sqlite_expired_purged}, entries remaining=${result.memory_entries_remaining}`,
+  );
 }
 
 async function refreshDashboard(

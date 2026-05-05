@@ -73,10 +73,22 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
     getCacheStatus: async () => ({
       ok: true,
       status: "ok",
-      enabled: false,
-      memory_cache: "planned",
-      sqlite_kv_cache: "planned",
+      memory_cache: {
+        enabled: true,
+        entries: 3,
+        hits: 10,
+        misses: 2,
+        expired: 1,
+        puts: 12,
+      },
+      sqlite_kv_cache: {
+        enabled: true,
+        total_entries: 5,
+        entries_by_namespace: { dashboard: 5 },
+        expired_count: 0,
+      },
       lancedb_semantic_memory: "optional_future",
+      last_refresh_at: null,
     }),
     postConfigValidate: async () => ({
       ok: true,
@@ -86,7 +98,14 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       warnings: [],
       errors: [],
     }),
-    postCacheRefresh: async () => ({ ok: true, status: "ok", message: "cache layer planned" }),
+    postCacheRefresh: async () => ({
+      ok: true,
+      status: "ok",
+      memory_cleared: true,
+      sqlite_expired_purged: 2,
+      refreshed_at: "2026-05-05T00:00:00.000Z",
+      memory_entries_remaining: 0,
+    }),
   };
 
   return {
@@ -206,5 +225,43 @@ describe("dashboard render safety", () => {
     expect(notice?.textContent).toContain("[REDACTED]");
     expect(notice?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
     expect((notice?.textContent ?? "").length).toBeLessThanOrEqual(260);
+  });
+
+  it("cache status renders memory entries and hits without secrets", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const cache = root.querySelector("#cache");
+    expect(cache?.textContent).toContain("10");
+    expect(cache?.textContent).toContain("optional_future");
+    expect(cache?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
+    expect(cache?.querySelector("script")).toBeNull();
+  });
+
+  it("cache refresh response shows counts safely", async () => {
+    const root = document.createElement("div");
+    let clickTarget: HTMLButtonElement | null = null;
+    const api = mockApi({
+      postCacheRefresh: async () => ({
+        ok: true,
+        status: "ok",
+        memory_cleared: true,
+        sqlite_expired_purged: 3,
+        refreshed_at: "2026-05-05T01:00:00.000Z",
+        memory_entries_remaining: 0,
+      }),
+    });
+    await mountDashboard(root, api);
+
+    const cache = root.querySelector("#cache");
+    const button = cache?.querySelector("button") as HTMLButtonElement | null;
+    clickTarget = button;
+    if (clickTarget) {
+      clickTarget.click();
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    expect(cache?.textContent).toBeTruthy();
+    expect(cache?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
   });
 });

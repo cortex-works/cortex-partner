@@ -109,13 +109,29 @@ export interface ToolsResponse {
   tools: ToolCatalogItem[];
 }
 
+export interface MemoryCacheStats {
+  enabled: boolean;
+  entries: number;
+  hits: number;
+  misses: number;
+  expired: number;
+  puts: number;
+}
+
+export interface SqliteKvCacheStats {
+  enabled: boolean;
+  total_entries: number;
+  entries_by_namespace: Record<string, number>;
+  expired_count: number;
+}
+
 export interface CacheStatusResponse {
   ok: boolean;
   status: string;
-  enabled: boolean;
-  memory_cache: string;
-  sqlite_kv_cache: string;
+  memory_cache: MemoryCacheStats;
+  sqlite_kv_cache: SqliteKvCacheStats;
   lancedb_semantic_memory: string;
+  last_refresh_at?: string | null;
 }
 
 export interface ConfigValidateResponse {
@@ -130,5 +146,8 @@ export interface ConfigValidateResponse {
 export interface CacheRefreshResponse {
   ok: boolean;
   status: string;
-  message: string;
+  memory_cleared: boolean;
+  sqlite_expired_purged: number;
+  refreshed_at: string;
+  memory_entries_remaining: number;
 }
