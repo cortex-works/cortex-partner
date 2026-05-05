@@ -144,11 +144,7 @@ mod tests {
         app: &Router,
         method: Method,
         path: &str,
-    ) -> (
-        axum::http::StatusCode,
-        Option<HeaderValue>,
-        String,
-    ) {
+    ) -> (axum::http::StatusCode, Option<HeaderValue>, String) {
         let response = app
             .clone()
             .oneshot(
