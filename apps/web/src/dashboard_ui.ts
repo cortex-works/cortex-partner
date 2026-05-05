@@ -1,0 +1,321 @@
+import type {
+  CacheRefreshResponse,
+  CliEngineValidation,
+  ConfigValidateResponse,
+  StatusResponse,
+} from "./types";
+import type * as apiModule from "./api";
+import { formatStatus } from "./safety";
+import {
+  appendText,
+  clearAndAppend,
+  createText,
+  renderCard,
+  renderKeyValue,
+  renderList,
+  safeSetText,
+} from "./render_helpers";
+
+export type DashboardApi = Pick<
+  typeof apiModule,
+  | "getStatus"
+  | "getConfigStatus"
+  | "getProviders"
+  | "getCliEngines"
+  | "getCliEngineValidations"
+  | "getTools"
+  | "getCacheStatus"
+  | "postConfigValidate"
+  | "postCacheRefresh"
+>;
+
+interface DashboardElements {
+  globalStatus: HTMLElement;
+  overview: HTMLElement;
+  config: HTMLElement;
+  providers: HTMLElement;
+  cliEngines: HTMLElement;
+  tools: HTMLElement;
+  cache: HTMLElement;
+  safety: HTMLElement;
+}
+
+export function mountDashboard(root: HTMLElement, api: DashboardApi): Promise<void> {
+  const elements = renderStaticShell(root);
+  return refreshDashboard(elements, api);
+}
+
+function renderStaticShell(root: HTMLElement): DashboardElements {
+  // Static-only template: no user/API values are interpolated here.
+  root.innerHTML = `
+    <main class="shell">
+      <header class="hero">
+        <h1>Cortex Partner Dashboard</h1>
+        <p class="subtitle">Phase 1.21 Browser Dashboard MVP</p>
+        <p class="hint">Local API at /api/*, browser UI at /</p>
+      </header>
+      <section id="global-status" class="notice">Loading dashboard data...</section>
+      <section id="overview" class="card"></section>
+      <section id="config" class="card"></section>
+      <section id="providers" class="card"></section>
+      <section id="cli-engines" class="card"></section>
+      <section id="tools" class="card"></section>
+      <section id="cache" class="card"></section>
+      <section id="safety" class="card"></section>
+    </main>
+  `;
+
+  const get = (id: string): HTMLElement => {
+    const el = root.querySelector<HTMLElement>(`#${id}`);
+    if (!el) {
+      throw new Error(`missing dashboard section: ${id}`);
+    }
+    return el;
+  };
+
+  return {
+    globalStatus: get("global-status"),
+    overview: get("overview"),
+    config: get("config"),
+    providers: get("providers"),
+    cliEngines: get("cli-engines"),
+    tools: get("tools"),
+    cache: get("cache"),
+    safety: get("safety"),
+  };
+}
+
+function setNotice(target: HTMLElement, message: string, isError = false): void {
+  safeSetText(target, message);
+  target.classList.toggle("error", isError);
+}
+
+function renderOverview(target: HTMLElement, status: StatusResponse): void {
+  const grid = document.createElement("div");
+  grid.className = "grid two-col";
+  grid.appendChild(renderKeyValue("API status", status.status));
+  grid.appendChild(renderKeyValue("App version", status.version));
+  grid.appendChild(renderKeyValue("Uptime", `${status.uptime_seconds}s`));
+  grid.appendChild(renderKeyValue("Timestamp", status.timestamp));
+
+  const flagsTitle = createText("h3", "Feature Flags");
+  const flags = renderList(
+    Object.entries(status.feature_flags).map(
+      ([name, value]) => `${name}: ${formatStatus(value)}`,
+    ),
+    { emptyText: "No flags found" },
+  );
+
+  clearAndAppend(target, createText("h2", "Overview"), grid, flagsTitle, flags);
+}
+
+function renderSafety(target: HTMLElement): void {
+  const items = [
+    "No secrets are displayed in this UI.",
+    "No provider completion execution by default.",
+    "No CLI prompt execution by default.",
+    "Localhost-only default binding remains enforced.",
+    "Desktop/Tauri path is frozen in this phase.",
+  ];
+
+  clearAndAppend(
+    target,
+    createText("h2", "Safety"),
+    renderList(items, { emptyText: "No safety statements" }),
+  );
+}
+
+function renderConfig(
+  target: HTMLElement,
+  config: Awaited<ReturnType<DashboardApi["getConfigStatus"]>>,
+  onValidate: (resultEl: HTMLElement, button: HTMLButtonElement) => Promise<void>,
+): void {
+  const container = document.createElement("div");
+  container.appendChild(renderKeyValue("Provider config loaded", formatStatus(config.provider_config.loaded)));
+  container.appendChild(renderKeyValue("CLI config loaded", formatStatus(config.cli_engine_config.loaded)));
+  container.appendChild(renderKeyValue("Provider count", config.provider_config.provider_count));
+  container.appendChild(renderKeyValue("CLI engine count", config.cli_engine_config.engine_count));
+
+  appendText(container, "p", "Warnings:");
+  container.appendChild(renderList(config.warnings, { emptyText: "None" }));
+
+  const button = document.createElement("button");
+  button.type = "button";
+  safeSetText(button, "Validate Config");
+  const result = document.createElement("div");
+  result.className = "muted";
+
+  button.addEventListener("click", () => {
+    void onValidate(result, button);
+  });
+
+  clearAndAppend(target, createText("h2", "Config"), container, button, result);
+}
+
+function renderProviders(
+  target: HTMLElement,
+  providers: Awaited<ReturnType<DashboardApi["getProviders"]>>,
+): void {
+  const grid = document.createElement("div");
+  grid.className = "grid three-col";
+
+  for (const provider of providers.providers) {
+    grid.appendChild(
+      renderCard(provider.display_name, [
+        renderKeyValue("ID", provider.provider_id),
+        renderKeyValue("api_key_env", provider.api_key_env ?? "none"),
+        renderKeyValue("api_key_present", formatStatus(provider.api_key_present)),
+        renderKeyValue("model_count", provider.model_count),
+      ]),
+    );
+  }
+
+  if (providers.providers.length === 0) {
+    grid.appendChild(createText("p", "No providers available."));
+  }
+
+  clearAndAppend(target, createText("h2", "Providers"), grid);
+}
+
+function renderCliEngines(
+  target: HTMLElement,
+  enginesResponse: Awaited<ReturnType<DashboardApi["getCliEngines"]>>,
+  validationsResponse: Awaited<ReturnType<DashboardApi["getCliEngineValidations"]>>,
+): void {
+  const latestByEngine = new Map<string, CliEngineValidation>();
+  for (const row of validationsResponse.validations) {
+    if (!latestByEngine.has(row.engine_id)) {
+      latestByEngine.set(row.engine_id, row);
+    }
+  }
+
+  const grid = document.createElement("div");
+  grid.className = "grid three-col";
+
+  for (const engine of enginesResponse.engines) {
+    const latest = latestByEngine.get(engine.engine_id);
+    grid.appendChild(
+      renderCard(engine.display_name, [
+        renderKeyValue("ID", engine.engine_id),
+        renderKeyValue("enabled", formatStatus(engine.enabled)),
+        renderKeyValue("executable", engine.executable),
+        renderKeyValue("validation level", engine.validation_level ?? "unknown"),
+        renderKeyValue(
+          "latest probe status",
+          latest?.probe_status ?? engine.last_probe_status ?? "none",
+        ),
+      ]),
+    );
+  }
+
+  if (enginesResponse.engines.length === 0) {
+    grid.appendChild(createText("p", "No engines available."));
+  }
+
+  clearAndAppend(target, createText("h2", "CLI Engines"), grid);
+}
+
+function renderTools(
+  target: HTMLElement,
+  tools: Awaited<ReturnType<DashboardApi["getTools"]>>,
+): void {
+  const list = renderList(
+    tools.tools.map(
+      (tool) => `${tool.tool_id} (${tool.safety_class}) - ${tool.description}`,
+    ),
+    { emptyText: "No tools found." },
+  );
+  clearAndAppend(target, createText("h2", "Tools"), list);
+}
+
+function renderCache(
+  target: HTMLElement,
+  cache: Awaited<ReturnType<DashboardApi["getCacheStatus"]>>,
+  onRefresh: (resultEl: HTMLElement, button: HTMLButtonElement) => Promise<void>,
+): void {
+  const container = document.createElement("div");
+  container.appendChild(renderKeyValue("enabled", formatStatus(cache.enabled)));
+  container.appendChild(renderKeyValue("memory cache", cache.memory_cache));
+  container.appendChild(renderKeyValue("sqlite kv cache", cache.sqlite_kv_cache));
+  container.appendChild(renderKeyValue("semantic memory", cache.lancedb_semantic_memory));
+
+  const button = document.createElement("button");
+  button.type = "button";
+  safeSetText(button, "Refresh Cache (Placeholder)");
+
+  const result = document.createElement("div");
+  result.className = "muted";
+
+  button.addEventListener("click", () => {
+    void onRefresh(result, button);
+  });
+
+  clearAndAppend(target, createText("h2", "Cache"), container, button, result);
+}
+
+function renderValidateConfigResult(result: ConfigValidateResponse, target: HTMLElement): void {
+  safeSetText(
+    target,
+    `Validate result: status=${result.status}, provider_config_loaded=${result.provider_config_loaded}, cli_engine_config_loaded=${result.cli_engine_config_loaded}`,
+  );
+}
+
+function renderCacheRefreshResult(result: CacheRefreshResponse, target: HTMLElement): void {
+  safeSetText(target, `Cache refresh result: ${result.message}`);
+}
+
+async function refreshDashboard(
+  elements: DashboardElements,
+  api: DashboardApi,
+): Promise<void> {
+  try {
+    const [status, config, providers, cliEngines, validations, tools, cache] =
+      await Promise.all([
+        api.getStatus(),
+        api.getConfigStatus(),
+        api.getProviders(),
+        api.getCliEngines(),
+        api.getCliEngineValidations(),
+        api.getTools(),
+        api.getCacheStatus(),
+      ]);
+
+    setNotice(elements.globalStatus, "Dashboard data loaded.");
+    renderOverview(elements.overview, status);
+    renderSafety(elements.safety);
+
+    renderConfig(elements.config, config, async (resultEl, button) => {
+      button.disabled = true;
+      safeSetText(resultEl, "Validating...");
+      try {
+        const result = await api.postConfigValidate();
+        renderValidateConfigResult(result, resultEl);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        safeSetText(resultEl, `Validation failed: ${message}`);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    renderProviders(elements.providers, providers);
+    renderCliEngines(elements.cliEngines, cliEngines, validations);
+    renderTools(elements.tools, tools);
+    renderCache(elements.cache, cache, async (resultEl, button) => {
+      button.disabled = true;
+      safeSetText(resultEl, "Refreshing...");
+      try {
+        const result = await api.postCacheRefresh();
+        renderCacheRefreshResult(result, resultEl);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        safeSetText(resultEl, `Refresh failed: ${message}`);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unknown error";
+    setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);
+  }
+}
