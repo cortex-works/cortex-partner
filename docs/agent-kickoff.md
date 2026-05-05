@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.21-QC Complete (Browser Dashboard Frontend Safety)
+## Current Phase: 1.22 Complete (Cache Layer MVP)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, and Phase 1.21-QC hardened browser frontend rendering safety with test coverage. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, and Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -29,6 +29,18 @@ Browser dashboard QC facts:
 - render safety tests cover malicious provider/config/tool/cli-engine payloads.
 - API client error handling is hardened for non-JSON, invalid JSON, and network failure paths.
 - web smoke supports enabled mode with dependency install gate and explicit endpoint assertions.
+
+Cache layer MVP facts (Phase 1.22):
+- `cortex-core/src/cache.rs`: `MemoryCache` with namespace+key TTL entries and `CacheStats`.
+- `cortex-storage/src/cache_store.rs`: `CacheStore` backed by `cache_entries` SQLite table.
+- Dashboard read endpoints use memory cache → SQLite KV cache → compute → store both.
+- Memory TTLs: status=1s, config=10s, providers=10s, cli-engines=10s, tools=60s.
+- SQLite KV TTLs: status=5s, config=60s, providers=60s, tools=300s.
+- `GET /api/cache/status` returns `MemoryCacheStats` + SQLite KV stats (real data).
+- `POST /api/cache/refresh` clears memory namespace, purges expired SQLite entries.
+- LanceDB not added; `lancedb_semantic_memory` = `"optional_future"`.
+- API keys never cached; raw prompts/outputs never cached.
+- Browser dashboard cache section shows live metrics grid.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`

@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.21-QC Complete — Browser Dashboard Frontend Safety
+## Status: Phase 1.22 Complete — Cache Layer MVP
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -22,7 +22,7 @@ Active roadmap after pivot:
 	- Phase 1.20-QC Dashboard API Cleanup + Performance Guardrails (complete)
 	- Phase 1.21 Browser Dashboard MVP (complete)
 	- Phase 1.21-QC Browser Dashboard Frontend Safety (complete)
-	- Phase 1.22 Cache Layer MVP
+	- Phase 1.22 Cache Layer MVP (complete)
 	- Phase 1.23 Provider/CLI Setup Flow
 	- Phase 1.24 Partner Benchmark UX
 	- Phase 1.25 LanceDB Semantic Memory Optional
@@ -105,6 +105,22 @@ Prototype guardrails:
 
 Next planned phase:
 	- Phase 1.22 Cache Layer MVP
+
+### Phase 1.22 Complete — Cache Layer MVP
+
+- Added `cortex-core/src/cache.rs`: `MemoryCache` with namespace+key addressing, TTL, and `CacheStats`.
+- Added `cortex-storage/src/cache_store.rs`: `CacheStore` backed by `cache_entries` SQLite table.
+- Added `cache_entries` table to schema with TTL expiry index.
+- Dashboard read endpoints cache in memory (1–60 s TTL) and SQLite KV (5–300 s TTL).
+- `GET /api/cache/status` returns real `MemoryCacheStats` + SQLite KV stats.
+- `POST /api/cache/refresh` clears memory namespace, purges expired SQLite entries.
+- Browser dashboard renders live cache metrics grid.
+- LanceDB deferred; `lancedb_semantic_memory` reports `"optional_future"`.
+- API keys never cached; raw prompts/outputs never cached.
+- 445+ Rust tests; 22 frontend tests.
+
+Next planned phase:
+	- Phase 1.23 Provider/CLI Setup Flow
 
 ### Phase 1.21-QC Complete — Browser Dashboard Frontend Safety
 

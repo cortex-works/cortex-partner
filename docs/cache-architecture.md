@@ -1,11 +1,12 @@
-# Cache Architecture Plan
+# Cache Architecture
+
+## Status
+
+Implemented in Phase 1.22. See `docs/phase1.22-cache-layer-mvp.md` for full details.
 
 ## Goals
 
-This phase is planning only.
-No cache implementation is required here.
-
-The cache layer should improve hot dashboard reads and repeated summary access without changing the durable system of record.
+The cache layer improves hot dashboard reads and repeated summary access without changing the durable system of record.
 
 ## Storage Roles
 
