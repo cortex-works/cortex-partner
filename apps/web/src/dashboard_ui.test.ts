@@ -1163,3 +1163,52 @@ describe("matchmaker sample tasks", () => {
     }
   });
 });
+
+describe("flow completion indicators", () => {
+  async function mountAndGetStepStatuses() {
+    const root = document.createElement("div");
+    mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 0));
+    return Array.from(root.querySelectorAll<HTMLElement>('[data-testid="step-status"]'));
+  }
+
+  it("preview step becomes ready after clicking Preview Plan button", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      postMatchmakerPlan: vi.fn().mockResolvedValue({
+        ok: true, status: "ok", plan_id: "plan-99", dry_run: true as const,
+        mode: "mock_only", task_summary_preview: "test task",
+        task_classification: { role: "worker", complexity: "low", confidence: 0.9, signals: [] },
+        strategy: "solo", selected_partners: [], rejected_partners: [],
+        execution_plan: { steps: [], parallelizable: false, requires_frontier_synthesis: false, estimated_token_saving: 0 },
+        warnings: [], prompt_execution: false as const,
+      }),
+    });
+    mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 0));
+    const textarea = root.querySelector<HTMLTextAreaElement>("#matchmaker-task-summary");
+    if (textarea) textarea.value = "test task for routing";
+    const getPreviewStatus = () =>
+      Array.from(root.querySelectorAll<HTMLElement>('[data-testid="step-status"]'))[2]?.textContent ?? "";
+    expect(getPreviewStatus()).toContain("not_started");
+    const planBtn = root.querySelector<HTMLButtonElement>("#matchmaker-plan-btn");
+    planBtn?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getPreviewStatus()).toContain("ready");
+  });
+
+  it("preview step shows not_started initially without any interaction", async () => {
+    const statuses = await mountAndGetStepStatuses();
+    expect(statuses[2]?.textContent).toContain("not_started");
+  });
+
+  it("create plan step shows not_started initially", async () => {
+    const statuses = await mountAndGetStepStatuses();
+    expect(statuses[3]?.textContent).toContain("not_started");
+  });
+
+  it("execute mock step shows not_started initially", async () => {
+    const statuses = await mountAndGetStepStatuses();
+    expect(statuses[4]?.textContent).toContain("not_started");
+  });
+});

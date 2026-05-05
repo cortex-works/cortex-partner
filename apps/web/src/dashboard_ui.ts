@@ -69,6 +69,12 @@ interface DashboardElements {
   protoStatus: HTMLElement;
 }
 
+interface FlowState {
+  previewGenerated: boolean;
+  planCreated: boolean;
+  mockExecuted: boolean;
+}
+
 export function mountDashboard(root: HTMLElement, api: DashboardApi): Promise<void> {
   const elements = renderStaticShell(root);
   return refreshDashboard(elements, api);
@@ -164,6 +170,7 @@ function renderGettingStarted(
   target: HTMLElement,
   setupActionsRequired: number,
   hasPartners: boolean,
+  flowState: FlowState,
 ): void {
   const steps: Array<{
     label: string;
@@ -188,21 +195,21 @@ function renderGettingStarted(
     },
     {
       label: "3. Matchmaker Preview",
-      status: "not_started",
+      status: flowState.previewGenerated ? "ready" : "not_started",
       description: "Try a dry-run plan. Describes routing without executing any jobs.",
       anchor: "#matchmaker",
       safeNote: "Preview only — no partner jobs executed.",
     },
     {
       label: "4. Create Plan",
-      status: "not_started",
+      status: flowState.planCreated ? "ready" : "not_started",
       description: "Persist a safe execution plan. Requires confirmation checkbox.",
       anchor: "#mixed-mode-plans",
       safeNote: "No execution until Execute Mock is clicked.",
     },
     {
       label: "5. Execute Mock",
-      status: "not_started",
+      status: flowState.mockExecuted ? "ready" : "not_started",
       description: "Run mock-only execution. Updates status locally. No real provider calls.",
       anchor: "#mixed-mode-plans",
       safeNote: "Mock execution only — no real provider calls.",
@@ -789,7 +796,7 @@ function renderBenchmarkSection(
   container.appendChild(recommendCard);
 }
 
-function renderMatchmakerSection(container: HTMLElement, api: DashboardApi): void {
+function renderMatchmakerSection(container: HTMLElement, api: DashboardApi, onPreviewSuccess: () => void): void {
   clearAndAppend(container, createText("h2", "Mixed Mode / Matchmaker"));
 
   const planCard = document.createElement("div");
@@ -925,6 +932,7 @@ function renderMatchmakerSection(container: HTMLElement, api: DashboardApi): voi
           require_tools: toolsCheck.checked,
         });
         renderMatchmakerResult(resultArea, resp);
+        onPreviewSuccess();
       } catch (error) {
         const message = error instanceof Error ? error.message : "request failed";
         safeSetText(resultArea, `Plan failed: ${message}`);
@@ -1038,7 +1046,7 @@ function renderMatchmakerResult(container: HTMLElement, resp: MatchmakerPlanResp
   container.appendChild(preview);
 }
 
-function renderMixedModePlanRow(summary: MixedModePlanSummary, container: HTMLElement, api: DashboardApi): void {
+function renderMixedModePlanRow(summary: MixedModePlanSummary, container: HTMLElement, api: DashboardApi, onMockExecuted: () => void): void {
   const row = document.createElement("div");
   row.setAttribute("data-testid", "mixed-mode-plan-row");
   row.setAttribute("data-plan-id", summary.plan_id);
@@ -1091,6 +1099,7 @@ function renderMixedModePlanRow(summary: MixedModePlanSummary, container: HTMLEl
             execution_mode: "mock",
           });
           safeSetText(info, `${summary.plan_id} | ${result.status} | ${result.message}`);
+                  onMockExecuted();
         } catch (error) {
           const message = error instanceof Error ? error.message : "execute failed";
           safeSetText(info, `Execute failed: ${message}`);
@@ -1105,7 +1114,7 @@ function renderMixedModePlanRow(summary: MixedModePlanSummary, container: HTMLEl
   container.appendChild(row);
 }
 
-function renderMixedModePlansSection(container: HTMLElement, plansResp: MixedModePlansResponse, api: DashboardApi, onCreatePlan: () => void): void {
+function renderMixedModePlansSection(container: HTMLElement, plansResp: MixedModePlansResponse, api: DashboardApi, onCreatePlan: () => void, onMockExecuted: () => void): void {
   clearAndAppend(container, createText("h2", "Execution Plans"));
 
   const createCard = document.createElement("div");
@@ -1182,7 +1191,7 @@ function renderMixedModePlansSection(container: HTMLElement, plansResp: MixedMod
     plansCard.appendChild(empty);
   } else {
     for (const plan of plansResp.plans) {
-      renderMixedModePlanRow(plan, plansCard, api);
+      renderMixedModePlanRow(plan, plansCard, api, onMockExecuted);
     }
   }
   container.appendChild(plansCard);
@@ -1209,11 +1218,20 @@ async function refreshDashboard(
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
-    renderGettingStarted(
-      elements.gettingStarted,
-      setupProviders.summary.actions_required,
-      benchmarkPartners.partners.length > 0,
-    );
+    const flowState: FlowState = {
+      previewGenerated: false,
+      planCreated: false,
+      mockExecuted: false,
+    };
+    const refreshGettingStarted = () => {
+      renderGettingStarted(
+        elements.gettingStarted,
+        setupProviders.summary.actions_required,
+        benchmarkPartners.partners.length > 0,
+        flowState,
+      );
+    };
+    refreshGettingStarted();
     renderProtoStatus(elements.protoStatus);
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
@@ -1265,12 +1283,22 @@ async function refreshDashboard(
     });
     renderSetupCliEngines(elements.setup, setupCliEngines);
     renderBenchmarkSection(elements.benchmark, benchmarkPartners, api);
-    renderMatchmakerSection(elements.matchmaker, api);
-    renderMixedModePlansSection(elements.mixedModePlans, mixedPlans, api, () => {
+    const onMockExecuted = () => {
+      flowState.mockExecuted = true;
+      refreshGettingStarted();
+    };
+    const onCreatePlan = () => {
+      flowState.planCreated = true;
+      refreshGettingStarted();
       void api.getMatchmakerPlans().then((updated) => {
-        renderMixedModePlansSection(elements.mixedModePlans, updated, api, () => { /* no-op */ });
+        renderMixedModePlansSection(elements.mixedModePlans, updated, api, () => { /* no-op nested refresh */ }, onMockExecuted);
       });
+    };
+    renderMatchmakerSection(elements.matchmaker, api, () => {
+      flowState.previewGenerated = true;
+      refreshGettingStarted();
     });
+    renderMixedModePlansSection(elements.mixedModePlans, mixedPlans, api, onCreatePlan, onMockExecuted);
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);
