@@ -2,7 +2,9 @@
 set -euo pipefail
 
 # Alpha demo flow smoke test (API-level)
-# Requires a running dashboard server on localhost:8787
+# Uses a running dashboard server by default.
+# If CORTEX_ALPHA_SMOKE_START_SERVER=true, this script starts a temporary
+# dashboard server backed by a temporary CORTEX_DATA_DIR.
 # Skips unless CORTEX_ENABLE_ALPHA_DOGFOOD_SMOKE=true is set
 
 if [[ "${CORTEX_ENABLE_ALPHA_DOGFOOD_SMOKE:-false}" != "true" ]]; then
@@ -11,6 +13,52 @@ if [[ "${CORTEX_ENABLE_ALPHA_DOGFOOD_SMOKE:-false}" != "true" ]]; then
 fi
 
 BASE="${CORTEX_DASHBOARD_URL:-http://127.0.0.1:8787}"
+START_SERVER="${CORTEX_ALPHA_SMOKE_START_SERVER:-false}"
+
+SMOKE_TMP_DIR=""
+SERVER_LOG=""
+SERVER_PID=""
+
+cleanup() {
+  if [[ -n "$SERVER_PID" ]]; then
+    kill "$SERVER_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$SMOKE_TMP_DIR" ]]; then
+    rm -rf "$SMOKE_TMP_DIR"
+  fi
+}
+
+wait_for_server() {
+  local attempts=40
+  local i=0
+  while [[ $i -lt $attempts ]]; do
+    if curl -sf "$BASE/api/alpha/status" >/dev/null; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 0.25
+  done
+  return 1
+}
+
+if [[ "$START_SERVER" == "true" ]]; then
+  CORTEX_BIN="${CORTEX_BIN:-./target/debug/cortex}"
+  SMOKE_TMP_DIR=$(mktemp -d)
+  SERVER_LOG="$SMOKE_TMP_DIR/alpha-demo-flow-server.log"
+  export CORTEX_DATA_DIR="$SMOKE_TMP_DIR"
+  trap cleanup EXIT
+
+  echo "alpha-demo-flow-smoke: starting temporary dashboard server"
+  "$CORTEX_BIN" dashboard serve --host 127.0.0.1 --port 8787 >"$SERVER_LOG" 2>&1 &
+  SERVER_PID=$!
+  if ! wait_for_server; then
+    echo "alpha-demo-flow-smoke: server failed to start"
+    if [[ -f "$SERVER_LOG" ]]; then
+      cat "$SERVER_LOG"
+    fi
+    exit 1
+  fi
+fi
 
 request_json() {
   local method="$1"
