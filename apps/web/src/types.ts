@@ -23,3 +23,112 @@ export interface ApiErrorShape {
   error?: string;
   message?: string;
 }
+
+export interface ConfigStatusResponse {
+  ok: boolean;
+  status: string;
+  provider_config: {
+    loaded: boolean;
+    provider_count: number;
+    error?: string | null;
+  };
+  cli_engine_config: {
+    loaded: boolean;
+    engine_count: number;
+    error?: string | null;
+    warnings: string[];
+  };
+  warnings: string[];
+}
+
+export interface ProviderCard {
+  provider_id: string;
+  display_name: string;
+  kind: string;
+  model_count: number;
+  api_key_env?: string | null;
+  api_key_present: boolean;
+}
+
+export interface ProvidersResponse {
+  ok: boolean;
+  status: string;
+  providers: ProviderCard[];
+}
+
+export interface CliEngineCard {
+  engine_id: string;
+  display_name: string;
+  kind: string;
+  enabled: boolean;
+  executable: string;
+  validation_level?: string | null;
+  version?: string | null;
+  last_probe_status?: string | null;
+  last_probe_at?: string | null;
+  probe_required: boolean;
+}
+
+export interface CliEnginesResponse {
+  ok: boolean;
+  status: string;
+  engines: CliEngineCard[];
+}
+
+export interface CliEngineValidation {
+  validation_id: string;
+  engine_id: string;
+  validation_level: string;
+  version?: string | null;
+  executable_available: boolean;
+  probe_status: string;
+  prompt_smoke_status: string;
+  mutation_guard_status: string;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface CliEngineValidationsResponse {
+  ok: boolean;
+  status: string;
+  validations: CliEngineValidation[];
+}
+
+export interface ToolCatalogItem {
+  tool_id: string;
+  description: string;
+  safety_class: string;
+  read_only: boolean;
+  input_schema: unknown;
+  output_schema: unknown;
+}
+
+export interface ToolsResponse {
+  ok: boolean;
+  status: string;
+  tools: ToolCatalogItem[];
+}
+
+export interface CacheStatusResponse {
+  ok: boolean;
+  status: string;
+  enabled: boolean;
+  memory_cache: string;
+  sqlite_kv_cache: string;
+  lancedb_semantic_memory: string;
+}
+
+export interface ConfigValidateResponse {
+  ok: boolean;
+  status: string;
+  provider_config_loaded: boolean;
+  cli_engine_config_loaded: boolean;
+  warnings: string[];
+  errors: string[];
+}
+
+export interface CacheRefreshResponse {
+  ok: boolean;
+  status: string;
+  message: string;
+}

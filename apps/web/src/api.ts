@@ -1,4 +1,15 @@
-import type { ApiErrorShape, StatusResponse } from "./types";
+import type {
+  ApiErrorShape,
+  CacheRefreshResponse,
+  CacheStatusResponse,
+  CliEngineValidationsResponse,
+  CliEnginesResponse,
+  ConfigStatusResponse,
+  ConfigValidateResponse,
+  ProvidersResponse,
+  StatusResponse,
+  ToolsResponse,
+} from "./types";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -7,6 +18,14 @@ export class DashboardApiError extends Error {
     super(message);
     this.name = "DashboardApiError";
   }
+}
+
+function compactErrorMessage(raw: string): string {
+  const trimmed = raw.replace(/\s+/g, " ").trim();
+  if (trimmed.length <= 220) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, 220)}...`;
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -28,10 +47,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
     if (!response.ok) {
       const err = json as ApiErrorShape;
-      throw new DashboardApiError(
-        err.error ?? err.message ?? `request failed (${response.status})`,
-        response.status,
-      );
+      const message = err.error ?? err.message ?? `request failed (${response.status})`;
+      throw new DashboardApiError(compactErrorMessage(message), response.status);
     }
 
     return json as T;
@@ -50,4 +67,42 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function getStatus(): Promise<StatusResponse> {
   return requestJson<StatusResponse>("/api/status");
+}
+
+export function getConfigStatus(): Promise<ConfigStatusResponse> {
+  return requestJson<ConfigStatusResponse>("/api/config/status");
+}
+
+export function getProviders(): Promise<ProvidersResponse> {
+  return requestJson<ProvidersResponse>("/api/providers");
+}
+
+export function getCliEngines(): Promise<CliEnginesResponse> {
+  return requestJson<CliEnginesResponse>("/api/cli-engines");
+}
+
+export function getCliEngineValidations(): Promise<CliEngineValidationsResponse> {
+  return requestJson<CliEngineValidationsResponse>("/api/cli-engines/validations");
+}
+
+export function getTools(): Promise<ToolsResponse> {
+  return requestJson<ToolsResponse>("/api/tools");
+}
+
+export function getCacheStatus(): Promise<CacheStatusResponse> {
+  return requestJson<CacheStatusResponse>("/api/cache/status");
+}
+
+export function postConfigValidate(): Promise<ConfigValidateResponse> {
+  return requestJson<ConfigValidateResponse>("/api/config/validate", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function postCacheRefresh(): Promise<CacheRefreshResponse> {
+  return requestJson<CacheRefreshResponse>("/api/cache/refresh", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
