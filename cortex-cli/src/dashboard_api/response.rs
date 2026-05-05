@@ -5,6 +5,8 @@ use axum::{
 };
 use serde_json::json;
 
+use crate::dashboard_api::security::{MAX_TEXT_FIELD, redact_and_cap};
+
 #[derive(Debug)]
 pub struct ApiError {
     status_code: StatusCode,
@@ -13,9 +15,10 @@ pub struct ApiError {
 
 impl ApiError {
     pub fn new(status_code: StatusCode, message: impl Into<String>) -> Self {
+        let message = redact_and_cap(&message.into(), MAX_TEXT_FIELD);
         Self {
             status_code,
-            message: message.into(),
+            message,
         }
     }
 
