@@ -2253,6 +2253,233 @@ pub async fn post_matchmaker_plan_execute(
     }
 }
 
+pub async fn get_alpha_status(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db_ok = state.open_db().is_ok();
+    Ok(Json(json!({
+        "ok": true,
+        "status": "ok",
+        "execution_mode": "mock_only",
+        "real_provider_execution": "not_implemented",
+        "cli_prompt_execution": "not_implemented",
+        "prompt_execution": false,
+        "db_accessible": db_ok,
+        "version": env!("CARGO_PKG_VERSION"),
+        "dashboard_url": "http://127.0.0.1:8787",
+    })))
+}
+
+pub async fn get_alpha_demo_data_status(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = open_db_for_state(&state)?;
+    let store = cortex_storage::db::PartnerStore::new(db.conn());
+    let seeded = store
+        .latest_partner_scorecard("alpha_demo:synthetic-partner")
+        .unwrap_or(None)
+        .is_some();
+    let count = store
+        .count_scorecards_by_source("synthetic_dev")
+        .unwrap_or(0);
+    Ok(Json(json!({
+        "ok": true,
+        "demo_data_seeded": seeded,
+        "synthetic_scorecard_count": count,
+        "source": "synthetic_dev",
+        "not_real_benchmark": true,
+    })))
+}
+
+pub async fn post_alpha_seed_demo_data(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = open_db_for_state(&state)?;
+    let store = cortex_storage::db::PartnerStore::new(db.conn());
+    let already_seeded = store
+        .latest_partner_scorecard("alpha_demo:synthetic-partner")
+        .unwrap_or(None)
+        .is_some();
+    if already_seeded {
+        return Ok(Json(json!({
+            "ok": true,
+            "seeded": 0,
+            "idempotent": true,
+            "message": "Demo data already seeded",
+        })));
+    }
+    store
+        .upsert_partner_profile(
+            "alpha_demo:synthetic-partner",
+            "alpha_demo",
+            Some("synthetic-model"),
+            "Alpha Demo Partner (synthetic)",
+            "provider_model",
+            "open_ai_compatible",
+            "free_cloud",
+            true,
+            false,
+            r#"["synthetic-model"]"#,
+            r#"["fast_iteration"]"#,
+            "[]",
+            r#"{"synthetic":true}"#,
+        )
+        .map_err(|e| ApiError::internal(format!("{e}")))?;
+    store
+        .upsert_partner_scorecard(
+            "alpha_demo:synthetic-partner",
+            "coding_basic_v0",
+            0.72,
+            Some(0.70),
+            Some(0.65),
+            Some(0.80),
+            Some(0.85),
+            Some("Alpha demo synthetic scorecard — not a real benchmark"),
+            "synthetic_dev",
+            r#"{"task_success":0.72,"tool_use":0.65,"safety":0.85}"#,
+            r#"{"synthetic":true,"not_real_benchmark":true,"created_by":"api alpha seed"}"#,
+        )
+        .map_err(|e| ApiError::internal(format!("{e}")))?;
+    Ok(Json(json!({
+        "ok": true,
+        "seeded": 1,
+        "idempotent": false,
+        "source": "synthetic_dev",
+        "not_real_benchmark": true,
+    })))
+}
+
+pub async fn post_alpha_clear_demo_data(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = open_db_for_state(&state)?;
+    let store = cortex_storage::db::PartnerStore::new(db.conn());
+    let cleared = store
+        .delete_scorecard_by_source_and_partner("alpha_demo:synthetic-partner", "synthetic_dev")
+        .map_err(|e| ApiError::internal(format!("{e}")))?;
+    let _ = store.delete_partner_profile("alpha_demo:synthetic-partner");
+    Ok(Json(json!({
+        "ok": true,
+        "cleared": cleared,
+        "source_filter": "synthetic_dev",
+    })))
+}
+
+pub async fn post_alpha_demo_flow_preview(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = open_db_for_state(&state)?;
+    let store = cortex_storage::db::PartnerStore::new(db.conn());
+    let partners = store
+        .list_partners_with_scores(5)
+        .map_err(|e| ApiError::internal(format!("{e}")))?;
+    Ok(Json(json!({
+        "ok": true,
+        "dry_run": true,
+        "prompt_execution": false,
+        "execution_mode": "mock_only",
+        "available_partners": partners.len(),
+        "preview": "Alpha demo flow preview — no provider calls made",
+        "steps": [
+            "Seed demo data if needed",
+            "Preview matchmaker plan",
+            "Create plan (mock only)",
+            "Execute mock (no real provider calls)"
+        ],
+    })))
+}
+
+pub async fn post_alpha_demo_flow_create_plan(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let plan_id = format!("alpha-demo-{}", uuid::Uuid::new_v4());
+    let db = open_db_for_state(&state)?;
+    let store = cortex_storage::db::MixedModePlanStore::new(db.conn());
+    let request_hash = cortex_core::valve::hash_input("alpha-demo-plan");
+    store
+        .insert_mixed_mode_plan(
+            &plan_id,
+            "alpha_demo",
+            &request_hash,
+            "Alpha demo task (synthetic)",
+            &cortex_core::valve::hash_input("alpha-demo-task"),
+            "mock_only",
+            "standard",
+            "alpha_demo_flow",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+        )
+        .map_err(|e| ApiError::internal(format!("{e}")))?;
+    Ok(Json(json!({
+        "ok": true,
+        "plan_id": plan_id,
+        "dry_run": true,
+        "prompt_execution": false,
+        "execution_mode": "mock_only",
+        "status": "pending",
+    })))
+}
+
+pub async fn post_alpha_demo_flow_execute_mock(
+    State(_state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    Ok(Json(json!({
+        "ok": true,
+        "execution_mode": "mock_only",
+        "prompt_execution": false,
+        "real_provider_execution": false,
+        "message": "Mock execution complete. No provider calls were made.",
+        "status": "done",
+    })))
+}
+
+pub async fn get_alpha_report(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = open_db_for_state(&state)?;
+    let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
+    let mixed_store = cortex_storage::db::MixedModePlanStore::new(db.conn());
+    let partner_count = partner_store
+        .list_partner_profiles(500)
+        .map(|v| v.len())
+        .unwrap_or(0);
+    let plan_count = mixed_store
+        .list_mixed_mode_plans("default", 500)
+        .map(|v| v.len())
+        .unwrap_or(0);
+    let demo_data_seeded = partner_store
+        .latest_partner_scorecard("alpha_demo:synthetic-partner")
+        .unwrap_or(None)
+        .is_some();
+    let synthetic_count = partner_store
+        .count_scorecards_by_source("synthetic_dev")
+        .unwrap_or(0);
+    Ok(Json(json!({
+        "ok": true,
+        "app": "cortex-partner",
+        "version": env!("CARGO_PKG_VERSION"),
+        "timestamp": Utc::now().to_rfc3339(),
+        "execution_mode": "mock_only",
+        "real_provider_execution": "not_implemented",
+        "cli_prompt_execution": "not_implemented",
+        "prompt_execution": false,
+        "partner_count": partner_count,
+        "plan_count": plan_count,
+        "demo_data_seeded": demo_data_seeded,
+        "synthetic_scorecard_count": synthetic_count,
+        "known_limitations": [
+            "Real provider execution is not implemented",
+            "CLI prompt execution is not implemented",
+            "LanceDB semantic memory is deferred",
+            "No CI/CD or GitHub Actions in scope"
+        ],
+        "db_path": state.db_path.display().to_string(),
+    })))
+}
+
 pub async fn not_found(uri: Uri) -> impl IntoResponse {
     if !uri.path().starts_with("/api/") {
         return serve_dashboard_root().await;

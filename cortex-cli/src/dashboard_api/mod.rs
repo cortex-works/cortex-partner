@@ -17,14 +17,16 @@ pub use security::validate_bind_host;
 pub use state::DashboardState;
 
 use handlers::{
-    get_arena_runs, get_benchmark_compare, get_benchmark_partners, get_cache_status,
-    get_cli_engine_validations, get_cli_engines, get_config_status, get_council_plans,
-    get_dashboard_asset, get_dashboard_root, get_matchmaker_plan, get_matchmaker_plans,
-    get_partners, get_providers, get_setup_cli_engines, get_setup_providers, get_status, get_tools,
-    not_found, post_benchmark_recommend, post_cache_refresh, post_cli_engine_probe,
-    post_config_validate, post_matchmaker_create_plan, post_matchmaker_plan,
-    post_matchmaker_plan_cancel, post_matchmaker_plan_execute, post_setup_cache_refresh,
-    post_setup_cli_probe, post_setup_config_validate,
+    get_alpha_demo_data_status, get_alpha_report, get_alpha_status, get_arena_runs,
+    get_benchmark_compare, get_benchmark_partners, get_cache_status, get_cli_engine_validations,
+    get_cli_engines, get_config_status, get_council_plans, get_dashboard_asset, get_dashboard_root,
+    get_matchmaker_plan, get_matchmaker_plans, get_partners, get_providers, get_setup_cli_engines,
+    get_setup_providers, get_status, get_tools, not_found, post_alpha_clear_demo_data,
+    post_alpha_demo_flow_create_plan, post_alpha_demo_flow_execute_mock,
+    post_alpha_demo_flow_preview, post_alpha_seed_demo_data, post_benchmark_recommend,
+    post_cache_refresh, post_cli_engine_probe, post_config_validate, post_matchmaker_create_plan,
+    post_matchmaker_plan, post_matchmaker_plan_cancel, post_matchmaker_plan_execute,
+    post_setup_cache_refresh, post_setup_cli_probe, post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -103,6 +105,29 @@ pub fn build_router(state: DashboardState) -> Router {
         )
         .route("/api/setup/cli-engines/probe", post(post_setup_cli_probe))
         .route("/api/setup/cache/refresh", post(post_setup_cache_refresh))
+        .route("/api/alpha/status", get(get_alpha_status))
+        .route("/api/alpha/report", get(get_alpha_report))
+        .route(
+            "/api/alpha/demo-data/status",
+            get(get_alpha_demo_data_status),
+        )
+        .route("/api/alpha/demo-data/seed", post(post_alpha_seed_demo_data))
+        .route(
+            "/api/alpha/demo-data/clear",
+            post(post_alpha_clear_demo_data),
+        )
+        .route(
+            "/api/alpha/demo-flow/preview",
+            post(post_alpha_demo_flow_preview),
+        )
+        .route(
+            "/api/alpha/demo-flow/create-plan",
+            post(post_alpha_demo_flow_create_plan),
+        )
+        .route(
+            "/api/alpha/demo-flow/execute-mock",
+            post(post_alpha_demo_flow_execute_mock),
+        )
         .fallback(not_found)
         .layer(cors_layer())
         .with_state(state)
@@ -635,7 +660,191 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 27);
+        assert_eq!(registered_routes().len(), 35);
+    }
+
+    #[test]
+    fn test_alpha_status_returns_ok() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/alpha/status",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["execution_mode"], "mock_only");
+        assert_eq!(json["prompt_execution"], false);
+        assert_eq!(json["real_provider_execution"], "not_implemented");
+    }
+
+    #[test]
+    fn test_alpha_report_no_secrets() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/alpha/report",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["execution_mode"], "mock_only");
+        assert_eq!(json["prompt_execution"], false);
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET"));
+    }
+
+    #[test]
+    fn test_alpha_demo_data_seed_then_status() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["not_real_benchmark"], json!(true));
+
+        // status should now show seeded=true
+        let (status2, json2) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/alpha/demo-data/status",
+            None,
+        ));
+        assert_eq!(status2, axum::http::StatusCode::OK);
+        assert_eq!(json2["demo_data_seeded"], json!(true));
+    }
+
+    #[test]
+    fn test_alpha_seed_is_idempotent_via_api() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["idempotent"], json!(true));
+    }
+
+    #[test]
+    fn test_alpha_clear_demo_data_via_api() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/clear",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert!(json["cleared"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn test_alpha_demo_flow_preview_no_provider_calls() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/preview",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["prompt_execution"], false);
+        assert_eq!(json["dry_run"], json!(true));
+    }
+
+    #[test]
+    fn test_alpha_demo_flow_create_plan_mock_only() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/create-plan",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["execution_mode"], "mock_only");
+        assert_eq!(json["prompt_execution"], false);
+        assert!(json["plan_id"].as_str().is_some());
+    }
+
+    #[test]
+    fn test_alpha_demo_flow_execute_mock_safe() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/execute-mock",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["execution_mode"], "mock_only");
+        assert_eq!(json["prompt_execution"], false);
+        assert_eq!(json["real_provider_execution"], false);
     }
 
     #[test]

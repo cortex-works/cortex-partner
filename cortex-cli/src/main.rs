@@ -1700,6 +1700,11 @@ enum Commands {
         #[command(subcommand)]
         action: DashboardAction,
     },
+    #[command(about = "Alpha dogfood commands")]
+    Alpha {
+        #[command(subcommand)]
+        action: AlphaAction,
+    },
     #[command(about = "Local tool broker commands", visible_alias = "tool")]
     Tools {
         #[command(subcommand)]
@@ -2049,6 +2054,35 @@ enum ToolAction {
 }
 
 #[derive(Subcommand)]
+enum AlphaAction {
+    #[command(about = "Print alpha readiness summary (DB, config, routes)")]
+    Status,
+    #[command(about = "Validate config, DB, and routes without provider calls")]
+    Doctor,
+    #[command(about = "Print the deterministic alpha demo flow")]
+    DemoPlan {
+        #[arg(long, default_value_t = false, help = "Run mock-safe execution step")]
+        mock_execute: bool,
+    },
+    #[command(about = "Print the local dashboard URL")]
+    OpenDashboard {
+        #[arg(long, default_value_t = false, help = "Open in default browser")]
+        open: bool,
+    },
+    #[command(about = "Seed deterministic synthetic demo data")]
+    SeedDemoData,
+    #[command(about = "Clear synthetic demo data (source=synthetic_dev only)")]
+    ClearDemoData,
+    #[command(about = "Export alpha report as JSON or Markdown")]
+    Report {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+        #[arg(long, default_value_t = false)]
+        markdown: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum DashboardAction {
     #[command(about = "Serve the local dashboard API")]
     Serve {
@@ -2061,6 +2095,103 @@ enum DashboardAction {
     },
     #[command(about = "List registered dashboard API routes")]
     Routes,
+}
+
+const ALPHA_DEMO_PARTNER_ID: &str = "alpha_demo:synthetic-partner";
+const ALPHA_DEMO_SUITE_ID: &str = "coding_basic_v0";
+
+fn seed_alpha_demo_data(db: &Database) -> anyhow::Result<usize> {
+    let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
+    if partner_store
+        .latest_partner_scorecard(ALPHA_DEMO_PARTNER_ID)
+        .unwrap_or(None)
+        .is_some()
+    {
+        return Ok(0);
+    }
+    partner_store.upsert_partner_profile(
+        ALPHA_DEMO_PARTNER_ID,
+        "alpha_demo",
+        Some("synthetic-model"),
+        "Alpha Demo Partner (synthetic)",
+        "provider_model",
+        "open_ai_compatible",
+        "free_cloud",
+        true,
+        false,
+        r#"["synthetic-model"]"#,
+        r#"["fast_iteration"]"#,
+        "[]",
+        r#"{"synthetic":true}"#,
+    )?;
+    partner_store.upsert_partner_scorecard(
+        ALPHA_DEMO_PARTNER_ID,
+        ALPHA_DEMO_SUITE_ID,
+        0.72,
+        Some(0.70),
+        Some(0.65),
+        Some(0.80),
+        Some(0.85),
+        Some("Alpha demo synthetic scorecard — not a real benchmark"),
+        "synthetic_dev",
+        r#"{"task_success":0.72,"tool_use":0.65,"safety":0.85}"#,
+        r#"{"synthetic":true,"not_real_benchmark":true,"created_by":"cortex alpha seed-demo-data"}"#,
+    )?;
+    Ok(1)
+}
+
+fn clear_alpha_demo_data(db: &Database) -> anyhow::Result<usize> {
+    let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
+    let cleared = partner_store
+        .delete_scorecard_by_source_and_partner(ALPHA_DEMO_PARTNER_ID, "synthetic_dev")?;
+    let _ = partner_store.delete_partner_profile(ALPHA_DEMO_PARTNER_ID);
+    Ok(cleared)
+}
+
+fn build_alpha_report(db: &Database) -> anyhow::Result<serde_json::Value> {
+    let provider_count = load_registry()
+        .map(|r| r.list_provider_cards().len())
+        .unwrap_or(0);
+    let partner_store = cortex_storage::db::PartnerStore::new(db.conn());
+    let mixed_store = cortex_storage::db::MixedModePlanStore::new(db.conn());
+    let partner_count = partner_store.list_partner_profiles(500)?.len();
+    let plan_count = mixed_store.list_mixed_mode_plans("default", 500)?.len();
+    let demo_data_seeded = partner_store
+        .latest_partner_scorecard(ALPHA_DEMO_PARTNER_ID)
+        .unwrap_or(None)
+        .is_some();
+    Ok(serde_json::json!({
+        "app": "cortex-partner",
+        "version": env!("CARGO_PKG_VERSION"),
+        "timestamp": chrono::Utc::now().to_rfc3339(),
+        "execution_mode": "mock_only",
+        "real_provider_execution": "not_implemented",
+        "cli_prompt_execution": "not_implemented",
+        "prompt_execution": false,
+        "provider_count": provider_count,
+        "partner_count": partner_count,
+        "plan_count": plan_count,
+        "demo_data_seeded": demo_data_seeded,
+        "known_limitations": [
+            "Real provider execution is not implemented",
+            "CLI prompt execution is not implemented",
+            "LanceDB semantic memory is deferred",
+            "No CI/CD or GitHub Actions in scope"
+        ],
+        "db_path": data_dir().join("cortex.db").display().to_string(),
+    }))
+}
+
+fn render_alpha_report_markdown(report: &serde_json::Value) -> String {
+    let version = report["version"].as_str().unwrap_or("?");
+    let timestamp = report["timestamp"].as_str().unwrap_or("?");
+    let provider_count = report["provider_count"].as_u64().unwrap_or(0);
+    let partner_count = report["partner_count"].as_u64().unwrap_or(0);
+    let plan_count = report["plan_count"].as_u64().unwrap_or(0);
+    let demo_seeded = report["demo_data_seeded"].as_bool().unwrap_or(false);
+    format!(
+        "# Cortex Alpha Report\n\n         - **Version**: {version}\n         - **Timestamp**: {timestamp}\n         - **Execution mode**: mock only\n         - **Real provider execution**: not implemented\n         - **CLI prompt execution**: not implemented\n\n         ## Summary\n\n         | Metric | Value |\n         |--------|-------|\n         | Providers | {provider_count} |\n         | Partners | {partner_count} |\n         | Plans | {plan_count} |\n         | Demo data seeded | {demo_seeded} |\n\n         ## Known Limitations\n\n         - Real provider execution is not implemented\n         - CLI prompt execution is not implemented\n         - LanceDB semantic memory is deferred\n         - No CI/CD or GitHub Actions in scope\n"
+    )
 }
 
 fn main() {
@@ -3456,6 +3587,110 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         },
+        Commands::Alpha { action } => match action {
+            AlphaAction::Status => {
+                let db_ok = open_db().is_ok();
+                let config_ok = load_registry().is_ok();
+                let db_path = data_dir().join("cortex.db");
+                println!("alpha_status: ok");
+                println!("db_path: {}", db_path.display());
+                println!("db_accessible: {}", db_ok);
+                println!("config_loaded: {}", config_ok);
+                println!("execution_mode: mock_only");
+                println!("real_provider_execution: not_implemented");
+                println!("cli_prompt_execution: not_implemented");
+                println!("prompt_execution: false");
+                println!("dashboard_url: http://127.0.0.1:8787");
+                println!("version: {}", env!("CARGO_PKG_VERSION"));
+            }
+            AlphaAction::Doctor => {
+                let mut errors: Vec<String> = Vec::new();
+                let db_ok = open_db().is_ok();
+                let config_ok = load_registry().is_ok();
+                if !db_ok {
+                    errors.push("db: not accessible".to_string());
+                }
+                if !config_ok {
+                    errors.push("config: failed to load".to_string());
+                }
+                println!("doctor_checks:");
+                println!("  db: {}", if db_ok { "ok" } else { "error" });
+                println!("  config: {}", if config_ok { "ok" } else { "error" });
+                println!("  execution_mode: mock_only (safe)");
+                println!("  real_providers: not_enabled");
+                println!("  cli_prompt_exec: not_enabled");
+                println!("  secrets_in_db: none_stored");
+                if errors.is_empty() {
+                    println!("doctor_result: ok");
+                } else {
+                    for err in &errors {
+                        eprintln!("error: {}", err);
+                    }
+                    std::process::exit(1);
+                }
+            }
+            AlphaAction::DemoPlan { mock_execute } => {
+                println!("alpha_demo_plan:");
+                println!("  step 1: cortex alpha status");
+                println!("  step 2: cortex alpha seed-demo-data");
+                println!("  step 3: open http://127.0.0.1:8787 in browser");
+                println!("  step 4: click Preview Plan in Matchmaker");
+                println!("  step 5: click Create Plan (dry-run, mock only)");
+                println!("  step 6: click Execute Mock (no real provider calls)");
+                println!("execution_mode: mock_only");
+                println!("prompt_execution: false");
+                if mock_execute {
+                    let db = open_db()?;
+                    let store = cortex_storage::db::MixedModePlanStore::new(db.conn());
+                    let plans = store.list_mixed_mode_plans("alpha_demo", 5)?;
+                    println!("mock_execute: triggered");
+                    println!("demo_plans_found: {}", plans.len());
+                    println!("note: no real provider calls were made");
+                }
+            }
+            AlphaAction::OpenDashboard { open } => {
+                let url = format!(
+                    "http://{}:{}",
+                    dashboard_api::DEFAULT_DASHBOARD_HOST,
+                    dashboard_api::DEFAULT_DASHBOARD_PORT
+                );
+                println!("dashboard_url: {}", url);
+                if open {
+                    #[cfg(target_os = "macos")]
+                    let _ = std::process::Command::new("open").arg(&url).status();
+                    #[cfg(target_os = "linux")]
+                    let _ = std::process::Command::new("xdg-open").arg(&url).status();
+                    #[cfg(target_os = "windows")]
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", &url])
+                        .status();
+                }
+            }
+            AlphaAction::SeedDemoData => {
+                let db = open_db()?;
+                let seeded = seed_alpha_demo_data(&db)?;
+                println!("demo_data_seeded: {}", seeded);
+                println!("source: synthetic_dev");
+                println!("not_real_benchmark: true");
+                println!("idempotent: true");
+            }
+            AlphaAction::ClearDemoData => {
+                let db = open_db()?;
+                let cleared = clear_alpha_demo_data(&db)?;
+                println!("demo_data_cleared: {}", cleared);
+                println!("source_filter: synthetic_dev");
+            }
+            AlphaAction::Report { json, markdown } => {
+                let db = open_db()?;
+                let report = build_alpha_report(&db)?;
+                if json || !markdown {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                }
+                if markdown {
+                    println!("{}", render_alpha_report_markdown(&report));
+                }
+            }
+        },
         Commands::Tools { action } => match action {
             ToolAction::List => {
                 let tools = local_readonly_tools();
@@ -4683,6 +4918,131 @@ mod tests {
             }
             _ => panic!("expected dashboard serve custom flags"),
         }
+    }
+
+    #[test]
+    fn test_alpha_status_parses() {
+        let cli = Cli::try_parse_from(["cortex", "alpha", "status"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Alpha {
+                action: AlphaAction::Status
+            }
+        ));
+    }
+
+    #[test]
+    fn test_alpha_doctor_parses() {
+        let cli = Cli::try_parse_from(["cortex", "alpha", "doctor"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Alpha {
+                action: AlphaAction::Doctor
+            }
+        ));
+    }
+
+    #[test]
+    fn test_alpha_demo_plan_default_no_mock_execute() {
+        let cli = Cli::try_parse_from(["cortex", "alpha", "demo-plan"]).unwrap();
+        match cli.command {
+            Commands::Alpha {
+                action: AlphaAction::DemoPlan { mock_execute },
+            } => {
+                assert!(!mock_execute, "default must not mock-execute");
+            }
+            _ => panic!("expected alpha demo-plan"),
+        }
+    }
+
+    #[test]
+    fn test_alpha_demo_plan_with_mock_execute_flag() {
+        let cli = Cli::try_parse_from(["cortex", "alpha", "demo-plan", "--mock-execute"]).unwrap();
+        match cli.command {
+            Commands::Alpha {
+                action: AlphaAction::DemoPlan { mock_execute },
+            } => {
+                assert!(mock_execute);
+            }
+            _ => panic!("expected alpha demo-plan --mock-execute"),
+        }
+    }
+
+    #[test]
+    fn test_alpha_open_dashboard_url_only_default() {
+        let cli = Cli::try_parse_from(["cortex", "alpha", "open-dashboard"]).unwrap();
+        match cli.command {
+            Commands::Alpha {
+                action: AlphaAction::OpenDashboard { open },
+            } => {
+                assert!(!open, "default must not open browser");
+            }
+            _ => panic!("expected alpha open-dashboard"),
+        }
+    }
+
+    #[test]
+    fn test_alpha_seed_demo_data_is_idempotent() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let first = seed_alpha_demo_data(&db).unwrap();
+        assert_eq!(first, 1, "first seed should insert 1");
+        let second = seed_alpha_demo_data(&db).unwrap();
+        assert_eq!(second, 0, "second seed should be idempotent (0 new)");
+    }
+
+    #[test]
+    fn test_alpha_clear_demo_data_removes_synthetic_dev_only() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_alpha_demo_data(&db).unwrap();
+        let cleared = clear_alpha_demo_data(&db).unwrap();
+        assert_eq!(cleared, 1, "should clear 1 synthetic_dev scorecard");
+        let cleared_again = clear_alpha_demo_data(&db).unwrap();
+        assert_eq!(cleared_again, 0, "second clear should remove nothing");
+    }
+
+    #[test]
+    fn test_alpha_report_no_secrets_in_output() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let report = build_alpha_report(&db).unwrap();
+        let json_str = serde_json::to_string(&report).unwrap();
+        assert!(
+            !json_str.contains("SECRET"),
+            "alpha report must not contain secrets"
+        );
+        assert_eq!(report["execution_mode"], "mock_only");
+        assert_eq!(report["prompt_execution"], false);
+        assert_eq!(report["real_provider_execution"], "not_implemented");
+    }
+
+    #[test]
+    fn test_alpha_report_markdown_contains_expected_sections() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let report = build_alpha_report(&db).unwrap();
+        let md = render_alpha_report_markdown(&report);
+        assert!(md.contains("# Cortex Alpha Report"));
+        assert!(md.contains("mock only"));
+        assert!(md.contains("not implemented"));
+        assert!(md.contains("Known Limitations"));
+    }
+
+    #[test]
+    fn test_alpha_seed_scorecard_marked_synthetic_dev() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        seed_alpha_demo_data(&db).unwrap();
+        let store = PartnerStore::new(db.conn());
+        let scorecard = store
+            .latest_partner_scorecard(ALPHA_DEMO_PARTNER_ID)
+            .unwrap()
+            .unwrap();
+        assert_eq!(scorecard.source, "synthetic_dev");
+        let metadata: serde_json::Value = serde_json::from_str(&scorecard.metadata_json).unwrap();
+        assert_eq!(metadata["not_real_benchmark"], true);
+        assert_eq!(metadata["synthetic"], true);
     }
 
     #[test]

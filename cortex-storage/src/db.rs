@@ -1569,6 +1569,34 @@ impl<'a> PartnerStore<'a> {
         }
         Ok(partners)
     }
+
+    pub fn delete_scorecard_by_source_and_partner(
+        &self,
+        partner_id: &str,
+        source: &str,
+    ) -> Result<usize, rusqlite::Error> {
+        let count = self.conn.execute(
+            "DELETE FROM partner_scorecards WHERE partner_id = ?1 AND source = ?2",
+            params![partner_id, source],
+        )?;
+        Ok(count)
+    }
+
+    pub fn delete_partner_profile(&self, partner_id: &str) -> Result<usize, rusqlite::Error> {
+        let count = self.conn.execute(
+            "DELETE FROM partner_profiles WHERE partner_id = ?1",
+            params![partner_id],
+        )?;
+        Ok(count)
+    }
+
+    pub fn count_scorecards_by_source(&self, source: &str) -> Result<i64, rusqlite::Error> {
+        self.conn.query_row(
+            "SELECT COUNT(*) FROM partner_scorecards WHERE source = ?1",
+            params![source],
+            |row| row.get(0),
+        )
+    }
 }
 
 pub struct ArenaStore<'a> {

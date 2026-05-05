@@ -115,6 +115,38 @@ const ROUTES: &[DashboardRoute] = &[
         method: "POST",
         path: "/api/setup/cache/refresh",
     },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/alpha/status",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/alpha/report",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/alpha/demo-data/status",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/alpha/demo-data/seed",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/alpha/demo-data/clear",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/alpha/demo-flow/preview",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/alpha/demo-flow/create-plan",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/alpha/demo-flow/execute-mock",
+    },
 ];
 
 #[derive(Debug, Serialize)]
