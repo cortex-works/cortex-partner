@@ -19,10 +19,12 @@ pub use state::DashboardState;
 use handlers::{
     get_arena_runs, get_benchmark_compare, get_benchmark_partners, get_cache_status,
     get_cli_engine_validations, get_cli_engines, get_config_status, get_council_plans,
-    get_dashboard_asset, get_dashboard_root, get_partners, get_providers, get_setup_cli_engines,
-    get_setup_providers, get_status, get_tools, not_found, post_benchmark_recommend,
-    post_cache_refresh, post_cli_engine_probe, post_config_validate, post_matchmaker_plan,
-    post_setup_cache_refresh, post_setup_cli_probe, post_setup_config_validate,
+    get_dashboard_asset, get_dashboard_root, get_matchmaker_plan, get_matchmaker_plans,
+    get_partners, get_providers, get_setup_cli_engines, get_setup_providers, get_status, get_tools,
+    not_found, post_benchmark_recommend, post_cache_refresh, post_cli_engine_probe,
+    post_config_validate, post_matchmaker_create_plan, post_matchmaker_plan,
+    post_matchmaker_plan_cancel, post_matchmaker_plan_execute, post_setup_cache_refresh,
+    post_setup_cli_probe, post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -78,6 +80,20 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/cli-engines/probe", post(post_cli_engine_probe))
         .route("/api/benchmarks/recommend", post(post_benchmark_recommend))
         .route("/api/matchmaker/plan", post(post_matchmaker_plan))
+        .route(
+            "/api/matchmaker/create-plan",
+            post(post_matchmaker_create_plan),
+        )
+        .route("/api/matchmaker/plans", get(get_matchmaker_plans))
+        .route("/api/matchmaker/plans/{plan_id}", get(get_matchmaker_plan))
+        .route(
+            "/api/matchmaker/plans/{plan_id}/cancel",
+            post(post_matchmaker_plan_cancel),
+        )
+        .route(
+            "/api/matchmaker/plans/{plan_id}/execute",
+            post(post_matchmaker_plan_execute),
+        )
         .route("/api/cache/refresh", post(post_cache_refresh))
         .route("/api/setup/providers", get(get_setup_providers))
         .route("/api/setup/cli-engines", get(get_setup_cli_engines))
@@ -619,7 +635,7 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 22);
+        assert_eq!(registered_routes().len(), 27);
     }
 
     #[test]
@@ -2021,5 +2037,385 @@ mod tests {
 
         let body = serde_json::to_string(&json).unwrap();
         assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_create_plan_requires_confirm_create() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cp_p1", "CP Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cp_p1",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "test task", "confirm_create": false})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(json["ok"], false);
+    }
+
+    #[tokio::test]
+    async fn test_create_plan_without_confirm_returns_400() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cp_p2", "CP Partner 2", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cp_p2",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (status, _) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "test task"})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_create_plan_with_confirm_returns_plan_id() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cp_p3", "CP Partner 3", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cp_p3",
+            0.85,
+            "synthetic_dev",
+            "{\"task_success\":0.85}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "refactor the parser module", "confirm_create": true})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["status"], "planned");
+        assert!(json["plan_id"].as_str().unwrap().starts_with("mmp-"));
+        assert_eq!(json["prompt_execution"], false);
+    }
+
+    #[tokio::test]
+    async fn test_create_plan_task_summary_not_stored_raw() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "cp_p4", "CP Partner 4", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "cp_p4",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state.clone());
+
+        let secret_task = format!("SECRET_SHOULD_NOT_APPEAR {}", "x".repeat(500));
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": secret_task, "confirm_create": true})),
+        )
+        .await;
+
+        let plan_id = json["plan_id"].as_str().unwrap().to_string();
+        let db = state.open_db().unwrap();
+        let store = cortex_storage::db::MixedModePlanStore::new(db.conn());
+        let row = store.get_mixed_mode_plan(&plan_id).unwrap().unwrap();
+        assert!(
+            !row.task_summary_preview
+                .contains("SECRET_SHOULD_NOT_APPEAR")
+        );
+        assert!(row.task_summary_hash.len() == 64);
+    }
+
+    #[tokio::test]
+    async fn test_list_plans_returns_ok() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "lp_p1", "LP Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "lp_p1",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/matchmaker/plans", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], true);
+        assert!(json["plans"].as_array().is_some());
+    }
+
+    #[tokio::test]
+    async fn test_get_plan_unknown_returns_404() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/matchmaker/plans/nonexistent-plan-id",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(json["ok"], false);
+    }
+
+    #[tokio::test]
+    async fn test_cancel_planned_succeeds() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "can_p1", "Cancel Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "can_p1",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, create_json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "cancel test task", "confirm_create": true})),
+        )
+        .await;
+        let plan_id = create_json["plan_id"].as_str().unwrap();
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/matchmaker/plans/{plan_id}/cancel"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["status"], "cancelled");
+    }
+
+    #[tokio::test]
+    async fn test_cancel_done_plan_fails() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "can_p2", "Cancel Partner 2", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "can_p2",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state.clone());
+
+        let (_, create_json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "done plan test", "confirm_create": true})),
+        )
+        .await;
+        let plan_id = create_json["plan_id"].as_str().unwrap().to_string();
+
+        let db = state.open_db().unwrap();
+        cortex_storage::db::MixedModePlanStore::new(db.conn())
+            .update_mixed_mode_plan_status(&plan_id, "done")
+            .unwrap();
+
+        let (status, _) = read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/matchmaker/plans/{plan_id}/cancel"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_execute_requires_confirm_execute() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "ex_p1", "Execute Partner", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "ex_p1",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, create_json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "execute test task", "confirm_create": true})),
+        )
+        .await;
+        let plan_id = create_json["plan_id"].as_str().unwrap();
+
+        let (status, _) = read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/matchmaker/plans/{plan_id}/execute"),
+            Some(json!({"confirm_execute": false, "execution_mode": "mock"})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_execute_mock_updates_status_to_done() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "ex_p2", "Execute Partner 2", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "ex_p2",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, create_json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "mock execution task", "confirm_create": true})),
+        )
+        .await;
+        let plan_id = create_json["plan_id"].as_str().unwrap();
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/matchmaker/plans/{plan_id}/execute"),
+            Some(json!({"confirm_execute": true, "execution_mode": "mock"})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["status"], "done");
+        assert_eq!(json["prompt_execution"], false);
+    }
+
+    #[tokio::test]
+    async fn test_execute_cancelled_plan_fails() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "ex_p3", "Execute Partner 3", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "ex_p3",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, create_json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "cancel then execute", "confirm_create": true})),
+        )
+        .await;
+        let plan_id = create_json["plan_id"].as_str().unwrap();
+
+        read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/matchmaker/plans/{plan_id}/cancel"),
+            Some(json!({})),
+        )
+        .await;
+
+        let (status, _) = read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/matchmaker/plans/{plan_id}/execute"),
+            Some(json!({"confirm_execute": true, "execution_mode": "mock"})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_execute_configured_without_env_returns_not_enabled() {
+        {
+            let _guard = lock_env();
+            // SAFETY: tests run with ENV_LOCK, no concurrent env access
+            unsafe { std::env::remove_var("CORTEX_ENABLE_REAL_PROVIDERS") };
+        }
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "ex_p4", "Execute Partner 4", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "ex_p4",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, create_json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/matchmaker/create-plan",
+            Some(json!({"task_summary": "configured exec test", "confirm_create": true})),
+        )
+        .await;
+        let plan_id = create_json["plan_id"].as_str().unwrap();
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/matchmaker/plans/{plan_id}/execute"),
+            Some(json!({"confirm_execute": true, "execution_mode": "configured"})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["status"], "not_enabled");
     }
 }

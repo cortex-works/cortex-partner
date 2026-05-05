@@ -17,7 +17,7 @@ use cortex_core::types::PartnerScoreDimensions;
 use cortex_core::valve::hash_input;
 use cortex_storage::{
     cache_store::CacheStore,
-    db::{ArenaStore, CliEngineValidationStore, CouncilStore, PartnerStore},
+    db::{ArenaStore, CliEngineValidationStore, CouncilStore, MixedModePlanStore, PartnerStore},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -35,6 +35,7 @@ use crate::dashboard_api::{
 const CACHE_NS: &str = "dashboard";
 const BENCHMARK_NS: &str = "benchmark";
 const MATCH_NS: &str = "matchmaker";
+const MIXED_NS: &str = "mixed_plans";
 
 fn durable_cache_get(state: &DashboardState, key: &str) -> Option<serde_json::Value> {
     let db = state.open_db().ok()?;
@@ -138,6 +139,18 @@ pub async fn get_status(
         return Ok(Json(v));
     }
 
+    let (recent_mixed_plans, running_mixed_plans) = if let Ok(db) = state.open_db() {
+        let store = MixedModePlanStore::new(db.conn());
+        let recent = store
+            .list_mixed_mode_plans("default", 10)
+            .map(|v| v.len() as i64)
+            .unwrap_or(0);
+        let running = store.count_by_status(None, "running").unwrap_or(0);
+        (recent, running)
+    } else {
+        (0, 0)
+    };
+
     let value = json!({
         "ok": true,
         "status": "ok",
@@ -152,6 +165,10 @@ pub async fn get_status(
             "real_providers_enabled": env_enabled("CORTEX_ENABLE_REAL_PROVIDERS"),
             "ollama_enabled": env_enabled("CORTEX_ENABLE_OLLAMA"),
             "cli_engines_enabled": env_enabled("CORTEX_ENABLE_CLI_ENGINES"),
+        },
+        "mixed_mode": {
+            "recent_plans_count": recent_mixed_plans,
+            "running_plans_count": running_mixed_plans,
         }
     });
     state.cache_put_json(CACHE_NS, KEY, &value, MEM_TTL);
@@ -666,6 +683,7 @@ pub async fn post_cache_refresh(
     state.cache.clear_namespace(CACHE_NS);
     state.cache.clear_namespace(BENCHMARK_NS);
     state.cache.clear_namespace(MATCH_NS);
+    state.cache.clear_namespace(MIXED_NS);
 
     let sqlite_expired_purged = if let Ok(db) = state.open_db() {
         let store = CacheStore::new(db.conn());
@@ -688,7 +706,7 @@ pub async fn post_cache_refresh(
         "sqlite_expired_purged": sqlite_expired_purged,
         "refreshed_at": refreshed_at,
         "memory_entries_remaining": mem_stats.entries,
-        "updated_cache_namespaces": ["dashboard", "benchmark", "matchmaker"],
+        "updated_cache_namespaces": ["dashboard", "benchmark", "matchmaker", "mixed_plans"],
     })))
 }
 
@@ -1843,6 +1861,389 @@ pub async fn post_matchmaker_plan(
 
     state.cache_put_json(MATCH_NS, &cache_key, &value, MEM_TTL);
     Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MixedModeCreatePlanRequest {
+    pub task_summary: String,
+    pub mode: Option<String>,
+    pub privacy_mode: Option<String>,
+    pub max_partners: Option<usize>,
+    pub prefer_cheap: Option<bool>,
+    pub require_tools: Option<bool>,
+    pub project_id: Option<String>,
+    pub confirm_create: Option<bool>,
+}
+
+pub async fn post_matchmaker_create_plan(
+    State(state): State<DashboardState>,
+    Json(payload): Json<MixedModeCreatePlanRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if payload.confirm_create != Some(true) {
+        return Err(ApiError::bad_request(
+            "confirm_create must be true to persist a plan",
+        ));
+    }
+
+    let project_id = payload
+        .project_id
+        .as_deref()
+        .unwrap_or("default")
+        .trim()
+        .to_string();
+    let privacy_raw = payload
+        .privacy_mode
+        .as_deref()
+        .unwrap_or("standard")
+        .trim()
+        .to_ascii_lowercase();
+    let privacy_local = privacy_is_local(&privacy_raw);
+    let max_partners = payload.max_partners.unwrap_or(3).clamp(1, 10);
+    let prefer_cheap = payload.prefer_cheap.unwrap_or(false);
+    let require_tools = payload.require_tools.unwrap_or(false);
+    let mode = payload
+        .mode
+        .as_deref()
+        .unwrap_or("auto")
+        .trim()
+        .to_ascii_lowercase();
+
+    let classifier_hint = if require_tools {
+        Some("extract_errors")
+    } else {
+        None
+    };
+    let classification = classify_task(&payload.task_summary, classifier_hint);
+    let task_role = format!("{:?}", classification.role).to_ascii_lowercase();
+    let summary_lower = payload.task_summary.to_ascii_lowercase();
+    let effective_task_role = if task_role == "safety"
+        || summary_lower.contains("safety")
+        || summary_lower.contains("privacy")
+        || summary_lower.contains("secret")
+        || summary_lower.contains("redact")
+    {
+        "safety".to_string()
+    } else {
+        task_role.clone()
+    };
+
+    let summaries = benchmark_partner_summaries(&state)?;
+    let role_for_scoring = if require_tools {
+        "tool_use"
+    } else {
+        &effective_task_role
+    };
+
+    let matchmaker_input = summaries
+        .into_iter()
+        .map(|item| MatchmakerPartnerSummary {
+            partner_id: item.partner_id,
+            display_name: item.display_name,
+            partner_kind: item.partner_kind,
+            enabled: item.enabled,
+            supports_tools: item.supports_tools,
+            overall_score: item.overall_score,
+            role_scores: MatchmakerRoleScores {
+                coding: item.role_scores.coding,
+                tool_use: item.role_scores.tool_use,
+                reasoning: item.role_scores.reasoning,
+                safety: item.role_scores.safety,
+                compactness: item.role_scores.compactness,
+            },
+            confidence: item.confidence.to_string(),
+            recommended_use_cases: item.recommended_use_cases,
+            warnings: item.warnings,
+        })
+        .collect::<Vec<_>>();
+
+    let plan = build_plan(MatchmakerBuildInput {
+        partners: matchmaker_input,
+        mode: mode.clone(),
+        task_role: effective_task_role.clone(),
+        role_for_scoring: role_for_scoring.to_string(),
+        prefer_cheap,
+        require_tools,
+        privacy_local,
+        max_partners,
+    });
+
+    let selected_partners_json = serde_json::to_string(
+        &plan
+            .selected_partners
+            .iter()
+            .map(|item| {
+                json!({
+                    "partner_id": item.partner_id,
+                    "display_name": item.display_name,
+                    "role": item.role,
+                    "reason": cap_text(Some(item.reason.clone())).unwrap_or_default(),
+                    "confidence": item.confidence,
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".to_string());
+
+    let rejected_partners_json = serde_json::to_string(
+        &plan
+            .rejected_partners
+            .iter()
+            .map(|item| {
+                json!({
+                    "partner_id": item.partner_id,
+                    "reason": cap_text(Some(item.reason.clone())).unwrap_or_default(),
+                    "category": item.category,
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".to_string());
+
+    let execution_plan_json =
+        serde_json::to_string(&plan.steps).unwrap_or_else(|_| "[]".to_string());
+    let warnings_json = serde_json::to_string(&plan.warnings).unwrap_or_else(|_| "[]".to_string());
+
+    let request_hash = build_cache_key(
+        hash_input,
+        &payload.task_summary,
+        &privacy_raw,
+        max_partners,
+        prefer_cheap,
+        require_tools,
+        &mode,
+    );
+    let task_summary_hash = hash_input(&payload.task_summary);
+    let task_summary_preview = cap_text(Some(payload.task_summary)).unwrap_or_default();
+
+    let plan_id = format!("mmp-{}", uuid::Uuid::new_v4());
+
+    let db = open_db_for_state(&state)?;
+    MixedModePlanStore::new(db.conn())
+        .insert_mixed_mode_plan(
+            &plan_id,
+            &project_id,
+            "matchmaker_preview",
+            &request_hash,
+            &task_summary_preview,
+            &task_summary_hash,
+            &mode,
+            &privacy_raw,
+            &plan.strategy,
+            &selected_partners_json,
+            &rejected_partners_json,
+            &execution_plan_json,
+            &warnings_json,
+        )
+        .map_err(|e| ApiError::internal(format!("failed to persist plan: {e}")))?;
+
+    state.cache.clear_namespace(MIXED_NS);
+
+    Ok(Json(json!({
+        "ok": true,
+        "plan_id": plan_id,
+        "status": "planned",
+        "dry_run": false,
+        "execution_required": false,
+        "mode": mode,
+        "strategy": plan.strategy,
+        "task_summary_preview": task_summary_preview,
+        "selected_partners_count": plan.selected_partners.len(),
+        "warnings": plan.warnings,
+        "message": "Plan persisted. Use /execute with confirm_execute=true to run in mock mode.",
+        "prompt_execution": false,
+    })))
+}
+
+pub async fn get_matchmaker_plans(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const TTL: Duration = Duration::from_secs(5);
+    const KEY: &str = "plan_list_default";
+
+    if let Some(cached) = state.cache_get_json(MIXED_NS, KEY) {
+        return Ok(Json(cached));
+    }
+
+    let db = open_db_for_state(&state)?;
+    let rows = MixedModePlanStore::new(db.conn())
+        .list_mixed_mode_plans("default", 50)
+        .map_err(|e| ApiError::internal(format!("failed to list plans: {e}")))?;
+
+    let plans: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|row| {
+            json!({
+                "plan_id": row.plan_id,
+                "project_id": row.project_id,
+                "status": row.status,
+                "mode": row.mode,
+                "strategy": row.strategy,
+                "task_summary_preview": row.task_summary_preview,
+                "selected_partners_count": serde_json::from_str::<serde_json::Value>(&row.selected_partners_json)
+                    .ok()
+                    .and_then(|v| v.as_array().map(|a| a.len()))
+                    .unwrap_or(0),
+                "created_at": row.created_at,
+                "updated_at": row.updated_at,
+            })
+        })
+        .collect();
+
+    let value = json!({ "ok": true, "plans": plans });
+    state.cache_put_json(MIXED_NS, KEY, &value, TTL);
+    Ok(Json(value))
+}
+
+pub async fn get_matchmaker_plan(
+    State(state): State<DashboardState>,
+    AxumPath(plan_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let cache_key = format!("plan_detail_{}", hash_input(&plan_id));
+    const TTL: Duration = Duration::from_secs(5);
+
+    if let Some(cached) = state.cache_get_json(MIXED_NS, &cache_key) {
+        return Ok(Json(cached));
+    }
+
+    let db = open_db_for_state(&state)?;
+    let row = MixedModePlanStore::new(db.conn())
+        .get_mixed_mode_plan(&plan_id)
+        .map_err(|e| ApiError::internal(format!("failed to get plan: {e}")))?;
+
+    match row {
+        None => Err(ApiError::not_found("plan not found")),
+        Some(row) => {
+            let value = json!({
+                "ok": true,
+                "plan_id": row.plan_id,
+                "project_id": row.project_id,
+                "status": row.status,
+                "source": row.source,
+                "mode": row.mode,
+                "privacy_mode": row.privacy_mode,
+                "strategy": row.strategy,
+                "task_summary_preview": row.task_summary_preview,
+                "task_summary_hash": row.task_summary_hash,
+                "selected_partners": serde_json::from_str::<serde_json::Value>(&row.selected_partners_json).unwrap_or(json!([])),
+                "rejected_partners": serde_json::from_str::<serde_json::Value>(&row.rejected_partners_json).unwrap_or(json!([])),
+                "execution_plan": serde_json::from_str::<serde_json::Value>(&row.execution_plan_json).unwrap_or(json!([])),
+                "warnings": serde_json::from_str::<serde_json::Value>(&row.warnings_json).unwrap_or(json!([])),
+                "child_job_ids": serde_json::from_str::<serde_json::Value>(&row.child_job_ids_json).unwrap_or(json!([])),
+                "created_at": row.created_at,
+                "updated_at": row.updated_at,
+            });
+            state.cache_put_json(MIXED_NS, &cache_key, &value, TTL);
+            Ok(Json(value))
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MixedModeCancelRequest {}
+
+pub async fn post_matchmaker_plan_cancel(
+    State(state): State<DashboardState>,
+    AxumPath(plan_id): AxumPath<String>,
+    Json(_): Json<MixedModeCancelRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = open_db_for_state(&state)?;
+    let store = MixedModePlanStore::new(db.conn());
+
+    let row = store
+        .get_mixed_mode_plan(&plan_id)
+        .map_err(|e| ApiError::internal(format!("failed to get plan: {e}")))?;
+
+    match row {
+        None => Err(ApiError::not_found("plan not found")),
+        Some(row) if row.status != "planned" && row.status != "running" => Err(
+            ApiError::bad_request(format!("cannot cancel plan in status '{}'", row.status)),
+        ),
+        Some(_) => {
+            store
+                .cancel_mixed_mode_plan(&plan_id)
+                .map_err(|e| ApiError::internal(format!("cancel failed: {e}")))?;
+            state.cache.clear_namespace(MIXED_NS);
+            Ok(Json(json!({
+                "ok": true,
+                "plan_id": plan_id,
+                "status": "cancelled",
+            })))
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MixedModeExecuteRequest {
+    pub confirm_execute: Option<bool>,
+    pub execution_mode: Option<String>,
+}
+
+pub async fn post_matchmaker_plan_execute(
+    State(state): State<DashboardState>,
+    AxumPath(plan_id): AxumPath<String>,
+    Json(payload): Json<MixedModeExecuteRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if payload.confirm_execute != Some(true) {
+        return Err(ApiError::bad_request(
+            "confirm_execute must be true to execute a plan",
+        ));
+    }
+
+    let execution_mode = payload
+        .execution_mode
+        .as_deref()
+        .unwrap_or("mock")
+        .trim()
+        .to_ascii_lowercase();
+
+    if execution_mode == "configured" && !env_enabled("CORTEX_ENABLE_REAL_PROVIDERS") {
+        return Ok(Json(json!({
+            "ok": false,
+            "plan_id": plan_id,
+            "status": "not_enabled",
+            "message": "configured execution requires CORTEX_ENABLE_REAL_PROVIDERS=true",
+            "prompt_execution": false,
+        })));
+    }
+
+    let db = open_db_for_state(&state)?;
+    let store = MixedModePlanStore::new(db.conn());
+
+    let row = store
+        .get_mixed_mode_plan(&plan_id)
+        .map_err(|e| ApiError::internal(format!("failed to get plan: {e}")))?;
+
+    match row {
+        None => Err(ApiError::not_found("plan not found")),
+        Some(row) if row.status == "cancelled" => {
+            Err(ApiError::bad_request("cannot execute a cancelled plan"))
+        }
+        Some(row) if row.status != "planned" => Err(ApiError::bad_request(format!(
+            "cannot execute plan in status '{}'",
+            row.status
+        ))),
+        Some(_) => {
+            store
+                .update_mixed_mode_plan_status(&plan_id, "running")
+                .map_err(|e| ApiError::internal(format!("status update failed: {e}")))?;
+
+            store
+                .update_mixed_mode_plan_status(&plan_id, "done")
+                .map_err(|e| ApiError::internal(format!("status update failed: {e}")))?;
+
+            state.cache.clear_namespace(MIXED_NS);
+
+            Ok(Json(json!({
+                "ok": true,
+                "plan_id": plan_id,
+                "status": "done",
+                "execution_mode": execution_mode,
+                "child_job_ids": [],
+                "message": "Mock execution complete. No provider calls were made.",
+                "prompt_execution": false,
+            })))
+        }
+    }
 }
 
 pub async fn not_found(uri: Uri) -> impl IntoResponse {

@@ -76,6 +76,26 @@ const ROUTES: &[DashboardRoute] = &[
         path: "/api/matchmaker/plan",
     },
     DashboardRoute {
+        method: "POST",
+        path: "/api/matchmaker/create-plan",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/matchmaker/plans",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/matchmaker/plans/{plan_id}",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/matchmaker/plans/{plan_id}/cancel",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/matchmaker/plans/{plan_id}/execute",
+    },
+    DashboardRoute {
         method: "GET",
         path: "/api/setup/providers",
     },
