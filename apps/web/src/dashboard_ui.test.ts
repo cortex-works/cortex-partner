@@ -324,9 +324,38 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       version: "0.1.0",
       dashboard_url: "http://127.0.0.1:8787",
     }),
+    getAlphaReport: async () => ({
+      ok: true,
+      app: "cortex-partner",
+      version: "0.1.0",
+      timestamp: "2026-05-05T00:00:00Z",
+      db_path: "/tmp/cortex.db",
+      execution_mode: "mock_only" as const,
+      real_provider_execution: "not_implemented",
+      cli_prompt_execution: "not_implemented",
+      prompt_execution: false as const,
+      provider_count: 1,
+      cli_engine_count: 1,
+      partner_count: 0,
+      synthetic_demo_partner_count: 0,
+      scorecard_count: 0,
+      plan_count: 0,
+      latest_alpha_plan_id: "none",
+      latest_alpha_plan_status: "none",
+      latest_alpha_selected_partners_count: 0,
+      demo_data_seeded: false,
+      synthetic_scorecard_count: 0,
+      cache_status_summary: {
+        memory_entries: 0,
+        memory_hits: 0,
+        sqlite_namespaces: [],
+      },
+      known_limitations: ["Mock-only execution"],
+    }),
     getAlphaDemoDataStatus: async () => ({
       ok: true,
       demo_data_seeded: false,
+      synthetic_partner_count: 0,
       synthetic_scorecard_count: 0,
       source: "synthetic_dev",
       not_real_benchmark: true as const,
@@ -359,6 +388,7 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       prompt_execution: false as const,
       execution_mode: "mock_only" as const,
       status: "pending",
+      selected_partners_count: 1,
     }),
     postAlphaDemoFlowExecuteMock: async (input?: { plan_id?: string }) => ({
       ok: true,
@@ -1286,6 +1316,14 @@ describe("alpha demo panel", () => {
     expect(badges?.textContent).toContain("No secrets stored");
   });
 
+  it("renders synthetic data warning", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const warning = root.querySelector("[data-testid='alpha-warning']");
+    expect(warning?.textContent).toContain("Synthetic demo data");
+    expect(warning?.textContent).toContain("local dogfood only");
+  });
+
   it("renders alpha status items", async () => {
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
@@ -1304,6 +1342,7 @@ describe("alpha demo panel", () => {
     expect(root.querySelector("[data-testid='alpha-preview-btn']")).toBeTruthy();
     expect(root.querySelector("[data-testid='alpha-create-plan-btn']")).toBeTruthy();
     expect(root.querySelector("[data-testid='alpha-execute-mock-btn']")).toBeTruthy();
+    expect(root.querySelector("[data-testid='alpha-export-report-btn']")).toBeTruthy();
   });
 
   it("seed button calls postAlphaSeedDemoData and shows result", async () => {
@@ -1363,6 +1402,8 @@ describe("alpha demo panel", () => {
     expect(executePlanId).toBe("alpha-demo-stub-plan");
     const result = root.querySelector("[data-testid='alpha-action-result']");
     expect(result?.textContent).toContain("No provider calls were made");
+    const latestPlan = root.querySelector("[data-testid='alpha-latest-plan']");
+    expect(latestPlan?.textContent).toContain("status: done");
   });
 
   it("no Execute Real button present in alpha panel", async () => {

@@ -1,5 +1,6 @@
 import type {
   AlphaDemoDataStatusResponse,
+  AlphaReportResponse,
   AlphaStatusResponse,
   BenchmarkCompareResponse,
   BenchmarkPartnersResponse,
@@ -53,6 +54,7 @@ export type DashboardApi = Pick<
   | "postMatchmakerPlanCancel"
   | "postMatchmakerPlanExecute"
   | "getAlphaStatus"
+  | "getAlphaReport"
   | "getAlphaDemoDataStatus"
   | "postAlphaSeedDemoData"
   | "postAlphaClearDemoData"
@@ -1214,7 +1216,7 @@ async function refreshDashboard(
   api: DashboardApi,
 ): Promise<void> {
   try {
-    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners, mixedPlans, alphaStatus, alphaDemoData] =
+    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners, mixedPlans, alphaStatus, alphaDemoData, alphaReport] =
       await Promise.all([
         api.getStatus(),
         api.getConfigStatus(),
@@ -1229,6 +1231,7 @@ async function refreshDashboard(
         api.getMatchmakerPlans(),
         api.getAlphaStatus(),
         api.getAlphaDemoDataStatus(),
+        api.getAlphaReport(),
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
@@ -1313,7 +1316,13 @@ async function refreshDashboard(
       refreshGettingStarted();
     });
     renderMixedModePlansSection(elements.mixedModePlans, mixedPlans, api, onCreatePlan, onMockExecuted);
-    renderAlphaDemoPanel(elements.alphaDemoPanel, alphaStatus, alphaDemoData, api);
+    renderAlphaDemoPanel(
+      elements.alphaDemoPanel,
+      alphaStatus,
+      alphaDemoData,
+      alphaReport,
+      api,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);
@@ -1324,6 +1333,7 @@ function renderAlphaDemoPanel(
   target: HTMLElement,
   status: AlphaStatusResponse,
   demoDataStatus: AlphaDemoDataStatusResponse,
+  alphaReport: AlphaReportResponse,
   api: DashboardApi,
 ): void {
   clearAndAppend(target, createText("h2", "Alpha Demo Panel"));
@@ -1335,6 +1345,32 @@ function renderAlphaDemoPanel(
     "Safe local prototype · Mock execution only · No secrets stored",
   );
   target.appendChild(badges);
+
+  const warning = document.createElement("p");
+  warning.setAttribute("data-testid", "alpha-warning");
+  safeSetText(
+    warning,
+    "Synthetic demo data is for local dogfood only. Do not treat these scores as production partner quality.",
+  );
+  target.appendChild(warning);
+
+  const latestPlanStatus = alphaReport.latest_alpha_plan_status ?? "none";
+  const latestPlanIdFromReport =
+    alphaReport.latest_alpha_plan_id && alphaReport.latest_alpha_plan_id !== "none"
+      ? alphaReport.latest_alpha_plan_id
+      : null;
+  let latestPlanId: string | null = latestPlanIdFromReport;
+  let latestPlanSelectionCount =
+    alphaReport.latest_alpha_selected_partners_count ?? 0;
+
+  const latestPlanSummary = document.createElement("p");
+  latestPlanSummary.setAttribute("data-testid", "alpha-latest-plan");
+  const latestPlanLabel = latestPlanId ?? "none";
+  safeSetText(
+    latestPlanSummary,
+    `Latest plan: ${latestPlanLabel} · status: ${latestPlanStatus} · selected partners: ${latestPlanSelectionCount}`,
+  );
+  target.appendChild(latestPlanSummary);
 
   const statusList = document.createElement("ul");
   statusList.setAttribute("data-testid", "alpha-status-list");
@@ -1349,6 +1385,10 @@ function renderAlphaDemoPanel(
         : "false",
     ],
     ["demo_data_seeded", String(demoDataStatus.demo_data_seeded)],
+    [
+      "synthetic_demo_partner_count",
+      String(demoDataStatus.synthetic_partner_count ?? 0),
+    ],
     ["synthetic_scorecard_count", String(demoDataStatus.synthetic_scorecard_count)],
   ];
 
@@ -1363,8 +1403,6 @@ function renderAlphaDemoPanel(
   const resultEl = document.createElement("p");
   resultEl.setAttribute("data-testid", "alpha-action-result");
   target.appendChild(resultEl);
-
-  let latestPlanId: string | null = null;
 
   function makeButton(
     label: string,
@@ -1399,6 +1437,12 @@ function renderAlphaDemoPanel(
   const clearBtn = makeButton("Clear Demo Data", "alpha-clear-btn", async () => {
     const r = await api.postAlphaClearDemoData();
     latestPlanId = null;
+    latestPlanSelectionCount = 0;
+    safeSetText(
+      latestPlanSummary,
+      "Latest plan: none · status: none · selected partners: 0",
+    );
+    executeMockBtn.disabled = true;
     safeSetText(resultEl, `Cleared ${r.cleared} row(s)`);
   });
   target.appendChild(clearBtn);
@@ -1422,6 +1466,11 @@ function renderAlphaDemoPanel(
     async () => {
       const r = await api.postAlphaDemoFlowCreatePlan();
       latestPlanId = r.plan_id;
+      latestPlanSelectionCount = r.selected_partners_count ?? latestPlanSelectionCount;
+      safeSetText(
+        latestPlanSummary,
+        `Latest plan: ${r.plan_id} · status: planned · selected partners: ${latestPlanSelectionCount}`,
+      );
       executeMockBtn.disabled = false;
       safeSetText(resultEl, `Plan created: ${r.plan_id} (mode: ${r.execution_mode})`);
     },
@@ -1437,9 +1486,36 @@ function renderAlphaDemoPanel(
         return;
       }
       const r = await api.postAlphaDemoFlowExecuteMock({ plan_id: latestPlanId });
+      safeSetText(
+        latestPlanSummary,
+        `Latest plan: ${r.plan_id} · status: ${r.status} · selected partners: ${latestPlanSelectionCount}`,
+      );
       safeSetText(resultEl, `${r.message} (status: ${r.status})`);
     },
   );
-  executeMockBtn.disabled = true;
+  executeMockBtn.disabled = latestPlanId === null;
   target.appendChild(executeMockBtn);
+
+  const exportReportBtn = makeButton(
+    "Export Alpha Report",
+    "alpha-export-report-btn",
+    async () => {
+      const report = await api.getAlphaReport();
+      const reportText = JSON.stringify(report, null, 2);
+      const blob = new Blob([reportText], { type: "application/json" });
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = "cortex-alpha-report.json";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+      safeSetText(resultEl, "Exported cortex-alpha-report.json");
+    },
+  );
+  target.appendChild(exportReportBtn);
 }

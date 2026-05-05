@@ -2842,6 +2842,11 @@ pub async fn get_alpha_report(
         .as_ref()
         .map(|row| row.plan_id.clone())
         .unwrap_or_else(|| "none".to_string());
+    let latest_alpha_selected_partners_count = latest_alpha_plan
+        .as_ref()
+        .and_then(|row| serde_json::from_str::<serde_json::Value>(&row.selected_partners_json).ok())
+        .and_then(|value| value.as_array().map(|arr| arr.len()))
+        .unwrap_or(0);
     let synthetic_count = partner_store
         .count_scorecards_by_source("synthetic_dev")
         .unwrap_or(0);
@@ -2870,6 +2875,7 @@ pub async fn get_alpha_report(
         "plan_count": plan_count,
         "latest_alpha_plan_id": latest_alpha_plan_id,
         "latest_alpha_plan_status": latest_alpha_plan_status,
+        "latest_alpha_selected_partners_count": latest_alpha_selected_partners_count,
         "demo_data_seeded": synthetic_demo_partner_count >= 3,
         "synthetic_scorecard_count": synthetic_count,
         "cache_status_summary": {

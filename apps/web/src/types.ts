@@ -473,6 +473,7 @@ export interface AlphaReportResponse {
   plan_count: number;
   latest_alpha_plan_id?: string;
   latest_alpha_plan_status?: string;
+  latest_alpha_selected_partners_count?: number;
   demo_data_seeded: boolean;
   synthetic_scorecard_count: number;
   cache_status_summary?: {
@@ -527,6 +528,7 @@ export interface AlphaDemoFlowCreatePlanResponse {
   prompt_execution: false;
   execution_mode: "mock_only";
   status: string;
+  selected_partners_count?: number;
 }
 
 export interface AlphaDemoFlowExecuteMockResponse {
