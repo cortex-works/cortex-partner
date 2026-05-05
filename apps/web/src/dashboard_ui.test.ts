@@ -159,6 +159,87 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       warnings: [],
       updated_cache_namespaces: ["dashboard", "setup"],
     }),
+    getBenchmarkPartners: async () => ({
+      ok: true,
+      status: "ok",
+      message: "benchmark summary",
+      partners: [
+        {
+          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          display_name: "OpenRouter / Gemini",
+          provider_id: "openrouter_free",
+          model_id: "google/gemini-2.5-flash-lite",
+          partner_kind: "provider_model",
+          latest_scorecard_source: "synthetic_dev",
+          latest_scorecard_created_at: "2026-05-05 00:00:00",
+          overall_score: 0.72,
+          role_scores: {
+            coding: 0.75,
+            tool_use: 0.6,
+            reasoning: 0.7,
+            safety: 0.8,
+            compactness: 0.68,
+          },
+          confidence: "synthetic_only",
+          source_badge: "synthetic_dev",
+          recommended_use_cases: ["coding", "reasoning"],
+          warnings: ["synthetic_dev scorecard is dev-only evidence"],
+        },
+      ],
+    }),
+    getBenchmarkCompare: async () => ({
+      ok: true,
+      status: "ok",
+      task_role: "coding",
+      top_partners: [
+        {
+          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          display_name: "OpenRouter / Gemini",
+          score: 0.73,
+          confidence: "synthetic_only",
+        },
+      ],
+      comparison_table: [
+        {
+          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          display_name: "OpenRouter / Gemini",
+          overall_score: 0.72,
+          role_score: 0.75,
+          weighted_score: 0.73,
+          confidence: "synthetic_only",
+          source_badge: "synthetic_dev",
+        },
+      ],
+      best_overall: "openrouter_free:google-gemini-2-5-flash-lite",
+      best_budget: "openrouter_free:google-gemini-2-5-flash-lite",
+      best_tool_user: "openrouter_free:google-gemini-2-5-flash-lite",
+      best_safe: "openrouter_free:google-gemini-2-5-flash-lite",
+      warnings: [],
+      explanation: "Deterministic compare",
+    }),
+    postBenchmarkRecommend: async () => ({
+      ok: true,
+      status: "ok",
+      classification: {
+        task_role: "coding",
+        classifier_role: "review_diff",
+        complexity: "simple",
+        signals: ["hint=review_diff"],
+      },
+      selected_partners: [
+        {
+          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          display_name: "OpenRouter / Gemini",
+          score: 0.73,
+          confidence: "synthetic_only",
+        },
+      ],
+      recommendation_reason: "deterministic recommendation",
+      fallback_message: "No provider execution performed.",
+      confidence: "medium",
+      warnings: [],
+      task_summary_preview: "short summary",
+    }),
   };
 
   return {
@@ -398,5 +479,98 @@ describe("dashboard render safety", () => {
     }
 
     expect(setup?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
+  });
+
+  it("benchmark scoreboard renders empty state", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getBenchmarkPartners: async () => ({
+        ok: true,
+        status: "ok",
+        partners: [],
+        message: "No partner scorecards available yet.",
+      }),
+    });
+
+    await mountDashboard(root, api);
+    const benchmark = root.querySelector("#benchmark");
+    expect(benchmark?.textContent).toContain("No partner scorecards available yet.");
+  });
+
+  it("malicious benchmark partner display name renders safely", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getBenchmarkPartners: async () => ({
+        ok: true,
+        status: "ok",
+        partners: [
+          {
+            partner_id: "p1",
+            display_name: "<script>alert(1)</script>",
+            provider_id: "prov",
+            model_id: "model",
+            partner_kind: "provider_model",
+            latest_scorecard_source: "synthetic_dev",
+            latest_scorecard_created_at: "2026-05-05",
+            overall_score: 0.6,
+            role_scores: { coding: 0.6, tool_use: 0.5, reasoning: 0.4, safety: 0.7, compactness: 0.8 },
+            confidence: "synthetic_only",
+            source_badge: "synthetic_dev",
+            recommended_use_cases: [],
+            warnings: [],
+          },
+        ],
+      }),
+    });
+
+    await mountDashboard(root, api);
+    expect(root.querySelector("script")).toBeNull();
+    const benchmark = root.querySelector("#benchmark");
+    expect(benchmark?.textContent).toContain("<script>alert(1)</script>");
+  });
+
+  it("benchmark compare result renders safely", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const benchmark = root.querySelector("#benchmark");
+    const buttons = benchmark?.querySelectorAll("button");
+    const compareButton = buttons?.[0] as HTMLButtonElement | undefined;
+    compareButton?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(benchmark?.textContent).toContain("Compare Result");
+    expect(root.querySelector("script")).toBeNull();
+  });
+
+  it("benchmark recommend request does not expose raw secret", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const benchmark = root.querySelector("#benchmark");
+    const textarea = benchmark?.querySelector("textarea") as HTMLTextAreaElement | null;
+    if (textarea) {
+      textarea.value = "SECRET_SHOULD_NOT_APPEAR and summarize";
+    }
+    const buttons = benchmark?.querySelectorAll("button");
+    const recommendButton = buttons?.[1] as HTMLButtonElement | undefined;
+    recommendButton?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(benchmark?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
+  });
+
+  it("benchmark recommend shows local_only option", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+
+    const benchmark = root.querySelector("#benchmark");
+    const selects = benchmark?.querySelectorAll("select");
+    const privacySelect = selects?.[2] as HTMLSelectElement | undefined;
+    expect(privacySelect).toBeTruthy();
+    const values = privacySelect
+      ? Array.from(privacySelect.options).map((option) => option.value)
+      : [];
+    expect(values).toContain("local_only");
   });
 });

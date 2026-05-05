@@ -1,5 +1,9 @@
 import type {
   ApiErrorShape,
+  BenchmarkCompareResponse,
+  BenchmarkPartnersResponse,
+  BenchmarkRecommendRequest,
+  BenchmarkRecommendResponse,
   CacheRefreshResponse,
   CacheStatusResponse,
   CliEngineValidationsResponse,
@@ -166,5 +170,23 @@ export function postSetupCacheRefresh(): Promise<SetupActionResponse> {
   return requestJson<SetupActionResponse>("/api/setup/cache/refresh", {
     method: "POST",
     body: JSON.stringify({}),
+  });
+}
+
+export function getBenchmarkPartners(): Promise<BenchmarkPartnersResponse> {
+  return requestJson<BenchmarkPartnersResponse>("/api/benchmarks/partners");
+}
+
+export function getBenchmarkCompare(taskRole: string): Promise<BenchmarkCompareResponse> {
+  const encoded = encodeURIComponent(taskRole);
+  return requestJson<BenchmarkCompareResponse>(`/api/benchmarks/compare?task_role=${encoded}`);
+}
+
+export function postBenchmarkRecommend(
+  input: BenchmarkRecommendRequest,
+): Promise<BenchmarkRecommendResponse> {
+  return requestJson<BenchmarkRecommendResponse>("/api/benchmarks/recommend", {
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }

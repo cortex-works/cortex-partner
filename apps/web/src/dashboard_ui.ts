@@ -1,4 +1,7 @@
 import type {
+  BenchmarkCompareResponse,
+  BenchmarkPartnersResponse,
+  BenchmarkRecommendResponse,
   CacheRefreshResponse,
   CliEngineValidation,
   ConfigValidateResponse,
@@ -33,6 +36,9 @@ export type DashboardApi = Pick<
   | "getSetupProviders"
   | "getSetupCliEngines"
   | "postSetupCacheRefresh"
+  | "getBenchmarkPartners"
+  | "getBenchmarkCompare"
+  | "postBenchmarkRecommend"
 >;
 
 interface DashboardElements {
@@ -44,6 +50,7 @@ interface DashboardElements {
   tools: HTMLElement;
   cache: HTMLElement;
   setup: HTMLElement;
+  benchmark: HTMLElement;
   safety: HTMLElement;
 }
 
@@ -58,7 +65,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     <main class="shell">
       <header class="hero">
         <h1>Cortex Partner Dashboard</h1>
-        <p class="subtitle">Phase 1.23 Provider/CLI Setup Flow</p>
+        <p class="subtitle">Phase 1.24 Partner Benchmark UX</p>
         <p class="hint">Local API at /api/*, browser UI at /</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
@@ -69,6 +76,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="tools" class="card"></section>
       <section id="cache" class="card"></section>
       <section id="setup" class="card"></section>
+      <section id="benchmark" class="card"></section>
       <section id="safety" class="card"></section>
     </main>
   `;
@@ -90,6 +98,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     tools: get("tools"),
     cache: get("cache"),
     setup: get("setup"),
+    benchmark: get("benchmark"),
     safety: get("safety"),
   };
 }
@@ -413,12 +422,230 @@ function renderSetupActionResult(result: SetupActionResponse, target: HTMLElemen
   safeSetText(target, msg);
 }
 
+function scoreText(value: number | null | undefined): string {
+  if (typeof value !== "number") {
+    return "n/a";
+  }
+  return value.toFixed(3);
+}
+
+function confidenceBadge(value: string): string {
+  const map: Record<string, string> = {
+    none: "none",
+    synthetic_only: "synthetic only",
+    arena_validated: "arena validated",
+    mixed: "mixed",
+  };
+  return map[value] ?? value;
+}
+
+function renderBenchmarkScoreboard(
+  container: HTMLElement,
+  response: BenchmarkPartnersResponse,
+): void {
+  container.appendChild(createText("h3", "Scoreboard"));
+  if (response.partners.length === 0) {
+    container.appendChild(createText("p", response.message ?? "No benchmark summaries yet."));
+    return;
+  }
+
+  const grid = document.createElement("div");
+  grid.className = "grid three-col";
+
+  for (const partner of response.partners) {
+    const rows: HTMLElement[] = [
+      renderKeyValue("overall", scoreText(partner.overall_score)),
+      renderKeyValue("coding", scoreText(partner.role_scores.coding)),
+      renderKeyValue("tool use", scoreText(partner.role_scores.tool_use)),
+      renderKeyValue("reasoning", scoreText(partner.role_scores.reasoning)),
+      renderKeyValue("safety", scoreText(partner.role_scores.safety)),
+      renderKeyValue("compactness", scoreText(partner.role_scores.compactness)),
+      renderKeyValue("confidence", confidenceBadge(partner.confidence)),
+      renderKeyValue("source", partner.source_badge),
+      renderKeyValue(
+        "recommended use cases",
+        partner.recommended_use_cases.length > 0
+          ? partner.recommended_use_cases.join(", ")
+          : "none",
+      ),
+    ];
+    grid.appendChild(renderCard(partner.display_name, rows));
+  }
+
+  container.appendChild(grid);
+}
+
+function renderBenchmarkCompareResult(response: BenchmarkCompareResponse, target: HTMLElement): void {
+  clearAndAppend(target, createText("h4", `Compare Result: ${response.task_role}`));
+  const list = renderList(
+    response.comparison_table.map(
+      (row) => `${row.display_name}: weighted=${scoreText(row.weighted_score)} role=${scoreText(row.role_score)} overall=${scoreText(row.overall_score)} (${row.confidence})`,
+    ),
+    { emptyText: "No comparison rows available." },
+  );
+  target.appendChild(list);
+  target.appendChild(
+    renderKeyValue(
+      "best picks",
+      `overall=${response.best_overall ?? "none"}, budget=${response.best_budget ?? "none"}, tool=${response.best_tool_user ?? "none"}, safe=${response.best_safe ?? "none"}`,
+    ),
+  );
+  target.appendChild(renderList(response.warnings, { emptyText: "No warnings" }));
+}
+
+function renderBenchmarkRecommendation(response: BenchmarkRecommendResponse, target: HTMLElement): void {
+  clearAndAppend(target, createText("h4", "Recommendation"));
+  target.appendChild(renderKeyValue("classification", response.classification.task_role));
+  target.appendChild(renderKeyValue("confidence", response.confidence));
+  target.appendChild(renderKeyValue("reason", response.recommendation_reason));
+  target.appendChild(
+    renderList(
+      response.selected_partners.map(
+        (row) => `${row.display_name} (${row.partner_id}) score=${scoreText(row.score)}`,
+      ),
+      { emptyText: response.fallback_message },
+    ),
+  );
+  target.appendChild(renderList(response.warnings, { emptyText: "No warnings" }));
+}
+
+function renderBenchmarkSection(
+  container: HTMLElement,
+  response: BenchmarkPartnersResponse,
+  api: DashboardApi,
+): void {
+  clearAndAppend(container, createText("h2", "Benchmark / Partners"));
+  renderBenchmarkScoreboard(container, response);
+
+  const compareCard = document.createElement("div");
+  compareCard.className = "card";
+  compareCard.appendChild(createText("h3", "Compare"));
+
+  const compareSelect = document.createElement("select");
+  for (const role of [
+    "coding",
+    "tool_use",
+    "reasoning",
+    "summarization",
+    "safety",
+    "cheap_routine",
+    "mixed",
+  ]) {
+    const option = document.createElement("option");
+    option.value = role;
+    safeSetText(option, role);
+    compareSelect.appendChild(option);
+  }
+  compareCard.appendChild(compareSelect);
+
+  const compareButton = document.createElement("button");
+  compareButton.type = "button";
+  safeSetText(compareButton, "Compare");
+  compareCard.appendChild(compareButton);
+
+  const compareResult = document.createElement("div");
+  compareResult.className = "muted";
+  compareCard.appendChild(compareResult);
+
+  compareButton.addEventListener("click", () => {
+    void (async () => {
+      compareButton.disabled = true;
+      safeSetText(compareResult, "Comparing...");
+      try {
+        const res = await api.getBenchmarkCompare(compareSelect.value);
+        renderBenchmarkCompareResult(res, compareResult);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        safeSetText(compareResult, `Compare failed: ${message}`);
+      } finally {
+        compareButton.disabled = false;
+      }
+    })();
+  });
+
+  const recommendCard = document.createElement("div");
+  recommendCard.className = "card";
+  recommendCard.appendChild(createText("h3", "Recommend"));
+
+  const summaryInput = document.createElement("textarea");
+  summaryInput.rows = 3;
+  summaryInput.placeholder = "Describe your task";
+  recommendCard.appendChild(summaryInput);
+
+  const roleSelect = document.createElement("select");
+  for (const role of [
+    "coding",
+    "tool_use",
+    "reasoning",
+    "summarization",
+    "safety",
+    "cheap_routine",
+    "mixed",
+  ]) {
+    const option = document.createElement("option");
+    option.value = role;
+    safeSetText(option, role);
+    roleSelect.appendChild(option);
+  }
+  recommendCard.appendChild(roleSelect);
+
+  const privacySelect = document.createElement("select");
+  for (const mode of ["local_only", "allow_cloud", "any"]) {
+    const option = document.createElement("option");
+    option.value = mode;
+    safeSetText(option, mode);
+    privacySelect.appendChild(option);
+  }
+  recommendCard.appendChild(privacySelect);
+
+  const maxPartnersInput = document.createElement("input");
+  maxPartnersInput.type = "number";
+  maxPartnersInput.min = "1";
+  maxPartnersInput.max = "10";
+  maxPartnersInput.value = "3";
+  recommendCard.appendChild(maxPartnersInput);
+
+  const recommendButton = document.createElement("button");
+  recommendButton.type = "button";
+  safeSetText(recommendButton, "Recommend");
+  recommendCard.appendChild(recommendButton);
+
+  const recommendResult = document.createElement("div");
+  recommendResult.className = "muted";
+  recommendCard.appendChild(recommendResult);
+
+  recommendButton.addEventListener("click", () => {
+    void (async () => {
+      recommendButton.disabled = true;
+      safeSetText(recommendResult, "Recommending...");
+      try {
+        const maxPartners = Number.parseInt(maxPartnersInput.value, 10);
+        const response = await api.postBenchmarkRecommend({
+          task_summary: summaryInput.value,
+          task_role_hint: roleSelect.value,
+          privacy_mode: (privacySelect.value as "local_only" | "allow_cloud" | "any"),
+          max_partners: Number.isNaN(maxPartners) ? 3 : maxPartners,
+        });
+        renderBenchmarkRecommendation(response, recommendResult);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        safeSetText(recommendResult, `Recommend failed: ${message}`);
+      } finally {
+        recommendButton.disabled = false;
+      }
+    })();
+  });
+
+  container.appendChild(compareCard);
+  container.appendChild(recommendCard);
+}
+
 async function refreshDashboard(
   elements: DashboardElements,
   api: DashboardApi,
 ): Promise<void> {
   try {
-    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines] =
+    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners] =
       await Promise.all([
         api.getStatus(),
         api.getConfigStatus(),
@@ -429,6 +656,7 @@ async function refreshDashboard(
         api.getCacheStatus(),
         api.getSetupProviders(),
         api.getSetupCliEngines(),
+        api.getBenchmarkPartners(),
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
@@ -481,6 +709,7 @@ async function refreshDashboard(
       }
     });
     renderSetupCliEngines(elements.setup, setupCliEngines);
+    renderBenchmarkSection(elements.benchmark, benchmarkPartners, api);
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);

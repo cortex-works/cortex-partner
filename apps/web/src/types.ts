@@ -215,3 +215,90 @@ export interface SetupActionResponse {
   errors?: string[];
   updated_cache_namespaces: string[];
 }
+
+export interface BenchmarkRoleScores {
+  coding?: number | null;
+  tool_use?: number | null;
+  reasoning?: number | null;
+  safety?: number | null;
+  compactness?: number | null;
+}
+
+export interface BenchmarkPartnerEntry {
+  partner_id: string;
+  display_name: string;
+  provider_id: string;
+  model_id?: string | null;
+  partner_kind: string;
+  latest_scorecard_source?: string | null;
+  latest_scorecard_created_at?: string | null;
+  overall_score?: number | null;
+  role_scores: BenchmarkRoleScores;
+  confidence: "none" | "synthetic_only" | "arena_validated" | "mixed";
+  source_badge: "synthetic_dev" | "arena_deterministic" | "unknown";
+  recommended_use_cases: string[];
+  warnings: string[];
+}
+
+export interface BenchmarkPartnersResponse {
+  ok: boolean;
+  status: string;
+  partners: BenchmarkPartnerEntry[];
+  message?: string;
+}
+
+export interface BenchmarkTopPartner {
+  partner_id: string;
+  display_name: string;
+  score: number;
+  confidence: string;
+}
+
+export interface BenchmarkComparisonRow {
+  partner_id: string;
+  display_name: string;
+  overall_score?: number | null;
+  role_score?: number | null;
+  weighted_score: number;
+  confidence: string;
+  source_badge: string;
+}
+
+export interface BenchmarkCompareResponse {
+  ok: boolean;
+  status: string;
+  task_role: string;
+  top_partners: BenchmarkTopPartner[];
+  comparison_table: BenchmarkComparisonRow[];
+  best_overall?: string | null;
+  best_budget?: string | null;
+  best_tool_user?: string | null;
+  best_safe?: string | null;
+  warnings: string[];
+  explanation: string;
+}
+
+export interface BenchmarkRecommendRequest {
+  task_summary: string;
+  task_role_hint: string;
+  privacy_mode: "local_only" | "allow_cloud" | "any";
+  max_partners: number;
+}
+
+export interface BenchmarkRecommendResponse {
+  ok: boolean;
+  status: string;
+  classification: {
+    task_role: string;
+    classifier_role?: string;
+    complexity?: string;
+    signals?: string[];
+    method?: string;
+  };
+  selected_partners: BenchmarkTopPartner[];
+  recommendation_reason: string;
+  fallback_message: string;
+  confidence: string;
+  warnings: string[];
+  task_summary_preview?: string;
+}
