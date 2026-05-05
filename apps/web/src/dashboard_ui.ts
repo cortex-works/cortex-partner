@@ -6,6 +6,10 @@ import type {
   CliEngineValidation,
   ConfigValidateResponse,
   MatchmakerPlanResponse,
+  MixedModeCreatePlanResponse,
+  MixedModePlanSummary,
+  MixedModePlansResponse,
+  PlanExecuteResponse,
   SetupActionResponse,
   SetupCliEnginesResponse,
   SetupProvidersResponse,
@@ -41,6 +45,11 @@ export type DashboardApi = Pick<
   | "getBenchmarkCompare"
   | "postBenchmarkRecommend"
   | "postMatchmakerPlan"
+  | "postMatchmakerCreatePlan"
+  | "getMatchmakerPlans"
+  | "getMatchmakerPlan"
+  | "postMatchmakerPlanCancel"
+  | "postMatchmakerPlanExecute"
 >;
 
 interface DashboardElements {
@@ -54,6 +63,7 @@ interface DashboardElements {
   setup: HTMLElement;
   benchmark: HTMLElement;
   matchmaker: HTMLElement;
+  mixedModePlans: HTMLElement;
   safety: HTMLElement;
 }
 
@@ -81,6 +91,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="setup" class="card"></section>
       <section id="benchmark" class="card"></section>
       <section id="matchmaker" class="card"></section>
+      <section id="mixed-mode-plans" class="card"></section>
       <section id="safety" class="card"></section>
     </main>
   `;
@@ -104,6 +115,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     setup: get("setup"),
     benchmark: get("benchmark"),
     matchmaker: get("matchmaker"),
+    mixedModePlans: get("mixed-mode-plans"),
     safety: get("safety"),
   };
 }
@@ -871,12 +883,162 @@ function renderMatchmakerResult(container: HTMLElement, resp: MatchmakerPlanResp
   container.appendChild(preview);
 }
 
+function renderMixedModePlanRow(summary: MixedModePlanSummary, container: HTMLElement, api: DashboardApi): void {
+  const row = document.createElement("div");
+  row.setAttribute("data-testid", "mixed-mode-plan-row");
+  row.setAttribute("data-plan-id", summary.plan_id);
+
+  const info = document.createElement("span");
+  info.textContent = `${summary.plan_id} | ${summary.status} | ${summary.strategy} | ${summary.task_summary_preview}`;
+  row.appendChild(info);
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.setAttribute("data-testid", "cancel-plan-btn");
+  cancelBtn.textContent = "Cancel";
+  cancelBtn.disabled = summary.status !== "planned" && summary.status !== "running";
+  cancelBtn.addEventListener("click", () => {
+    void (async () => {
+      cancelBtn.disabled = true;
+      try {
+        await api.postMatchmakerPlanCancel(summary.plan_id);
+        safeSetText(info, `${summary.plan_id} | cancelled`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "cancel failed";
+        safeSetText(info, `Cancel failed: ${message}`);
+      }
+    })();
+  });
+  row.appendChild(cancelBtn);
+
+  if (summary.status === "planned") {
+    const confirmLabel = document.createElement("label");
+    confirmLabel.textContent = "Confirm execute:";
+    const confirmCheck = document.createElement("input");
+    confirmCheck.setAttribute("data-testid", "confirm-execute-check");
+    confirmCheck.type = "checkbox";
+    confirmLabel.appendChild(confirmCheck);
+    row.appendChild(confirmLabel);
+
+    const execBtn = document.createElement("button");
+    execBtn.setAttribute("data-testid", "execute-plan-btn");
+    execBtn.textContent = "Execute Mock";
+    execBtn.addEventListener("click", () => {
+      void (async () => {
+        if (!confirmCheck.checked) {
+          safeSetText(info, "Check 'Confirm execute' before executing.");
+          return;
+        }
+        execBtn.disabled = true;
+        cancelBtn.disabled = true;
+        try {
+          const result: PlanExecuteResponse = await api.postMatchmakerPlanExecute(summary.plan_id, {
+            confirm_execute: true,
+            execution_mode: "mock",
+          });
+          safeSetText(info, `${summary.plan_id} | ${result.status} | ${result.message}`);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "execute failed";
+          safeSetText(info, `Execute failed: ${message}`);
+        } finally {
+          execBtn.disabled = false;
+        }
+      })();
+    });
+    row.appendChild(execBtn);
+  }
+
+  container.appendChild(row);
+}
+
+function renderMixedModePlansSection(container: HTMLElement, plansResp: MixedModePlansResponse, api: DashboardApi, onCreatePlan: () => void): void {
+  clearAndAppend(container, createText("h2", "Execution Plans"));
+
+  const createCard = document.createElement("div");
+  createCard.className = "card";
+  createCard.appendChild(createText("h3", "Create Execution Plan"));
+
+  const createForm = document.createElement("div");
+  createForm.setAttribute("data-testid", "create-plan-form");
+
+  const summaryLabel = document.createElement("label");
+  summaryLabel.textContent = "Task summary:";
+  const summaryInput = document.createElement("textarea");
+  summaryInput.setAttribute("data-testid", "create-plan-task-summary");
+  summaryInput.id = "create-plan-task-summary";
+  summaryInput.rows = 3;
+  summaryInput.placeholder = "Describe the task (no secrets)";
+  summaryLabel.appendChild(summaryInput);
+  createForm.appendChild(summaryLabel);
+
+  const confirmLabel = document.createElement("label");
+  confirmLabel.textContent = "Confirm create:";
+  const confirmCheck = document.createElement("input");
+  confirmCheck.setAttribute("data-testid", "confirm-create-check");
+  confirmCheck.id = "confirm-create-check";
+  confirmCheck.type = "checkbox";
+  confirmLabel.appendChild(confirmCheck);
+  createForm.appendChild(confirmLabel);
+
+  const createBtn = document.createElement("button");
+  createBtn.setAttribute("data-testid", "create-plan-btn");
+  createBtn.id = "create-plan-btn";
+  createBtn.textContent = "Create Plan";
+  createForm.appendChild(createBtn);
+
+  const createResult = document.createElement("div");
+  createResult.id = "create-plan-result";
+  createForm.appendChild(createResult);
+
+  createBtn.addEventListener("click", () => {
+    void (async () => {
+      if (!confirmCheck.checked) {
+        safeSetText(createResult, "Check 'Confirm create' before creating a plan.");
+        return;
+      }
+      createBtn.disabled = true;
+      safeSetText(createResult, "Creating plan...");
+      try {
+        const result: MixedModeCreatePlanResponse = await api.postMatchmakerCreatePlan({
+          task_summary: summaryInput.value.trim(),
+          confirm_create: true,
+        });
+        safeSetText(createResult, `Plan created: ${result.plan_id} (${result.status})`);
+        onCreatePlan();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "create failed";
+        safeSetText(createResult, `Create failed: ${message}`);
+      } finally {
+        createBtn.disabled = false;
+      }
+    })();
+  });
+
+  createCard.appendChild(createForm);
+  container.appendChild(createCard);
+
+  const plansCard = document.createElement("div");
+  plansCard.className = "card";
+  plansCard.appendChild(createText("h3", "Saved Plans"));
+
+  if (plansResp.plans.length === 0) {
+    const empty = document.createElement("p");
+    empty.setAttribute("data-testid", "no-plans-message");
+    empty.textContent = "No plans found.";
+    plansCard.appendChild(empty);
+  } else {
+    for (const plan of plansResp.plans) {
+      renderMixedModePlanRow(plan, plansCard, api);
+    }
+  }
+  container.appendChild(plansCard);
+}
+
 async function refreshDashboard(
   elements: DashboardElements,
   api: DashboardApi,
 ): Promise<void> {
   try {
-    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners] =
+    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners, mixedPlans] =
       await Promise.all([
         api.getStatus(),
         api.getConfigStatus(),
@@ -888,6 +1050,7 @@ async function refreshDashboard(
         api.getSetupProviders(),
         api.getSetupCliEngines(),
         api.getBenchmarkPartners(),
+        api.getMatchmakerPlans(),
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
@@ -942,6 +1105,11 @@ async function refreshDashboard(
     renderSetupCliEngines(elements.setup, setupCliEngines);
     renderBenchmarkSection(elements.benchmark, benchmarkPartners, api);
     renderMatchmakerSection(elements.matchmaker, api);
+    renderMixedModePlansSection(elements.mixedModePlans, mixedPlans, api, () => {
+      void api.getMatchmakerPlans().then((updated) => {
+        renderMixedModePlansSection(elements.mixedModePlans, updated, api, () => { /* no-op */ });
+      });
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);

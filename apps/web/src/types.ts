@@ -364,3 +364,81 @@ export interface MatchmakerPlanResponse {
   task_summary_preview: string;
   prompt_execution: false;
 }
+
+export interface MixedModeCreatePlanRequest {
+  task_summary: string;
+  mode?: string;
+  privacy_mode?: string;
+  max_partners?: number;
+  prefer_cheap?: boolean;
+  require_tools?: boolean;
+  project_id?: string;
+  confirm_create: true;
+}
+
+export interface MixedModeCreatePlanResponse {
+  ok: boolean;
+  plan_id: string;
+  status: "planned";
+  dry_run: false;
+  execution_required: false;
+  mode: string;
+  strategy: string;
+  task_summary_preview: string;
+  selected_partners_count: number;
+  warnings: string[];
+  message: string;
+  prompt_execution: false;
+}
+
+export interface MixedModePlanSummary {
+  plan_id: string;
+  project_id: string;
+  status: string;
+  mode: string;
+  strategy: string;
+  task_summary_preview: string;
+  selected_partners_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MixedModePlansResponse {
+  ok: boolean;
+  plans: MixedModePlanSummary[];
+}
+
+export interface MixedModePlanDetail {
+  ok: boolean;
+  plan_id: string;
+  project_id: string;
+  status: string;
+  source: string;
+  mode: string;
+  privacy_mode: string;
+  strategy: string;
+  task_summary_preview: string;
+  task_summary_hash: string;
+  selected_partners: MatchmakerSelectedPartner[];
+  rejected_partners: MatchmakerRejectedPartner[];
+  execution_plan: ExecutionPlanStep[];
+  warnings: string[];
+  child_job_ids: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlanExecuteRequest {
+  confirm_execute: true;
+  execution_mode: "mock" | "configured";
+}
+
+export interface PlanExecuteResponse {
+  ok: boolean;
+  plan_id: string;
+  status: string;
+  execution_mode: string;
+  child_job_ids: string[];
+  message: string;
+  prompt_execution: false;
+}

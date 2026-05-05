@@ -12,6 +12,12 @@ import type {
   ConfigValidateResponse,
   MatchmakerPlanRequest,
   MatchmakerPlanResponse,
+  MixedModeCreatePlanRequest,
+  MixedModeCreatePlanResponse,
+  MixedModePlanDetail,
+  MixedModePlansResponse,
+  PlanExecuteRequest,
+  PlanExecuteResponse,
   ProvidersResponse,
   SetupActionResponse,
   SetupCliEnginesResponse,
@@ -200,4 +206,38 @@ export function postMatchmakerPlan(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export function postMatchmakerCreatePlan(
+  input: MixedModeCreatePlanRequest,
+): Promise<MixedModeCreatePlanResponse> {
+  return requestJson<MixedModeCreatePlanResponse>("/api/matchmaker/create-plan", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getMatchmakerPlans(): Promise<MixedModePlansResponse> {
+  return requestJson<MixedModePlansResponse>("/api/matchmaker/plans");
+}
+
+export function getMatchmakerPlan(planId: string): Promise<MixedModePlanDetail> {
+  return requestJson<MixedModePlanDetail>(`/api/matchmaker/plans/${encodeURIComponent(planId)}`);
+}
+
+export function postMatchmakerPlanCancel(planId: string): Promise<{ ok: boolean; message: string }> {
+  return requestJson<{ ok: boolean; message: string }>(
+    `/api/matchmaker/plans/${encodeURIComponent(planId)}/cancel`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
+export function postMatchmakerPlanExecute(
+  planId: string,
+  input: PlanExecuteRequest,
+): Promise<PlanExecuteResponse> {
+  return requestJson<PlanExecuteResponse>(
+    `/api/matchmaker/plans/${encodeURIComponent(planId)}/execute`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
 }

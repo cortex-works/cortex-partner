@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { mountDashboard, type DashboardApi } from "./dashboard_ui";
 
@@ -264,6 +264,53 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       },
       warnings: [],
       task_summary_preview: "stub plan",
+      prompt_execution: false as const,
+    }),
+    postMatchmakerCreatePlan: async () => ({
+      ok: true,
+      plan_id: "mmp-stub",
+      status: "planned" as const,
+      dry_run: false as const,
+      execution_required: false as const,
+      mode: "auto",
+      strategy: "single_partner",
+      task_summary_preview: "stub plan",
+      selected_partners_count: 0,
+      warnings: [],
+      message: "plan created",
+      prompt_execution: false as const,
+    }),
+    getMatchmakerPlans: async () => ({
+      ok: true,
+      plans: [],
+    }),
+    getMatchmakerPlan: async () => ({
+      ok: true,
+      plan_id: "mmp-stub",
+      project_id: "default",
+      status: "planned",
+      source: "api",
+      mode: "auto",
+      privacy_mode: "any",
+      strategy: "single_partner",
+      task_summary_preview: "stub",
+      task_summary_hash: "abc123",
+      selected_partners: [],
+      rejected_partners: [],
+      execution_plan: [],
+      warnings: [],
+      child_job_ids: [],
+      created_at: "2025-01-01T00:00:00Z",
+      updated_at: "2025-01-01T00:00:00Z",
+    }),
+    postMatchmakerPlanCancel: async () => ({ ok: true, message: "cancelled" }),
+    postMatchmakerPlanExecute: async () => ({
+      ok: true,
+      plan_id: "mmp-stub",
+      status: "done",
+      execution_mode: "mock",
+      child_job_ids: [],
+      message: "executed",
       prompt_execution: false as const,
     }),
   };
@@ -756,5 +803,117 @@ describe("matchmaker section", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     expect(matchmaker?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
+  });
+});
+
+describe("mixed mode plans UI", () => {
+  it("renders 'No plans found' when plans list is empty", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const section = root.querySelector("#mixed-mode-plans");
+    expect(section?.querySelector("[data-testid='no-plans-message']")?.textContent).toBe("No plans found.");
+  });
+
+  it("renders plan rows for non-empty plans list", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getMatchmakerPlans: async () => ({
+        ok: true,
+        plans: [
+          {
+            plan_id: "mmp-test1",
+            project_id: "default",
+            status: "planned",
+            mode: "auto",
+            strategy: "single_partner",
+            task_summary_preview: "test task",
+            selected_partners_count: 1,
+            created_at: "2025-01-01T00:00:00Z",
+            updated_at: "2025-01-01T00:00:00Z",
+          },
+        ],
+      }),
+    });
+    await mountDashboard(root, api);
+    const section = root.querySelector("#mixed-mode-plans");
+    const rows = section?.querySelectorAll("[data-testid='mixed-mode-plan-row']");
+    expect(rows?.length).toBe(1);
+    expect(rows?.[0]?.getAttribute("data-plan-id")).toBe("mmp-test1");
+  });
+
+  it("create plan button requires confirm checkbox", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const section = root.querySelector("#mixed-mode-plans");
+    const createBtn = section?.querySelector("[data-testid='create-plan-btn']") as HTMLButtonElement | null;
+    createBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    const result = root.querySelector("#create-plan-result");
+    expect(result?.textContent).toContain("Confirm create");
+  });
+
+  it("create plan with confirm creates plan and shows plan in list", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getMatchmakerPlans: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, plans: [] })
+        .mockResolvedValueOnce({
+          ok: true,
+          plans: [
+            {
+              plan_id: "mmp-stub",
+              project_id: "default",
+              status: "planned",
+              mode: "auto",
+              strategy: "single_partner",
+              task_summary_preview: "a test task",
+              selected_partners_count: 0,
+              created_at: "2025-01-01T00:00:00Z",
+              updated_at: "2025-01-01T00:00:00Z",
+            },
+          ],
+        }),
+    });
+    await mountDashboard(root, api);
+    const section = root.querySelector("#mixed-mode-plans");
+    const confirmCheck = section?.querySelector("[data-testid='confirm-create-check']") as HTMLInputElement | null;
+    const createBtn = section?.querySelector("[data-testid='create-plan-btn']") as HTMLButtonElement | null;
+    const summaryInput = section?.querySelector("[data-testid='create-plan-task-summary']") as HTMLTextAreaElement | null;
+    if (summaryInput) summaryInput.value = "a test task";
+    if (confirmCheck) confirmCheck.checked = true;
+    createBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    const rows = root.querySelectorAll("[data-testid='mixed-mode-plan-row']");
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.getAttribute("data-plan-id")).toBe("mmp-stub");
+  });
+
+  it("execute plan button requires confirm execute checkbox", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getMatchmakerPlans: async () => ({
+        ok: true,
+        plans: [
+          {
+            plan_id: "mmp-exec1",
+            project_id: "default",
+            status: "planned",
+            mode: "auto",
+            strategy: "single_partner",
+            task_summary_preview: "exec task",
+            selected_partners_count: 1,
+            created_at: "2025-01-01T00:00:00Z",
+            updated_at: "2025-01-01T00:00:00Z",
+          },
+        ],
+      }),
+    });
+    await mountDashboard(root, api);
+    const execBtn = root.querySelector("[data-testid='execute-plan-btn']") as HTMLButtonElement | null;
+    const infoSpan = root.querySelector("[data-plan-id='mmp-exec1'] span") as HTMLSpanElement | null;
+    execBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(infoSpan?.textContent).toContain("Confirm execute");
   });
 });
