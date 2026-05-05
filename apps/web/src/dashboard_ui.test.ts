@@ -360,8 +360,10 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       execution_mode: "mock_only" as const,
       status: "pending",
     }),
-    postAlphaDemoFlowExecuteMock: async () => ({
+    postAlphaDemoFlowExecuteMock: async (input?: { plan_id?: string }) => ({
       ok: true,
+      plan_id: input?.plan_id ?? "alpha-demo-stub-plan",
+      previous_status: "planned",
       execution_mode: "mock_only" as const,
       prompt_execution: false as const,
       real_provider_execution: false as const,
@@ -1322,12 +1324,43 @@ describe("alpha demo panel", () => {
     expect(result?.textContent).toContain("Seeded 1");
   });
 
-  it("execute mock button shows mock execution message", async () => {
+  it("execute button is disabled before a plan exists", async () => {
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
     const btn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-execute-mock-btn']");
+    expect(btn?.disabled).toBe(true);
+  });
+
+  it("execute mock button sends created plan_id and shows message", async () => {
+    const root = document.createElement("div");
+    let executePlanId: string | null = null;
+    const api = mockApi({
+      postAlphaDemoFlowExecuteMock: async (input?: { plan_id?: string }) => {
+        executePlanId = input?.plan_id ?? null;
+        return {
+          ok: true,
+          plan_id: input?.plan_id ?? "alpha-demo-stub-plan",
+          previous_status: "planned",
+          execution_mode: "mock_only" as const,
+          prompt_execution: false as const,
+          real_provider_execution: false as const,
+          message: "Mock execution complete. No provider calls were made.",
+          status: "done",
+        };
+      },
+    });
+    await mountDashboard(root, api);
+
+    const createBtn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-create-plan-btn']");
+    createBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-execute-mock-btn']");
+    expect(btn?.disabled).toBe(false);
     btn?.click();
     await new Promise((r) => setTimeout(r, 50));
+
+    expect(executePlanId).toBe("alpha-demo-stub-plan");
     const result = root.querySelector("[data-testid='alpha-action-result']");
     expect(result?.textContent).toContain("No provider calls were made");
   });

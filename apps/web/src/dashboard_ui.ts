@@ -1364,6 +1364,8 @@ function renderAlphaDemoPanel(
   resultEl.setAttribute("data-testid", "alpha-action-result");
   target.appendChild(resultEl);
 
+  let latestPlanId: string | null = null;
+
   function makeButton(
     label: string,
     testid: string,
@@ -1396,6 +1398,7 @@ function renderAlphaDemoPanel(
 
   const clearBtn = makeButton("Clear Demo Data", "alpha-clear-btn", async () => {
     const r = await api.postAlphaClearDemoData();
+    latestPlanId = null;
     safeSetText(resultEl, `Cleared ${r.cleared} row(s)`);
   });
   target.appendChild(clearBtn);
@@ -1418,6 +1421,8 @@ function renderAlphaDemoPanel(
     "alpha-create-plan-btn",
     async () => {
       const r = await api.postAlphaDemoFlowCreatePlan();
+      latestPlanId = r.plan_id;
+      executeMockBtn.disabled = false;
       safeSetText(resultEl, `Plan created: ${r.plan_id} (mode: ${r.execution_mode})`);
     },
   );
@@ -1427,9 +1432,14 @@ function renderAlphaDemoPanel(
     "Execute Mock (no provider calls)",
     "alpha-execute-mock-btn",
     async () => {
-      const r = await api.postAlphaDemoFlowExecuteMock();
+      if (!latestPlanId) {
+        safeSetText(resultEl, "Create a plan first before executing mock flow.");
+        return;
+      }
+      const r = await api.postAlphaDemoFlowExecuteMock({ plan_id: latestPlanId });
       safeSetText(resultEl, `${r.message} (status: ${r.status})`);
     },
   );
+  executeMockBtn.disabled = true;
   target.appendChild(executeMockBtn);
 }

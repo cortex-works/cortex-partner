@@ -519,9 +519,12 @@ export interface AlphaDemoFlowCreatePlanResponse {
 
 export interface AlphaDemoFlowExecuteMockResponse {
   ok: boolean;
+  plan_id: string;
+  previous_status?: string;
   execution_mode: "mock_only";
   prompt_execution: false;
   real_provider_execution: false;
+  idempotent?: boolean;
   message: string;
   status: string;
 }

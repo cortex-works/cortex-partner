@@ -2698,16 +2698,92 @@ pub async fn post_alpha_demo_flow_create_plan(
 }
 
 pub async fn post_alpha_demo_flow_execute_mock(
-    State(_state): State<DashboardState>,
+    State(state): State<DashboardState>,
+    Json(payload): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    Ok(Json(json!({
-        "ok": true,
-        "execution_mode": "mock_only",
-        "prompt_execution": false,
-        "real_provider_execution": false,
-        "message": "Mock execution complete. No provider calls were made.",
-        "status": "done",
-    })))
+    let requested_plan_id = payload
+        .get("plan_id")
+        .and_then(|v| v.as_str())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
+    let db = open_db_for_state(&state)?;
+    let store = cortex_storage::db::MixedModePlanStore::new(db.conn());
+
+    let plan_id = if let Some(plan_id) = requested_plan_id {
+        plan_id
+    } else {
+        let plans = store
+            .list_mixed_mode_plans("alpha_demo", 10)
+            .map_err(|e| ApiError::internal(format!("failed to list alpha plans: {e}")))?;
+        let alpha_plans = plans
+            .into_iter()
+            .filter(|p| p.plan_id.starts_with("alpha-mmp-"))
+            .collect::<Vec<_>>();
+
+        if alpha_plans.is_empty() {
+            return Err(ApiError::bad_request(
+                "no persisted alpha plan found; create a plan first",
+            ));
+        }
+
+        if alpha_plans.len() > 1 {
+            return Err(ApiError::bad_request(
+                "multiple alpha plans found; provide plan_id",
+            ));
+        }
+
+        alpha_plans[0].plan_id.clone()
+    };
+
+    let row = store
+        .get_mixed_mode_plan(&plan_id)
+        .map_err(|e| ApiError::internal(format!("failed to get alpha plan: {e}")))?;
+
+    match row {
+        None => Err(ApiError::not_found("alpha plan not found")),
+        Some(row) if row.status == mixed_mode_status::CANCELLED => Err(ApiError::bad_request(
+            "cannot execute a cancelled alpha plan",
+        )),
+        Some(row) if row.status == mixed_mode_status::DONE => Ok(Json(json!({
+            "ok": true,
+            "plan_id": plan_id,
+            "previous_status": row.status,
+            "status": mixed_mode_status::DONE,
+            "execution_mode": "mock_only",
+            "prompt_execution": false,
+            "real_provider_execution": false,
+            "idempotent": true,
+            "message": "Plan already done. Returning idempotent done response.",
+        }))),
+        Some(row) if row.status != mixed_mode_status::PLANNED => Err(ApiError::bad_request(
+            format!("cannot execute alpha plan in status '{}'", row.status),
+        )),
+        Some(row) => {
+            let previous_status = row.status;
+
+            store
+                .update_mixed_mode_plan_status(&plan_id, mixed_mode_status::RUNNING)
+                .map_err(|e| ApiError::internal(format!("status update failed: {e}")))?;
+
+            store
+                .update_mixed_mode_plan_status(&plan_id, mixed_mode_status::DONE)
+                .map_err(|e| ApiError::internal(format!("status update failed: {e}")))?;
+
+            state.cache.clear_namespace(MIXED_NS);
+
+            Ok(Json(json!({
+                "ok": true,
+                "plan_id": plan_id,
+                "previous_status": previous_status,
+                "status": mixed_mode_status::DONE,
+                "execution_mode": "mock_only",
+                "prompt_execution": false,
+                "real_provider_execution": false,
+                "message": "Mock execution complete. No provider calls were made.",
+            })))
+        }
+    }
 }
 
 pub async fn get_alpha_report(

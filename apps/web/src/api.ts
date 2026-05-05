@@ -288,9 +288,11 @@ export function postAlphaDemoFlowCreatePlan(): Promise<AlphaDemoFlowCreatePlanRe
   );
 }
 
-export function postAlphaDemoFlowExecuteMock(): Promise<AlphaDemoFlowExecuteMockResponse> {
+export function postAlphaDemoFlowExecuteMock(input?: {
+  plan_id?: string;
+}): Promise<AlphaDemoFlowExecuteMockResponse> {
   return requestJson<AlphaDemoFlowExecuteMockResponse>(
     "/api/alpha/demo-flow/execute-mock",
-    { method: "POST" },
+    { method: "POST", body: JSON.stringify(input ?? {}) },
   );
 }

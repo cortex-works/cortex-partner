@@ -952,24 +952,156 @@ mod tests {
     }
 
     #[test]
-    fn test_alpha_demo_flow_execute_mock_safe() {
+    fn test_alpha_demo_flow_execute_mock_unknown_plan_returns_404() {
         let tmp = TempDir::new().unwrap();
         let app = build_router(test_state(&tmp));
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
+
         let (status, json) = runtime.block_on(read_json_response(
             &app,
             Method::POST,
             "/api/alpha/demo-flow/execute-mock",
+            Some(json!({"plan_id": "alpha-mmp-does-not-exist"})),
+        ));
+
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(json["ok"], json!(false));
+    }
+
+    #[test]
+    fn test_alpha_demo_flow_execute_mock_updates_planned_to_done() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
             None,
         ));
+
+        let (_, create_json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/create-plan",
+            None,
+        ));
+        let plan_id = create_json["plan_id"].as_str().unwrap().to_string();
+
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/execute-mock",
+            Some(json!({"plan_id": plan_id})),
+        ));
+
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(json["ok"], json!(true));
         assert_eq!(json["execution_mode"], "mock_only");
         assert_eq!(json["prompt_execution"], false);
         assert_eq!(json["real_provider_execution"], false);
+        assert_eq!(json["previous_status"], "planned");
+        assert_eq!(json["status"], "done");
+
+        let db = state.open_db().unwrap();
+        let stored = MixedModePlanStore::new(db.conn())
+            .get_mixed_mode_plan(json["plan_id"].as_str().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status, "done");
+    }
+
+    #[test]
+    fn test_alpha_demo_flow_execute_mock_cancelled_plan_fails() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+
+        let (_, create_json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/create-plan",
+            None,
+        ));
+        let plan_id = create_json["plan_id"].as_str().unwrap().to_string();
+
+        let db = state.open_db().unwrap();
+        MixedModePlanStore::new(db.conn())
+            .update_mixed_mode_plan_status(&plan_id, "cancelled")
+            .unwrap();
+
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/execute-mock",
+            Some(json!({"plan_id": plan_id})),
+        ));
+
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(json["ok"], json!(false));
+    }
+
+    #[test]
+    fn test_alpha_demo_flow_execute_mock_done_plan_is_idempotent() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+
+        let (_, create_json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/create-plan",
+            None,
+        ));
+        let plan_id = create_json["plan_id"].as_str().unwrap().to_string();
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/execute-mock",
+            Some(json!({"plan_id": plan_id.clone()})),
+        ));
+
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/execute-mock",
+            Some(json!({"plan_id": plan_id})),
+        ));
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], json!(true));
+        assert_eq!(json["idempotent"], json!(true));
+        assert_eq!(json["status"], "done");
     }
 
     #[test]
