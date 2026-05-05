@@ -1439,8 +1439,6 @@ pub enum CoreError {
     Serialization(#[from] serde_json::Error),
 }
 
-// ---- Mixed Mode Plan Status Constants ----
-
 pub mod mixed_mode_status {
     pub const PLANNED: &str = "planned";
     pub const RUNNING: &str = "running";
@@ -1449,9 +1447,21 @@ pub mod mixed_mode_status {
     pub const CANCELLED: &str = "cancelled";
     pub const READY_TO_SYNTHESIZE: &str = "ready_to_synthesize";
     pub const NEEDS_FRONTIER: &str = "needs_frontier";
-}
 
-// ---- Dashboard Cache Namespace Constants ----
+    pub const ALL: [&str; 7] = [
+        PLANNED,
+        RUNNING,
+        DONE,
+        FAILED,
+        CANCELLED,
+        READY_TO_SYNTHESIZE,
+        NEEDS_FRONTIER,
+    ];
+
+    pub fn is_valid(status: &str) -> bool {
+        ALL.contains(&status)
+    }
+}
 
 pub mod cache_namespace {
     pub const DASHBOARD: &str = "dashboard";
@@ -1726,6 +1736,15 @@ mod tests {
 
         assert_eq!(decoded_mode, CouncilExecutionMode::DryRun);
         assert_eq!(decoded_status, CouncilExecutionStatus::NeedsFrontier);
+    }
+
+    #[test]
+    fn test_mixed_mode_status_validation() {
+        assert!(mixed_mode_status::is_valid(mixed_mode_status::PLANNED));
+        assert!(mixed_mode_status::is_valid(
+            mixed_mode_status::NEEDS_FRONTIER
+        ));
+        assert!(!mixed_mode_status::is_valid("preview_only"));
     }
 
     #[test]

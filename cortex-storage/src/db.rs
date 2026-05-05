@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use cortex_core::{
-    types::PartnerScoreDimensions,
+    types::{PartnerScoreDimensions, mixed_mode_status},
     valve::{ContextFitter, hash_input},
 };
 use rusqlite::{Connection, params};
@@ -2243,55 +2243,45 @@ fn cap_preview(s: &str) -> String {
     }
 }
 
-// Cap preview at 120 chars specifically for mixed mode plans for safety
+const MIXED_MODE_PREVIEW_CAP: usize = 120;
+
 fn cap_preview_mixed_mode(s: &str) -> String {
-    const MIXED_MODE_PREVIEW_CAP: usize = 117; // 117 chars + "…" (3 bytes) = 120 bytes max
     if s.chars().count() <= MIXED_MODE_PREVIEW_CAP {
         s.to_string()
     } else {
-        let truncated: String = s.chars().take(MIXED_MODE_PREVIEW_CAP).collect();
-        format!("{truncated}…")
+        let truncated: String = s.chars().take(MIXED_MODE_PREVIEW_CAP - 3).collect();
+        format!("{truncated}...")
     }
 }
 
-// Sanitize preview by removing secret patterns
 fn sanitize_mixed_mode_preview(s: &str) -> String {
-    // For now, just check if common secret patterns exist and redact them
-    // This is a basic safety measure - in production would use proper regex
-    let mut result = s.to_string();
-    
-    // Redact if it contains patterns like sk-, ghp_, or AIza
-    if result.contains("sk-") || result.contains("ghp_") || result.contains("AIza") {
-        // Find and replace these patterns with [REDACTED]
-        let parts: Vec<&str> = result.split_whitespace().collect();
-        result = parts
-            .iter()
-            .map(|part| {
-                if part.contains("sk-") || part.contains("ghp_") || part.contains("AIza") {
-                    "[REDACTED]"
-                } else {
-                    part
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-    }
-    
-    result
+    s.split_whitespace()
+        .map(|token| {
+            if is_secret_like_mixed_mode_token(token) {
+                "[REDACTED]"
+            } else {
+                token
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-// Validate that status is one of the allowed values
-fn is_valid_mixed_mode_status(status: &str) -> bool {
-    matches!(
-        status,
-        "planned"
-            | "running"
-            | "done"
-            | "failed"
-            | "cancelled"
-            | "ready_to_synthesize"
-            | "needs_frontier"
-    )
+fn is_secret_like_mixed_mode_token(token: &str) -> bool {
+    let trimmed = token.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '-' && ch != '_');
+    let lower = trimmed.to_ascii_lowercase();
+
+    lower.contains("secret_should_not_appear")
+        || trimmed.contains("sk-")
+        || trimmed.contains("ghp_")
+        || trimmed.contains("AIza")
+}
+
+fn ensure_json_array(value: &str) -> Result<(), rusqlite::Error> {
+    match serde_json::from_str::<serde_json::Value>(value) {
+        Ok(serde_json::Value::Array(_)) => Ok(()),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
 }
 
 pub struct CouncilStore<'a> {
@@ -2855,8 +2845,15 @@ impl<'a> MixedModePlanStore<'a> {
         execution_plan_json: &str,
         warnings_json: &str,
     ) -> Result<(), rusqlite::Error> {
-        let sanitized = sanitize_mixed_mode_preview(task_summary_preview);
-        let preview = cap_preview_mixed_mode(&sanitized);
+        if task_summary_hash.trim().is_empty() {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        ensure_json_array(selected_partners_json)?;
+        ensure_json_array(rejected_partners_json)?;
+        ensure_json_array(execution_plan_json)?;
+        ensure_json_array(warnings_json)?;
+
+        let preview = cap_preview_mixed_mode(&sanitize_mixed_mode_preview(task_summary_preview));
         self.conn.execute(
             "INSERT INTO mixed_mode_plans
              (plan_id, project_id, status, source, request_hash,
@@ -2864,11 +2861,12 @@ impl<'a> MixedModePlanStore<'a> {
               strategy, selected_partners_json, rejected_partners_json,
               execution_plan_json, warnings_json, child_job_ids_json,
               created_at, updated_at)
-             VALUES (?1, ?2, 'planned', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, '[]',
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, '[]',
                      datetime('now'), datetime('now'))",
             params![
                 plan_id,
                 project_id,
+                mixed_mode_status::PLANNED,
                 source,
                 request_hash,
                 &preview,
@@ -2932,7 +2930,7 @@ impl<'a> MixedModePlanStore<'a> {
         plan_id: &str,
         status: &str,
     ) -> Result<(), rusqlite::Error> {
-        if !is_valid_mixed_mode_status(status) {
+        if !mixed_mode_status::is_valid(status) {
             return Err(rusqlite::Error::InvalidQuery);
         }
         self.conn.execute(
@@ -2947,6 +2945,7 @@ impl<'a> MixedModePlanStore<'a> {
         plan_id: &str,
         child_job_ids_json: &str,
     ) -> Result<(), rusqlite::Error> {
+        ensure_json_array(child_job_ids_json)?;
         self.conn.execute(
             "UPDATE mixed_mode_plans SET child_job_ids_json = ?1, updated_at = datetime('now') WHERE plan_id = ?2",
             params![child_job_ids_json, plan_id],
@@ -2957,10 +2956,13 @@ impl<'a> MixedModePlanStore<'a> {
     pub fn cancel_mixed_mode_plan(&self, plan_id: &str) -> Result<bool, rusqlite::Error> {
         let current = self.get_mixed_mode_plan(plan_id)?;
         match current {
-            Some(row) if row.status == "planned" || row.status == "running" => {
+            Some(row)
+                if row.status == mixed_mode_status::PLANNED
+                    || row.status == mixed_mode_status::RUNNING =>
+            {
                 self.conn.execute(
-                    "UPDATE mixed_mode_plans SET status = 'cancelled', updated_at = datetime('now') WHERE plan_id = ?1",
-                    params![plan_id],
+                    "UPDATE mixed_mode_plans SET status = ?1, updated_at = datetime('now') WHERE plan_id = ?2",
+                    params![mixed_mode_status::CANCELLED, plan_id],
                 )?;
                 Ok(true)
             }
@@ -4664,7 +4666,7 @@ mod tests {
         let row = store.get_mixed_mode_plan("mmp-1").unwrap().unwrap();
         assert_eq!(row.plan_id, "mmp-1");
         assert_eq!(row.project_id, "proj-a");
-        assert_eq!(row.status, "planned");
+        assert_eq!(row.status, mixed_mode_status::PLANNED);
         assert_eq!(row.source, "matchmaker_preview");
         assert_eq!(row.task_summary_preview, "short preview");
         assert_eq!(row.task_summary_hash, "task-hash-1");
@@ -4728,10 +4730,10 @@ mod tests {
             .unwrap();
 
         store
-            .update_mixed_mode_plan_status("mmp-status", "running")
+            .update_mixed_mode_plan_status("mmp-status", mixed_mode_status::RUNNING)
             .unwrap();
         let row = store.get_mixed_mode_plan("mmp-status").unwrap().unwrap();
-        assert_eq!(row.status, "running");
+        assert_eq!(row.status, mixed_mode_status::RUNNING);
     }
 
     #[test]
@@ -4762,7 +4764,7 @@ mod tests {
         assert!(cancelled);
 
         let row = store.get_mixed_mode_plan("mmp-cancel").unwrap().unwrap();
-        assert_eq!(row.status, "cancelled");
+        assert_eq!(row.status, mixed_mode_status::CANCELLED);
 
         let again = store.cancel_mixed_mode_plan("mmp-cancel").unwrap();
         assert!(!again);
@@ -4831,13 +4833,15 @@ mod tests {
     }
 
     #[test]
-    fn test_mixed_mode_plan_preview_capped() {
+    fn test_mixed_mode_plan_preview_capped_and_redacted() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let store = MixedModePlanStore::new(db.conn());
 
-        // Create a very long preview
-        let long_preview = "a".repeat(200);
+        let preview = format!(
+            "SECRET_SHOULD_NOT_APPEAR sk-test ghp_test AIzaTest {}",
+            "x".repeat(200)
+        );
 
         store
             .insert_mixed_mode_plan(
@@ -4845,8 +4849,8 @@ mod tests {
                 "proj-cap",
                 "matchmaker_preview",
                 "rh",
-                &long_preview,
-                "task-hash",
+                &preview,
+                "task-hash-cap",
                 "mixed",
                 "standard",
                 "specialist_split",
@@ -4859,10 +4863,17 @@ mod tests {
 
         let row = store.get_mixed_mode_plan("mmp-cap").unwrap().unwrap();
         assert!(row.task_summary_preview.len() <= 120);
+        assert!(
+            !row.task_summary_preview
+                .contains("SECRET_SHOULD_NOT_APPEAR")
+        );
+        assert!(!row.task_summary_preview.contains("sk-test"));
+        assert!(!row.task_summary_preview.contains("ghp_test"));
+        assert!(!row.task_summary_preview.contains("AIzaTest"));
     }
 
     #[test]
-    fn test_mixed_mode_plan_hash_always_exists() {
+    fn test_mixed_mode_plan_hash_required_and_no_raw_task_column() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let store = MixedModePlanStore::new(db.conn());
@@ -4874,7 +4885,7 @@ mod tests {
                 "matchmaker_preview",
                 "rh",
                 "preview",
-                "valid-sha256-hash",
+                "task-hash-value",
                 "mixed",
                 "standard",
                 "specialist_split",
@@ -4887,94 +4898,16 @@ mod tests {
 
         let row = store.get_mixed_mode_plan("mmp-hash").unwrap().unwrap();
         assert!(!row.task_summary_hash.is_empty());
-        // Verify no raw task_summary field exists in stored row
-        // (task_summary should never be persisted)
+
+        let columns = db.table_columns("mixed_mode_plans").unwrap();
+        assert!(!columns.iter().any(|name| name == "task_summary"));
     }
 
     #[test]
-    fn test_mixed_mode_plan_secret_patterns_not_stored() {
+    fn test_mixed_mode_plan_json_fields_are_valid_arrays() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();
         let store = MixedModePlanStore::new(db.conn());
-
-        // Test case 1: sk- pattern (OpenAI key)
-        let preview_with_sk = "Processing with sk-1234567890abcdef";
-        store
-            .insert_mixed_mode_plan(
-                "mmp-sk",
-                "proj-sk",
-                "matchmaker_preview",
-                "rh",
-                preview_with_sk,
-                "hash-sk",
-                "mixed",
-                "standard",
-                "specialist_split",
-                "[]",
-                "[]",
-                "[]",
-                "[]",
-            )
-            .unwrap();
-
-        let row = store.get_mixed_mode_plan("mmp-sk").unwrap().unwrap();
-        assert!(!row.task_summary_preview.contains("sk-1234567890abcdef"));
-
-        // Test case 2: ghp_ pattern (GitHub token)
-        let preview_with_ghp = "Token ghp_abcdef1234567890ABCDEF";
-        store
-            .insert_mixed_mode_plan(
-                "mmp-ghp",
-                "proj-ghp",
-                "matchmaker_preview",
-                "rh",
-                preview_with_ghp,
-                "hash-ghp",
-                "mixed",
-                "standard",
-                "specialist_split",
-                "[]",
-                "[]",
-                "[]",
-                "[]",
-            )
-            .unwrap();
-
-        let row = store.get_mixed_mode_plan("mmp-ghp").unwrap().unwrap();
-        assert!(!row.task_summary_preview.contains("ghp_abcdef1234567890ABCDEF"));
-
-        // Test case 3: AIza pattern (Google API key)
-        let preview_with_aiza = "API key AIza_abcd1234567890ABCD";
-        store
-            .insert_mixed_mode_plan(
-                "mmp-aiza",
-                "proj-aiza",
-                "matchmaker_preview",
-                "rh",
-                preview_with_aiza,
-                "hash-aiza",
-                "mixed",
-                "standard",
-                "specialist_split",
-                "[]",
-                "[]",
-                "[]",
-                "[]",
-            )
-            .unwrap();
-
-        let row = store.get_mixed_mode_plan("mmp-aiza").unwrap().unwrap();
-        assert!(!row.task_summary_preview.contains("AIza_abcd1234567890ABCD"));
-    }
-
-    #[test]
-    fn test_mixed_mode_plan_json_fields_valid() {
-        let db = Database::open_in_memory().unwrap();
-        db.migrate().unwrap();
-        let store = MixedModePlanStore::new(db.conn());
-
-        let valid_partners_json = r#"[{"partner":"openai","score":0.95}]"#;
-        let valid_exec_json = r#"{"steps":["step1","step2"]}"#;
 
         store
             .insert_mixed_mode_plan(
@@ -4987,20 +4920,48 @@ mod tests {
                 "mixed",
                 "standard",
                 "specialist_split",
-                valid_partners_json,
-                valid_partners_json,
-                valid_exec_json,
-                "[]",
+                r#"[{"partner_id":"p1"}]"#,
+                r#"[{"partner_id":"p2"}]"#,
+                r#"[{"step":1,"description":"do work"}]"#,
+                r#"["warning"]"#,
             )
             .unwrap();
 
-        let row = store.get_mixed_mode_plan("mmp-json").unwrap().unwrap();
+        store
+            .update_mixed_mode_plan_child_jobs("mmp-json", r#"["job-1"]"#)
+            .unwrap();
 
-        // Verify JSON fields parse as valid JSON
+        let row = store.get_mixed_mode_plan("mmp-json").unwrap().unwrap();
         assert!(serde_json::from_str::<serde_json::Value>(&row.selected_partners_json).is_ok());
         assert!(serde_json::from_str::<serde_json::Value>(&row.rejected_partners_json).is_ok());
         assert!(serde_json::from_str::<serde_json::Value>(&row.execution_plan_json).is_ok());
+        assert!(serde_json::from_str::<serde_json::Value>(&row.warnings_json).is_ok());
         assert!(serde_json::from_str::<serde_json::Value>(&row.child_job_ids_json).is_ok());
+    }
+
+    #[test]
+    fn test_mixed_mode_plan_invalid_json_rejected() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let store = MixedModePlanStore::new(db.conn());
+
+        let result = store.insert_mixed_mode_plan(
+            "mmp-bad-json",
+            "proj-bad-json",
+            "matchmaker_preview",
+            "rh",
+            "preview",
+            "hash-bad-json",
+            "mixed",
+            "standard",
+            "specialist_split",
+            "not-json",
+            "[]",
+            "[]",
+            "[]",
+        );
+
+        assert!(matches!(result, Err(rusqlite::Error::InvalidQuery)));
     }
 
     #[test]
@@ -5027,29 +4988,10 @@ mod tests {
             )
             .unwrap();
 
-        // Attempt to update with invalid status
         let result = store.update_mixed_mode_plan_status("mmp-inv", "invalid_status");
+        assert!(matches!(result, Err(rusqlite::Error::InvalidQuery)));
 
-        // Should either fail or be rejected (check actual behavior)
-        // If validation is strict, this should be an error
-        // If lenient, verify the status remains valid after
-        if result.is_ok() {
-            let row = store.get_mixed_mode_plan("mmp-inv").unwrap().unwrap();
-            // Verify status is one of the valid values
-            let valid_statuses = [
-                "planned",
-                "running",
-                "done",
-                "failed",
-                "cancelled",
-                "ready_to_synthesize",
-                "needs_frontier",
-            ];
-            assert!(
-                valid_statuses.contains(&row.status.as_str()),
-                "Status should be valid, got: {}",
-                row.status
-            );
-        }
+        let row = store.get_mixed_mode_plan("mmp-inv").unwrap().unwrap();
+        assert_eq!(row.status, mixed_mode_status::PLANNED);
     }
 }

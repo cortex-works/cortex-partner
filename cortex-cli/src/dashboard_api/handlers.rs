@@ -13,9 +13,8 @@ use chrono::Utc;
 use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::classifier::classify_task;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
-use cortex_core::types::PartnerScoreDimensions;
+use cortex_core::types::{PartnerScoreDimensions, cache_namespace, mixed_mode_status};
 use cortex_core::valve::hash_input;
-use cortex_core::types::{cache_namespace, mixed_mode_status};
 use cortex_storage::{
     cache_store::CacheStore,
     db::{ArenaStore, CliEngineValidationStore, CouncilStore, MixedModePlanStore, PartnerStore},
@@ -146,7 +145,9 @@ pub async fn get_status(
             .list_mixed_mode_plans("default", 10)
             .map(|v| v.len() as i64)
             .unwrap_or(0);
-        let running = store.count_by_status(None, mixed_mode_status::RUNNING).unwrap_or(0);
+        let running = store
+            .count_by_status(None, mixed_mode_status::RUNNING)
+            .unwrap_or(0);
         (recent, running)
     } else {
         (0, 0)
@@ -711,7 +712,7 @@ pub async fn post_cache_refresh(
     })))
 }
 
-const SETUP_NS: &str = "setup";
+const SETUP_NS: &str = cache_namespace::SETUP;
 
 fn provider_status(
     kind: &cortex_core::types::ProviderKind,
@@ -2042,7 +2043,7 @@ pub async fn post_matchmaker_create_plan(
     Ok(Json(json!({
         "ok": true,
         "plan_id": plan_id,
-        "status": "planned",
+        "status": mixed_mode_status::PLANNED,
         "dry_run": false,
         "execution_required": false,
         "mode": mode,
@@ -2156,9 +2157,15 @@ pub async fn post_matchmaker_plan_cancel(
 
     match row {
         None => Err(ApiError::not_found("plan not found")),
-        Some(row) if row.status != mixed_mode_status::PLANNED && row.status != mixed_mode_status::RUNNING => Err(
-            ApiError::bad_request(format!("cannot cancel plan in status '{}'", row.status)),
-        ),
+        Some(row)
+            if row.status != mixed_mode_status::PLANNED
+                && row.status != mixed_mode_status::RUNNING =>
+        {
+            Err(ApiError::bad_request(format!(
+                "cannot cancel plan in status '{}'",
+                row.status
+            )))
+        }
         Some(_) => {
             store
                 .cancel_mixed_mode_plan(&plan_id)
@@ -2219,10 +2226,9 @@ pub async fn post_matchmaker_plan_execute(
         Some(row) if row.status == mixed_mode_status::CANCELLED => {
             Err(ApiError::bad_request("cannot execute a cancelled plan"))
         }
-        Some(row) if row.status != mixed_mode_status::PLANNED => Err(ApiError::bad_request(format!(
-            "cannot execute plan in status '{}'",
-            row.status
-        ))),
+        Some(row) if row.status != mixed_mode_status::PLANNED => Err(ApiError::bad_request(
+            format!("cannot execute plan in status '{}'", row.status),
+        )),
         Some(_) => {
             store
                 .update_mixed_mode_plan_status(&plan_id, mixed_mode_status::RUNNING)
