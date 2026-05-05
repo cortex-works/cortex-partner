@@ -51,6 +51,16 @@ pub async fn serve_dashboard(
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
 
     println!("Dashboard API listening on http://{}:{}", host, port);
+    println!("  Open browser: http://{}:{}", host, port);
+    println!(
+        "  Alpha Demo:   http://{}:{}  (scroll to Alpha Demo Panel)",
+        host, port
+    );
+    println!("  Alpha status: cortex alpha status");
+    println!("  Alpha report: cortex alpha report");
+    println!("  Seed data:    cortex alpha seed-demo-data");
+    println!("  Mode:         mock only — no real provider calls");
+    println!("  Press Ctrl+C to stop");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
