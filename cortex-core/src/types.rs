@@ -1439,6 +1439,28 @@ pub enum CoreError {
     Serialization(#[from] serde_json::Error),
 }
 
+// ---- Mixed Mode Plan Status Constants ----
+
+pub mod mixed_mode_status {
+    pub const PLANNED: &str = "planned";
+    pub const RUNNING: &str = "running";
+    pub const DONE: &str = "done";
+    pub const FAILED: &str = "failed";
+    pub const CANCELLED: &str = "cancelled";
+    pub const READY_TO_SYNTHESIZE: &str = "ready_to_synthesize";
+    pub const NEEDS_FRONTIER: &str = "needs_frontier";
+}
+
+// ---- Dashboard Cache Namespace Constants ----
+
+pub mod cache_namespace {
+    pub const DASHBOARD: &str = "dashboard";
+    pub const SETUP: &str = "setup";
+    pub const BENCHMARK: &str = "benchmark";
+    pub const MATCHMAKER: &str = "matchmaker";
+    pub const MIXED_PLANS: &str = "mixed_plans";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

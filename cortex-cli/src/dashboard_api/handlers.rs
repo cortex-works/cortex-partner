@@ -15,6 +15,7 @@ use cortex_core::classifier::classify_task;
 use cortex_core::tool_broker::{ToolSafetyClass, local_readonly_tools};
 use cortex_core::types::PartnerScoreDimensions;
 use cortex_core::valve::hash_input;
+use cortex_core::types::{cache_namespace, mixed_mode_status};
 use cortex_storage::{
     cache_store::CacheStore,
     db::{ArenaStore, CliEngineValidationStore, CouncilStore, MixedModePlanStore, PartnerStore},
@@ -32,10 +33,10 @@ use crate::dashboard_api::{
     state::DashboardState,
 };
 
-const CACHE_NS: &str = "dashboard";
-const BENCHMARK_NS: &str = "benchmark";
-const MATCH_NS: &str = "matchmaker";
-const MIXED_NS: &str = "mixed_plans";
+const CACHE_NS: &str = cache_namespace::DASHBOARD;
+const BENCHMARK_NS: &str = cache_namespace::BENCHMARK;
+const MATCH_NS: &str = cache_namespace::MATCHMAKER;
+const MIXED_NS: &str = cache_namespace::MIXED_PLANS;
 
 fn durable_cache_get(state: &DashboardState, key: &str) -> Option<serde_json::Value> {
     let db = state.open_db().ok()?;
@@ -145,7 +146,7 @@ pub async fn get_status(
             .list_mixed_mode_plans("default", 10)
             .map(|v| v.len() as i64)
             .unwrap_or(0);
-        let running = store.count_by_status(None, "running").unwrap_or(0);
+        let running = store.count_by_status(None, mixed_mode_status::RUNNING).unwrap_or(0);
         (recent, running)
     } else {
         (0, 0)
@@ -2155,7 +2156,7 @@ pub async fn post_matchmaker_plan_cancel(
 
     match row {
         None => Err(ApiError::not_found("plan not found")),
-        Some(row) if row.status != "planned" && row.status != "running" => Err(
+        Some(row) if row.status != mixed_mode_status::PLANNED && row.status != mixed_mode_status::RUNNING => Err(
             ApiError::bad_request(format!("cannot cancel plan in status '{}'", row.status)),
         ),
         Some(_) => {
@@ -2166,7 +2167,7 @@ pub async fn post_matchmaker_plan_cancel(
             Ok(Json(json!({
                 "ok": true,
                 "plan_id": plan_id,
-                "status": "cancelled",
+                "status": mixed_mode_status::CANCELLED,
             })))
         }
     }
@@ -2215,20 +2216,20 @@ pub async fn post_matchmaker_plan_execute(
 
     match row {
         None => Err(ApiError::not_found("plan not found")),
-        Some(row) if row.status == "cancelled" => {
+        Some(row) if row.status == mixed_mode_status::CANCELLED => {
             Err(ApiError::bad_request("cannot execute a cancelled plan"))
         }
-        Some(row) if row.status != "planned" => Err(ApiError::bad_request(format!(
+        Some(row) if row.status != mixed_mode_status::PLANNED => Err(ApiError::bad_request(format!(
             "cannot execute plan in status '{}'",
             row.status
         ))),
         Some(_) => {
             store
-                .update_mixed_mode_plan_status(&plan_id, "running")
+                .update_mixed_mode_plan_status(&plan_id, mixed_mode_status::RUNNING)
                 .map_err(|e| ApiError::internal(format!("status update failed: {e}")))?;
 
             store
-                .update_mixed_mode_plan_status(&plan_id, "done")
+                .update_mixed_mode_plan_status(&plan_id, mixed_mode_status::DONE)
                 .map_err(|e| ApiError::internal(format!("status update failed: {e}")))?;
 
             state.cache.clear_namespace(MIXED_NS);
@@ -2236,7 +2237,7 @@ pub async fn post_matchmaker_plan_execute(
             Ok(Json(json!({
                 "ok": true,
                 "plan_id": plan_id,
-                "status": "done",
+                "status": mixed_mode_status::DONE,
                 "execution_mode": execution_mode,
                 "child_job_ids": [],
                 "message": "Mock execution complete. No provider calls were made.",
