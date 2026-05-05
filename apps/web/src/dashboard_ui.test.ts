@@ -1024,5 +1024,53 @@ describe("getting started section", () => {
     await mountDashboard(root, mockApi());
     const section = root.querySelector("#getting-started");
     expect(section?.textContent ?? "").not.toContain("Execute Real");
+
+  });
+});
+
+describe("prototype status section", () => {
+  it("renders Prototype Status heading", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const section = root.querySelector("#proto-status");
+    expect(section?.textContent).toContain("Prototype Status");
+  });
+
+  it("real provider execution marked not enabled", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const items = root.querySelectorAll("[data-testid='proto-status-item']");
+    const texts = Array.from(items).map((i) => i.textContent ?? "");
+    const realProviderItem = texts.find((t) => t.includes("Real Provider Execution"));
+    expect(realProviderItem).toContain("not enabled");
+  });
+
+  it("CLI prompt execution marked not enabled", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const items = root.querySelectorAll("[data-testid='proto-status-item']");
+    const texts = Array.from(items).map((i) => i.textContent ?? "");
+    const cliItem = texts.find((t) => t.includes("CLI Prompt Execution"));
+    expect(cliItem).toContain("not enabled");
+  });
+
+  it("LanceDB marked optional future", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const items = root.querySelectorAll("[data-testid='proto-status-item']");
+    const texts = Array.from(items).map((i) => i.textContent ?? "");
+    const lanceItem = texts.find((t) => t.includes("LanceDB"));
+    expect(lanceItem).toContain("optional future");
+  });
+
+  it("no false production claim - mock execution is ready not real", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const items = root.querySelectorAll("[data-testid='proto-status-item']");
+    const texts = Array.from(items).map((i) => i.textContent ?? "");
+    const mockItem = texts.find((t) => t.includes("Mock Execution"));
+    expect(mockItem).toContain("ready");
+    const realItem = texts.find((t) => t.includes("Real Provider Execution"));
+    expect(realItem).not.toContain("ready");
   });
 });

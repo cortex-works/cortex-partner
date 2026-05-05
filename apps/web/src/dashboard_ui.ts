@@ -66,6 +66,7 @@ interface DashboardElements {
   mixedModePlans: HTMLElement;
   safety: HTMLElement;
   gettingStarted: HTMLElement;
+  protoStatus: HTMLElement;
 }
 
 export function mountDashboard(root: HTMLElement, api: DashboardApi): Promise<void> {
@@ -84,6 +85,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
       <section id="getting-started" class="card"></section>
+      <section id="proto-status" class="card"></section>
       <section id="overview" class="card"></section>
       <section id="config" class="card"></section>
       <section id="providers" class="card"></section>
@@ -109,6 +111,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
   return {
     globalStatus: get("global-status"),
     gettingStarted: get("getting-started"),
+    protoStatus: get("proto-status"),
     overview: get("overview"),
     config: get("config"),
     providers: get("providers"),
@@ -126,6 +129,35 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
 function setNotice(target: HTMLElement, message: string, isError = false): void {
   safeSetText(target, message);
   target.classList.toggle("error", isError);
+}
+
+function renderProtoStatus(target: HTMLElement): void {
+  const features: Array<{ name: string; status: string }> = [
+    { name: "Local API", status: "ready" },
+    { name: "Browser Dashboard", status: "ready" },
+    { name: "Cache Layer (memory + SQLite KV)", status: "ready" },
+    { name: "Setup Flow", status: "ready" },
+    { name: "Benchmark UX", status: "ready" },
+    { name: "Matchmaker Preview", status: "ready" },
+    { name: "Mock Execution", status: "ready" },
+    { name: "Real Provider Execution", status: "not enabled" },
+    { name: "CLI Prompt Execution", status: "not enabled" },
+    { name: "LanceDB Semantic Memory", status: "optional future" },
+  ];
+
+  clearAndAppend(target, createText("h2", "Prototype Status"));
+
+  const list = document.createElement("ul");
+  list.setAttribute("data-testid", "proto-status-list");
+
+  for (const feature of features) {
+    const li = document.createElement("li");
+    li.setAttribute("data-testid", "proto-status-item");
+    safeSetText(li, `${feature.name}: ${feature.status}`);
+    list.appendChild(li);
+  }
+
+  target.appendChild(list);
 }
 
 function renderGettingStarted(
@@ -1159,6 +1191,7 @@ async function refreshDashboard(
       setupProviders.summary.actions_required,
       benchmarkPartners.partners.length > 0,
     );
+    renderProtoStatus(elements.protoStatus);
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
 
