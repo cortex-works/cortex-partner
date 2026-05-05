@@ -122,6 +122,27 @@ if ! grep -R -q "Mock execution only" "$WEB_DIR/dist/assets"; then
 fi
 echo "PASS: mock-only note found"
 
+echo "--- verify sample task buttons present in built bundle ---"
+if ! grep -R -q "Summarize document" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing sample task button text"
+    exit 1
+fi
+echo "PASS: sample task buttons found"
+
+echo "--- verify real provider execution marked not implemented in built bundle ---"
+if ! grep -R -q "not implemented" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing not-implemented marker for real execution"
+    exit 1
+fi
+echo "PASS: not-implemented marker found"
+
+echo "--- verify no claim that real provider execution is available in built bundle ---"
+if grep -R -q "real provider execution available\|real execution available" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle contains misleading real execution available claim"
+    exit 1
+fi
+echo "PASS: no misleading real execution claim"
+
 echo "--- build cortex binary ---"
 cargo build --release --bin cortex >/dev/null
 echo "PASS: cargo build --release --bin cortex"
