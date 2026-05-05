@@ -18,8 +18,9 @@ pub use state::DashboardState;
 use handlers::{
     get_arena_runs, get_cache_status, get_cli_engine_validations, get_cli_engines,
     get_config_status, get_council_plans, get_dashboard_asset, get_dashboard_root, get_partners,
-    get_providers, get_status, get_tools, not_found, post_cache_refresh, post_cli_engine_probe,
-    post_config_validate,
+    get_providers, get_setup_cli_engines, get_setup_providers, get_status, get_tools, not_found,
+    post_cache_refresh, post_cli_engine_probe, post_config_validate, post_setup_cache_refresh,
+    post_setup_cli_probe, post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -72,6 +73,14 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/config/validate", post(post_config_validate))
         .route("/api/cli-engines/probe", post(post_cli_engine_probe))
         .route("/api/cache/refresh", post(post_cache_refresh))
+        .route("/api/setup/providers", get(get_setup_providers))
+        .route("/api/setup/cli-engines", get(get_setup_cli_engines))
+        .route(
+            "/api/setup/config/validate",
+            post(post_setup_config_validate),
+        )
+        .route("/api/setup/cli-engines/probe", post(post_setup_cli_probe))
+        .route("/api/setup/cache/refresh", post(post_setup_cache_refresh))
         .fallback(not_found)
         .layer(cors_layer())
         .with_state(state)
@@ -223,6 +232,8 @@ mod tests {
             "/api/arena/runs",
             "/api/council/plans",
             "/api/cache/status",
+            "/api/setup/providers",
+            "/api/setup/cli-engines",
         ] {
             let (status, json) = read_json_response(&app, Method::GET, path, None).await;
             assert_eq!(status, axum::http::StatusCode::OK, "path {path}");
@@ -535,7 +546,263 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 13);
+        assert_eq!(registered_routes().len(), 18);
+    }
+
+    #[test]
+    fn test_setup_providers_no_secret_leak() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+        let secret = "SECRET_SHOULD_NOT_APPEAR";
+        // Safety: test-only environment mutation under global lock.
+        unsafe {
+            std::env::set_var("CORTEX_CONFIG_PATH", config_path.as_os_str());
+            std::env::set_var("OPENROUTER_API_KEY", secret);
+        }
+
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/setup/providers",
+            None,
+        ));
+
+        // Safety: test-only environment cleanup.
+        unsafe {
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+            std::env::remove_var("OPENROUTER_API_KEY");
+        }
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains(secret));
+        assert!(json.get("providers").is_some());
+        assert!(json.get("summary").is_some());
+    }
+
+    #[test]
+    fn test_setup_providers_missing_key_status() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+        // Safety: test-only env mutation under global lock.
+        unsafe {
+            std::env::set_var("CORTEX_CONFIG_PATH", config_path.as_os_str());
+            std::env::remove_var("OPENROUTER_API_KEY");
+            std::env::remove_var("GROQ_API_KEY");
+            std::env::remove_var("CEREBRAS_API_KEY");
+        }
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/setup/providers",
+            None,
+        ));
+        // Safety: cleanup.
+        unsafe {
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+        }
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+
+        let providers = json
+            .get("providers")
+            .and_then(|v| v.as_array())
+            .expect("providers array");
+        let has_missing = providers
+            .iter()
+            .any(|p| p.get("status") == Some(&json!("missing_api_key")));
+        assert!(
+            has_missing,
+            "expected at least one missing_api_key provider"
+        );
+    }
+
+    #[test]
+    fn test_setup_providers_present_key_status() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+        // Safety: test-only env mutation under global lock.
+        unsafe {
+            std::env::set_var("CORTEX_CONFIG_PATH", config_path.as_os_str());
+            std::env::set_var("OPENROUTER_API_KEY", "any-value");
+        }
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/setup/providers",
+            None,
+        ));
+        // Safety: cleanup.
+        unsafe {
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+            std::env::remove_var("OPENROUTER_API_KEY");
+        }
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let providers = json
+            .get("providers")
+            .and_then(|v| v.as_array())
+            .expect("providers array");
+        let openrouter = providers
+            .iter()
+            .find(|p| {
+                p.get("provider_id")
+                    .and_then(|v| v.as_str())
+                    .map(|id| id.contains("openrouter"))
+                    .unwrap_or(false)
+            })
+            .expect("openrouter provider");
+        assert_eq!(openrouter.get("status"), Some(&json!("ready")));
+        assert_eq!(openrouter.get("api_key_present"), Some(&json!(true)));
+        let body = serde_json::to_string(openrouter).unwrap();
+        assert!(!body.contains("any-value"));
+    }
+
+    #[tokio::test]
+    async fn test_setup_cli_engines_no_prompt_execution() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/setup/cli-engines", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
+
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+        assert!(json.get("engines").is_some());
+        assert!(json.get("summary").is_some());
+
+        if let Some(engines) = json.get("engines").and_then(|v| v.as_array()) {
+            for engine in engines {
+                assert!(
+                    engine.get("prompt_execution").is_none(),
+                    "prompt_execution must not appear in GET setup response"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_setup_cli_engines_no_validation_is_probe_required() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+
+        let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-cli-engines.json");
+        let source = std::fs::read_to_string(config_path).unwrap();
+        let mut configs: Vec<CliEngineConfig> = serde_json::from_str(&source).unwrap();
+        let mut config = configs.remove(0);
+        config.engine_id = "setup-no-validation-test".to_string();
+        config.enabled = true;
+        let cfg_path = tmp.path().join("cli-config-setup.json");
+        std::fs::write(
+            &cfg_path,
+            serde_json::to_string_pretty(&vec![config]).unwrap(),
+        )
+        .unwrap();
+        // Safety: test-only environment mutation.
+        unsafe { std::env::set_var("CORTEX_CLI_ENGINE_CONFIG_PATH", cfg_path.as_os_str()) };
+
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/setup/cli-engines",
+            None,
+        ));
+
+        // Safety: test-only environment cleanup.
+        unsafe { std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH") };
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let engines = json
+            .get("engines")
+            .and_then(|v| v.as_array())
+            .expect("engines array");
+        let engine = engines
+            .iter()
+            .find(|e| {
+                e.get("engine_id").and_then(|v| v.as_str()) == Some("setup-no-validation-test")
+            })
+            .expect("engine");
+        assert_eq!(engine.get("status"), Some(&json!("probe_required")));
+    }
+
+    #[tokio::test]
+    async fn test_post_setup_config_validate_returns_setup_summary() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/setup/config/validate",
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
+        assert!(json.get("summary").is_some());
+        assert!(json.get("next_step").is_some());
+        assert!(json.get("updated_cache_namespaces").is_some());
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_post_setup_cache_refresh_clears_both_namespaces() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/setup/cache/refresh",
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
+        let namespaces = json
+            .get("updated_cache_namespaces")
+            .and_then(|v| v.as_array())
+            .expect("updated_cache_namespaces array");
+        let ns_strs: Vec<&str> = namespaces.iter().filter_map(|v| v.as_str()).collect();
+        assert!(ns_strs.contains(&"dashboard"));
+        assert!(ns_strs.contains(&"setup"));
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
     }
 
     #[tokio::test]

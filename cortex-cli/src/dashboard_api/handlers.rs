@@ -680,6 +680,426 @@ pub async fn post_cache_refresh(
     })))
 }
 
+const SETUP_NS: &str = "setup";
+
+fn provider_status(
+    kind: &cortex_core::types::ProviderKind,
+    api_key_env: Option<&str>,
+    enabled: bool,
+) -> &'static str {
+    if !enabled {
+        return "disabled";
+    }
+    match kind {
+        cortex_core::types::ProviderKind::Mock => "ready",
+        cortex_core::types::ProviderKind::LocalOllama
+        | cortex_core::types::ProviderKind::LocalLmStudio
+        | cortex_core::types::ProviderKind::LocalLlamaCpp
+        | cortex_core::types::ProviderKind::LocalVllm => "local_only",
+        _ => match api_key_env {
+            Some(env) if std::env::var(env).is_ok() => "ready",
+            Some(_) => "missing_api_key",
+            None => "unknown",
+        },
+    }
+}
+
+fn provider_setup_hint(status: &str, api_key_env: Option<&str>) -> String {
+    match status {
+        "ready" => "Provider is ready.".to_string(),
+        "missing_api_key" => {
+            if let Some(env) = api_key_env {
+                format!("Set the env var: export {env}=<your_key>")
+            } else {
+                "Set the required API key env var.".to_string()
+            }
+        }
+        "local_only" => "Start the local server and ensure it is reachable.".to_string(),
+        "disabled" => "Enable this provider in config to use it.".to_string(),
+        _ => "Check provider configuration.".to_string(),
+    }
+}
+
+fn provider_export_template(api_key_env: Option<&str>) -> Option<String> {
+    api_key_env.map(|env| format!("export {env}=<your_key>"))
+}
+
+fn provider_docs_url(provider_id: &str) -> Option<&'static str> {
+    match provider_id {
+        "openrouter_free" | "openrouter" => Some("https://openrouter.ai/docs"),
+        "openai" => Some("https://platform.openai.com/api-keys"),
+        "anthropic" => Some("https://docs.anthropic.com/en/api"),
+        "ollama" => Some("https://ollama.com/"),
+        _ => None,
+    }
+}
+
+pub async fn get_setup_providers(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const KEY: &str = "provider_setup";
+    const MEM_TTL: Duration = Duration::from_secs(10);
+
+    if let Some(v) = state.cache_get_json(SETUP_NS, KEY) {
+        return Ok(Json(v));
+    }
+
+    let registry = crate::load_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load providers: {error}")))?;
+
+    let mut providers_ready: usize = 0;
+    let mut providers_missing: usize = 0;
+
+    let providers = registry
+        .list_provider_cards()
+        .into_iter()
+        .map(|card| {
+            let api_key_env = card.provider.api_key_env.as_deref();
+            let api_key_present = api_key_env
+                .map(|env| std::env::var(env).is_ok())
+                .unwrap_or(false);
+            let status = provider_status(&card.provider.kind, api_key_env, card.provider.enabled);
+            let hint = provider_setup_hint(status, api_key_env);
+            let export_cmd = provider_export_template(api_key_env);
+            let docs_url = provider_docs_url(&card.provider.provider_id.0);
+
+            if status == "ready" {
+                providers_ready += 1;
+            } else if status == "missing_api_key" {
+                providers_missing += 1;
+            }
+
+            json!({
+                "provider_id": card.provider.provider_id.to_string(),
+                "display_name": card.provider.display_name,
+                "kind": format!("{:?}", card.provider.kind).to_ascii_lowercase(),
+                "model_count": card.provider.models.len(),
+                "enabled": card.provider.enabled,
+                "api_key_env": api_key_env,
+                "api_key_present": api_key_present,
+                "status": status,
+                "setup_hint": hint,
+                "export_command_template": export_cmd,
+                "docs_url": docs_url,
+                "warnings": serde_json::Value::Array(vec![]),
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let actions_required = providers_missing;
+
+    let value = json!({
+        "ok": true,
+        "status": "ok",
+        "providers": providers,
+        "summary": {
+            "providers_ready": providers_ready,
+            "providers_missing": providers_missing,
+            "actions_required": actions_required,
+        },
+    });
+    state.cache_put_json(SETUP_NS, KEY, &value, MEM_TTL);
+    Ok(Json(value))
+}
+
+fn cli_engine_status(
+    enabled: bool,
+    validation_level: Option<&str>,
+    probe_status: Option<&str>,
+    executable_available: Option<bool>,
+) -> &'static str {
+    if !enabled {
+        return "disabled";
+    }
+    match validation_level {
+        None => "probe_required",
+        Some(_) => {
+            let avail = executable_available.unwrap_or(false);
+            let probe_ok = probe_status.map(|s| s == "ok").unwrap_or(false);
+            if !avail || !probe_ok {
+                "missing_executable"
+            } else if validation_level == Some("mutation_guard") {
+                "ready"
+            } else {
+                "prompt_validation_optional"
+            }
+        }
+    }
+}
+
+fn cli_engine_setup_hint(status: &str, executable: &str) -> String {
+    match status {
+        "ready" => "CLI engine is ready.".to_string(),
+        "missing_executable" => {
+            format!("Install or verify the executable '{executable}' is on PATH.")
+        }
+        "probe_required" => {
+            "Run probe to verify: POST /api/setup/cli-engines/probe with engine_id.".to_string()
+        }
+        "prompt_validation_optional" => {
+            "Probe passed. Prompt validation is optional and must be run manually.".to_string()
+        }
+        "disabled" => "Enable this engine in config to use it.".to_string(),
+        _ => "Check CLI engine configuration.".to_string(),
+    }
+}
+
+pub async fn get_setup_cli_engines(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    const KEY: &str = "cli_engine_setup";
+    const MEM_TTL: Duration = Duration::from_secs(15);
+
+    if let Some(v) = state.cache_get_json(SETUP_NS, KEY) {
+        return Ok(Json(v));
+    }
+
+    let registry = crate::load_cli_engine_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load CLI engines: {error}")))?;
+    let db = open_db_for_state(&state)?;
+    let validation_store = cortex_storage::db::CliEngineValidationStore::new(db.conn());
+
+    let mut engines_ready: usize = 0;
+    let mut engines_missing: usize = 0;
+
+    let engines = registry
+        .list()
+        .into_iter()
+        .map(|config| -> Result<serde_json::Value, ApiError> {
+            let latest = validation_store
+                .latest_cli_engine_validation(&config.engine_id)
+                .map_err(|error| {
+                    ApiError::internal(format!("failed to load engine validations: {error}"))
+                })?;
+
+            let (validation_level, version, probe_status, executable_available) =
+                if let Some(row) = &latest {
+                    (
+                        Some(row.validation_level.as_str()),
+                        row.version.as_deref(),
+                        Some(row.probe_status.as_str()),
+                        Some(row.executable_available),
+                    )
+                } else {
+                    (None, None, None, None)
+                };
+
+            let status = cli_engine_status(
+                config.enabled,
+                validation_level,
+                probe_status,
+                executable_available,
+            );
+            let hint = cli_engine_setup_hint(status, &config.executable);
+
+            if status == "ready" {
+                engines_ready += 1;
+            } else if status == "missing_executable" {
+                engines_missing += 1;
+            }
+
+            let probe_cmd = format!("{} --version", config.executable);
+            let validation_cmd = format!("{} --version (probe_only validation)", config.executable);
+            let prompt_validation_cmd = format!(
+                "POST /api/setup/cli-engines/probe {{\"engine_id\":\"{}\"}} (opt-in only)",
+                config.engine_id
+            );
+
+            Ok(json!({
+                "engine_id": config.engine_id,
+                "display_name": config.display_name,
+                "kind": format!("{:?}", config.kind).to_ascii_lowercase(),
+                "enabled": config.enabled,
+                "executable": config.executable,
+                "executable_available": executable_available,
+                "validation_level": validation_level,
+                "version": version,
+                "status": status,
+                "probe_command_template": probe_cmd,
+                "validation_command_template": validation_cmd,
+                "prompt_validation_command_template": prompt_validation_cmd,
+                "setup_hint": cap_text(Some(hint)).unwrap_or_default(),
+                "warnings": serde_json::Value::Array(vec![]),
+            }))
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+
+    let actions_required = engines_missing;
+
+    let value = json!({
+        "ok": true,
+        "status": "ok",
+        "engines": engines,
+        "summary": {
+            "engines_ready": engines_ready,
+            "engines_missing": engines_missing,
+            "actions_required": actions_required,
+        },
+    });
+    state.cache_put_json(SETUP_NS, KEY, &value, MEM_TTL);
+    Ok(Json(value))
+}
+
+pub async fn post_setup_config_validate(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let provider_result = crate::load_registry();
+    let cli_result = crate::load_cli_engine_registry();
+
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+
+    let provider_loaded = match provider_result {
+        Ok(reg) => {
+            let ready = reg
+                .list_provider_cards()
+                .into_iter()
+                .filter(|card| {
+                    card.provider.enabled
+                        && card
+                            .provider
+                            .api_key_env
+                            .as_deref()
+                            .map(|e| std::env::var(e).is_ok())
+                            .unwrap_or(true)
+                })
+                .count();
+            let _ = ready;
+            true
+        }
+        Err(error) => {
+            errors.push(cap_text(Some(error.to_string())).unwrap_or_default());
+            false
+        }
+    };
+
+    let cli_loaded = match cli_result {
+        Ok(registry) => {
+            warnings.extend(
+                registry
+                    .warnings()
+                    .iter()
+                    .map(|w| cap_text(Some(w.to_string())).unwrap_or_default()),
+            );
+            true
+        }
+        Err(error) => {
+            errors.push(cap_text(Some(error.to_string())).unwrap_or_default());
+            false
+        }
+    };
+
+    let status = if errors.is_empty() { "ok" } else { "degraded" };
+    let next_step = if errors.is_empty() {
+        "Configuration loaded. Visit /api/setup/providers to review setup status."
+    } else {
+        "Fix configuration errors listed in 'errors'."
+    };
+
+    state.cache.clear_namespace(SETUP_NS);
+
+    Ok(Json(json!({
+        "ok": true,
+        "status": status,
+        "summary": {
+            "provider_config_loaded": provider_loaded,
+            "cli_engine_config_loaded": cli_loaded,
+        },
+        "next_step": next_step,
+        "warnings": warnings,
+        "errors": errors,
+        "updated_cache_namespaces": ["setup"],
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetupCliProbeRequest {
+    pub engine_id: String,
+}
+
+pub async fn post_setup_cli_probe(
+    State(state): State<DashboardState>,
+    Json(payload): Json<SetupCliProbeRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let registry = crate::load_cli_engine_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load CLI engines: {error}")))?;
+
+    let Some(engine) = registry
+        .list()
+        .into_iter()
+        .find(|config| config.engine_id == payload.engine_id)
+    else {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("unknown engine_id: {}", payload.engine_id),
+        ));
+    };
+
+    let probe = cortex_adapters::cli_process_runner::CliProcessRunner::probe(engine);
+    let status = if probe.available {
+        "ready"
+    } else {
+        "missing_executable"
+    };
+    let next_step = if probe.available {
+        "Executable found. Prompt validation is optional; use mutation_guard validation for full readiness.".to_string()
+    } else {
+        format!("Install or verify '{}' is on PATH.", engine.executable)
+    };
+
+    state.cache.clear_namespace(SETUP_NS);
+
+    Ok(Json(json!({
+        "ok": true,
+        "status": status,
+        "summary": {
+            "engine_id": probe.engine_id,
+            "available": probe.available,
+            "version": probe.version,
+            "safety_status": probe.safety_status,
+            "latency_ms": probe.latency_ms,
+        },
+        "next_step": next_step,
+        "warnings": probe.warnings.into_iter().map(|w| cap_text(Some(w)).unwrap_or_default()).collect::<Vec<_>>(),
+        "reason": cap_text(probe.reason),
+        "prompt_execution": false,
+        "updated_cache_namespaces": ["setup"],
+    })))
+}
+
+pub async fn post_setup_cache_refresh(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.cache.clear_namespace(CACHE_NS);
+    state.cache.clear_namespace(SETUP_NS);
+
+    let sqlite_expired_purged = if let Ok(db) = state.open_db() {
+        let store = CacheStore::new(db.conn());
+        let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        store.purge_expired(&now).unwrap_or(0)
+    } else {
+        0
+    };
+
+    let refreshed_at = Utc::now().to_rfc3339();
+    if let Ok(mut guard) = state.last_cache_refresh_at.lock() {
+        *guard = Some(refreshed_at.clone());
+    }
+
+    Ok(Json(json!({
+        "ok": true,
+        "status": "ok",
+        "summary": {
+            "memory_cleared": true,
+            "sqlite_expired_purged": sqlite_expired_purged,
+        },
+        "next_step": "Setup and dashboard caches cleared. Endpoints will recompute on next request.",
+        "warnings": serde_json::Value::Array(vec![]),
+        "refreshed_at": refreshed_at,
+        "updated_cache_namespaces": ["dashboard", "setup"],
+    })))
+}
+
 pub async fn not_found(uri: Uri) -> impl IntoResponse {
     if !uri.path().starts_with("/api/") {
         return serve_dashboard_root().await;

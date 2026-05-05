@@ -59,6 +59,26 @@ const ROUTES: &[DashboardRoute] = &[
         method: "POST",
         path: "/api/cache/refresh",
     },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/setup/providers",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/setup/cli-engines",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/setup/config/validate",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/setup/cli-engines/probe",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/setup/cache/refresh",
+    },
 ];
 
 #[derive(Debug, Serialize)]
