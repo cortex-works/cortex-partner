@@ -313,6 +313,61 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       message: "executed",
       prompt_execution: false as const,
     }),
+    getAlphaStatus: async () => ({
+      ok: true,
+      status: "ok",
+      execution_mode: "mock_only" as const,
+      real_provider_execution: "not_implemented",
+      cli_prompt_execution: "not_implemented",
+      prompt_execution: false as const,
+      db_accessible: true,
+      version: "0.1.0",
+      dashboard_url: "http://127.0.0.1:8787",
+    }),
+    getAlphaDemoDataStatus: async () => ({
+      ok: true,
+      demo_data_seeded: false,
+      synthetic_scorecard_count: 0,
+      source: "synthetic_dev",
+      not_real_benchmark: true as const,
+    }),
+    postAlphaSeedDemoData: async () => ({
+      ok: true,
+      seeded: 1,
+      idempotent: false,
+      source: "synthetic_dev",
+      not_real_benchmark: true as const,
+    }),
+    postAlphaClearDemoData: async () => ({
+      ok: true,
+      cleared: 1,
+      source_filter: "synthetic_dev",
+    }),
+    postAlphaDemoFlowPreview: async () => ({
+      ok: true,
+      dry_run: true as const,
+      prompt_execution: false as const,
+      execution_mode: "mock_only" as const,
+      available_partners: 0,
+      preview: "Alpha demo flow preview",
+      steps: ["Seed demo data", "Preview matchmaker plan"],
+    }),
+    postAlphaDemoFlowCreatePlan: async () => ({
+      ok: true,
+      plan_id: "alpha-demo-stub-plan",
+      dry_run: true as const,
+      prompt_execution: false as const,
+      execution_mode: "mock_only" as const,
+      status: "pending",
+    }),
+    postAlphaDemoFlowExecuteMock: async () => ({
+      ok: true,
+      execution_mode: "mock_only" as const,
+      prompt_execution: false as const,
+      real_provider_execution: false as const,
+      message: "Mock execution complete. No provider calls were made.",
+      status: "done",
+    }),
   };
 
   return {
@@ -1210,5 +1265,78 @@ describe("flow completion indicators", () => {
   it("execute mock step shows not_started initially", async () => {
     const statuses = await mountAndGetStepStatuses();
     expect(statuses[4]?.textContent).toContain("not_started");
+  });
+});
+
+describe("alpha demo panel", () => {
+  it("renders Alpha Demo Panel heading", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const section = root.querySelector("#alpha-demo");
+    expect(section?.textContent).toContain("Alpha Demo Panel");
+  });
+
+  it("renders safety badges", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const badges = root.querySelector("[data-testid='alpha-badges']");
+    expect(badges?.textContent).toContain("Mock execution only");
+    expect(badges?.textContent).toContain("No secrets stored");
+  });
+
+  it("renders alpha status items", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const items = root.querySelectorAll("[data-testid='alpha-status-item']");
+    expect(items.length).toBeGreaterThan(0);
+    const texts = Array.from(items).map((el) => el.textContent ?? "");
+    expect(texts.some((t) => t.includes("execution_mode"))).toBe(true);
+    expect(texts.some((t) => t.includes("prompt_execution"))).toBe(true);
+  });
+
+  it("renders all alpha action buttons", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    expect(root.querySelector("[data-testid='alpha-seed-btn']")).toBeTruthy();
+    expect(root.querySelector("[data-testid='alpha-clear-btn']")).toBeTruthy();
+    expect(root.querySelector("[data-testid='alpha-preview-btn']")).toBeTruthy();
+    expect(root.querySelector("[data-testid='alpha-create-plan-btn']")).toBeTruthy();
+    expect(root.querySelector("[data-testid='alpha-execute-mock-btn']")).toBeTruthy();
+  });
+
+  it("seed button calls postAlphaSeedDemoData and shows result", async () => {
+    const root = document.createElement("div");
+    let seedCalled = false;
+    const api = mockApi({
+      postAlphaSeedDemoData: async () => {
+        seedCalled = true;
+        return { ok: true, seeded: 1, idempotent: false, source: "synthetic_dev", not_real_benchmark: true as const };
+      },
+    });
+    await mountDashboard(root, api);
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-seed-btn']");
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(seedCalled).toBe(true);
+    const result = root.querySelector("[data-testid='alpha-action-result']");
+    expect(result?.textContent).toContain("Seeded 1");
+  });
+
+  it("execute mock button shows mock execution message", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-execute-mock-btn']");
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    const result = root.querySelector("[data-testid='alpha-action-result']");
+    expect(result?.textContent).toContain("No provider calls were made");
+  });
+
+  it("no Execute Real button present in alpha panel", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const buttons = Array.from(root.querySelectorAll("#alpha-demo button"));
+    const realBtn = buttons.find((b) => b.textContent?.toLowerCase().includes("execute real"));
+    expect(realBtn).toBeUndefined();
   });
 });

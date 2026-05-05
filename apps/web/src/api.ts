@@ -23,6 +23,14 @@ import type {
   SetupCliEnginesResponse,
   SetupProvidersResponse,
   StatusResponse,
+  AlphaDemoDataClearResponse,
+  AlphaDemoDataSeedResponse,
+  AlphaDemoDataStatusResponse,
+  AlphaDemoFlowCreatePlanResponse,
+  AlphaDemoFlowExecuteMockResponse,
+  AlphaDemoFlowPreviewResponse,
+  AlphaReportResponse,
+  AlphaStatusResponse,
   ToolsResponse,
 } from "./types";
 import { capText, redactSecretLikeText } from "./safety";
@@ -239,5 +247,50 @@ export function postMatchmakerPlanExecute(
   return requestJson<PlanExecuteResponse>(
     `/api/matchmaker/plans/${encodeURIComponent(planId)}/execute`,
     { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function getAlphaStatus(): Promise<AlphaStatusResponse> {
+  return requestJson<AlphaStatusResponse>("/api/alpha/status");
+}
+
+export function getAlphaReport(): Promise<AlphaReportResponse> {
+  return requestJson<AlphaReportResponse>("/api/alpha/report");
+}
+
+export function getAlphaDemoDataStatus(): Promise<AlphaDemoDataStatusResponse> {
+  return requestJson<AlphaDemoDataStatusResponse>("/api/alpha/demo-data/status");
+}
+
+export function postAlphaSeedDemoData(): Promise<AlphaDemoDataSeedResponse> {
+  return requestJson<AlphaDemoDataSeedResponse>("/api/alpha/demo-data/seed", {
+    method: "POST",
+  });
+}
+
+export function postAlphaClearDemoData(): Promise<AlphaDemoDataClearResponse> {
+  return requestJson<AlphaDemoDataClearResponse>("/api/alpha/demo-data/clear", {
+    method: "POST",
+  });
+}
+
+export function postAlphaDemoFlowPreview(): Promise<AlphaDemoFlowPreviewResponse> {
+  return requestJson<AlphaDemoFlowPreviewResponse>(
+    "/api/alpha/demo-flow/preview",
+    { method: "POST" },
+  );
+}
+
+export function postAlphaDemoFlowCreatePlan(): Promise<AlphaDemoFlowCreatePlanResponse> {
+  return requestJson<AlphaDemoFlowCreatePlanResponse>(
+    "/api/alpha/demo-flow/create-plan",
+    { method: "POST" },
+  );
+}
+
+export function postAlphaDemoFlowExecuteMock(): Promise<AlphaDemoFlowExecuteMockResponse> {
+  return requestJson<AlphaDemoFlowExecuteMockResponse>(
+    "/api/alpha/demo-flow/execute-mock",
+    { method: "POST" },
   );
 }

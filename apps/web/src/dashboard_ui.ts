@@ -1,4 +1,11 @@
 import type {
+  AlphaDemoDataStatusResponse,
+  AlphaDemoDataSeedResponse,
+  AlphaDemoDataClearResponse,
+  AlphaDemoFlowPreviewResponse,
+  AlphaDemoFlowCreatePlanResponse,
+  AlphaDemoFlowExecuteMockResponse,
+  AlphaStatusResponse,
   BenchmarkCompareResponse,
   BenchmarkPartnersResponse,
   BenchmarkRecommendResponse,
@@ -50,6 +57,13 @@ export type DashboardApi = Pick<
   | "getMatchmakerPlan"
   | "postMatchmakerPlanCancel"
   | "postMatchmakerPlanExecute"
+  | "getAlphaStatus"
+  | "getAlphaDemoDataStatus"
+  | "postAlphaSeedDemoData"
+  | "postAlphaClearDemoData"
+  | "postAlphaDemoFlowPreview"
+  | "postAlphaDemoFlowCreatePlan"
+  | "postAlphaDemoFlowExecuteMock"
 >;
 
 interface DashboardElements {
@@ -67,6 +81,7 @@ interface DashboardElements {
   safety: HTMLElement;
   gettingStarted: HTMLElement;
   protoStatus: HTMLElement;
+  alphaDemoPanel: HTMLElement;
 }
 
 interface FlowState {
@@ -103,6 +118,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="matchmaker" class="card"></section>
       <section id="mixed-mode-plans" class="card"></section>
       <section id="safety" class="card"></section>
+      <section id="alpha-demo" class="card"></section>
     </main>
   `;
 
@@ -129,6 +145,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     matchmaker: get("matchmaker"),
     mixedModePlans: get("mixed-mode-plans"),
     safety: get("safety"),
+    alphaDemoPanel: get("alpha-demo"),
   };
 }
 
@@ -1202,7 +1219,7 @@ async function refreshDashboard(
   api: DashboardApi,
 ): Promise<void> {
   try {
-    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners, mixedPlans] =
+    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners, mixedPlans, alphaStatus, alphaDemoData] =
       await Promise.all([
         api.getStatus(),
         api.getConfigStatus(),
@@ -1215,6 +1232,8 @@ async function refreshDashboard(
         api.getSetupCliEngines(),
         api.getBenchmarkPartners(),
         api.getMatchmakerPlans(),
+        api.getAlphaStatus(),
+        api.getAlphaDemoDataStatus(),
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
@@ -1299,8 +1318,123 @@ async function refreshDashboard(
       refreshGettingStarted();
     });
     renderMixedModePlansSection(elements.mixedModePlans, mixedPlans, api, onCreatePlan, onMockExecuted);
+    renderAlphaDemoPanel(elements.alphaDemoPanel, alphaStatus, alphaDemoData, api);
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     setNotice(elements.globalStatus, `Unable to load dashboard data: ${message}`, true);
   }
+}
+
+function renderAlphaDemoPanel(
+  target: HTMLElement,
+  status: AlphaStatusResponse,
+  demoDataStatus: AlphaDemoDataStatusResponse,
+  api: DashboardApi,
+): void {
+  clearAndAppend(target, createText("h2", "Alpha Demo Panel"));
+
+  const badges = document.createElement("p");
+  badges.setAttribute("data-testid", "alpha-badges");
+  safeSetText(
+    badges,
+    "Safe local prototype · Mock execution only · No secrets stored",
+  );
+  target.appendChild(badges);
+
+  const statusList = document.createElement("ul");
+  statusList.setAttribute("data-testid", "alpha-status-list");
+
+  const items: [string, string][] = [
+    ["execution_mode", status.execution_mode],
+    ["prompt_execution", String(status.prompt_execution)],
+    [
+      "real_provider_execution",
+      typeof status.real_provider_execution === "string"
+        ? status.real_provider_execution
+        : "false",
+    ],
+    ["demo_data_seeded", String(demoDataStatus.demo_data_seeded)],
+    ["synthetic_scorecard_count", String(demoDataStatus.synthetic_scorecard_count)],
+  ];
+
+  for (const [key, value] of items) {
+    const li = document.createElement("li");
+    li.setAttribute("data-testid", "alpha-status-item");
+    safeSetText(li, `${key}: ${value}`);
+    statusList.appendChild(li);
+  }
+  target.appendChild(statusList);
+
+  const resultEl = document.createElement("p");
+  resultEl.setAttribute("data-testid", "alpha-action-result");
+  target.appendChild(resultEl);
+
+  function makeButton(
+    label: string,
+    testid: string,
+    onClick: () => Promise<void>,
+  ): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.setAttribute("data-testid", testid);
+    safeSetText(btn, label);
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      safeSetText(resultEl, `${label}...`);
+      try {
+        await onClick();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        safeSetText(resultEl, `Error: ${message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    return btn;
+  }
+
+  const seedBtn = makeButton("Seed Demo Data", "alpha-seed-btn", async () => {
+    const r = await api.postAlphaSeedDemoData();
+    const msg = r.idempotent ? "Already seeded (idempotent)" : `Seeded ${r.seeded} row(s)`;
+    safeSetText(resultEl, msg);
+  });
+  target.appendChild(seedBtn);
+
+  const clearBtn = makeButton("Clear Demo Data", "alpha-clear-btn", async () => {
+    const r = await api.postAlphaClearDemoData();
+    safeSetText(resultEl, `Cleared ${r.cleared} row(s)`);
+  });
+  target.appendChild(clearBtn);
+
+  const previewBtn = makeButton(
+    "Preview Demo Flow",
+    "alpha-preview-btn",
+    async () => {
+      const r = await api.postAlphaDemoFlowPreview();
+      safeSetText(
+        resultEl,
+        `Preview: ${r.preview} (partners available: ${r.available_partners})`,
+      );
+    },
+  );
+  target.appendChild(previewBtn);
+
+  const createPlanBtn = makeButton(
+    "Create Mock Plan",
+    "alpha-create-plan-btn",
+    async () => {
+      const r = await api.postAlphaDemoFlowCreatePlan();
+      safeSetText(resultEl, `Plan created: ${r.plan_id} (mode: ${r.execution_mode})`);
+    },
+  );
+  target.appendChild(createPlanBtn);
+
+  const executeMockBtn = makeButton(
+    "Execute Mock (no provider calls)",
+    "alpha-execute-mock-btn",
+    async () => {
+      const r = await api.postAlphaDemoFlowExecuteMock();
+      safeSetText(resultEl, `${r.message} (status: ${r.status})`);
+    },
+  );
+  target.appendChild(executeMockBtn);
 }

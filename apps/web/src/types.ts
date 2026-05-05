@@ -442,3 +442,82 @@ export interface PlanExecuteResponse {
   message: string;
   prompt_execution: false;
 }
+
+export interface AlphaStatusResponse {
+  ok: boolean;
+  status: string;
+  execution_mode: "mock_only";
+  real_provider_execution: string;
+  cli_prompt_execution: string;
+  prompt_execution: false;
+  db_accessible: boolean;
+  version: string;
+  dashboard_url: string;
+}
+
+export interface AlphaReportResponse {
+  ok: boolean;
+  app: string;
+  version: string;
+  timestamp: string;
+  execution_mode: "mock_only";
+  real_provider_execution: string;
+  cli_prompt_execution: string;
+  prompt_execution: false;
+  partner_count: number;
+  plan_count: number;
+  demo_data_seeded: boolean;
+  synthetic_scorecard_count: number;
+  known_limitations: string[];
+}
+
+export interface AlphaDemoDataStatusResponse {
+  ok: boolean;
+  demo_data_seeded: boolean;
+  synthetic_scorecard_count: number;
+  source: string;
+  not_real_benchmark: true;
+}
+
+export interface AlphaDemoDataSeedResponse {
+  ok: boolean;
+  seeded: number;
+  idempotent: boolean;
+  source?: string;
+  not_real_benchmark?: true;
+  message?: string;
+}
+
+export interface AlphaDemoDataClearResponse {
+  ok: boolean;
+  cleared: number;
+  source_filter: string;
+}
+
+export interface AlphaDemoFlowPreviewResponse {
+  ok: boolean;
+  dry_run: true;
+  prompt_execution: false;
+  execution_mode: "mock_only";
+  available_partners: number;
+  preview: string;
+  steps: string[];
+}
+
+export interface AlphaDemoFlowCreatePlanResponse {
+  ok: boolean;
+  plan_id: string;
+  dry_run: true;
+  prompt_execution: false;
+  execution_mode: "mock_only";
+  status: string;
+}
+
+export interface AlphaDemoFlowExecuteMockResponse {
+  ok: boolean;
+  execution_mode: "mock_only";
+  prompt_execution: false;
+  real_provider_execution: false;
+  message: string;
+  status: string;
+}
