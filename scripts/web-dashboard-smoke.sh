@@ -74,29 +74,47 @@ wait_for_server() {
 
 wait_for_server "http://$HOST:$PORT/api/status"
 
+request_capture() {
+    local path="$1"
+    local response
+    response=$(curl -sS "http://$HOST:$PORT$path" -w '\n%{http_code}')
+    RESPONSE_BODY=$(printf '%s' "$response" | sed '$d')
+    RESPONSE_CODE=$(printf '%s' "$response" | tail -n 1)
+}
+
 echo "--- GET / (dashboard html) ---"
-ROOT_RESPONSE=$(curl -sS "http://$HOST:$PORT/")
-if ! printf '%s' "$ROOT_RESPONSE" | grep -q 'id="app"'; then
-    if ! printf '%s' "$ROOT_RESPONSE" | grep -q 'Cortex Browser Dashboard'; then
+request_capture "/"
+if [ "$RESPONSE_CODE" != "200" ]; then
+    echo "FAIL: expected / to return 200, got $RESPONSE_CODE"
+    echo "$RESPONSE_BODY"
+    exit 1
+fi
+if ! printf '%s' "$RESPONSE_BODY" | grep -q 'id="app"'; then
+    if ! printf '%s' "$RESPONSE_BODY" | grep -q 'Cortex Browser Dashboard'; then
         echo "FAIL: dashboard root does not contain expected app/fallback markers"
-        echo "$ROOT_RESPONSE"
+        echo "$RESPONSE_BODY"
         exit 1
     fi
 fi
-if printf '%s' "$ROOT_RESPONSE" | grep -F -q "$SECRET_LITERAL"; then
+if printf '%s' "$RESPONSE_BODY" | grep -F -q "$SECRET_LITERAL"; then
     echo "FAIL: secret literal leaked in root HTML"
     exit 1
 fi
 echo "PASS: dashboard root html"
 
 echo "--- GET /api/status ---"
-STATUS_RESPONSE=$(curl -sS "http://$HOST:$PORT/api/status")
-if ! printf '%s' "$STATUS_RESPONSE" | grep -q '"ok":true'; then
-    echo "FAIL: /api/status did not return ok=true"
-    echo "$STATUS_RESPONSE"
+request_capture "/api/status"
+if [ "$RESPONSE_CODE" != "200" ]; then
+    echo "FAIL: expected /api/status to return 200, got $RESPONSE_CODE"
+    echo "$RESPONSE_BODY"
     exit 1
 fi
-if printf '%s' "$STATUS_RESPONSE" | grep -F -q "$SECRET_LITERAL"; then
+if ! printf '%s' "$RESPONSE_BODY" | grep -q '"ok":true'; then
+    echo "FAIL: /api/status did not return ok=true"
+    echo "$RESPONSE_BODY"
+    exit 1
+fi
+if printf '%s' "$RESPONSE_BODY" | grep -F -q "$SECRET_LITERAL"; then
     echo "FAIL: secret literal leaked in /api/status"
     exit 1
 fi
