@@ -179,17 +179,19 @@ The current CLI flow is intentionally compact and operator-driven:
    Dashboard API cleanup + performance guardrails complete (module split, startup migration, summary-only GET cli-engines, redaction/capping, stronger dashboard smoke).
 18. Phase 1.21
    Browser Dashboard MVP complete: browser UI served at `/` with API under `/api/*`.
-19. Phase 1.22
+19. Phase 1.21-QC
+   Browser dashboard frontend safety complete: safe DOM rendering, frontend redaction/escaping/render tests, API error hardening, and strengthened web smoke enabled mode.
+20. Phase 1.22
    Cache Layer MVP (next active phase).
-20. Phase 1.23
+21. Phase 1.23
    Provider/CLI Setup Flow.
-21. Phase 1.24
+22. Phase 1.24
    Partner Benchmark UX.
-22. Phase 1.25
+23. Phase 1.25
    LanceDB Semantic Memory Optional.
-23. Phase 1.26
+24. Phase 1.26
    Mixed Mode / Matchmaker UX.
-24. Phase 1.27
+25. Phase 1.27
    Final QC / Production Prep.
 
 ## Non-goals

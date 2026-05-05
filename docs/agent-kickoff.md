@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.21 Complete (Browser Dashboard MVP)
+## Current Phase: 1.21-QC Complete (Browser Dashboard Frontend Safety)
 
-Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, and Phase 1.21 delivered the Browser Dashboard MVP. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope.
+Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, and Phase 1.21-QC hardened browser frontend rendering safety with test coverage. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging, signing, notarization, installer, Playwright, or `tauri-mcp` work belongs in the active prototype scope.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
@@ -22,6 +22,13 @@ Browser dashboard MVP facts:
 - no provider completion execution by default.
 - no CLI prompt execution by default.
 - no secret values rendered in browser UI.
+
+Browser dashboard QC facts:
+- dynamic API values now render via safe DOM text paths (no dynamic `innerHTML` interpolation).
+- redaction/escaping/cap behavior is covered by frontend tests.
+- render safety tests cover malicious provider/config/tool/cli-engine payloads.
+- API client error handling is hardened for non-JSON, invalid JSON, and network failure paths.
+- web smoke supports enabled mode with dependency install gate and explicit endpoint assertions.
 
 Council execution commands now available:
 - canonical assignment tool id: `worker.council_assignment`

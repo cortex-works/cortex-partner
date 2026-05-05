@@ -1,8 +1,9 @@
-# Phase 1.21 — Browser Dashboard MVP
+# Phase 1.21 — Browser Dashboard MVP + Frontend Safety QC
 
 ## Status
 
 Phase 1.21 is complete.
+Phase 1.21-QC is complete.
 
 This phase delivers a minimal browser dashboard UI served by the local dashboard server.
 
@@ -55,6 +56,14 @@ http://127.0.0.1:8787
 - localhost default remains enforced unless `--allow-lan` is explicitly used
 - desktop/Tauri path remains frozen as experimental
 
+## Frontend Safety QC Outcomes
+
+- Dynamic API values render through safe DOM text helpers.
+- Dashboard rendering avoids dynamic `innerHTML` interpolation for API/user-provided values.
+- Redaction and cap helpers are applied in render and API error paths.
+- Frontend tests added via Vitest + jsdom for redaction, escaping, and render safety cases.
+- Browser API client handles non-JSON errors, invalid JSON, and network failures with compact redacted messages.
+
 ## Web Smoke
 
 Script:
@@ -70,6 +79,8 @@ Behavior:
 - runs `npm run check` in `apps/web`
 - verifies `/` HTML and `/api/status` JSON
 - verifies no `SECRET_SHOULD_NOT_APPEAR` leakage
+- enabled mode has been exercised in QC with install path:
+	- `CORTEX_ENABLE_WEB_DASHBOARD_SMOKE=true CORTEX_WEB_SMOKE_INSTALL=true ./scripts/web-dashboard-smoke.sh`
 
 ## Next Phase
 

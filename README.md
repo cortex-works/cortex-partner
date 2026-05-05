@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.21 Browser Dashboard MVP is complete. Phase 1.20-QC Dashboard API guardrails remain in place. Desktop/Tauri packaging work from Phase 1.18 is frozen as experimental and not the primary direction. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
+Status: Phase 1.21-QC Browser Dashboard Frontend Safety is complete. Browser dashboard rendering paths now use safe DOM text rendering for dynamic API values, frontend safety tests are in place, and web smoke supports enabled mode validation. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and not the primary direction. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
 
 Core ideas
 
@@ -27,7 +27,8 @@ Near-term roadmap (active)
 - Phase 1.17B-QC - Setup Wizard UI Robustness + Static Safety Tests complete
 - Phase 1.19 - Web Dashboard Pivot
 - Phase 1.20-QC - Dashboard API Cleanup + Performance Guardrails complete
-- Phase 1.21 - Browser Dashboard MVP
+- Phase 1.21 - Browser Dashboard MVP complete
+- Phase 1.21-QC - Browser Dashboard Frontend Safety complete
 - Phase 1.22 - Cache Layer MVP
 - Phase 1.23 - Provider/CLI Setup Flow
 - Phase 1.24 - Partner Benchmark UX

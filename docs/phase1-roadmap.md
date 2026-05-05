@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.21 Complete — Browser Dashboard MVP
+## Status: Phase 1.21-QC Complete — Browser Dashboard Frontend Safety
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -21,6 +21,7 @@ Active roadmap after pivot:
 	- Phase 1.20 Local HTTP API MVP (complete)
 	- Phase 1.20-QC Dashboard API Cleanup + Performance Guardrails (complete)
 	- Phase 1.21 Browser Dashboard MVP (complete)
+	- Phase 1.21-QC Browser Dashboard Frontend Safety (complete)
 	- Phase 1.22 Cache Layer MVP
 	- Phase 1.23 Provider/CLI Setup Flow
 	- Phase 1.24 Partner Benchmark UX
@@ -101,6 +102,24 @@ Prototype guardrails:
 	- no CLI prompt execution by default
 	- no secrets displayed
 	- localhost-first default
+
+Next planned phase:
+	- Phase 1.22 Cache Layer MVP
+
+### Phase 1.21-QC Complete — Browser Dashboard Frontend Safety
+
+- Added lightweight frontend test harness in `apps/web` using Vitest + jsdom.
+- Updated `apps/web` checks to run typecheck + tests + build.
+- Refactored dashboard rendering into safe DOM helpers to avoid dynamic API interpolation in `innerHTML`.
+- Added render helper coverage for redaction/capping and text-only rendering behavior.
+- Added render safety tests for provider/config/tools/cli-engine payloads with malicious HTML or token-like content.
+- Hardened browser API client errors for invalid JSON, non-JSON responses, and network failures with redaction/capping.
+- Strengthened `scripts/web-dashboard-smoke.sh` with explicit status assertions and verified enabled mode execution.
+- Preserved defaults:
+	- no provider completion execution by default
+	- no CLI prompt execution by default
+	- no secrets displayed
+	- web smoke remains skip-by-default unless explicitly enabled
 
 Next planned phase:
 	- Phase 1.22 Cache Layer MVP
