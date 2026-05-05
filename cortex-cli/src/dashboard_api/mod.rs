@@ -399,7 +399,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_post_cache_refresh_placeholder() {
+    async fn test_post_cache_refresh_returns_counts() {
         let tmp = TempDir::new().unwrap();
         let app = build_router(test_state(&tmp));
 
@@ -408,11 +408,11 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
         assert_eq!(
-            json.get("message"),
-            Some(&serde_json::Value::String(
-                "cache layer planned".to_string()
-            ))
+            json.get("memory_cleared"),
+            Some(&serde_json::Value::Bool(true))
         );
+        assert!(json.get("sqlite_expired_purged").is_some());
+        assert!(json.get("refreshed_at").is_some());
     }
 
     #[tokio::test]
@@ -536,5 +536,65 @@ mod tests {
     #[test]
     fn test_registered_routes_unchanged() {
         assert_eq!(registered_routes().len(), 13);
+    }
+
+    #[tokio::test]
+    async fn test_cache_status_returns_memory_cache_fields() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/cache/status", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
+
+        let mem = json.get("memory_cache").expect("memory_cache field");
+        assert_eq!(mem.get("enabled"), Some(&serde_json::Value::Bool(true)));
+        assert!(mem.get("hits").is_some());
+        assert!(mem.get("misses").is_some());
+        assert!(mem.get("entries").is_some());
+
+        let sqlite = json.get("sqlite_kv_cache").expect("sqlite_kv_cache field");
+        assert_eq!(sqlite.get("enabled"), Some(&serde_json::Value::Bool(true)));
+
+        assert_eq!(
+            json.get("lancedb_semantic_memory"),
+            Some(&serde_json::Value::String("optional_future".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cache_warms_on_repeated_status_requests() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state.clone());
+
+        let stats_before = state.cache.stats();
+        let (s1, _) = read_json_response(&app, Method::GET, "/api/status", None).await;
+        let (s2, _) = read_json_response(&app, Method::GET, "/api/status", None).await;
+        assert_eq!(s1, axum::http::StatusCode::OK);
+        assert_eq!(s2, axum::http::StatusCode::OK);
+        let stats_after = state.cache.stats();
+        assert!(stats_after.puts > stats_before.puts || stats_after.hits > stats_before.hits);
+    }
+
+    #[tokio::test]
+    async fn test_cache_refresh_clears_memory_and_reports_lancedb_optional() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let _ = read_json_response(&app, Method::GET, "/api/status", None).await;
+        let (status, json) =
+            read_json_response(&app, Method::POST, "/api/cache/refresh", Some(json!({}))).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            json.get("memory_cleared"),
+            Some(&serde_json::Value::Bool(true))
+        );
+        assert!(json.get("refreshed_at").is_some());
+        assert!(json.get("sqlite_expired_purged").is_some());
+
+        let body = serde_json::to_string(&json).unwrap();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
     }
 }
