@@ -1730,6 +1730,8 @@ enum ProviderAction {
         provider: String,
         #[arg(long)]
         model: Option<String>,
+        #[arg(long, default_value_t = false)]
+        try_fallbacks: bool,
     },
     #[command(about = "Show recent provider probe history")]
     ProbeHistory {
@@ -2478,9 +2480,58 @@ fn run() -> anyhow::Result<()> {
                     ProviderRegistry::new()
                 }));
             }
-            ProviderAction::Probe { provider, model } => {
+            ProviderAction::Probe {
+                provider,
+                model,
+                try_fallbacks,
+            } => {
                 let db = open_db()?;
                 run_provider_probe(&db, &provider, model.as_deref())?;
+                if try_fallbacks {
+                    let latest =
+                        db.latest_provider_probe(&provider)
+                            .unwrap_or(None);
+                    let first_failed = latest
+                        .as_ref()
+                        .map(|r| r.status == "error")
+                        .unwrap_or(false);
+                    if first_failed {
+                        let fallbacks = get_fallback_models(&provider);
+                        let mut attempted = 0;
+                        let skip_model = model.as_deref().unwrap_or("");
+                        for fb_model in fallbacks.iter().take(2) {
+                            if fb_model == skip_model {
+                                continue;
+                            }
+                            attempted += 1;
+                            println!();
+                            println!(
+                                "  --- fallback attempt {}/2: model={} ---",
+                                attempted, fb_model
+                            );
+                            if run_provider_probe(&db, &provider, Some(fb_model)).is_err() {
+                                continue;
+                            }
+                            let fb_latest = db
+                                .latest_provider_probe(&provider)
+                                .unwrap_or(None);
+                            let fb_ok = fb_latest
+                                .as_ref()
+                                .map(|r| r.status == "success")
+                                .unwrap_or(false);
+                            if fb_ok {
+                                println!(
+                                    "  fallback succeeded with model={}",
+                                    fb_model
+                                );
+                                break;
+                            }
+                            if attempted >= 2 {
+                                break;
+                            }
+                        }
+                    }
+                }
             }
             ProviderAction::ProbeHistory { provider } => {
                 let db = open_db()?;
@@ -4456,6 +4507,25 @@ fn run_provider_probe(
     }
 
     Ok(())
+}
+
+fn get_fallback_models(provider_id: &str) -> Vec<String> {
+    match provider_id {
+        "groq" => vec![
+            "llama-3.3-70b-versatile".into(),
+            "qwen/qwen3-32b".into(),
+            "openai/gpt-oss-120b".into(),
+        ],
+        "gemini" => vec![
+            "gemini-2.5-flash-lite".into(),
+            "gemini-2.5-flash".into(),
+            "gemini-2.5-pro".into(),
+        ],
+        "cerebras" => vec!["gpt-oss-120b".into(), "qwen-3-235b-a22b-instruct-2507".into()],
+        "openrouter" => vec!["meta-llama/llama-3.2-3b-instruct:free".into()],
+        "ollama_local" => vec![],
+        _ => vec![],
+    }
 }
 
 fn run_probe_history(db: &cortex_storage::db::Database, provider_id: Option<&str>) {
