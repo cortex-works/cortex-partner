@@ -2495,9 +2495,7 @@ fn run() -> anyhow::Result<()> {
                 let db = open_db()?;
                 run_provider_probe(&db, &provider, model.as_deref())?;
                 if try_fallbacks {
-                    let latest =
-                        db.latest_provider_probe(&provider)
-                            .unwrap_or(None);
+                    let latest = db.latest_provider_probe(&provider).unwrap_or(None);
                     let first_failed = latest
                         .as_ref()
                         .map(|r| r.status == "error")
@@ -2519,18 +2517,13 @@ fn run() -> anyhow::Result<()> {
                             if run_provider_probe(&db, &provider, Some(fb_model)).is_err() {
                                 continue;
                             }
-                            let fb_latest = db
-                                .latest_provider_probe(&provider)
-                                .unwrap_or(None);
+                            let fb_latest = db.latest_provider_probe(&provider).unwrap_or(None);
                             let fb_ok = fb_latest
                                 .as_ref()
                                 .map(|r| r.status == "success")
                                 .unwrap_or(false);
                             if fb_ok {
-                                println!(
-                                    "  fallback succeeded with model={}",
-                                    fb_model
-                                );
+                                println!("  fallback succeeded with model={}", fb_model);
                                 break;
                             }
                             if attempted >= 2 {
@@ -4536,7 +4529,10 @@ fn get_fallback_models(provider_id: &str) -> Vec<String> {
             "gemini-2.5-flash".into(),
             "gemini-2.5-pro".into(),
         ],
-        "cerebras" => vec!["gpt-oss-120b".into(), "qwen-3-235b-a22b-instruct-2507".into()],
+        "cerebras" => vec![
+            "gpt-oss-120b".into(),
+            "qwen-3-235b-a22b-instruct-2507".into(),
+        ],
         "openrouter" => vec!["meta-llama/llama-3.2-3b-instruct:free".into()],
         "ollama_local" => vec![],
         _ => vec![],
@@ -4602,13 +4598,24 @@ fn run_provider_health(db: &cortex_storage::db::Database, json: bool) {
                 "recommendation": rec,
             }));
         } else {
-            println!("  {} | key={} | status={} | model={} | {}ms | {} | {}",
-                pid, if key_present {"yes"} else {"no"}, status, model, latency, output_quality, rec);
+            println!(
+                "  {} | key={} | status={} | model={} | {}ms | {} | {}",
+                pid,
+                if key_present { "yes" } else { "no" },
+                status,
+                model,
+                latency,
+                output_quality,
+                rec
+            );
         }
     }
 
     if json {
-        println!("{}", serde_json::to_string_pretty(&results).unwrap_or_default());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&results).unwrap_or_default()
+        );
     }
 }
 
@@ -4621,11 +4628,18 @@ fn run_provider_recommend(db: &cortex_storage::db::Database) {
         ("openrouter", "openrouter", "fallback_only"),
     ]
     .iter()
-    .filter_map(|(pid, name, def_rec)| {
+    .map(|(pid, name, def_rec)| {
         let latest = db.latest_provider_probe(pid).unwrap_or(None);
-        let status = latest.as_ref().map(|r| r.status.as_str()).unwrap_or("unknown");
-        let rec = if status == "success" { def_rec } else { "check_status" };
-        Some((*pid, *name, rec))
+        let status = latest
+            .as_ref()
+            .map(|r| r.status.as_str())
+            .unwrap_or("unknown");
+        let rec = if status == "success" {
+            def_rec
+        } else {
+            "check_status"
+        };
+        (*pid, *name, rec)
     })
     .collect();
 
