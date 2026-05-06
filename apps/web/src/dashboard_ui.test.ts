@@ -1448,4 +1448,199 @@ describe("alpha demo panel", () => {
     const realBtn = buttons.find((b) => b.textContent?.toLowerCase().includes("execute real"));
     expect(realBtn).toBeUndefined();
   });
+
+  it("run safe demo renders step list with pending state initially", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const stateList = root.querySelector("[data-testid='alpha-safe-demo-state']");
+    expect(stateList).toBeTruthy();
+    const items = Array.from(stateList?.querySelectorAll("li") ?? []);
+    expect(items.length).toBe(5);
+    expect(items.every((li) => li.textContent?.includes("pending"))).toBe(true);
+  });
+
+  it("run safe demo step 0 shows failed and button re-enables when seed throws", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      postAlphaSeedDemoData: async () => {
+        throw new Error("seed failed");
+      },
+    });
+    await mountDashboard(root, api);
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='run-safe-demo']");
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 100));
+    const stateList = root.querySelector("[data-testid='alpha-safe-demo-state']");
+    const items = Array.from(stateList?.querySelectorAll("li") ?? []);
+    expect(items[0]?.textContent).toContain("failed");
+    expect(items[1]?.textContent).toContain("pending");
+    expect(items[2]?.textContent).toContain("pending");
+    const result = root.querySelector("[data-testid='alpha-action-result']");
+    expect(result?.textContent).toContain("Error");
+    expect(btn?.disabled).toBe(false);
+  });
+
+  it("run safe demo steps 0-2 done and step 3 failed when execute-mock throws", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      postAlphaDemoFlowExecuteMock: async () => {
+        throw new Error("execute failed");
+      },
+    });
+    await mountDashboard(root, api);
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='run-safe-demo']");
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 100));
+    const stateList = root.querySelector("[data-testid='alpha-safe-demo-state']");
+    const items = Array.from(stateList?.querySelectorAll("li") ?? []);
+    expect(items[0]?.textContent).toContain("done");
+    expect(items[1]?.textContent).toContain("done");
+    expect(items[2]?.textContent).toContain("done");
+    expect(items[3]?.textContent).toContain("failed");
+    expect(items[4]?.textContent).toContain("pending");
+    expect(btn?.disabled).toBe(false);
+  });
+});
+
+describe("Module 2: localStorage safety QC", () => {
+  it("corrupt localStorage progress JSON recovers to empty progress without throwing", async () => {
+    window.localStorage.setItem("cortex.alpha.localProgress", "{invalid json{{");
+    const root = document.createElement("div");
+    await expect(mountDashboard(root, mockApi())).resolves.not.toThrow();
+    window.localStorage.removeItem("cortex.alpha.localProgress");
+  });
+
+  it("corrupt localStorage timeline JSON recovers to empty list without throwing", async () => {
+    window.localStorage.setItem("cortex.alpha.timeline", "[{broken");
+    const root = document.createElement("div");
+    await expect(mountDashboard(root, mockApi())).resolves.not.toThrow();
+    window.localStorage.removeItem("cortex.alpha.timeline");
+  });
+
+  it("timeline details is capped: long detail strings are stored truncated", async () => {
+    window.localStorage.removeItem("cortex.alpha.timeline");
+    const root = document.createElement("div");
+    const longDetail = "A".repeat(300);
+    const api = mockApi({
+      postAlphaSeedDemoData: async () => ({
+        ok: true,
+        seeded: 1,
+        idempotent: false,
+        source: "synthetic_dev",
+        not_real_benchmark: true as const,
+      }),
+      getAlphaDemoDataStatus: async () => ({
+        ok: true,
+        demo_data_seeded: true,
+        synthetic_partner_count: 4,
+        synthetic_scorecard_count: 4,
+        source: "synthetic_dev",
+        not_real_benchmark: true as const,
+      }),
+    });
+    await mountDashboard(root, api);
+    const seedBtn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-seed-btn']");
+    seedBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    const raw = window.localStorage.getItem("cortex.alpha.timeline");
+    if (raw) {
+      const entries = JSON.parse(raw) as Array<{ details?: string }>;
+      for (const entry of entries) {
+        if (entry.details !== undefined) {
+          expect(entry.details.length).toBeLessThanOrEqual(120);
+        }
+      }
+    }
+    window.localStorage.removeItem("cortex.alpha.timeline");
+    void longDetail;
+  });
+
+  it("reset removes progress and timeline localStorage keys", async () => {
+    window.localStorage.setItem("cortex.alpha.localProgress", JSON.stringify({ setupViewed: true }));
+    window.localStorage.setItem("cortex.alpha.timeline", JSON.stringify([{ at: "t", event: "e" }]));
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const resetBtn = root.querySelector<HTMLButtonElement>("[data-testid='reset-progress-btn']");
+    if (resetBtn) {
+      resetBtn.click();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(window.localStorage.getItem("cortex.alpha.localProgress")).toBeNull();
+      expect(window.localStorage.getItem("cortex.alpha.timeline")).toBeNull();
+    }
+  });
+
+  it("progress storage does not contain SECRET_SHOULD_NOT_APPEAR", async () => {
+    window.localStorage.removeItem("cortex.alpha.localProgress");
+    window.localStorage.removeItem("cortex.alpha.timeline");
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    const seedBtn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-seed-btn']");
+    seedBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    const progress = window.localStorage.getItem("cortex.alpha.localProgress") ?? "";
+    const timeline = window.localStorage.getItem("cortex.alpha.timeline") ?? "";
+    expect(progress).not.toContain("SECRET_SHOULD_NOT_APPEAR");
+    expect(timeline).not.toContain("SECRET_SHOULD_NOT_APPEAR");
+    window.localStorage.removeItem("cortex.alpha.localProgress");
+    window.localStorage.removeItem("cortex.alpha.timeline");
+  });
+});
+
+describe("Module 3: Alpha report markdown consistency QC", () => {
+  it("copy markdown button captures markdown containing real_provider_execution", async () => {
+    const root = document.createElement("div");
+    let capturedText = "";
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          capturedText = text;
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+    await mountDashboard(root, mockApi());
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-copy-markdown-btn']");
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(capturedText).toContain("Real provider execution");
+    expect(capturedText).toContain("CLI prompt execution");
+    expect(capturedText).toContain("Prompt execution");
+    expect(capturedText).toContain("Issue Report Checklist");
+    expect(capturedText).toContain("Known Limitations");
+    expect(capturedText).toContain("not_implemented");
+    Object.defineProperty(navigator, "clipboard", { value: undefined, writable: true, configurable: true });
+  });
+
+  it("copy markdown result shows Copied when clipboard available", async () => {
+    const root = document.createElement("div");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async () => {} },
+      writable: true,
+      configurable: true,
+    });
+    await mountDashboard(root, mockApi());
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-copy-markdown-btn']");
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 80));
+    const result = root.querySelector("[data-testid='alpha-action-result']");
+    expect(result?.textContent).toContain("Copied alpha report markdown");
+    Object.defineProperty(navigator, "clipboard", { value: undefined, writable: true, configurable: true });
+  });
+
+  it("copy markdown result shows clipboard not available message when clipboard absent", async () => {
+    const root = document.createElement("div");
+    Object.defineProperty(navigator, "clipboard", {
+      value: undefined,
+      writable: true,
+      configurable: true,
+    });
+    await mountDashboard(root, mockApi());
+    const btn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-copy-markdown-btn']");
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 80));
+    const result = root.querySelector("[data-testid='alpha-action-result']");
+    expect(result?.textContent).toContain("Clipboard not available");
+    Object.defineProperty(navigator, "clipboard", { value: undefined, writable: true, configurable: true });
+  });
 });

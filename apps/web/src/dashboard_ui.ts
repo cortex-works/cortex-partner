@@ -142,7 +142,14 @@ function loadLocalProgress(): LocalDemoProgress {
 
 function saveLocalProgress(progress: LocalDemoProgress): void {
   const safe: LocalDemoProgress = {
-    ...progress,
+    setupViewed: progress.setupViewed,
+    demoDataSeeded: progress.demoDataSeeded,
+    benchmarkViewed: progress.benchmarkViewed,
+    previewGenerated: progress.previewGenerated,
+    planCreated: progress.planCreated,
+    mockExecuted: progress.mockExecuted,
+    reportExported: progress.reportExported,
+    ...(progress.latestPlanId !== undefined ? { latestPlanId: progress.latestPlanId } : {}),
     updatedAt: new Date().toISOString(),
   };
   window.localStorage.setItem(LOCAL_PROGRESS_KEY, JSON.stringify(safe));
@@ -165,7 +172,8 @@ function saveTimeline(entries: TimelineEntry[]): void {
 }
 
 function appendTimelineEvent(entries: TimelineEntry[], event: string, details?: string): TimelineEntry[] {
-  const updated = [...entries, { at: new Date().toISOString(), event, details }].slice(-50);
+  const safeDetails = details !== undefined ? String(details).slice(0, 120) : undefined;
+  const updated = [...entries, { at: new Date().toISOString(), event, details: safeDetails }].slice(-50);
   saveTimeline(updated);
   return updated;
 }
@@ -175,10 +183,12 @@ function resetLocalProgressAndTimeline(): void {
   window.localStorage.removeItem(LOCAL_TIMELINE_KEY);
 }
 
-function copyTextSafe(text: string): void {
+function copyTextSafe(text: string): boolean {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     void navigator.clipboard.writeText(text);
+    return true;
   }
+  return false;
 }
 
 function downloadTextFile(filename: string, content: string, mimeType: string): void {
@@ -206,6 +216,9 @@ function buildAlphaReportMarkdown(report: AlphaReportResponse): string {
     `- Version: ${report.version}`,
     `- Timestamp: ${report.timestamp}`,
     `- Execution mode: ${report.execution_mode}`,
+    `- Real provider execution: ${report.real_provider_execution}`,
+    `- CLI prompt execution: ${report.cli_prompt_execution}`,
+    `- Prompt execution: ${String(report.prompt_execution)}`,
     "",
     "## Summary",
     "",
@@ -216,6 +229,13 @@ function buildAlphaReportMarkdown(report: AlphaReportResponse): string {
     `- Plans: ${report.plan_count}`,
     `- Latest alpha plan status: ${report.latest_alpha_plan_status ?? "none"}`,
     `- Latest alpha plan id: ${report.latest_alpha_plan_id ?? "none"}`,
+    "",
+    "## Issue Report Checklist",
+    "",
+    "- alpha status and doctor are green",
+    "- demo data is synthetic only",
+    "- latest plan is mock executed",
+    "- report exported as json or markdown",
     "",
     "## Known Limitations",
     "",
@@ -1588,6 +1608,7 @@ async function refreshDashboard(
     const tryRunSafeDemo = () => {
       const button = elements.quickActions.querySelector<HTMLButtonElement>("[data-testid='quick-run-safe-demo']");
       const alphaRun = elements.alphaDemoPanel.querySelector<HTMLButtonElement>("[data-testid='run-safe-demo']");
+      elements.alphaDemoPanel.scrollIntoView({ behavior: "smooth", block: "start" });
       if (button) button.disabled = true;
       if (alphaRun) alphaRun.click();
       if (button) {
@@ -1910,48 +1931,58 @@ function renderAlphaDemoPanel(
     "Run Safe Demo",
     "run-safe-demo",
     async () => {
-      setSafeDemoStep(0, "running");
-      const seeded = await api.postAlphaSeedDemoData();
-      currentDemoDataStatus = await api.getAlphaDemoDataStatus();
-      renderAlphaStatusItems(currentDemoDataStatus);
-      persistProgress({ demoDataSeeded: true }, "demo data seeded", `seeded=${seeded.seeded}`);
-      setSafeDemoStep(0, "done");
+      let currentStep = 0;
+      try {
+        setSafeDemoStep(0, "running");
+        const seeded = await api.postAlphaSeedDemoData();
+        currentDemoDataStatus = await api.getAlphaDemoDataStatus();
+        renderAlphaStatusItems(currentDemoDataStatus);
+        persistProgress({ demoDataSeeded: true }, "demo data seeded", `seeded=${seeded.seeded}`);
+        setSafeDemoStep(0, "done");
 
-      setSafeDemoStep(1, "running");
-      const preview = await api.postAlphaDemoFlowPreview();
-      persistProgress({ previewGenerated: true }, "matchmaker preview created", `partners=${preview.available_partners}`);
-      setSafeDemoStep(1, "done");
+        currentStep = 1;
+        setSafeDemoStep(1, "running");
+        const preview = await api.postAlphaDemoFlowPreview();
+        persistProgress({ previewGenerated: true }, "matchmaker preview created", `partners=${preview.available_partners}`);
+        setSafeDemoStep(1, "done");
 
-      setSafeDemoStep(2, "running");
-      const created = await api.postAlphaDemoFlowCreatePlan();
-      latestPlanId = created.plan_id;
-      latestPlanSelectionCount = created.selected_partners_count ?? latestPlanSelectionCount;
-      safeSetText(
-        latestPlanSummary,
-        `Latest plan: ${created.plan_id} · status: planned · selected partners: ${latestPlanSelectionCount}`,
-      );
-      executeMockBtn.disabled = false;
-      persistProgress({ planCreated: true, latestPlanId: created.plan_id }, "mixed plan persisted", created.plan_id);
-      setSafeDemoStep(2, "done");
+        currentStep = 2;
+        setSafeDemoStep(2, "running");
+        const created = await api.postAlphaDemoFlowCreatePlan();
+        latestPlanId = created.plan_id;
+        latestPlanSelectionCount = created.selected_partners_count ?? latestPlanSelectionCount;
+        safeSetText(
+          latestPlanSummary,
+          `Latest plan: ${created.plan_id} · status: planned · selected partners: ${latestPlanSelectionCount}`,
+        );
+        executeMockBtn.disabled = false;
+        persistProgress({ planCreated: true, latestPlanId: created.plan_id }, "mixed plan persisted", created.plan_id);
+        setSafeDemoStep(2, "done");
 
-      setSafeDemoStep(3, "running");
-      const executed = await api.postAlphaDemoFlowExecuteMock({ plan_id: created.plan_id });
-      safeSetText(
-        latestPlanSummary,
-        `Latest plan: ${executed.plan_id} · status: ${executed.status} · selected partners: ${latestPlanSelectionCount}`,
-      );
-      persistProgress({ mockExecuted: true }, "mock execution completed", executed.plan_id);
-      setSafeDemoStep(3, "done");
+        currentStep = 3;
+        setSafeDemoStep(3, "running");
+        const executed = await api.postAlphaDemoFlowExecuteMock({ plan_id: created.plan_id });
+        safeSetText(
+          latestPlanSummary,
+          `Latest plan: ${executed.plan_id} · status: ${executed.status} · selected partners: ${latestPlanSelectionCount}`,
+        );
+        persistProgress({ mockExecuted: true }, "mock execution completed", executed.plan_id);
+        setSafeDemoStep(3, "done");
 
-      setSafeDemoStep(4, "running");
-      const report = await api.getAlphaReport();
-      persistProgress({ reportExported: true }, "alpha report generated", report.latest_alpha_plan_id ?? "none");
-      setSafeDemoStep(4, "done");
+        currentStep = 4;
+        setSafeDemoStep(4, "running");
+        const report = await api.getAlphaReport();
+        persistProgress({ reportExported: true }, "alpha report generated", report.latest_alpha_plan_id ?? "none");
+        setSafeDemoStep(4, "done");
 
-      safeSetText(
-        resultEl,
-        `Safe demo completed: ${executed.plan_id} (${executed.status}), providers=${report.provider_count}, scorecards=${report.synthetic_scorecard_count}`,
-      );
+        safeSetText(
+          resultEl,
+          `Safe demo completed: ${executed.plan_id} (${executed.status}), providers=${report.provider_count}, scorecards=${report.synthetic_scorecard_count}`,
+        );
+      } catch (err) {
+        setSafeDemoStep(currentStep, "failed");
+        throw err;
+      }
     },
   );
   target.appendChild(runSafeDemoBtn);
@@ -1988,9 +2019,9 @@ function renderAlphaDemoPanel(
     async () => {
       const report = await api.getAlphaReport();
       const markdown = buildAlphaReportMarkdown(report);
-      copyTextSafe(markdown);
+      const copied = copyTextSafe(markdown);
       persistProgress({ reportExported: true }, "alpha report generated", "markdown copied");
-      safeSetText(resultEl, "Copied alpha report markdown");
+      safeSetText(resultEl, copied ? "Copied alpha report markdown" : "Clipboard not available — use Download instead");
     },
   );
   target.appendChild(copyMdBtn);
