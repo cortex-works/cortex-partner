@@ -401,8 +401,8 @@
     "user_configurable": true,
     "free_first": false,
     "requires_api_key": false,
-    "safe_for_alpha_probe": false,
-    "probe_model": null,
+    "safe_for_alpha_probe": true,
+    "probe_model": "qwen3.5:4b",
     "metadata": {
       "source": "docs",
       "verified_at": null,

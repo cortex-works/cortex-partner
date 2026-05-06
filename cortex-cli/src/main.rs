@@ -4180,7 +4180,6 @@ fn run_provider_probe(
     provider_id: &str,
     model_id: Option<&str>,
 ) -> anyhow::Result<()> {
-    let _ = db;
     let gate = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
         .map(|v| v == "true")
         .unwrap_or(false);
@@ -4195,13 +4194,99 @@ fn run_provider_probe(
         .get_provider(&pid)
         .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider_id))?;
 
-    if !provider.free_first || !provider.safe_for_alpha_probe {
+    if !provider.safe_for_alpha_probe {
         anyhow::bail!("provider {} is not safe for alpha probe", provider_id);
     }
+
+    let _is_free = provider.free_first;
+    let is_local = matches!(provider.class, ProviderClass::Local);
 
     let model = model_id.unwrap_or(provider.probe_model.as_deref().unwrap_or(""));
     if model.is_empty() {
         anyhow::bail!("no probe model configured for provider {}", provider_id);
+    }
+
+    let prompt = "Reply with exactly: OK";
+    let prompt_hash = hash_input(prompt);
+
+    let start = Instant::now();
+
+    if is_local && matches!(provider.kind, ProviderKind::LocalOllama) {
+        let base_url = provider
+            .base_url
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("no base_url for ollama"))?;
+        let adapter = cortex_adapters::ollama::OllamaAdapter::new(
+            provider_id, model, Some(base_url),
+        );
+        let rt = tokio::runtime::Runtime::new()?;
+        let result: Result<(), anyhow::Error> = rt.block_on(async {
+            let resp = adapter
+                .complete(cortex_core::types::ModelRequest {
+                    user: prompt.to_string(),
+                    max_output_tokens: Some(5),
+                    ..Default::default()
+                })
+                .await?;
+            let latency = start.elapsed().as_millis() as u64;
+            let output_preview = cap_output_preview(&resp.text, 120);
+            let output_hash = hash_input(&resp.text);
+
+            println!("  provider_id: {}", provider_id);
+            println!("  model_id: {}", model);
+            println!("  status: ok");
+            println!("  latency_ms: {}", latency);
+            println!("  output_preview: {}", output_preview);
+            println!("  output_hash: {}", output_hash);
+            println!("  prompt_hash: {}", prompt_hash);
+
+            let _ = db.insert_provider_probe(
+                &uuid::Uuid::new_v4().to_string(),
+                provider_id,
+                model,
+                "success",
+                None,
+                latency,
+                &prompt_hash,
+                Some(&output_hash),
+                Some(&output_preview),
+                None,
+                None,
+                None,
+                None,
+                "cli-probe",
+                &chrono::Utc::now().to_rfc3339(),
+            );
+            Ok(())
+        });
+        if let Err(e) = result {
+            let err_msg = format!("{}", e);
+            let safe_msg = cap_output_preview(&err_msg, 200);
+            println!("  provider_id: {}", provider_id);
+            println!("  model_id: {}", model);
+            println!("  status: error");
+            println!("  error: {}", safe_msg);
+            println!("  prompt_hash: {}", prompt_hash);
+
+            let _ = db.insert_provider_probe(
+                &uuid::Uuid::new_v4().to_string(),
+                provider_id,
+                model,
+                "error",
+                Some(&safe_msg),
+                start.elapsed().as_millis() as u64,
+                &prompt_hash,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "cli-probe",
+                &chrono::Utc::now().to_rfc3339(),
+            );
+        }
+        return Ok(());
     }
 
     let env_name = provider
