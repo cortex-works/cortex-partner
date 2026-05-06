@@ -268,6 +268,9 @@ impl ModelAdapter for OpenAICompatibleAdapter {
                     retry_after_secs: parsed_rate_limits.retry_after_secs,
                     rate_limits: Some(Box::new(parsed_rate_limits)),
                 },
+                reqwest::StatusCode::PAYMENT_REQUIRED => {
+                    AdapterError::ProviderError(format!("billing_or_quota: HTTP 402"))
+                }
                 _ if status.is_server_error() => {
                     AdapterError::ProviderError(format!("HTTP {}: {}", status.as_u16(), error_body))
                 }
@@ -750,6 +753,40 @@ mod tests {
                 assert!(message.contains("invalid JSON response"));
             }
             other => panic!("expected provider error, got {other}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_402_payment_required_maps_to_billing_error() {
+        let (base_url, _, handle) = serve_once(MockHttpResponse {
+            status: 402,
+            reason: "Payment Required",
+            headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+            body: "Insufficient credits".to_string(),
+        });
+        let adapter = OpenAICompatibleAdapter::new_with_key(
+            "openrouter",
+            "test-model",
+            &base_url,
+            "sk-secret",
+        )
+        .unwrap();
+
+        let err = adapter
+            .complete(ModelRequest {
+                user: "say hi".to_string(),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+
+        handle.join().unwrap();
+
+        match err {
+            AdapterError::ProviderError(message) => {
+                assert!(message.contains("billing_or_quota"));
+            }
+            other => panic!("expected billing error, got {other}"),
         }
     }
 }
