@@ -44,6 +44,7 @@ use cortex_storage::{
 
 mod council;
 mod dashboard_api;
+mod exec;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
@@ -1709,6 +1710,11 @@ enum Commands {
         #[command(subcommand)]
         action: AlphaAction,
     },
+    #[command(about = "Real provider execution commands")]
+    Exec {
+        #[command(subcommand)]
+        action: ExecAction,
+    },
     #[command(about = "Local tool broker commands", visible_alias = "tool")]
     Tools {
         #[command(subcommand)]
@@ -2054,6 +2060,51 @@ enum CouncilAction {
         role: Option<String>,
         #[arg(long)]
         project: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ExecAction {
+    #[command(about = "Run real provider execution (requires env gates)")]
+    Real {
+        #[arg(long)]
+        text: String,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long, default_value_t = false)]
+        auto: bool,
+        #[arg(long, default_value_t = false)]
+        allow_fallback: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Dry-run real execution plan (no provider call)")]
+    DryRun {
+        #[arg(long)]
+        text: String,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long, default_value_t = false)]
+        auto: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show real execution history")]
+    History {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show real execution status")]
+    Status {
+        request_id: String,
+    },
+    #[command(about = "Show real execution attempt chain")]
+    Attempts {
+        request_id: String,
     },
 }
 
@@ -4025,6 +4076,49 @@ fn run() -> anyhow::Result<()> {
                 println!("  report_markdown: cortex alpha report --markdown");
                 println!("  routes: cortex dashboard routes | rg '/api/alpha/'");
                 println!("mode: mock_only");
+            }
+        },
+        Commands::Exec { action } => match action {
+            ExecAction::Real {
+                text,
+                provider,
+                model,
+                auto,
+                allow_fallback,
+                json,
+            } => {
+                let db = open_db()?;
+                exec::run_real_exec(
+                    &db,
+                    &text,
+                    provider.as_deref(),
+                    model.as_deref(),
+                    auto,
+                    allow_fallback,
+                    json,
+                )?;
+            }
+            ExecAction::DryRun {
+                text,
+                provider,
+                model,
+                auto,
+                json,
+            } => {
+                let db = open_db()?;
+                exec::run_dry_run(&db, &text, provider.as_deref(), model.as_deref(), auto, json)?;
+            }
+            ExecAction::History { json } => {
+                let db = open_db()?;
+                exec::run_exec_history(&db, json);
+            }
+            ExecAction::Status { request_id } => {
+                let db = open_db()?;
+                exec::run_exec_status(&db, &request_id)?;
+            }
+            ExecAction::Attempts { request_id } => {
+                let db = open_db()?;
+                exec::run_exec_attempts(&db, &request_id)?;
             }
         },
         Commands::Tools { action } => match action {
