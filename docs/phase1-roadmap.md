@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.31 — Alpha Dogfood Bugfix Batch (complete)
+## Status: Phase 1.32 — Prototype Completion Mega Sprint (complete)
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
@@ -33,6 +33,7 @@ Active roadmap after pivot:
 	- Phase 1.28 Final Prototype QC / Alpha Prep (complete)
 	- Phase 1.29 Alpha Dogfood Pack + End-to-End Prototype Hardening (complete)
 	- Phase 1.31 Alpha Dogfood Bugfix Batch (complete)
+	- Phase 1.32 Prototype Completion Mega Sprint (complete)
 
 Phase 1.31 guidance:
 	- fix only dogfood bugs and UX/script/docs mismatches

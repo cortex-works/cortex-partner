@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.31 Alpha Dogfood Bugfix Batch is complete. The project is a local prototype — dashboard execution is mock-only. No real provider calls occur from the UI. CLI prompt execution is not implemented. LanceDB semantic memory is optional future post-alpha work. The browser dashboard shows a Getting Started guide, a Prototype Status summary, matchmaker preview, plan creation, mock execution, and alpha report export. See `docs/phase1.31-alpha-dogfood-bugfix-batch.md` for the latest dogfood bugfix summary. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
+Status: Phase 1.32 Prototype Completion Mega Sprint is complete. The project is a local prototype — dashboard execution is mock-only. No real provider calls occur from the UI. CLI prompt execution is not implemented. LanceDB semantic memory is optional future post-alpha work. The browser dashboard now includes one-click Run Safe Demo orchestration, local progress persistence and reset, alpha timeline summary, consolidated Home/Quick Actions/Readiness sections, command discovery copy buttons, and JSON/Markdown report export actions. See `docs/phase1.32-prototype-completion.md` for the sprint completion summary. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
 
 Core ideas
 
@@ -119,6 +119,8 @@ cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
 cargo run --bin cortex -- config validate
 cargo run --bin cortex -- provider list
 cargo run --bin cortex -- dashboard routes
+cargo run --bin cortex -- alpha guide
+cargo run --bin cortex -- alpha report --markdown
 ```
 
 # Optional dashboard API smoke (skip-by-default unless explicitly enabled):
