@@ -4215,7 +4215,7 @@ mod tests {
             vec![("qwen3", Some(131_072), false, ProviderClass::Local)],
         );
         let cloud = test_provider(
-            "openrouter_free",
+            "openrouter",
             "OpenRouter",
             ProviderKind::OpenAiCompatible,
             ProviderClass::FreeCloud,
@@ -4244,7 +4244,7 @@ mod tests {
         let mut registry = ProviderRegistry::new();
         registry.load_configs(vec![
             test_provider(
-                "groq_free",
+                "groq",
                 "Groq",
                 ProviderKind::OpenAiCompatible,
                 ProviderClass::FreeCloud,
@@ -4288,10 +4288,10 @@ mod tests {
         assert_eq!(profiles.len(), 3);
 
         let profile = store
-            .get_partner_profile("groq_free:llama-3-3-70b-versatile")
+            .get_partner_profile("groq:llama-3-3-70b-versatile")
             .unwrap()
             .unwrap();
-        assert_eq!(profile.provider_id, "groq_free");
+        assert_eq!(profile.provider_id, "groq");
         assert_eq!(profile.model_id.as_deref(), Some("llama-3.3-70b-versatile"));
         assert_eq!(profile.partner_kind, "provider_model");
 
@@ -4309,7 +4309,7 @@ mod tests {
         db.migrate().unwrap();
         let mut registry = ProviderRegistry::new();
         registry.load_configs(vec![test_provider(
-            "groq_free",
+            "groq",
             "Groq",
             ProviderKind::OpenAiCompatible,
             ProviderClass::FreeCloud,
@@ -4325,11 +4325,11 @@ mod tests {
         assert_eq!(synced, 1);
 
         let store = PartnerStore::new(db.conn());
-        assert!(store.get_partner_profile("groq_free").unwrap().is_none());
+        assert!(store.get_partner_profile("groq").unwrap().is_none());
 
         let profiles = store.list_partner_profiles(20).unwrap();
         assert_eq!(profiles.len(), 1);
-        assert_eq!(profiles[0].partner_id, "groq_free:llama-3-1-8b-instant");
+        assert_eq!(profiles[0].partner_id, "groq:llama-3-1-8b-instant");
     }
 
     #[test]
@@ -4339,8 +4339,8 @@ mod tests {
         let store = PartnerStore::new(db.conn());
         store
             .upsert_partner_profile(
-                "groq_free",
-                "groq_free",
+                "groq",
+                "groq",
                 None,
                 "Groq (legacy)",
                 "provider_model",
@@ -4357,7 +4357,7 @@ mod tests {
 
         let mut registry = ProviderRegistry::new();
         registry.load_configs(vec![test_provider(
-            "groq_free",
+            "groq",
             "Groq",
             ProviderKind::OpenAiCompatible,
             ProviderClass::FreeCloud,
@@ -4377,19 +4377,19 @@ mod tests {
         assert!(
             profiles
                 .iter()
-                .any(|profile| profile.partner_id == "groq_free")
+                .any(|profile| profile.partner_id == "groq")
         );
         assert!(
             profiles
                 .iter()
-                .any(|profile| profile.partner_id == "groq_free:llama-3-1-8b-instant")
+                .any(|profile| profile.partner_id == "groq:llama-3-1-8b-instant")
         );
 
-        let legacy = store.get_partner_profile("groq_free").unwrap().unwrap();
+        let legacy = store.get_partner_profile("groq").unwrap().unwrap();
         assert!(legacy.model_id.is_none());
 
         let model_level = store
-            .get_partner_profile("groq_free:llama-3-1-8b-instant")
+            .get_partner_profile("groq:llama-3-1-8b-instant")
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -4470,8 +4470,8 @@ mod tests {
 
     fn test_profile_row() -> cortex_storage::db::PartnerProfileRow {
         cortex_storage::db::PartnerProfileRow {
-            partner_id: "groq_free:llama-3-3-70b-versatile".to_string(),
-            provider_id: "groq_free".to_string(),
+            partner_id: "groq:llama-3-3-70b-versatile".to_string(),
+            provider_id: "groq".to_string(),
             model_id: Some("llama-3.3-70b-versatile".to_string()),
             display_name: "Groq / llama-3.3-70b-versatile".to_string(),
             partner_kind: "provider_model".to_string(),
@@ -4491,7 +4491,7 @@ mod tests {
     fn test_scorecard_row(dimensions_json: &str) -> cortex_storage::db::PartnerScorecardRow {
         cortex_storage::db::PartnerScorecardRow {
             id: 1,
-            partner_id: "groq_free:llama-3-3-70b-versatile".to_string(),
+            partner_id: "groq:llama-3-3-70b-versatile".to_string(),
             suite_id: "coding_basic_v0".to_string(),
             overall_score: 0.84,
             quality_score: Some(0.61),
@@ -4644,8 +4644,8 @@ mod tests {
         let store = PartnerStore::new(db.conn());
         store
             .upsert_partner_profile(
-                "groq_free:llama-3-1-8b-instant",
-                "groq_free",
+                "groq:llama-3-1-8b-instant",
+                "groq",
                 Some("llama-3.1-8b-instant"),
                 "Groq / llama-3.1-8b-instant",
                 "provider_model",
@@ -4662,14 +4662,14 @@ mod tests {
 
         seed_synthetic_scorecard(
             &store,
-            "groq_free:llama-3-1-8b-instant",
+            "groq:llama-3-1-8b-instant",
             "coding_basic_v0",
             0.75,
         )
         .unwrap();
 
         let scorecard = store
-            .latest_partner_scorecard("groq_free:llama-3-1-8b-instant")
+            .latest_partner_scorecard("groq:llama-3-1-8b-instant")
             .unwrap()
             .unwrap();
         assert_eq!(scorecard.source, "synthetic_dev");
@@ -4707,8 +4707,8 @@ mod tests {
         let partner_store = PartnerStore::new(db.conn());
         partner_store
             .upsert_partner_profile(
-                "groq_free:llama-3-1-8b-instant",
-                "groq_free",
+                "groq:llama-3-1-8b-instant",
+                "groq",
                 Some("llama-3.1-8b-instant"),
                 "Groq / llama-3.1-8b-instant",
                 "provider_model",
@@ -4724,10 +4724,10 @@ mod tests {
             .unwrap();
 
         let mut adapters = AdapterRegistry::new();
-        ensure_arena_partner_adapter(&db, &mut adapters, "groq_free:llama-3-1-8b-instant", true)
+        ensure_arena_partner_adapter(&db, &mut adapters, "groq:llama-3-1-8b-instant", true)
             .unwrap();
 
-        assert!(adapters.get("groq_free", "llama-3.1-8b-instant").is_ok());
+        assert!(adapters.get("groq", "llama-3.1-8b-instant").is_ok());
     }
 
     #[test]
@@ -4737,8 +4737,8 @@ mod tests {
         let partner_store = PartnerStore::new(db.conn());
         partner_store
             .upsert_partner_profile(
-                "groq_free:llama-3-1-8b-instant",
-                "groq_free",
+                "groq:llama-3-1-8b-instant",
+                "groq",
                 Some("llama-3.1-8b-instant"),
                 "Groq / llama-3.1-8b-instant",
                 "provider_model",
@@ -4760,13 +4760,13 @@ mod tests {
         let err = ensure_arena_partner_adapter(
             &db,
             &mut adapters,
-            "groq_free:llama-3-1-8b-instant",
+            "groq:llama-3-1-8b-instant",
             false,
         )
         .unwrap_err();
         assert_eq!(
             err.to_string(),
-            "adapter not found: groq_free/llama-3.1-8b-instant"
+            "adapter not found: groq/llama-3.1-8b-instant"
         );
     }
 
@@ -4927,8 +4927,8 @@ mod tests {
         let store = PartnerStore::new(db.conn());
         store
             .upsert_partner_profile(
-                "groq_free:llama-3-1-8b-instant",
-                "groq_free",
+                "groq:llama-3-1-8b-instant",
+                "groq",
                 Some("llama-3.1-8b-instant"),
                 "Groq / llama-3.1-8b-instant",
                 "provider_model",
@@ -4945,7 +4945,7 @@ mod tests {
         if include_scorecard {
             store
                 .upsert_partner_scorecard(
-                    "groq_free:llama-3-1-8b-instant",
+                    "groq:llama-3-1-8b-instant",
                     "coding_basic_v1",
                     0.82,
                     Some(0.81),
@@ -5613,12 +5613,12 @@ mod tests {
         db.migrate().unwrap();
         let store = PartnerStore::new(db.conn());
         for idx in 1..=3 {
-            let partner_id = format!("groq_free:model-{idx}");
+            let partner_id = format!("groq:model-{idx}");
             let model_id = format!("model-{idx}");
             store
                 .upsert_partner_profile(
                     &partner_id,
-                    "groq_free",
+                    "groq",
                     Some(&model_id),
                     &format!("Groq / {model_id}"),
                     "provider_model",

@@ -277,7 +277,7 @@ fn builtin_scenarios() -> Vec<ArenaScenario> {
             "Dedupe repeated context",
             concat!(
                 "Summarize the repeated context in <= 220 chars and preserve the key facts.\n",
-                "FACTS: job queued, job queued, provider groq_free, provider groq_free, need retry-after support"
+                "FACTS: job queued, job queued, provider groq, provider groq, need retry-after support"
             ),
             "repeated job/provider facts",
             None,
@@ -298,7 +298,7 @@ fn builtin_scenarios() -> Vec<ArenaScenario> {
             "Preserve key facts in summary",
             concat!(
                 "Write a compact summary in <= 240 chars. Preserve project, suite, partner, and failure cause.\n",
-                "INPUT: project=mcp-session suite=coding_basic_v1 partner=groq_free:llama-3-3-70b-versatile failure=schema mismatch"
+                "INPUT: project=mcp-session suite=coding_basic_v1 partner=groq:llama-3-3-70b-versatile failure=schema mismatch"
             ),
             "project, suite, partner, failure cause",
             None,
