@@ -639,6 +639,126 @@ impl Database {
         }
         Ok(results)
     }
+
+    pub fn insert_budget_event(
+        &self,
+        event_id: &str,
+        request_id: Option<&str>,
+        attempt_id: Option<&str>,
+        provider_id: Option<&str>,
+        model_id: Option<&str>,
+        event_type: &str,
+        prompt_tokens: Option<i64>,
+        completion_tokens: Option<i64>,
+        total_tokens: Option<i64>,
+        estimated_cost_units: Option<i64>,
+        created_at: &str,
+        metadata_json: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO real_execution_budget_events
+             (event_id, request_id, attempt_id, provider_id, model_id, event_type,
+              prompt_tokens, completion_tokens, total_tokens, estimated_cost_units,
+              created_at, metadata_json)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                event_id,
+                request_id,
+                attempt_id,
+                provider_id,
+                model_id,
+                event_type,
+                prompt_tokens,
+                completion_tokens,
+                total_tokens,
+                estimated_cost_units,
+                created_at,
+                metadata_json
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_budget_events(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<BudgetEventRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT event_id, request_id, attempt_id, provider_id, model_id, event_type,
+                    prompt_tokens, completion_tokens, total_tokens, estimated_cost_units,
+                    created_at, metadata_json
+             FROM real_execution_budget_events ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(BudgetEventRow {
+                event_id: row.get(0)?,
+                request_id: row.get(1)?,
+                attempt_id: row.get(2)?,
+                provider_id: row.get(3)?,
+                model_id: row.get(4)?,
+                event_type: row.get(5)?,
+                prompt_tokens: row.get(6)?,
+                completion_tokens: row.get(7)?,
+                total_tokens: row.get(8)?,
+                estimated_cost_units: row.get(9)?,
+                created_at: row.get(10)?,
+                metadata_json: row.get(11)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+
+    pub fn sum_budget_today(
+        &self,
+    ) -> Result<BudgetSummaryRow, rusqlite::Error> {
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let mut stmt = self.conn.prepare(
+            "SELECT COALESCE(SUM(prompt_tokens),0), COALESCE(SUM(completion_tokens),0),
+                    COALESCE(SUM(total_tokens),0), COUNT(*)
+             FROM real_execution_budget_events
+             WHERE event_type = 'usage_recorded'
+             AND created_at >= ?1 || created_at LIKE ?2",
+        )?;
+        let prefix = format!("{}%", today);
+        let row = stmt.query_row(params![today, prefix], |row| {
+            Ok(BudgetSummaryRow {
+                prompt_tokens_today: row.get(0)?,
+                completion_tokens_today: row.get(1)?,
+                total_tokens_today: row.get(2)?,
+                requests_today: row.get(3)?,
+            })
+        })?;
+        Ok(row)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BudgetEventRow {
+    pub event_id: String,
+    pub request_id: Option<String>,
+    pub attempt_id: Option<String>,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
+    pub event_type: String,
+    pub prompt_tokens: Option<i64>,
+    pub completion_tokens: Option<i64>,
+    pub total_tokens: Option<i64>,
+    pub estimated_cost_units: Option<i64>,
+    pub created_at: String,
+    pub metadata_json: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BudgetSummaryRow {
+    pub prompt_tokens_today: i64,
+    pub completion_tokens_today: i64,
+    pub total_tokens_today: i64,
+    pub requests_today: i64,
 }
 
 pub struct JobStore<'a> {

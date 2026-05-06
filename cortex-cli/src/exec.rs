@@ -14,14 +14,71 @@ pub fn run_real_exec(
     json: bool,
 ) -> anyhow::Result<()> {
     check_gates()?;
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+
+    if policy.is_kill_switch_active() {
+        anyhow::bail!("Real execution kill switch is active. Set CORTEX_REAL_EXECUTION_KILL_SWITCH=false to re-enable.");
+    }
+
+    if !policy.is_input_allowed(text.len()) {
+        anyhow::bail!(
+            "Input too large ({} chars, max {}). Reduce text size or increase CORTEX_REAL_EXECUTION_MAX_OUTPUT_TOKENS.",
+            text.len(),
+            policy.max_input_chars
+        );
+    }
+
+    let budget = db.sum_budget_today()?;
+    if budget.requests_today as u32 >= policy.daily_request_limit {
+        anyhow::bail!(
+            "Daily request limit reached ({} / {}). Wait or increase CORTEX_REAL_EXECUTION_DAILY_REQUEST_LIMIT.",
+            budget.requests_today,
+            policy.daily_request_limit
+        );
+    }
+    if budget.total_tokens_today as u64 >= policy.daily_token_limit {
+        anyhow::bail!(
+            "Daily token limit reached ({} / {}). Wait or increase CORTEX_REAL_EXECUTION_DAILY_TOKEN_LIMIT.",
+            budget.total_tokens_today,
+            policy.daily_token_limit
+        );
+    }
 
     let task_summary = cap_text(text, 200);
     let task_hash = hash_input(text);
     let request_id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
 
+    let _ = db.insert_budget_event(
+        &uuid::Uuid::new_v4().to_string(),
+        Some(&request_id),
+        None,
+        None,
+        None,
+        "request_started",
+        None,
+        None,
+        None,
+        None,
+        &now,
+        None,
+    );
+
     let (provider_id_final, model_id_final) = if let (Some(p), Some(m)) = (provider_id, model_id) {
         let resolved = resolve_provider_id(p);
+        if !policy.is_provider_allowed(resolved) {
+            let _ = db.insert_budget_event(
+                &uuid::Uuid::new_v4().to_string(),
+                Some(&request_id),
+                None,
+                Some(resolved),
+                Some(m),
+                "request_blocked",
+                None, None, None, None, &now,
+                Some("provider_denied"),
+            );
+            anyhow::bail!("Provider {} is not allowed by safety policy", resolved);
+        }
         (resolved.to_string(), m.to_string())
     } else if auto {
         let rec = get_recommended_provider(db);
@@ -77,7 +134,7 @@ pub fn run_real_exec(
                     "model": model_id_final,
                     "output_preview": cap_text(&output, 200),
                     "output_hash": hash_input(&output),
-                    "usage": usage,
+                    "usage": &usage,
                     "attempt_chain": attempt_ids,
                     "fallback_used": allow_fallback,
                 });
@@ -85,7 +142,7 @@ pub fn run_real_exec(
             } else {
                 println!("  status: done");
                 println!("  output_preview: {}", cap_text(&output, 200));
-                if let Some(u) = usage {
+                if let Some(ref u) = usage {
                     println!(
                         "  usage: prompt={} completion={} total={}",
                         u.prompt_tokens.unwrap_or(0),
@@ -93,6 +150,20 @@ pub fn run_real_exec(
                         u.total_tokens.unwrap_or(0)
                     );
                 }
+                let _ = db.insert_budget_event(
+                    &uuid::Uuid::new_v4().to_string(),
+                    Some(&request_id),
+                    attempt_ids.first().map(|s| s.as_str()),
+                    Some(&provider_id_final),
+                    Some(&model_id_final),
+                    "usage_recorded",
+                    usage.as_ref().and_then(|u| u.prompt_tokens.map(|t| t as i64)),
+                    usage.as_ref().and_then(|u| u.completion_tokens.map(|t| t as i64)),
+                    usage.as_ref().and_then(|u| u.total_tokens.map(|t| t as i64)),
+                    None,
+                    &chrono::Utc::now().to_rfc3339(),
+                    None,
+                );
             }
         }
         Err(e) => {

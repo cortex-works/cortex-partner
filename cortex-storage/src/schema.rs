@@ -436,4 +436,23 @@ CREATE TABLE IF NOT EXISTS real_execution_attempts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_real_exec_attempts_request ON real_execution_attempts(request_id);
+
+CREATE TABLE IF NOT EXISTS real_execution_budget_events (
+    event_id TEXT PRIMARY KEY,
+    request_id TEXT,
+    attempt_id TEXT,
+    provider_id TEXT,
+    model_id TEXT,
+    event_type TEXT NOT NULL,
+    prompt_tokens INTEGER,
+    completion_tokens INTEGER,
+    total_tokens INTEGER,
+    estimated_cost_units INTEGER,
+    created_at TEXT NOT NULL,
+    metadata_json TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_budget_events_request ON real_execution_budget_events(request_id);
+CREATE INDEX IF NOT EXISTS idx_budget_events_created ON real_execution_budget_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_budget_events_type ON real_execution_budget_events(event_type);
 ";

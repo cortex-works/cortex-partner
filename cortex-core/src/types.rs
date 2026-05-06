@@ -2133,3 +2133,171 @@ mod real_execution_tests {
         assert!(!json.contains("GEMINI_API_KEY"));
     }
 }
+
+// ---- Real Execution Safety Policy ----
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RealExecutionSafetyPolicy {
+    pub max_input_chars: u64,
+    pub max_output_tokens: u64,
+    pub max_attempts: u32,
+    pub max_fallbacks: u32,
+    pub timeout_ms: u64,
+    pub daily_request_limit: u32,
+    pub daily_token_limit: u64,
+    pub per_provider_request_limit: u32,
+    pub per_provider_token_limit: u64,
+    pub allow_cloud_providers: bool,
+    pub allow_local_providers: bool,
+    pub require_explicit_provider_for_cloud: bool,
+    pub allow_fallback: bool,
+    pub kill_switch_enabled: bool,
+    pub allowlist_providers: Vec<String>,
+    pub denylist_providers: Vec<String>,
+}
+
+impl Default for RealExecutionSafetyPolicy {
+    fn default() -> Self {
+        Self {
+            max_input_chars: 4000,
+            max_output_tokens: 256,
+            max_attempts: 3,
+            max_fallbacks: 1,
+            timeout_ms: 30_000,
+            daily_request_limit: 100,
+            daily_token_limit: 50_000,
+            per_provider_request_limit: 30,
+            per_provider_token_limit: 10_000,
+            allow_cloud_providers: false,
+            allow_local_providers: true,
+            require_explicit_provider_for_cloud: true,
+            allow_fallback: false,
+            kill_switch_enabled: false,
+            allowlist_providers: vec![],
+            denylist_providers: vec![],
+        }
+    }
+}
+
+impl RealExecutionSafetyPolicy {
+    pub fn from_env() -> Self {
+        let mut policy = Self::default();
+        if let Ok(v) = std::env::var("CORTEX_REAL_EXECUTION_DAILY_REQUEST_LIMIT") {
+            if let Ok(n) = v.parse::<u32>() {
+                policy.daily_request_limit = n;
+            }
+        }
+        if let Ok(v) = std::env::var("CORTEX_REAL_EXECUTION_DAILY_TOKEN_LIMIT") {
+            if let Ok(n) = v.parse::<u64>() {
+                policy.daily_token_limit = n;
+            }
+        }
+        if let Ok(v) = std::env::var("CORTEX_REAL_EXECUTION_MAX_OUTPUT_TOKENS") {
+            if let Ok(n) = v.parse::<u64>() {
+                policy.max_output_tokens = n;
+            }
+        }
+        if let Ok(v) = std::env::var("CORTEX_REAL_EXECUTION_MAX_FALLBACKS") {
+            if let Ok(n) = v.parse::<u32>() {
+                policy.max_fallbacks = n.min(3);
+            }
+        }
+        if let Ok(v) = std::env::var("CORTEX_REAL_EXECUTION_KILL_SWITCH") {
+            policy.kill_switch_enabled = v == "true";
+        }
+        if let Ok(v) = std::env::var("CORTEX_REAL_EXECUTION_PROVIDER_ALLOWLIST") {
+            policy.allowlist_providers = v
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !policy.allowlist_providers.is_empty() {
+                policy.denylist_providers.clear();
+            }
+        }
+        let real_providers = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        let real_exec = std::env::var("CORTEX_ENABLE_REAL_EXECUTION")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        if real_providers && real_exec {
+            policy.allow_cloud_providers = true;
+            policy.allow_fallback = true;
+        }
+        policy
+    }
+
+    pub fn is_kill_switch_active(&self) -> bool {
+        self.kill_switch_enabled
+    }
+
+    pub fn is_provider_allowed(&self, provider_id: &str) -> bool {
+        if !self.allowlist_providers.is_empty() {
+            return self.allowlist_providers.iter().any(|p| p == provider_id);
+        }
+        if self.denylist_providers.iter().any(|p| p == provider_id) {
+            return false;
+        }
+        true
+    }
+
+    pub fn is_input_allowed(&self, chars: usize) -> bool {
+        chars as u64 <= self.max_input_chars
+    }
+}
+
+#[cfg(test)]
+mod safety_policy_tests {
+    use super::*;
+
+    #[test]
+    fn test_default_policy_is_conservative() {
+        let policy = RealExecutionSafetyPolicy::default();
+        assert!(!policy.allow_cloud_providers);
+        assert!(policy.allow_local_providers);
+        assert!(policy.require_explicit_provider_for_cloud);
+        assert!(!policy.allow_fallback);
+        assert!(!policy.kill_switch_enabled);
+        assert_eq!(policy.max_output_tokens, 256);
+    }
+
+    #[test]
+    fn test_kill_switch_blocks() {
+        let mut policy = RealExecutionSafetyPolicy::default();
+        policy.kill_switch_enabled = true;
+        assert!(policy.is_kill_switch_active());
+    }
+
+    #[test]
+    fn test_allowlist_restricts() {
+        let mut policy = RealExecutionSafetyPolicy::default();
+        policy.allowlist_providers = vec!["groq".into(), "ollama_local".into()];
+        assert!(policy.is_provider_allowed("groq"));
+        assert!(!policy.is_provider_allowed("gemini"));
+    }
+
+    #[test]
+    fn test_denylist_blocks() {
+        let mut policy = RealExecutionSafetyPolicy::default();
+        policy.denylist_providers = vec!["openrouter".into()];
+        assert!(policy.is_provider_allowed("groq"));
+        assert!(!policy.is_provider_allowed("openrouter"));
+    }
+
+    #[test]
+    fn test_input_size_check() {
+        let policy = RealExecutionSafetyPolicy::default();
+        assert!(policy.is_input_allowed(100));
+        assert!(!policy.is_input_allowed(5000));
+    }
+
+    #[test]
+    fn test_no_secret_serialization() {
+        let policy = RealExecutionSafetyPolicy::default();
+        let json = serde_json::to_string(&policy).unwrap();
+        assert!(!json.contains("SECRET"));
+        assert!(!json.contains("sk-"));
+        assert!(!json.contains("GEMINI_API_KEY"));
+    }
+}
