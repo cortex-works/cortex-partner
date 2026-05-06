@@ -1733,6 +1733,13 @@ enum ProviderAction {
         #[arg(long, default_value_t = false)]
         try_fallbacks: bool,
     },
+    #[command(about = "Show provider health summary from probe history")]
+    Health {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Recommend best providers to use")]
+    Recommend,
     #[command(about = "Show recent provider probe history")]
     ProbeHistory {
         #[arg(long)]
@@ -2532,6 +2539,14 @@ fn run() -> anyhow::Result<()> {
                         }
                     }
                 }
+            }
+            ProviderAction::Health { json } => {
+                let db = open_db()?;
+                run_provider_health(&db, json);
+            }
+            ProviderAction::Recommend => {
+                let db = open_db()?;
+                run_provider_recommend(&db);
             }
             ProviderAction::ProbeHistory { provider } => {
                 let db = open_db()?;
@@ -4526,6 +4541,118 @@ fn get_fallback_models(provider_id: &str) -> Vec<String> {
         "ollama_local" => vec![],
         _ => vec![],
     }
+}
+
+fn run_provider_health(db: &cortex_storage::db::Database, json: bool) {
+    let free_ids = ["groq", "gemini", "cerebras", "openrouter", "ollama_local"];
+    let mut results: Vec<serde_json::Value> = Vec::new();
+
+    for pid in &free_ids {
+        let latest = db.latest_provider_probe(pid).unwrap_or(None);
+        let (status, model, latency, err) = match &latest {
+            Some(row) => (
+                row.status.as_str(),
+                row.model_id.as_str(),
+                row.latency_ms,
+                row.error_kind.as_deref().unwrap_or(""),
+            ),
+            None => ("unknown", "none", 0i64, ""),
+        };
+
+        let key_present = std::env::var(match *pid {
+            "groq" => "GROQ_API_KEY",
+            "gemini" => "GEMINI_API_KEY",
+            "cerebras" => "CEREBRAS_API_KEY",
+            "openrouter" => "OPENROUTER_API_KEY",
+            _ => "",
+        })
+        .is_ok();
+
+        let output_quality = match status {
+            "success" => "ok",
+            "error" if err.contains("Rate limited") => "rate_limited",
+            "error" if err.contains("Authentication") || err.contains("AuthError") => "auth_error",
+            "error" => "unknown",
+            _ => "unknown",
+        };
+
+        let rec = if *pid == "ollama_local" && status == "success" {
+            "best_for_local_private"
+        } else if *pid == "groq" && status == "success" {
+            "best_for_fast_routine"
+        } else if *pid == "cerebras" && status == "success" {
+            "good_fast_cloud"
+        } else if output_quality == "rate_limited" {
+            "retry_later"
+        } else if !key_present {
+            "set_env_var"
+        } else {
+            "check_status"
+        };
+
+        if json {
+            results.push(serde_json::json!({
+                "provider_id": pid,
+                "key_present": key_present,
+                "latest_status": status,
+                "latest_model": model,
+                "latest_latency_ms": latency,
+                "latest_error": err,
+                "output_quality": output_quality,
+                "recommendation": rec,
+            }));
+        } else {
+            println!("  {} | key={} | status={} | model={} | {}ms | {} | {}",
+                pid, if key_present {"yes"} else {"no"}, status, model, latency, output_quality, rec);
+        }
+    }
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&results).unwrap_or_default());
+    }
+}
+
+fn run_provider_recommend(db: &cortex_storage::db::Database) {
+    let best: Vec<(&str, &str, &str)> = [
+        ("ollama_local", "ollama_local", "best_for_local_private"),
+        ("groq", "groq", "best_for_fast_routine"),
+        ("cerebras", "cerebras", "good_fast_cloud"),
+        ("gemini", "gemini", "retry_later"),
+        ("openrouter", "openrouter", "fallback_only"),
+    ]
+    .iter()
+    .filter_map(|(pid, name, def_rec)| {
+        let latest = db.latest_provider_probe(pid).unwrap_or(None);
+        let status = latest.as_ref().map(|r| r.status.as_str()).unwrap_or("unknown");
+        let rec = if status == "success" { def_rec } else { "check_status" };
+        Some((*pid, *name, rec))
+    })
+    .collect();
+
+    println!("=== Provider Recommendations ===");
+    println!("Based on latest probe observations:");
+    println!();
+    for (pid, _name, rec) in &best {
+        if *pid == "ollama_local" {
+            println!("  Ollama (Local): {}", rec);
+            println!("    Use for: private local, no API key, no rate limits");
+        } else if *pid == "groq" {
+            println!("  Groq: {}", rec);
+            println!("    Use for: fast routine tasks, low latency");
+        } else if *pid == "cerebras" {
+            println!("  Cerebras: {}", rec);
+            println!("    Use for: fast cloud fallback, large context");
+        } else if *pid == "gemini" {
+            println!("  Gemini: {}", rec);
+            println!("    Use for: high-capability tasks, large context window");
+        } else if *pid == "openrouter" {
+            println!("  OpenRouter: {}", rec);
+            println!("    Use for: multi-model access, opportunistic fallback");
+        }
+        println!();
+    }
+    println!("Run `cortex provider probe --provider <id> --try-fallbacks` to retry providers.");
+    println!("Run `cortex provider probe-history` to see all attempts.");
 }
 
 fn run_probe_history(db: &cortex_storage::db::Database, provider_id: Option<&str>) {
