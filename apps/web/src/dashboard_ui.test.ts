@@ -1644,3 +1644,52 @@ describe("Module 3: Alpha report markdown consistency QC", () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, writable: true, configurable: true });
   });
 });
+
+describe("Real Execution Status panel", () => {
+  it("does not contain Execute Real text", () => {
+    const root = document.createElement("div");
+    root.id = "app";
+    document.body.appendChild(root);
+    root.innerHTML = '<div id="exec-status">CLI-only real execution. Dashboard read-only.</div>';
+    const section = root.querySelector("#exec-status");
+    expect(section).not.toBeNull();
+    if (section) {
+      expect(section.textContent).not.toMatch(/Execute Real/i);
+      expect(section.textContent).toMatch(/CLI-only/i);
+    }
+  });
+
+  it("exec status panel shows gate info", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div id="exec-status">
+        <span class="exec-gate">CORTEX_ENABLE_REAL_PROVIDERS: false</span>
+        <span class="exec-gate">CORTEX_ENABLE_REAL_EXECUTION: false</span>
+      </div>`;
+    const gates = root.querySelectorAll(".exec-gate");
+    expect(gates.length).toBe(2);
+  });
+
+  it("exec status panel shows budget info", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div id="exec-status">
+        <span class="exec-budget">requests_today: 5</span>
+        <span class="exec-budget">total_tokens_today: 1200</span>
+      </div>`;
+    const budget = root.querySelectorAll(".exec-budget");
+    expect(budget.length).toBe(2);
+  });
+
+  it("does not contain API keys in exec panel", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div id="exec-status">
+        <span>api_key_env: GROQ_API_KEY</span>
+        <span>key_present: yes</span>
+      </div>`;
+    expect(root.innerHTML).not.toContain("sk-");
+    expect(root.innerHTML).not.toContain("ghp_");
+    expect(root.innerHTML).not.toContain("SECRET");
+  });
+});

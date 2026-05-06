@@ -455,4 +455,18 @@ CREATE TABLE IF NOT EXISTS real_execution_budget_events (
 CREATE INDEX IF NOT EXISTS idx_budget_events_request ON real_execution_budget_events(request_id);
 CREATE INDEX IF NOT EXISTS idx_budget_events_created ON real_execution_budget_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_budget_events_type ON real_execution_budget_events(event_type);
+
+CREATE TABLE IF NOT EXISTS provider_reliability_state (
+    provider_id TEXT NOT NULL,
+    model_id TEXT NOT NULL DEFAULT '',
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    consecutive_successes INTEGER NOT NULL DEFAULT 0,
+    last_success_at TEXT,
+    last_failure_at TEXT,
+    cooldown_until TEXT,
+    circuit_state TEXT NOT NULL DEFAULT 'closed',
+    last_error_kind TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (provider_id, model_id)
+);
 ";

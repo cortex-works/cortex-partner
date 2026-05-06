@@ -731,6 +731,127 @@ impl Database {
         })?;
         Ok(row)
     }
+
+    pub fn get_provider_reliability(
+        &self,
+        provider_id: &str,
+        model_id: &str,
+    ) -> Result<Option<ProviderReliabilityRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT provider_id, model_id, consecutive_failures, consecutive_successes,
+                    last_success_at, last_failure_at, cooldown_until, circuit_state,
+                    last_error_kind, updated_at
+             FROM provider_reliability_state WHERE provider_id=?1 AND model_id=?2",
+        )?;
+        let mut rows = stmt.query_map(params![provider_id, model_id], |row| {
+            Ok(ProviderReliabilityRow {
+                provider_id: row.get(0)?,
+                model_id: row.get(1)?,
+                consecutive_failures: row.get(2)?,
+                consecutive_successes: row.get(3)?,
+                last_success_at: row.get(4)?,
+                last_failure_at: row.get(5)?,
+                cooldown_until: row.get(6)?,
+                circuit_state: row.get(7)?,
+                last_error_kind: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })?;
+        match rows.next() {
+            Some(Ok(row)) => Ok(Some(row)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_provider_reliability(
+        &self,
+        provider_id: &str,
+        model_id: &str,
+        consecutive_failures: i64,
+        consecutive_successes: i64,
+        last_success_at: Option<&str>,
+        last_failure_at: Option<&str>,
+        cooldown_until: Option<&str>,
+        circuit_state: &str,
+        last_error_kind: Option<&str>,
+        updated_at: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO provider_reliability_state
+             (provider_id, model_id, consecutive_failures, consecutive_successes,
+              last_success_at, last_failure_at, cooldown_until, circuit_state,
+              last_error_kind, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+             ON CONFLICT(provider_id, model_id) DO UPDATE SET
+              consecutive_failures=excluded.consecutive_failures,
+              consecutive_successes=excluded.consecutive_successes,
+              last_success_at=excluded.last_success_at,
+              last_failure_at=excluded.last_failure_at,
+              cooldown_until=excluded.cooldown_until,
+              circuit_state=excluded.circuit_state,
+              last_error_kind=excluded.last_error_kind,
+              updated_at=excluded.updated_at",
+            params![
+                provider_id,
+                model_id,
+                consecutive_failures,
+                consecutive_successes,
+                last_success_at,
+                last_failure_at,
+                cooldown_until,
+                circuit_state,
+                last_error_kind,
+                updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_provider_reliability(
+        &self,
+    ) -> Result<Vec<ProviderReliabilityRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT provider_id, model_id, consecutive_failures, consecutive_successes,
+                    last_success_at, last_failure_at, cooldown_until, circuit_state,
+                    last_error_kind, updated_at
+             FROM provider_reliability_state ORDER BY provider_id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ProviderReliabilityRow {
+                provider_id: row.get(0)?,
+                model_id: row.get(1)?,
+                consecutive_failures: row.get(2)?,
+                consecutive_successes: row.get(3)?,
+                last_success_at: row.get(4)?,
+                last_failure_at: row.get(5)?,
+                cooldown_until: row.get(6)?,
+                circuit_state: row.get(7)?,
+                last_error_kind: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ProviderReliabilityRow {
+    pub provider_id: String,
+    pub model_id: String,
+    pub consecutive_failures: i64,
+    pub consecutive_successes: i64,
+    pub last_success_at: Option<String>,
+    pub last_failure_at: Option<String>,
+    pub cooldown_until: Option<String>,
+    pub circuit_state: String,
+    pub last_error_kind: Option<String>,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone)]

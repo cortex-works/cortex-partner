@@ -393,6 +393,59 @@ fn execute_provider_probe(
         .get_provider(&pid)
         .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider_id))?;
 
+    let reliability = db
+        .get_provider_reliability(provider_id, model_id)
+        .unwrap_or(None);
+
+    if let Some(ref rel) = reliability {
+        if rel.circuit_state == "open" {
+            let _ = db.insert_real_exec_attempt(
+                &attempt_id,
+                request_id,
+                provider_id,
+                model_id,
+                "skipped_open_circuit",
+                0,
+                None,
+                &prompt_hash,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                &now,
+            );
+            anyhow::bail!("provider {} circuit is open. Try again later.", provider_id);
+        }
+        if let Some(ref cooldown) = rel.cooldown_until
+            && cooldown > &now
+        {
+                let _ = db.insert_real_exec_attempt(
+                    &attempt_id,
+                    request_id,
+                    provider_id,
+                    model_id,
+                    "skipped_cooldown",
+                    0,
+                    None,
+                    &prompt_hash,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &now,
+                );
+                anyhow::bail!(
+                    "provider {} in cooldown until {}. Try another.",
+                    provider_id,
+                    cooldown
+                );
+            }
+    }
+
     let env_name = provider.api_key_env.as_deref().unwrap_or("");
     let is_local = matches!(provider.class, ProviderClass::Local);
     let api_key = if is_local || env_name.is_empty() {
@@ -492,10 +545,14 @@ fn execute_provider_probe(
                 &now,
             );
 
+            update_reliability_success(db, provider_id, model_id, &now);
+
             Ok((output, usage, vec![attempt_id]))
         }
         Err(e) => {
             let err_msg = format!("{}", e);
+            let error_kind = classify_error_kind(&err_msg);
+            update_reliability_failure(db, provider_id, model_id, &error_kind, &now);
             let _ = db.insert_real_exec_attempt(
                 &attempt_id,
                 request_id,
@@ -783,15 +840,14 @@ pub fn run_exec_reliability(provider: Option<&str>) {
 
     println!("=== Provider Reliability ===");
     for pid in &providers {
-        let db_path = std::path::PathBuf::from(
-            std::env::var("CORTEX_DATA_DIR").unwrap_or_else(|_| {
+        let db_path =
+            std::path::PathBuf::from(std::env::var("CORTEX_DATA_DIR").unwrap_or_else(|_| {
                 format!(
                     "{}/.cortex",
                     std::env::var("HOME").unwrap_or_else(|_| ".".into())
                 )
-            }),
-        )
-        .join("cortex.db");
+            }))
+            .join("cortex.db");
         if let Ok(db) = cortex_storage::db::Database::open(&db_path) {
             let probes = db
                 .list_provider_probes_by_provider(pid, 5)
@@ -816,4 +872,86 @@ pub fn run_exec_reliability(provider: Option<&str>) {
     println!("Circuit breaker: not yet persisted (in-memory)");
     println!("Run `cortex provider health` for probe-based health.");
     println!("Run `cortex exec policy` for safety policy.");
+}
+
+fn update_reliability_success(
+    db: &cortex_storage::db::Database,
+    provider_id: &str,
+    model_id: &str,
+    now: &str,
+) {
+    let _ = db.upsert_provider_reliability(
+        provider_id,
+        model_id,
+        0,
+        1,
+        Some(now),
+        None,
+        None,
+        "closed",
+        None,
+        now,
+    );
+}
+
+fn update_reliability_failure(
+    db: &cortex_storage::db::Database,
+    provider_id: &str,
+    model_id: &str,
+    error_kind: &str,
+    now: &str,
+) {
+    let (consecutive_failures, cooldown, circuit_state) = match error_kind {
+        "auth_error" => (1, None, "open"),
+        "rate_limited" => (1, Some(now_plus(60)), "closed"),
+        _ => {
+            let existing = db
+                .get_provider_reliability(provider_id, model_id)
+                .unwrap_or(None);
+            let prev_failures = existing.map(|r| r.consecutive_failures).unwrap_or(0);
+            let new_failures = prev_failures + 1;
+            if new_failures >= 3 {
+                (new_failures, None, "open")
+            } else {
+                (new_failures, None, "closed")
+            }
+        }
+    };
+
+    let _ = db.upsert_provider_reliability(
+        provider_id,
+        model_id,
+        consecutive_failures,
+        0,
+        None,
+        Some(now),
+        cooldown.as_deref(),
+        circuit_state,
+        Some(error_kind),
+        now,
+    );
+}
+
+fn classify_error_kind(err_msg: &str) -> String {
+    let lower = err_msg.to_lowercase();
+    if lower.contains("rate limit") || lower.contains("429") {
+        "rate_limited".into()
+    } else if lower.contains("auth") || lower.contains("401") || lower.contains("403") {
+        "auth_error".into()
+    } else if lower.contains("billing") || lower.contains("quota") || lower.contains("402") {
+        "billing_or_quota".into()
+    } else if lower.contains("not found") || lower.contains("model") {
+        "model_not_found".into()
+    } else if lower.contains("timeout") || lower.contains("timed out") {
+        "timeout".into()
+    } else if lower.contains("empty") {
+        "empty_output".into()
+    } else {
+        "provider_error".into()
+    }
+}
+
+fn now_plus(secs: u64) -> String {
+    use std::time::Duration;
+    (chrono::Utc::now() + Duration::from_secs(secs)).to_rfc3339()
 }

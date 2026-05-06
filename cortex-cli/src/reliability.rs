@@ -64,8 +64,8 @@ impl CostProfile {
     }
 
     pub fn estimate_cost_units(&self, prompt_tokens: u64, completion_tokens: u64) -> u64 {
-        let input_cost = (prompt_tokens as f64 / 1000.0 * self.input_units_per_1k as f64).ceil()
-            as u64;
+        let input_cost =
+            (prompt_tokens as f64 / 1000.0 * self.input_units_per_1k as f64).ceil() as u64;
         let output_cost =
             (completion_tokens as f64 / 1000.0 * self.output_units_per_1k as f64).ceil() as u64;
         input_cost + output_cost
