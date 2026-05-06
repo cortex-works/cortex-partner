@@ -51,7 +51,8 @@ impl Database {
         self.ensure_arena_case_columns()?;
         self.ensure_arena_tool_event_columns()?;
         self.ensure_tool_invocation_columns()?;
-        self.ensure_mixed_mode_plan_indexes()
+        self.ensure_mixed_mode_plan_indexes()?;
+        self.ensure_provider_probe_columns()
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -172,6 +173,31 @@ impl Database {
         Ok(())
     }
 
+    fn ensure_provider_probe_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("provider_probe_observations")?;
+        if existing.is_empty() {
+            return Ok(());
+        }
+        for (column, sql_type) in [
+            ("error_kind", "TEXT"),
+            ("output_preview", "TEXT"),
+            ("usage_prompt_tokens", "INTEGER"),
+            ("usage_completion_tokens", "INTEGER"),
+            ("usage_total_tokens", "INTEGER"),
+            ("rate_limit_json", "TEXT"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                self.conn.execute(
+                    &format!(
+                        "ALTER TABLE provider_probe_observations ADD COLUMN {column} {sql_type}"
+                    ),
+                    [],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn table_columns(&self, table_name: &str) -> Result<Vec<String>, rusqlite::Error> {
         let mut stmt = self
             .conn
@@ -184,6 +210,177 @@ impl Database {
         }
         Ok(columns)
     }
+
+    pub fn insert_provider_probe(
+        &self,
+        id: &str,
+        provider_id: &str,
+        model_id: &str,
+        status: &str,
+        error_kind: Option<&str>,
+        latency_ms: u64,
+        prompt_hash: &str,
+        output_hash: Option<&str>,
+        output_preview: Option<&str>,
+        usage_prompt_tokens: Option<i64>,
+        usage_completion_tokens: Option<i64>,
+        usage_total_tokens: Option<i64>,
+        rate_limit_json: Option<&str>,
+        source: &str,
+        created_at: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO provider_probe_observations
+             (id, provider_id, model_id, status, error_kind, latency_ms, prompt_hash,
+              output_hash, output_preview, usage_prompt_tokens, usage_completion_tokens,
+              usage_total_tokens, rate_limit_json, source, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+            params![
+                id, provider_id, model_id, status, error_kind, latency_ms, prompt_hash,
+                output_hash, output_preview, usage_prompt_tokens, usage_completion_tokens,
+                usage_total_tokens, rate_limit_json, source, created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_provider_probes(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ProviderProbeRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT id, provider_id, model_id, status, error_kind, latency_ms, prompt_hash,
+                    output_hash, output_preview, usage_prompt_tokens, usage_completion_tokens,
+                    usage_total_tokens, rate_limit_json, source, created_at
+             FROM provider_probe_observations
+             ORDER BY created_at DESC
+             LIMIT ?1"
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(ProviderProbeRow {
+                id: row.get(0)?,
+                provider_id: row.get(1)?,
+                model_id: row.get(2)?,
+                status: row.get(3)?,
+                error_kind: row.get(4)?,
+                latency_ms: row.get(5)?,
+                prompt_hash: row.get(6)?,
+                output_hash: row.get(7)?,
+                output_preview: row.get(8)?,
+                usage_prompt_tokens: row.get(9)?,
+                usage_completion_tokens: row.get(10)?,
+                usage_total_tokens: row.get(11)?,
+                rate_limit_json: row.get(12)?,
+                source: row.get(13)?,
+                created_at: row.get(14)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+
+    pub fn list_provider_probes_by_provider(
+        &self,
+        provider_id: &str,
+        limit: usize,
+    ) -> Result<Vec<ProviderProbeRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT id, provider_id, model_id, status, error_kind, latency_ms, prompt_hash,
+                    output_hash, output_preview, usage_prompt_tokens, usage_completion_tokens,
+                    usage_total_tokens, rate_limit_json, source, created_at
+             FROM provider_probe_observations
+             WHERE provider_id = ?1
+             ORDER BY created_at DESC
+             LIMIT ?2"
+        )?;
+        let rows = stmt.query_map(params![provider_id, limit as i64], |row| {
+            Ok(ProviderProbeRow {
+                id: row.get(0)?,
+                provider_id: row.get(1)?,
+                model_id: row.get(2)?,
+                status: row.get(3)?,
+                error_kind: row.get(4)?,
+                latency_ms: row.get(5)?,
+                prompt_hash: row.get(6)?,
+                output_hash: row.get(7)?,
+                output_preview: row.get(8)?,
+                usage_prompt_tokens: row.get(9)?,
+                usage_completion_tokens: row.get(10)?,
+                usage_total_tokens: row.get(11)?,
+                rate_limit_json: row.get(12)?,
+                source: row.get(13)?,
+                created_at: row.get(14)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+
+    pub fn latest_provider_probe(
+        &self,
+        provider_id: &str,
+    ) -> Result<Option<ProviderProbeRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, provider_id, model_id, status, error_kind, latency_ms, prompt_hash,
+                    output_hash, output_preview, usage_prompt_tokens, usage_completion_tokens,
+                    usage_total_tokens, rate_limit_json, source, created_at
+             FROM provider_probe_observations
+             WHERE provider_id = ?1
+             ORDER BY created_at DESC
+             LIMIT 1"
+        )?;
+        let mut rows = stmt.query_map(params![provider_id], |row| {
+            Ok(ProviderProbeRow {
+                id: row.get(0)?,
+                provider_id: row.get(1)?,
+                model_id: row.get(2)?,
+                status: row.get(3)?,
+                error_kind: row.get(4)?,
+                latency_ms: row.get(5)?,
+                prompt_hash: row.get(6)?,
+                output_hash: row.get(7)?,
+                output_preview: row.get(8)?,
+                usage_prompt_tokens: row.get(9)?,
+                usage_completion_tokens: row.get(10)?,
+                usage_total_tokens: row.get(11)?,
+                rate_limit_json: row.get(12)?,
+                source: row.get(13)?,
+                created_at: row.get(14)?,
+            })
+        })?;
+        match rows.next() {
+            Some(Ok(row)) => Ok(Some(row)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ProviderProbeRow {
+    pub id: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub status: String,
+    pub error_kind: Option<String>,
+    pub latency_ms: i64,
+    pub prompt_hash: String,
+    pub output_hash: Option<String>,
+    pub output_preview: Option<String>,
+    pub usage_prompt_tokens: Option<i64>,
+    pub usage_completion_tokens: Option<i64>,
+    pub usage_total_tokens: Option<i64>,
+    pub rate_limit_json: Option<String>,
+    pub source: String,
+    pub created_at: String,
 }
 
 pub struct JobStore<'a> {

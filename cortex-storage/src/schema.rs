@@ -376,4 +376,25 @@ CREATE TABLE IF NOT EXISTS mixed_mode_plans (
 
 CREATE INDEX IF NOT EXISTS idx_mixed_mode_plans_project ON mixed_mode_plans(project_id);
 CREATE INDEX IF NOT EXISTS idx_mixed_mode_plans_status ON mixed_mode_plans(status);
+
+CREATE TABLE IF NOT EXISTS provider_probe_observations (
+    id TEXT PRIMARY KEY,
+    provider_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_kind TEXT,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    prompt_hash TEXT NOT NULL,
+    output_hash TEXT,
+    output_preview TEXT,
+    usage_prompt_tokens INTEGER,
+    usage_completion_tokens INTEGER,
+    usage_total_tokens INTEGER,
+    rate_limit_json TEXT,
+    source TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_provider_probe_provider ON provider_probe_observations(provider_id);
+CREATE INDEX IF NOT EXISTS idx_provider_probe_created ON provider_probe_observations(created_at);
 ";

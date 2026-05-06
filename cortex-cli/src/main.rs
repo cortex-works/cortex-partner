@@ -4175,7 +4175,8 @@ fn run_free_doctor(registry: ProviderRegistry) {
     }
 }
 
-fn run_provider_probe(_db: &cortex_storage::db::Database, provider_id: &str, model_id: Option<&str>) -> anyhow::Result<()> {
+fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, model_id: Option<&str>) -> anyhow::Result<()> {
+    let _ = db;
     let gate = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
         .map(|v| v == "true")
         .unwrap_or(false);
@@ -4291,8 +4292,30 @@ fn run_provider_probe(_db: &cortex_storage::db::Database, provider_id: &str, mod
     Ok(())
 }
 
-fn run_probe_history(_db: &cortex_storage::db::Database, _provider_id: Option<&str>) {
-    println!("probe-history: not yet implemented (available after storage module is wired)");
+fn run_probe_history(db: &cortex_storage::db::Database, provider_id: Option<&str>) {
+    let rows = if let Some(pid) = provider_id {
+        db.list_provider_probes_by_provider(pid, 20).unwrap_or_default()
+    } else {
+        db.list_provider_probes(20).unwrap_or_default()
+    };
+
+    if rows.is_empty() {
+        println!("No probe observations recorded.");
+        return;
+    }
+
+    for row in &rows {
+        println!(
+            "  {} | {} | {} | {}ms | {}",
+            row.created_at, row.provider_id, row.model_id, row.latency_ms, row.status
+        );
+        if let Some(ref preview) = row.output_preview {
+            println!("    preview: {}", preview);
+        }
+        if let Some(ref err) = row.error_kind {
+            println!("    error: {}", err);
+        }
+    }
 }
 
 fn cap_output_preview(text: &str, max: usize) -> String {
