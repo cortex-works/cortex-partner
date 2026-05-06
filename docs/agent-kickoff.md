@@ -1,6 +1,6 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.28 Complete — Final Prototype QC / Alpha Prep
+## Current Phase: 1.31 Complete — Alpha Dogfood Bugfix Batch
 
 Phase 1.19 completed the strategic pivot to browser-first local Web Dashboard delivery. Phase 1.20 implemented the Local HTTP API MVP, Phase 1.20-QC completed module split + safety/performance guardrails, Phase 1.21 delivered the Browser Dashboard MVP, Phase 1.21-QC hardened browser frontend rendering safety with test coverage, Phase 1.22 delivered the Cache Layer MVP with in-memory TTL cache and SQLite durable KV cache, Phase 1.23 delivered the Provider/CLI Setup Flow with setup guidance endpoints, Phase 1.24 delivered Partner Benchmark UX summary/compare/recommend endpoints and browser UX, Phase 1.25 delivered Mixed Mode / Matchmaker UX with a deterministic dry-run plan endpoint and browser preview section, Phase 1.25-QC hardened strategy priority rules, privacy filtering, rejection explanations/categories, and cache safety checks while keeping all flows preview-only, Phase 1.26 delivered Mixed Mode Plan Persistence + Mock Execution MVP with explicit plan creation, listing, cancellation, and safe mock execution, Phase 1.26-QC hardened plan storage safety and confirmed execution remains mock-only, and Phase 1.27 added a Getting Started guide, Prototype Status summary, improved empty states, sample task templates, and live flow completion indicators to polish the demo UX. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 

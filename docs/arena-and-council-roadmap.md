@@ -7,6 +7,8 @@ Arena MVP executes partner calls through `AdapterRegistry` directly for determin
 
 Desktop setup work through Phase 1.18 is now frozen as experimental reference. Existing Tauri code remains available for possible future reuse, but no additional desktop packaging work should be done in active prototype scope. Active UX direction is browser-first local Web Dashboard over localhost HTTP. No provider completion or CLI prompt execution is enabled by default.
 
+Phase 1.31 dogfood guidance: resolve prototype correctness, UX clarity, script reliability, and docs truthfulness issues before introducing new arena/council feature scope.
+
 ## Modules
 
 1. Partner profile registry

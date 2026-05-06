@@ -1,6 +1,6 @@
 # Alpha Limitations
 
-These are known limitations of the Phase 1.29 alpha. They are by design for a safe local prototype.
+These are known limitations of the Phase 1.31 alpha. They are by design for a safe local prototype.
 
 ## Not Implemented
 
@@ -22,6 +22,7 @@ These are known limitations of the Phase 1.29 alpha. They are by design for a sa
 - `execution_mode` is always `"mock_only"` in this alpha
 - `prompt_execution` is always `false`
 - The dashboard will never show an "Execute Real" button
+- Exported alpha reports are informational and mock-only; they do not indicate production readiness
 
 ## Provider Config
 

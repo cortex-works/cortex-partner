@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.28 Alpha Prep is complete. The project is a local prototype — dashboard execution is mock-only. No real provider calls occur from the UI. The browser dashboard shows a Getting Started guide, a Prototype Status summary, matchmaker preview, plan creation, and mock execution. See `docs/phase1.28-alpha-readiness.md` for full alpha readiness notes. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
+Status: Phase 1.31 Alpha Dogfood Bugfix Batch is complete. The project is a local prototype — dashboard execution is mock-only. No real provider calls occur from the UI. CLI prompt execution is not implemented. LanceDB semantic memory is optional future post-alpha work. The browser dashboard shows a Getting Started guide, a Prototype Status summary, matchmaker preview, plan creation, mock execution, and alpha report export. See `docs/phase1.31-alpha-dogfood-bugfix-batch.md` for the latest dogfood bugfix summary. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
 
 Core ideas
 

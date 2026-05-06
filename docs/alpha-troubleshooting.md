@@ -33,8 +33,15 @@ cortex dashboard serve --port 9090
 Run with debug output:
 ```bash
 cortex alpha seed-demo-data
-# Expected: "seeded: 1" on first run, "seeded: 0" on subsequent runs (idempotent)
+# Expected: seeded >= 3 on first run, seeded: 0 on subsequent runs (idempotent)
 ```
+
+## Alpha report says mock-only
+
+This is expected behavior.
+
+- Real provider execution is intentionally not implemented.
+- CLI prompt execution is intentionally not implemented.
 
 ## All tests failing after build
 

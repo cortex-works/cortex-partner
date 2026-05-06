@@ -1,6 +1,6 @@
 # Alpha User Guide
 
-Cortex Partner — Phase 1.29 Alpha Dogfood Pack
+Cortex Partner — Phase 1.31 Alpha Dogfood Bugfix Batch
 
 ## What This Is
 
@@ -13,6 +13,9 @@ This alpha is a dogfood release — safe for internal use by the development tea
 - **No secrets stored** — API keys are read from environment variables at runtime only
 - **Local only** — all data stays on your machine (SQLite in `~/.local/share/cortex/`)
 - **No CLI prompt execution** — the alpha does not run LLM prompts from the CLI
+- **No LanceDB** — semantic memory is optional future post-alpha work
+- **No desktop/Tauri expansion** — desktop track remains frozen
+- **No CI/CD rollout** — local verification only in this phase
 
 ## Quick Start
 
@@ -53,14 +56,25 @@ open http://127.0.0.1:8787
 1. Start the dashboard: `cortex dashboard serve`
 2. Open `http://127.0.0.1:8787`
 3. Scroll to **Alpha Demo Panel**
-4. Click **Seed Demo Data** → seeds 1 synthetic scorecard
+4. Click **Seed Demo Data** → seeds multiple synthetic alpha demo partner personas
 5. Click **Preview Demo Flow** → shows available partners
 6. Click **Create Mock Plan** → creates a plan (mock, no provider calls)
-7. Click **Execute Mock** → simulates execution (no real calls)
-8. Click **Clear Demo Data** → removes synthetic data
+7. Click **Execute Mock Plan** → simulates execution (no real provider or CLI calls)
+8. Click **Export Alpha Report** → downloads a safe local report JSON
+9. Click **Clear Demo Data** → removes synthetic data
 
 ## Data Model
 
-- Demo partner: `alpha_demo:synthetic-partner`
+- Demo partners:
+	- `alpha_demo:cheap-routine`
+	- `alpha_demo:tool-specialist`
+	- `alpha_demo:safety-reviewer`
+	- `alpha_demo:balanced-generalist`
 - Source field: `synthetic_dev`
-- Metadata always includes `"not_real_benchmark": true, "synthetic": true`
+- Metadata includes `"not_real_benchmark": true, "synthetic": true`
+
+## Reporting Issues Safely
+
+- Do not paste API keys, tokens, or private prompts into bug reports.
+- Include command outputs and endpoint responses only after confirming they contain no secrets.
+- Prefer sharing `task_summary_hash` / safe preview fields instead of raw task text.

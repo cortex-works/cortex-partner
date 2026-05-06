@@ -58,7 +58,7 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - Execute Mock button is only shown for `planned` plans and requires a `Confirm execute` checkbox.
 - Mock execution does not run provider adapters or CLI engines.
 - Mock execution updates plan status locally: `planned -> running -> done`.
-- Real provider execution is not implemented in the dashboard flow; `execution_mode="configured"` returns `not_enabled`.
+- Real provider execution is not implemented in the dashboard flow; alpha panels stay `mock_only`.
 - Plan rendering uses safe text paths (no dynamic unsafe HTML injection).
 - No plan execution occurs by default; all execution is explicit and manual.
 
@@ -67,9 +67,10 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - Getting Started guide: 6-step card list showing setup/benchmark/preview/create/execute/status steps.
 - Steps 1–2 reflect live API state; steps 3–5 reflect in-memory FlowState (resets on reload).
 - Prototype Status summary: 10-item feature list showing which features are ready, not enabled, or optional future.
-- Mock execution only — no real provider calls; `execution_mode` is hardcoded to `"mock"`.
+- Mock-only mode — no real provider calls and no CLI prompt execution; `execution_mode` remains `"mock_only"`.
 - Sample tasks: 4 preset buttons fill the matchmaker textarea without auto-submitting.
 - Improved empty states include actionable hints for providers, partners, plans, and CLI engines.
+- Alpha Demo panel supports Seed/Clear, Preview, Create Mock Plan, Execute Mock Plan, and Export Alpha Report.
 - Next phase: 1.28 Final Prototype QC / Alpha Prep.
 
 ## Phase 1.21-QC Safety Notes

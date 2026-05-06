@@ -1,5 +1,7 @@
 # Phase 1.28 — Alpha Readiness Notes
 
+> Superseded by Phase 1.31 dogfood bugfix updates in `docs/phase1.31-alpha-dogfood-bugfix-batch.md`.
+
 ## Status: Alpha Prototype Ready (mock-only)
 
 This document summarises what works in the current prototype, what is intentionally
