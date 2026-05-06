@@ -1645,51 +1645,58 @@ describe("Module 3: Alpha report markdown consistency QC", () => {
   });
 });
 
-describe("Real Execution Status panel", () => {
-  it("does not contain Execute Real text", () => {
+describe("Real Execution Status panel (rendered via app)", () => {
+  it("renders exec-status section with CLI-only text", async () => {
     const root = document.createElement("div");
     root.id = "app";
     document.body.appendChild(root);
-    root.innerHTML = '<div id="exec-status">CLI-only real execution. Dashboard read-only.</div>';
+    await mountDashboard(root, mockApi());
     const section = root.querySelector("#exec-status");
     expect(section).not.toBeNull();
     if (section) {
-      expect(section.textContent).not.toMatch(/Execute Real/i);
       expect(section.textContent).toMatch(/CLI-only/i);
+      expect(section.textContent).toMatch(/read-only/i);
     }
   });
 
-  it("exec status panel shows gate info", () => {
+  it("does not contain Execute Real text", async () => {
     const root = document.createElement("div");
-    root.innerHTML = `
-      <div id="exec-status">
-        <span class="exec-gate">CORTEX_ENABLE_REAL_PROVIDERS: false</span>
-        <span class="exec-gate">CORTEX_ENABLE_REAL_EXECUTION: false</span>
-      </div>`;
-    const gates = root.querySelectorAll(".exec-gate");
-    expect(gates.length).toBe(2);
+    root.id = "app";
+    document.body.appendChild(root);
+    await mountDashboard(root, mockApi());
+    expect(root.textContent).not.toMatch(/Execute Real/i);
   });
 
-  it("exec status panel shows budget info", () => {
+  it("shows gate status from feature flags", async () => {
     const root = document.createElement("div");
-    root.innerHTML = `
-      <div id="exec-status">
-        <span class="exec-budget">requests_today: 5</span>
-        <span class="exec-budget">total_tokens_today: 1200</span>
-      </div>`;
-    const budget = root.querySelectorAll(".exec-budget");
-    expect(budget.length).toBe(2);
+    root.id = "app";
+    document.body.appendChild(root);
+    const api = mockApi({
+      getStatus: async () => ({
+        ...(await mockApi().getStatus()),
+        feature_flags: {
+          dashboard_api: true,
+          allow_lan: false,
+          real_providers_enabled: true,
+          ollama_enabled: false,
+          cli_engines_enabled: false,
+        },
+      }),
+    });
+    await mountDashboard(root, api);
+    const section = root.querySelector("#exec-status");
+    expect(section?.textContent).toMatch(/CORTEX_ENABLE_REAL_PROVIDERS/);
+    expect(section?.textContent).toMatch(/CORTEX_ENABLE_REAL_EXECUTION/);
   });
 
-  it("does not contain API keys in exec panel", () => {
+  it("has no API key-looking strings in exec section", async () => {
     const root = document.createElement("div");
-    root.innerHTML = `
-      <div id="exec-status">
-        <span>api_key_env: GROQ_API_KEY</span>
-        <span>key_present: yes</span>
-      </div>`;
-    expect(root.innerHTML).not.toContain("sk-");
-    expect(root.innerHTML).not.toContain("ghp_");
-    expect(root.innerHTML).not.toContain("SECRET");
+    root.id = "app";
+    document.body.appendChild(root);
+    await mountDashboard(root, mockApi());
+    const section = root.querySelector("#exec-status");
+    expect(section?.innerHTML).not.toMatch(/sk-/);
+    expect(section?.innerHTML).not.toMatch(/ghp_/);
+    expect(section?.innerHTML).not.toMatch(/SECRET/);
   });
 });

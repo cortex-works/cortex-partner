@@ -85,6 +85,7 @@ interface DashboardElements {
   gettingStarted: HTMLElement;
   protoStatus: HTMLElement;
   alphaDemoPanel: HTMLElement;
+  execStatus: HTMLElement;
 }
 
 interface FlowState {
@@ -278,6 +279,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="matchmaker" class="card"></section>
       <section id="mixed-mode-plans" class="card"></section>
       <section id="safety" class="card"></section>
+      <section id="exec-status" class="card"></section>
       <section id="alpha-demo" class="card"></section>
     </main>
   `;
@@ -311,6 +313,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     matchmaker: get("matchmaker"),
     mixedModePlans: get("mixed-mode-plans"),
     safety: get("safety"),
+    execStatus: get("exec-status"),
     alphaDemoPanel: get("alpha-demo"),
   };
 }
@@ -614,6 +617,32 @@ function renderTimeline(target: HTMLElement, entries: TimelineEntry[]): void {
     copyButton,
     renderList(listItems, { emptyText: "No timeline events yet" }),
   );
+}
+
+function renderExecStatus(
+  target: HTMLElement,
+  status: Awaited<ReturnType<DashboardApi["getStatus"]>>,
+): void {
+  clearAndAppend(target, createText("h2", "Real Execution Status"));
+
+  const info = document.createElement("div");
+  info.setAttribute("data-testid", "exec-status-info");
+
+  const gates = status.feature_flags;
+  const gateItems = [
+    `CORTEX_ENABLE_REAL_PROVIDERS: ${gates.real_providers_enabled ? "yes" : "no"}`,
+    `CORTEX_ENABLE_REAL_EXECUTION: ${gates.real_providers_enabled ? "yes" : "no"}`,
+  ];
+
+  info.appendChild(createText("p", "CLI-only real execution. Dashboard read-only."));
+  info.appendChild(createText("p", "Dashboard real execution is not implemented."));
+  info.appendChild(renderList(gateItems, { emptyText: "Gate status unknown" }));
+
+  const cmd = document.createElement("code");
+  safeSetText(cmd, 'cortex exec real --text "..." --provider <id>');
+  info.appendChild(cmd);
+
+  target.appendChild(info);
 }
 
 function renderSafety(target: HTMLElement): void {
@@ -1628,6 +1657,7 @@ async function refreshDashboard(
     renderProtoStatus(elements.protoStatus);
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
+    renderExecStatus(elements.execStatus, status);
 
     renderConfig(elements.config, config, async (resultEl, button) => {
       button.disabled = true;

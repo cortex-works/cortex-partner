@@ -421,29 +421,29 @@ fn execute_provider_probe(
         if let Some(ref cooldown) = rel.cooldown_until
             && cooldown > &now
         {
-                let _ = db.insert_real_exec_attempt(
-                    &attempt_id,
-                    request_id,
-                    provider_id,
-                    model_id,
-                    "skipped_cooldown",
-                    0,
-                    None,
-                    &prompt_hash,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    &now,
-                );
-                anyhow::bail!(
-                    "provider {} in cooldown until {}. Try another.",
-                    provider_id,
-                    cooldown
-                );
-            }
+            let _ = db.insert_real_exec_attempt(
+                &attempt_id,
+                request_id,
+                provider_id,
+                model_id,
+                "skipped_cooldown",
+                0,
+                None,
+                &prompt_hash,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                &now,
+            );
+            anyhow::bail!(
+                "provider {} in cooldown until {}. Try another.",
+                provider_id,
+                cooldown
+            );
+        }
     }
 
     let env_name = provider.api_key_env.as_deref().unwrap_or("");
