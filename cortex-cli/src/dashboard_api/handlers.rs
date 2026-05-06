@@ -1588,6 +1588,27 @@ fn role_hint_to_classifier_hint(role_hint: Option<&str>) -> Option<&'static str>
     }
 }
 
+fn infer_role_hint_from_task_summary(task_summary: &str) -> Option<&'static str> {
+    let text = task_summary.to_ascii_lowercase();
+    if text.contains("cheap")
+        || text.contains("routine")
+        || text.contains("summar")
+        || text.contains("compress")
+    {
+        return Some("cheap_routine");
+    }
+    if text.contains("tool") || text.contains("debug") || text.contains("trace") {
+        return Some("tool_use");
+    }
+    if text.contains("safety") || text.contains("risk") || text.contains("security") {
+        return Some("safety");
+    }
+    if text.contains("code") || text.contains("refactor") || text.contains("diff") {
+        return Some("coding");
+    }
+    None
+}
+
 pub async fn post_benchmark_recommend(
     State(state): State<DashboardState>,
     Json(payload): Json<BenchmarkRecommendRequest>,
@@ -1596,6 +1617,7 @@ pub async fn post_benchmark_recommend(
         .task_role_hint
         .as_deref()
         .and_then(normalize_task_role)
+        .or_else(|| infer_role_hint_from_task_summary(&payload.task_summary))
         .unwrap_or("mixed");
     let privacy_mode = payload
         .privacy_mode
@@ -2561,6 +2583,18 @@ pub async fn post_alpha_demo_flow_preview(
         })
         .collect::<Vec<_>>();
 
+    let rejected_partners = plan
+        .rejected_partners
+        .iter()
+        .map(|item| {
+            json!({
+                "partner_id": item.partner_id,
+                "category": item.category,
+                "reason": cap_text(Some(item.reason.clone())).unwrap_or_default(),
+            })
+        })
+        .collect::<Vec<_>>();
+
     Ok(Json(json!({
         "ok": true,
         "dry_run": true,
@@ -2570,6 +2604,7 @@ pub async fn post_alpha_demo_flow_preview(
         "available_partners": alpha_summaries.len(),
         "strategy": plan.strategy,
         "selected_partners": selected_partners,
+        "rejected_partners": rejected_partners,
         "execution_plan": {
             "steps": plan.steps,
             "parallelizable": plan.parallelizable,
@@ -2706,6 +2741,7 @@ pub async fn post_alpha_demo_flow_create_plan(
         "execution_mode": "mock_only",
         "status": mixed_mode_status::PLANNED,
         "selected_partners_count": plan.selected_partners.len(),
+        "rejected_partners_count": plan.rejected_partners.len(),
         "warnings": plan.warnings,
     })))
 }

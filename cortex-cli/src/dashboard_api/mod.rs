@@ -1832,6 +1832,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_benchmark_recommend_infers_cheap_routine_when_hint_missing() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "alpha_demo:cheap-routine", "Cheap Routine", "provider_model");
+        seed_partner_profile(&state, "alpha_demo:safety-reviewer", "Safety Reviewer", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "alpha_demo:cheap-routine",
+            0.72,
+            "synthetic_dev",
+            "{\"task_success\":0.72,\"compactness\":0.95,\"tool_use\":0.4,\"safety\":0.7}",
+            None,
+        );
+        seed_partner_scorecard(
+            &state,
+            "alpha_demo:safety-reviewer",
+            0.81,
+            "synthetic_dev",
+            "{\"task_success\":0.81,\"compactness\":0.5,\"tool_use\":0.6,\"safety\":0.95}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/benchmarks/recommend",
+            Some(json!({
+                "task_summary": "cheap routine log summary for this issue",
+                "privacy_mode": "any",
+                "max_partners": 2
+            })),
+        )
+        .await;
+
+        assert_eq!(json["classification"]["task_role"], json!("cheap_routine"));
+        assert_eq!(
+            json["selected_partners"][0]["partner_id"],
+            json!("alpha_demo:cheap-routine")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_benchmark_recommend_infers_safety_when_hint_missing() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_partner_profile(&state, "alpha_demo:tool-specialist", "Tool Specialist", "provider_model");
+        seed_partner_profile(&state, "alpha_demo:safety-reviewer", "Safety Reviewer", "provider_model");
+        seed_partner_scorecard(
+            &state,
+            "alpha_demo:tool-specialist",
+            0.8,
+            "synthetic_dev",
+            "{\"task_success\":0.8,\"tool_use\":0.95,\"safety\":0.6}",
+            None,
+        );
+        seed_partner_scorecard(
+            &state,
+            "alpha_demo:safety-reviewer",
+            0.78,
+            "synthetic_dev",
+            "{\"task_success\":0.78,\"tool_use\":0.55,\"safety\":0.98}",
+            None,
+        );
+        let app = build_router(state);
+
+        let (_, json) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/benchmarks/recommend",
+            Some(json!({
+                "task_summary": "security and safety review of risky auth diff",
+                "privacy_mode": "any",
+                "max_partners": 2
+            })),
+        )
+        .await;
+
+        assert_eq!(json["classification"]["task_role"], json!("safety"));
+        assert_eq!(
+            json["selected_partners"][0]["partner_id"],
+            json!("alpha_demo:safety-reviewer")
+        );
+    }
+
+    #[tokio::test]
     async fn test_benchmark_partners_repeated_request_hits_cache() {
         let tmp = TempDir::new().unwrap();
         let state = test_state(&tmp);
