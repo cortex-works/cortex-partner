@@ -3804,16 +3804,12 @@ fn run() -> anyhow::Result<()> {
                         println!("demo_plans_found: {}", plans.len());
                         println!("latest_plan_id: {}", plan.plan_id);
                         println!("latest_plan_status: {}", plan.status);
-                        println!(
-                            "note: no real provider calls or CLI prompt calls were made"
-                        );
+                        println!("note: no real provider calls or CLI prompt calls were made");
                     } else {
                         println!("mock_execute: skipped");
                         println!("demo_plans_found: 0");
                         println!("next_step: create a mock plan in the dashboard, then retry");
-                        println!(
-                            "note: no real provider calls or CLI prompt calls were made"
-                        );
+                        println!("note: no real provider calls or CLI prompt calls were made");
                     }
                 }
             }

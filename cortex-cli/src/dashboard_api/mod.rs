@@ -1835,8 +1835,18 @@ mod tests {
     async fn test_benchmark_recommend_infers_cheap_routine_when_hint_missing() {
         let tmp = TempDir::new().unwrap();
         let state = test_state(&tmp);
-        seed_partner_profile(&state, "alpha_demo:cheap-routine", "Cheap Routine", "provider_model");
-        seed_partner_profile(&state, "alpha_demo:safety-reviewer", "Safety Reviewer", "provider_model");
+        seed_partner_profile(
+            &state,
+            "alpha_demo:cheap-routine",
+            "Cheap Routine",
+            "provider_model",
+        );
+        seed_partner_profile(
+            &state,
+            "alpha_demo:safety-reviewer",
+            "Safety Reviewer",
+            "provider_model",
+        );
         seed_partner_scorecard(
             &state,
             "alpha_demo:cheap-routine",
@@ -1878,8 +1888,18 @@ mod tests {
     async fn test_benchmark_recommend_infers_safety_when_hint_missing() {
         let tmp = TempDir::new().unwrap();
         let state = test_state(&tmp);
-        seed_partner_profile(&state, "alpha_demo:tool-specialist", "Tool Specialist", "provider_model");
-        seed_partner_profile(&state, "alpha_demo:safety-reviewer", "Safety Reviewer", "provider_model");
+        seed_partner_profile(
+            &state,
+            "alpha_demo:tool-specialist",
+            "Tool Specialist",
+            "provider_model",
+        );
+        seed_partner_profile(
+            &state,
+            "alpha_demo:safety-reviewer",
+            "Safety Reviewer",
+            "provider_model",
+        );
         seed_partner_scorecard(
             &state,
             "alpha_demo:tool-specialist",
