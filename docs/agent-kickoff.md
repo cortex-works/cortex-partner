@@ -1,8 +1,21 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.36 Complete — Provider Closure Mega Sprint
+## Current Phase: 1.40 — Hobby OSS Scope Freeze
 
-Phase 1.36 closed all remaining provider work: fallback model hardening, health/recommend CLI, live validation of all five providers (Ollama, Groq, Gemini, Cerebras, OpenRouter). Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
+
+Remaining work sessions: ≤4. See `docs/local-alpha-scope.md` for full scope definition.
+
+Key constraints for remaining work:
+- Keep scope small and focused on local-first OSS release
+- Do not add enterprise features
+- Do not expand desktop/Tauri
+- Do not add CI/CD
+- Do not add new providers
+- Do not add LanceDB or LLM-as-judge
+- Browser dashboard is local only
+- CLI real execution is gated behind env vars
+- API keys from env vars only
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.

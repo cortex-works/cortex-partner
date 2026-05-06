@@ -1,6 +1,39 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.36 — Provider Closure Mega Sprint (complete)
+## Status: Phase 1.40 — Hobby OSS Scope Freeze
+
+Target: **Cortex Partner v0.1 Local Alpha** — a hobby open-source local-first LLM routing sidecar.
+
+### Remaining Work (≤4 sessions)
+
+1. **Phase 1.40**: Scope freeze and roadmap prune (current)
+2. **Phase 1.41**: Browser local UX final
+3. **Phase 1.42**: OSS install + config final
+4. **Phase 1.43**: Local data export / reset / backup
+5. **Phase 1.44**: v0.1 Local Alpha release prep
+
+### Completed (prototype)
+
+Phase 1.19-1.29: Web Dashboard Pivot, API MVP, Browser Dashboard, Cache Layer, Setup Flow, Benchmark UX, Matchmaker, Mixed Mode Plans, Alpha Demo Flow<br>
+Phase 1.30-1.33: Alpha Dogfood, Safe Demo Flow, Deep Prototype QC<br>
+Phase 1.34: Playwright MCP Alpha Dogfood<br>
+Phase 1.35-1.36: Free Provider Integration, Provider Closure<br>
+Phase 1.37: Real Execution Bridge MVP<br>
+Phase 1.38-1.39C: Production Safety, Budget, Reliability, Dashboard Panel
+
+### Deferred / Out of Scope
+
+- LanceDB semantic memory
+- LLM-as-judge
+- Desktop/Tauri (frozen, code retained for reference)
+- CI/CD / GitHub Actions
+- Playwright / browser automation
+- Cloud deployment / SaaS
+- Enterprise auth / multi-user
+- Write tools / autonomous execution
+- Advanced circuit breaker / cost accounting
+- Additional provider integrations
+- Paid-first providers
 
 ### Phase 1.36 Active — Provider Closure
 
