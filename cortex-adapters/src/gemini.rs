@@ -37,6 +37,25 @@ impl GeminiAdapter {
         })
     }
 
+    pub fn new_with_key(
+        provider_id: &str,
+        model_id: &str,
+        base_url: &str,
+        api_key: &str,
+    ) -> GeminiAdapter {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(120))
+            .build()
+            .expect("client builder");
+        GeminiAdapter {
+            provider_id: ProviderId::new(provider_id),
+            model_id: ModelId::new(model_id),
+            base_url: base_url.to_string(),
+            api_key: api_key.to_string(),
+            client,
+        }
+    }
+
     fn generate_content_url(&self) -> String {
         format!(
             "{}/models/{}:generateContent",
@@ -252,27 +271,6 @@ mod tests {
 
     fn test_adapter() -> GeminiAdapter {
         GeminiAdapter::new_with_key("gemini", "test", "http://localhost", "test-key")
-    }
-
-    impl GeminiAdapter {
-        fn new_with_key(
-            provider_id: &str,
-            model_id: &str,
-            base_url: &str,
-            api_key: &str,
-        ) -> GeminiAdapter {
-            let client = reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(120))
-                .build()
-                .expect("test client");
-            GeminiAdapter {
-                provider_id: ProviderId::new(provider_id),
-                model_id: ModelId::new(model_id),
-                base_url: base_url.to_string(),
-                api_key: api_key.to_string(),
-                client,
-            }
-        }
     }
 
     #[test]

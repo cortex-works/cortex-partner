@@ -197,7 +197,7 @@ impl AdapterFactory {
             }
         };
 
-        let api_key = match env::var(env_name) {
+        let _api_key = match env::var(env_name) {
             Ok(api_key) => api_key,
             Err(env::VarError::NotPresent) => {
                 return Self::skip_or_error(

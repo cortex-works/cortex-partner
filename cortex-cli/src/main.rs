@@ -7,6 +7,7 @@ use std::{
 use clap::{Parser, Subcommand};
 use cortex_adapters::{
     cli_process_runner::CliProcessRunner, mock::MockAdapter, registry::AdapterRegistry,
+    traits::ModelAdapter,
 };
 use cortex_core::{
     arena::list_builtin_suites,
@@ -1719,6 +1720,22 @@ enum Commands {
 enum ProviderAction {
     #[command(about = "List all providers")]
     List,
+    #[command(about = "List free-first provider status")]
+    FreeList,
+    #[command(about = "Check free provider configuration and env")]
+    FreeDoctor,
+    #[command(about = "Probe a free provider with a minimal safe prompt")]
+    Probe {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        model: Option<String>,
+    },
+    #[command(about = "Show recent provider probe history")]
+    ProbeHistory {
+        #[arg(long)]
+        provider: Option<String>,
+    },
     #[command(about = "List provider model IDs from the provider endpoint")]
     Models {
         #[arg(long)]
@@ -2448,6 +2465,26 @@ fn run() -> anyhow::Result<()> {
                         println!("    model: {}", model.model_id);
                     }
                 }
+            }
+            ProviderAction::FreeList => {
+                run_free_list(load_registry().unwrap_or_else(|e| {
+                    eprintln!("Warning: could not load config: {}", e);
+                    ProviderRegistry::new()
+                }));
+            }
+            ProviderAction::FreeDoctor => {
+                run_free_doctor(load_registry().unwrap_or_else(|e| {
+                    eprintln!("Warning: could not load config: {}", e);
+                    ProviderRegistry::new()
+                }));
+            }
+            ProviderAction::Probe { provider, model } => {
+                let db = open_db()?;
+                run_provider_probe(&db, &provider, model.as_deref())?;
+            }
+            ProviderAction::ProbeHistory { provider } => {
+                let db = open_db()?;
+                run_probe_history(&db, provider.as_deref());
             }
             ProviderAction::Models { provider } => {
                 let registry = load_registry()?;
@@ -4045,6 +4082,221 @@ fn run() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+fn run_free_list(registry: ProviderRegistry) {
+    let cards = registry.list_provider_cards();
+    let free_providers: Vec<_> = cards
+        .iter()
+        .filter(|c| c.provider.free_first)
+        .collect();
+
+    if free_providers.is_empty() {
+        println!("No free-first providers configured.");
+        return;
+    }
+
+    for card in &free_providers {
+        let key_present = card
+            .provider
+            .api_key_env
+            .as_deref()
+            .map(|env| std::env::var(env).is_ok())
+            .unwrap_or(false);
+
+        let enabled_by_env = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+
+        let kind_label = provider_kind_label(&card.provider.kind);
+        let probe_model = card.provider.probe_model.as_deref().unwrap_or("none");
+
+        println!("  {}", card.provider.display_name);
+        println!("    provider_id: {}", card.provider.provider_id);
+        println!("    kind: {}", kind_label);
+        println!("    api_key_env: {}", card.provider.api_key_env.as_deref().unwrap_or("none"));
+        println!("    key_present: {}", key_present);
+        println!("    enabled_by_env: {}", enabled_by_env);
+        println!("    free_first: true");
+        println!("    probe_model: {}", probe_model);
+        println!();
+    }
+}
+
+fn run_free_doctor(registry: ProviderRegistry) {
+    let cards = registry.list_provider_cards();
+    let free_providers: Vec<_> = cards
+        .iter()
+        .filter(|c| c.provider.free_first)
+        .collect();
+
+    println!("=== Free Provider Doctor ===");
+    let gate = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+
+    println!("CORTEX_ENABLE_REAL_PROVIDERS: {}", gate);
+    if !gate {
+        println!("  -> export CORTEX_ENABLE_REAL_PROVIDERS=true to enable real provider calls");
+    }
+    println!();
+
+    let mut ok = 0;
+    let mut missing = 0;
+
+    for card in &free_providers {
+        let env_name = card.provider.api_key_env.as_deref().unwrap_or("none");
+        let key_present = card
+            .provider
+            .api_key_env
+            .as_deref()
+            .map(|env| std::env::var(env).is_ok())
+            .unwrap_or(false);
+
+        let status = if key_present { "ok" } else { "missing_key" };
+
+        println!("  {} ({})", card.provider.display_name, card.provider.provider_id);
+        println!("    kind: {}", provider_kind_label(&card.provider.kind));
+        println!("    env: {}", env_name);
+        println!("    key_present: {}", key_present);
+        println!("    status: {}", status);
+        if !key_present {
+            println!("    -> export {}={}", env_name, "<your_key>");
+            missing += 1;
+        } else {
+            ok += 1;
+        }
+        println!();
+    }
+
+    println!("Summary: {} ok, {} missing key", ok, missing);
+    if missing > 0 && !gate {
+        println!("Next: set missing env vars, then export CORTEX_ENABLE_REAL_PROVIDERS=true");
+    }
+}
+
+fn run_provider_probe(_db: &cortex_storage::db::Database, provider_id: &str, model_id: Option<&str>) -> anyhow::Result<()> {
+    let gate = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+
+    if !gate {
+        anyhow::bail!("CORTEX_ENABLE_REAL_PROVIDERS must be set to 'true'");
+    }
+
+    let registry = load_registry()?;
+    let pid = ProviderId::new(provider_id);
+    let provider = registry
+        .get_provider(&pid)
+        .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider_id))?;
+
+    if !provider.free_first || !provider.safe_for_alpha_probe {
+        anyhow::bail!("provider {} is not safe for alpha probe", provider_id);
+    }
+
+    let model = model_id.unwrap_or(provider.probe_model.as_deref().unwrap_or(""));
+    if model.is_empty() {
+        anyhow::bail!("no probe model configured for provider {}", provider_id);
+    }
+
+    let env_name = provider.api_key_env.as_deref().ok_or_else(|| {
+        anyhow::anyhow!("no api_key_env configured for {}", provider_id)
+    })?;
+
+    let api_key = std::env::var(env_name)
+        .map_err(|_| anyhow::anyhow!("{} not set", env_name))?;
+
+    let prompt = "Reply with exactly: OK";
+    let prompt_hash = hash_input(prompt);
+
+    let start = Instant::now();
+    let result: Result<(), anyhow::Error> = match provider.kind {
+        ProviderKind::OpenAiCompatible => {
+            let base_url = provider.base_url.as_deref().unwrap_or("");
+            let adapter = cortex_adapters::openai_compat::OpenAICompatibleAdapter::new_with_key(
+                provider_id, model, base_url, &api_key,
+            )?;
+            let rt = tokio::runtime::Runtime::new()?;
+            rt.block_on(async {
+                let resp = adapter.complete(cortex_core::types::ModelRequest {
+                    user: prompt.to_string(),
+                    max_output_tokens: Some(5),
+                    ..Default::default()
+                }).await?;
+                let latency = start.elapsed().as_millis() as u64;
+                let output_preview = cap_output_preview(&resp.text, 120);
+                let output_hash = hash_input(&resp.text);
+
+                println!("  provider_id: {}", provider_id);
+                println!("  model_id: {}", model);
+                println!("  status: ok");
+                println!("  latency_ms: {}", latency);
+                println!("  output_preview: {}", output_preview);
+                println!("  output_hash: {}", output_hash);
+                println!("  prompt_hash: {}", prompt_hash);
+                if let Some(usage) = &resp.usage {
+                    println!("  usage: prompt={} completion={} total={}",
+                        usage.prompt_tokens.unwrap_or(0),
+                        usage.completion_tokens.unwrap_or(0),
+                        usage.total_tokens.unwrap_or(0));
+                }
+                Ok(())
+            })
+        }
+        ProviderKind::Gemini => {
+            let base_url = provider.base_url.as_deref().unwrap_or("");
+            let adapter = cortex_adapters::gemini::GeminiAdapter::new_with_key(
+                provider_id, model, base_url, &api_key,
+            );
+            let rt = tokio::runtime::Runtime::new()?;
+            rt.block_on(async {
+                let resp = adapter.complete(cortex_core::types::ModelRequest {
+                    user: prompt.to_string(),
+                    max_output_tokens: Some(5),
+                    ..Default::default()
+                }).await?;
+                let latency = start.elapsed().as_millis() as u64;
+                let output_preview = cap_output_preview(&resp.text, 120);
+                let output_hash = hash_input(&resp.text);
+
+                println!("  provider_id: {}", provider_id);
+                println!("  model_id: {}", model);
+                println!("  status: ok");
+                println!("  latency_ms: {}", latency);
+                println!("  output_preview: {}", output_preview);
+                println!("  output_hash: {}", output_hash);
+                println!("  prompt_hash: {}", prompt_hash);
+                if let Some(usage) = &resp.usage {
+                    println!("  usage: prompt={} completion={} total={}",
+                        usage.prompt_tokens.unwrap_or(0),
+                        usage.completion_tokens.unwrap_or(0),
+                        usage.total_tokens.unwrap_or(0));
+                }
+                Ok(())
+            })
+        }
+        _ => anyhow::bail!("unsupported provider kind for probe: {:?}", provider.kind),
+    };
+
+    if let Err(e) = result {
+        let err_msg = format!("{}", e);
+        let safe_msg = cap_output_preview(&err_msg, 200);
+        println!("  provider_id: {}", provider_id);
+        println!("  model_id: {}", model);
+        println!("  status: error");
+        println!("  error: {}", safe_msg);
+        println!("  prompt_hash: {}", prompt_hash);
+    }
+
+    Ok(())
+}
+
+fn run_probe_history(_db: &cortex_storage::db::Database, _provider_id: Option<&str>) {
+    println!("probe-history: not yet implemented (available after storage module is wired)");
+}
+
+fn cap_output_preview(text: &str, max: usize) -> String {
+    if text.len() <= max { text.to_string() } else { format!("{}...", &text[..max]) }
 }
 
 #[cfg(test)]
