@@ -396,6 +396,227 @@ pub struct ProviderProbeRow {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct RealExecRequestRow {
+    pub request_id: String,
+    pub project_id: String,
+    pub task_summary: String,
+    pub task_hash: String,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
+    pub route_policy: String,
+    pub max_output_tokens: i64,
+    pub allow_fallback: bool,
+    pub execution_mode: String,
+    pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct RealExecAttemptRow {
+    pub attempt_id: String,
+    pub request_id: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub status: String,
+    pub latency_ms: i64,
+    pub error_kind: Option<String>,
+    pub prompt_hash: String,
+    pub output_hash: Option<String>,
+    pub output_preview: Option<String>,
+    pub usage_prompt_tokens: Option<i64>,
+    pub usage_completion_tokens: Option<i64>,
+    pub usage_total_tokens: Option<i64>,
+    pub rate_limit_json: Option<String>,
+    pub created_at: String,
+}
+
+impl Database {
+    pub fn insert_real_exec_request(
+        &self,
+        request_id: &str,
+        project_id: &str,
+        task_summary: &str,
+        task_hash: &str,
+        provider_id: Option<&str>,
+        model_id: Option<&str>,
+        route_policy: &str,
+        max_output_tokens: i64,
+        allow_fallback: bool,
+        execution_mode: &str,
+        status: &str,
+        created_at: &str,
+        updated_at: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO real_execution_requests
+             (request_id, project_id, task_summary, task_hash, provider_id, model_id,
+              route_policy, max_output_tokens, allow_fallback, execution_mode, status,
+              created_at, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![
+                request_id, project_id, task_summary, task_hash, provider_id, model_id,
+                route_policy, max_output_tokens, allow_fallback as i64, execution_mode, status,
+                created_at, updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_real_exec_status(
+        &self,
+        request_id: &str,
+        status: &str,
+        updated_at: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE real_execution_requests SET status=?1, updated_at=?2 WHERE request_id=?3",
+            params![status, updated_at, request_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_real_exec_request(
+        &self,
+        request_id: &str,
+    ) -> Result<Option<RealExecRequestRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT request_id, project_id, task_summary, task_hash, provider_id, model_id,
+                    route_policy, max_output_tokens, allow_fallback, execution_mode, status,
+                    created_at, updated_at
+             FROM real_execution_requests WHERE request_id=?1"
+        )?;
+        let mut rows = stmt.query_map(params![request_id], |row| {
+            Ok(RealExecRequestRow {
+                request_id: row.get(0)?,
+                project_id: row.get(1)?,
+                task_summary: row.get(2)?,
+                task_hash: row.get(3)?,
+                provider_id: row.get(4)?,
+                model_id: row.get(5)?,
+                route_policy: row.get(6)?,
+                max_output_tokens: row.get(7)?,
+                allow_fallback: row.get::<_, i64>(8)? != 0,
+                execution_mode: row.get(9)?,
+                status: row.get(10)?,
+                created_at: row.get(11)?,
+                updated_at: row.get(12)?,
+            })
+        })?;
+        match rows.next() {
+            Some(Ok(row)) => Ok(Some(row)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_real_exec_requests(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<RealExecRequestRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT request_id, project_id, task_summary, task_hash, provider_id, model_id,
+                    route_policy, max_output_tokens, allow_fallback, execution_mode, status,
+                    created_at, updated_at
+             FROM real_execution_requests ORDER BY created_at DESC LIMIT ?1"
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(RealExecRequestRow {
+                request_id: row.get(0)?,
+                project_id: row.get(1)?,
+                task_summary: row.get(2)?,
+                task_hash: row.get(3)?,
+                provider_id: row.get(4)?,
+                model_id: row.get(5)?,
+                route_policy: row.get(6)?,
+                max_output_tokens: row.get(7)?,
+                allow_fallback: row.get::<_, i64>(8)? != 0,
+                execution_mode: row.get(9)?,
+                status: row.get(10)?,
+                created_at: row.get(11)?,
+                updated_at: row.get(12)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+
+    pub fn insert_real_exec_attempt(
+        &self,
+        attempt_id: &str,
+        request_id: &str,
+        provider_id: &str,
+        model_id: &str,
+        status: &str,
+        latency_ms: i64,
+        error_kind: Option<&str>,
+        prompt_hash: &str,
+        output_hash: Option<&str>,
+        output_preview: Option<&str>,
+        usage_prompt_tokens: Option<i64>,
+        usage_completion_tokens: Option<i64>,
+        usage_total_tokens: Option<i64>,
+        rate_limit_json: Option<&str>,
+        created_at: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO real_execution_attempts
+             (attempt_id, request_id, provider_id, model_id, status, latency_ms, error_kind,
+              prompt_hash, output_hash, output_preview, usage_prompt_tokens,
+              usage_completion_tokens, usage_total_tokens, rate_limit_json, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+            params![
+                attempt_id, request_id, provider_id, model_id, status, latency_ms, error_kind,
+                prompt_hash, output_hash, output_preview, usage_prompt_tokens,
+                usage_completion_tokens, usage_total_tokens, rate_limit_json, created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_real_exec_attempts(
+        &self,
+        request_id: &str,
+    ) -> Result<Vec<RealExecAttemptRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT attempt_id, request_id, provider_id, model_id, status, latency_ms,
+                    error_kind, prompt_hash, output_hash, output_preview,
+                    usage_prompt_tokens, usage_completion_tokens, usage_total_tokens,
+                    rate_limit_json, created_at
+             FROM real_execution_attempts WHERE request_id=?1 ORDER BY created_at ASC"
+        )?;
+        let rows = stmt.query_map(params![request_id], |row| {
+            Ok(RealExecAttemptRow {
+                attempt_id: row.get(0)?,
+                request_id: row.get(1)?,
+                provider_id: row.get(2)?,
+                model_id: row.get(3)?,
+                status: row.get(4)?,
+                latency_ms: row.get(5)?,
+                error_kind: row.get(6)?,
+                prompt_hash: row.get(7)?,
+                output_hash: row.get(8)?,
+                output_preview: row.get(9)?,
+                usage_prompt_tokens: row.get(10)?,
+                usage_completion_tokens: row.get(11)?,
+                usage_total_tokens: row.get(12)?,
+                rate_limit_json: row.get(13)?,
+                created_at: row.get(14)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+}
+
 pub struct JobStore<'a> {
     conn: &'a Connection,
 }

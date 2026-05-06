@@ -397,4 +397,43 @@ CREATE TABLE IF NOT EXISTS provider_probe_observations (
 
 CREATE INDEX IF NOT EXISTS idx_provider_probe_provider ON provider_probe_observations(provider_id);
 CREATE INDEX IF NOT EXISTS idx_provider_probe_created ON provider_probe_observations(created_at);
+
+CREATE TABLE IF NOT EXISTS real_execution_requests (
+    request_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    task_summary TEXT NOT NULL,
+    task_hash TEXT NOT NULL,
+    provider_id TEXT,
+    model_id TEXT,
+    route_policy TEXT NOT NULL,
+    max_output_tokens INTEGER NOT NULL DEFAULT 256,
+    allow_fallback INTEGER NOT NULL DEFAULT 0,
+    execution_mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_real_exec_requests_project ON real_execution_requests(project_id);
+CREATE INDEX IF NOT EXISTS idx_real_exec_requests_status ON real_execution_requests(status);
+
+CREATE TABLE IF NOT EXISTS real_execution_attempts (
+    attempt_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    error_kind TEXT,
+    prompt_hash TEXT NOT NULL,
+    output_hash TEXT,
+    output_preview TEXT,
+    usage_prompt_tokens INTEGER,
+    usage_completion_tokens INTEGER,
+    usage_total_tokens INTEGER,
+    rate_limit_json TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_real_exec_attempts_request ON real_execution_attempts(request_id);
 ";

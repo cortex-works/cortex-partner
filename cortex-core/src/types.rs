@@ -2009,3 +2009,127 @@ mod tests {
         );
     }
 }
+
+// ---- Real Execution Types ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RealExecutionMode {
+    #[default]
+    Disabled,
+    DryRun,
+    Live,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RealExecutionRequest {
+    pub request_id: String,
+    pub project_id: String,
+    pub task_summary: String,
+    pub task_hash: String,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
+    pub route_policy: String,
+    pub max_input_chars: u64,
+    pub max_output_tokens: u64,
+    pub timeout_ms: u64,
+    pub allow_fallback: bool,
+    pub execution_mode: RealExecutionMode,
+    pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RealExecutionAttempt {
+    pub attempt_id: String,
+    pub request_id: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub status: String,
+    pub latency_ms: i64,
+    pub error_kind: Option<String>,
+    pub prompt_hash: String,
+    pub output_hash: Option<String>,
+    pub output_preview: Option<String>,
+    pub usage_prompt_tokens: Option<i64>,
+    pub usage_completion_tokens: Option<i64>,
+    pub usage_total_tokens: Option<i64>,
+    pub rate_limit_json: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RealExecutionResult {
+    pub request_id: String,
+    pub status: String,
+    pub selected_provider: Option<String>,
+    pub selected_model: Option<String>,
+    pub output_preview: Option<String>,
+    pub output_hash: Option<String>,
+    pub usage_prompt_tokens: Option<u64>,
+    pub usage_completion_tokens: Option<u64>,
+    pub usage_total_tokens: Option<u64>,
+    pub attempt_chain: Vec<String>,
+    pub fallback_used: bool,
+    pub prompt_execution: bool,
+    pub dashboard_triggered: bool,
+}
+
+#[cfg(test)]
+mod real_execution_tests {
+    use super::*;
+
+    #[test]
+    fn test_mode_defaults_to_disabled() {
+        let mode: RealExecutionMode = Default::default();
+        assert_eq!(mode, RealExecutionMode::Disabled);
+    }
+
+    #[test]
+    fn test_request_serialization_roundtrip() {
+        let req = RealExecutionRequest {
+            request_id: "test-1".into(),
+            project_id: "default".into(),
+            task_summary: "say hello".into(),
+            task_hash: "abc123".into(),
+            provider_id: Some("groq".into()),
+            model_id: Some("llama-3.1-8b-instant".into()),
+            route_policy: "auto".into(),
+            max_input_chars: 4000,
+            max_output_tokens: 256,
+            timeout_ms: 30000,
+            allow_fallback: true,
+            execution_mode: RealExecutionMode::Live,
+            status: "pending".into(),
+            created_at: "2026-01-01".into(),
+            updated_at: "2026-01-01".into(),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: RealExecutionRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.request_id, "test-1");
+    }
+
+    #[test]
+    fn test_result_no_secret_marker() {
+        let result = RealExecutionResult {
+            request_id: "r1".into(),
+            status: "done".into(),
+            selected_provider: Some("groq".into()),
+            selected_model: Some("test".into()),
+            output_preview: Some("OK".into()),
+            output_hash: Some("hash".into()),
+            usage_prompt_tokens: Some(10),
+            usage_completion_tokens: Some(2),
+            usage_total_tokens: Some(12),
+            attempt_chain: vec!["attempt-1".into()],
+            fallback_used: false,
+            prompt_execution: true,
+            dashboard_triggered: false,
+        };
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(!json.contains("SECRET"));
+        assert!(!json.contains("sk-"));
+        assert!(!json.contains("GEMINI_API_KEY"));
+    }
+}
