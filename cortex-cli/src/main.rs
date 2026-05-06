@@ -4216,9 +4216,8 @@ fn run_provider_probe(
             .base_url
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("no base_url for ollama"))?;
-        let adapter = cortex_adapters::ollama::OllamaAdapter::new(
-            provider_id, model, Some(base_url),
-        );
+        let adapter =
+            cortex_adapters::ollama::OllamaAdapter::new(provider_id, model, Some(base_url));
         let rt = tokio::runtime::Runtime::new()?;
         let result: Result<(), anyhow::Error> = rt.block_on(async {
             let resp = adapter
@@ -4337,6 +4336,29 @@ fn run_provider_probe(
                         usage.total_tokens.unwrap_or(0)
                     );
                 }
+                let _ = db.insert_provider_probe(
+                    &uuid::Uuid::new_v4().to_string(),
+                    provider_id,
+                    model,
+                    "success",
+                    None,
+                    latency,
+                    &prompt_hash,
+                    Some(&output_hash),
+                    Some(&output_preview),
+                    resp.usage
+                        .as_ref()
+                        .and_then(|u| u.prompt_tokens.map(|t| t as i64)),
+                    resp.usage
+                        .as_ref()
+                        .and_then(|u| u.completion_tokens.map(|t| t as i64)),
+                    resp.usage
+                        .as_ref()
+                        .and_then(|u| u.total_tokens.map(|t| t as i64)),
+                    None,
+                    "cli-probe",
+                    &chrono::Utc::now().to_rfc3339(),
+                );
                 Ok(())
             })
         }
@@ -4376,6 +4398,29 @@ fn run_provider_probe(
                         usage.total_tokens.unwrap_or(0)
                     );
                 }
+                let _ = db.insert_provider_probe(
+                    &uuid::Uuid::new_v4().to_string(),
+                    provider_id,
+                    model,
+                    "success",
+                    None,
+                    latency,
+                    &prompt_hash,
+                    Some(&output_hash),
+                    Some(&output_preview),
+                    resp.usage
+                        .as_ref()
+                        .and_then(|u| u.prompt_tokens.map(|t| t as i64)),
+                    resp.usage
+                        .as_ref()
+                        .and_then(|u| u.completion_tokens.map(|t| t as i64)),
+                    resp.usage
+                        .as_ref()
+                        .and_then(|u| u.total_tokens.map(|t| t as i64)),
+                    None,
+                    "cli-probe",
+                    &chrono::Utc::now().to_rfc3339(),
+                );
                 Ok(())
             })
         }
@@ -4390,6 +4435,24 @@ fn run_provider_probe(
         println!("  status: error");
         println!("  error: {}", safe_msg);
         println!("  prompt_hash: {}", prompt_hash);
+
+        let _ = db.insert_provider_probe(
+            &uuid::Uuid::new_v4().to_string(),
+            provider_id,
+            model,
+            "error",
+            Some(&safe_msg),
+            start.elapsed().as_millis() as u64,
+            &prompt_hash,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "cli-probe",
+            &chrono::Utc::now().to_rfc3339(),
+        );
     }
 
     Ok(())
