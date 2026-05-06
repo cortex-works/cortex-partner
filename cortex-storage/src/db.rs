@@ -211,6 +211,7 @@ impl Database {
         Ok(columns)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_provider_probe(
         &self,
         id: &str,
@@ -236,9 +237,21 @@ impl Database {
               usage_total_tokens, rate_limit_json, source, created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
             params![
-                id, provider_id, model_id, status, error_kind, latency_ms, prompt_hash,
-                output_hash, output_preview, usage_prompt_tokens, usage_completion_tokens,
-                usage_total_tokens, rate_limit_json, source, created_at
+                id,
+                provider_id,
+                model_id,
+                status,
+                error_kind,
+                latency_ms,
+                prompt_hash,
+                output_hash,
+                output_preview,
+                usage_prompt_tokens,
+                usage_completion_tokens,
+                usage_total_tokens,
+                rate_limit_json,
+                source,
+                created_at
             ],
         )?;
         Ok(())
@@ -255,7 +268,7 @@ impl Database {
                     usage_total_tokens, rate_limit_json, source, created_at
              FROM provider_probe_observations
              ORDER BY created_at DESC
-             LIMIT ?1"
+             LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], |row| {
             Ok(ProviderProbeRow {
@@ -296,7 +309,7 @@ impl Database {
              FROM provider_probe_observations
              WHERE provider_id = ?1
              ORDER BY created_at DESC
-             LIMIT ?2"
+             LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![provider_id, limit as i64], |row| {
             Ok(ProviderProbeRow {
@@ -335,7 +348,7 @@ impl Database {
              FROM provider_probe_observations
              WHERE provider_id = ?1
              ORDER BY created_at DESC
-             LIMIT 1"
+             LIMIT 1",
         )?;
         let mut rows = stmt.query_map(params![provider_id], |row| {
             Ok(ProviderProbeRow {

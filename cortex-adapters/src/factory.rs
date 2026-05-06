@@ -6,8 +6,8 @@ use cortex_core::{
 };
 
 use crate::{
-    gemini::GeminiAdapter, mock::MockAdapter, ollama::OllamaAdapter, openai_compat::OpenAICompatibleAdapter,
-    registry::RegisteredAdapter, traits::AdapterError,
+    gemini::GeminiAdapter, mock::MockAdapter, ollama::OllamaAdapter,
+    openai_compat::OpenAICompatibleAdapter, registry::RegisteredAdapter, traits::AdapterError,
 };
 
 pub struct AdapterFactory;
@@ -36,9 +36,7 @@ impl AdapterFactory {
             ProviderKind::OpenAiCompatible => {
                 Self::build_openai_compatible(provider, model, policy)
             }
-            ProviderKind::Gemini => {
-                Self::build_gemini(provider, model, policy)
-            }
+            ProviderKind::Gemini => Self::build_gemini(provider, model, policy),
             ProviderKind::LocalOllama => Self::build_ollama(provider, model, policy),
             _ => Self::skip_or_error(
                 policy,
@@ -225,7 +223,7 @@ impl AdapterFactory {
             base_url,
             env_name,
         )
-        .map_err(|e| AdapterFactoryError::Adapter(e))?;
+        .map_err(AdapterFactoryError::Adapter)?;
 
         Ok(Some(Arc::new(adapter)))
     }
@@ -353,10 +351,10 @@ mod tests {
             privacy_tags: vec![],
             enabled: true,
             user_configurable: true,
-                free_first: false,
-                requires_api_key: true,
-                safe_for_alpha_probe: false,
-                probe_model: None,
+            free_first: false,
+            requires_api_key: true,
+            safe_for_alpha_probe: false,
+            probe_model: None,
             metadata: HashMap::new(),
         }
     }

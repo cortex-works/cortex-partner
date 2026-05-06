@@ -110,8 +110,8 @@ impl GeminiAdapter {
     }
 
     fn parse_response(&self, body: &str, latency_ms: u64) -> Result<ModelResponse, AdapterError> {
-        let parsed: Value = serde_json::from_str(body)
-            .map_err(|e| AdapterError::Serialization(e.to_string()))?;
+        let parsed: Value =
+            serde_json::from_str(body).map_err(|e| AdapterError::Serialization(e.to_string()))?;
 
         let candidates = parsed["candidates"]
             .as_array()
@@ -140,15 +140,11 @@ impl GeminiAdapter {
 
         let text = text_parts.join("");
 
-        let usage = if let Some(metadata) = parsed.get("usageMetadata") {
-            Some(ModelUsage {
-                prompt_tokens: metadata["promptTokenCount"].as_u64(),
-                completion_tokens: metadata["candidatesTokenCount"].as_u64(),
-                total_tokens: metadata["totalTokenCount"].as_u64(),
-            })
-        } else {
-            None
-        };
+        let usage = parsed.get("usageMetadata").map(|metadata| ModelUsage {
+            prompt_tokens: metadata["promptTokenCount"].as_u64(),
+            completion_tokens: metadata["candidatesTokenCount"].as_u64(),
+            total_tokens: metadata["totalTokenCount"].as_u64(),
+        });
 
         let finish_reason = candidates
             .first()
@@ -189,10 +185,7 @@ impl ModelAdapter for GeminiAdapter {
 
     async fn health_check(&self) -> AdapterHealth {
         let start = Instant::now();
-        let url = format!(
-            "{}/models/{}",
-            self.base_url, self.model_id.0
-        );
+        let url = format!("{}/models/{}", self.base_url, self.model_id.0);
         match self
             .client
             .get(&url)
@@ -251,9 +244,12 @@ impl ModelAdapter for GeminiAdapter {
         let latency = start.elapsed().as_millis() as u64;
         let status = resp.status().as_u16();
 
-        let resp_body = resp.text().await.map_err(|e| AdapterError::Http(e.to_string()))?;
+        let resp_body = resp
+            .text()
+            .await
+            .map_err(|e| AdapterError::Http(e.to_string()))?;
 
-        if status < 200 || status >= 300 {
+        if !(200..300).contains(&status) {
             return Err(Self::classify_status(status, &resp_body));
         }
 
@@ -372,7 +368,12 @@ mod tests {
 
     #[test]
     fn test_generate_content_url_construction() {
-        let adapter = GeminiAdapter::new_with_key("gemini", "gemini-2.0-flash-lite", "https://generativelanguage.googleapis.com/v1beta", "test-key");
+        let adapter = GeminiAdapter::new_with_key(
+            "gemini",
+            "gemini-2.0-flash-lite",
+            "https://generativelanguage.googleapis.com/v1beta",
+            "test-key",
+        );
         assert_eq!(
             adapter.generate_content_url(),
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent"

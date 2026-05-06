@@ -4086,10 +4086,7 @@ fn run() -> anyhow::Result<()> {
 
 fn run_free_list(registry: ProviderRegistry) {
     let cards = registry.list_provider_cards();
-    let free_providers: Vec<_> = cards
-        .iter()
-        .filter(|c| c.provider.free_first)
-        .collect();
+    let free_providers: Vec<_> = cards.iter().filter(|c| c.provider.free_first).collect();
 
     if free_providers.is_empty() {
         println!("No free-first providers configured.");
@@ -4114,7 +4111,10 @@ fn run_free_list(registry: ProviderRegistry) {
         println!("  {}", card.provider.display_name);
         println!("    provider_id: {}", card.provider.provider_id);
         println!("    kind: {}", kind_label);
-        println!("    api_key_env: {}", card.provider.api_key_env.as_deref().unwrap_or("none"));
+        println!(
+            "    api_key_env: {}",
+            card.provider.api_key_env.as_deref().unwrap_or("none")
+        );
         println!("    key_present: {}", key_present);
         println!("    enabled_by_env: {}", enabled_by_env);
         println!("    free_first: true");
@@ -4125,10 +4125,7 @@ fn run_free_list(registry: ProviderRegistry) {
 
 fn run_free_doctor(registry: ProviderRegistry) {
     let cards = registry.list_provider_cards();
-    let free_providers: Vec<_> = cards
-        .iter()
-        .filter(|c| c.provider.free_first)
-        .collect();
+    let free_providers: Vec<_> = cards.iter().filter(|c| c.provider.free_first).collect();
 
     println!("=== Free Provider Doctor ===");
     let gate = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
@@ -4155,13 +4152,16 @@ fn run_free_doctor(registry: ProviderRegistry) {
 
         let status = if key_present { "ok" } else { "missing_key" };
 
-        println!("  {} ({})", card.provider.display_name, card.provider.provider_id);
+        println!(
+            "  {} ({})",
+            card.provider.display_name, card.provider.provider_id
+        );
         println!("    kind: {}", provider_kind_label(&card.provider.kind));
         println!("    env: {}", env_name);
         println!("    key_present: {}", key_present);
         println!("    status: {}", status);
         if !key_present {
-            println!("    -> export {}={}", env_name, "<your_key>");
+            println!("    -> export {}=<your_key>", env_name);
             missing += 1;
         } else {
             ok += 1;
@@ -4175,7 +4175,11 @@ fn run_free_doctor(registry: ProviderRegistry) {
     }
 }
 
-fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, model_id: Option<&str>) -> anyhow::Result<()> {
+fn run_provider_probe(
+    db: &cortex_storage::db::Database,
+    provider_id: &str,
+    model_id: Option<&str>,
+) -> anyhow::Result<()> {
     let _ = db;
     let gate = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
         .map(|v| v == "true")
@@ -4200,12 +4204,12 @@ fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, mode
         anyhow::bail!("no probe model configured for provider {}", provider_id);
     }
 
-    let env_name = provider.api_key_env.as_deref().ok_or_else(|| {
-        anyhow::anyhow!("no api_key_env configured for {}", provider_id)
-    })?;
+    let env_name = provider
+        .api_key_env
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("no api_key_env configured for {}", provider_id))?;
 
-    let api_key = std::env::var(env_name)
-        .map_err(|_| anyhow::anyhow!("{} not set", env_name))?;
+    let api_key = std::env::var(env_name).map_err(|_| anyhow::anyhow!("{} not set", env_name))?;
 
     let prompt = "Reply with exactly: OK";
     let prompt_hash = hash_input(prompt);
@@ -4215,15 +4219,20 @@ fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, mode
         ProviderKind::OpenAiCompatible => {
             let base_url = provider.base_url.as_deref().unwrap_or("");
             let adapter = cortex_adapters::openai_compat::OpenAICompatibleAdapter::new_with_key(
-                provider_id, model, base_url, &api_key,
+                provider_id,
+                model,
+                base_url,
+                &api_key,
             )?;
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async {
-                let resp = adapter.complete(cortex_core::types::ModelRequest {
-                    user: prompt.to_string(),
-                    max_output_tokens: Some(5),
-                    ..Default::default()
-                }).await?;
+                let resp = adapter
+                    .complete(cortex_core::types::ModelRequest {
+                        user: prompt.to_string(),
+                        max_output_tokens: Some(5),
+                        ..Default::default()
+                    })
+                    .await?;
                 let latency = start.elapsed().as_millis() as u64;
                 let output_preview = cap_output_preview(&resp.text, 120);
                 let output_hash = hash_input(&resp.text);
@@ -4236,10 +4245,12 @@ fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, mode
                 println!("  output_hash: {}", output_hash);
                 println!("  prompt_hash: {}", prompt_hash);
                 if let Some(usage) = &resp.usage {
-                    println!("  usage: prompt={} completion={} total={}",
+                    println!(
+                        "  usage: prompt={} completion={} total={}",
                         usage.prompt_tokens.unwrap_or(0),
                         usage.completion_tokens.unwrap_or(0),
-                        usage.total_tokens.unwrap_or(0));
+                        usage.total_tokens.unwrap_or(0)
+                    );
                 }
                 Ok(())
             })
@@ -4247,15 +4258,20 @@ fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, mode
         ProviderKind::Gemini => {
             let base_url = provider.base_url.as_deref().unwrap_or("");
             let adapter = cortex_adapters::gemini::GeminiAdapter::new_with_key(
-                provider_id, model, base_url, &api_key,
+                provider_id,
+                model,
+                base_url,
+                &api_key,
             );
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async {
-                let resp = adapter.complete(cortex_core::types::ModelRequest {
-                    user: prompt.to_string(),
-                    max_output_tokens: Some(5),
-                    ..Default::default()
-                }).await?;
+                let resp = adapter
+                    .complete(cortex_core::types::ModelRequest {
+                        user: prompt.to_string(),
+                        max_output_tokens: Some(5),
+                        ..Default::default()
+                    })
+                    .await?;
                 let latency = start.elapsed().as_millis() as u64;
                 let output_preview = cap_output_preview(&resp.text, 120);
                 let output_hash = hash_input(&resp.text);
@@ -4268,10 +4284,12 @@ fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, mode
                 println!("  output_hash: {}", output_hash);
                 println!("  prompt_hash: {}", prompt_hash);
                 if let Some(usage) = &resp.usage {
-                    println!("  usage: prompt={} completion={} total={}",
+                    println!(
+                        "  usage: prompt={} completion={} total={}",
                         usage.prompt_tokens.unwrap_or(0),
                         usage.completion_tokens.unwrap_or(0),
-                        usage.total_tokens.unwrap_or(0));
+                        usage.total_tokens.unwrap_or(0)
+                    );
                 }
                 Ok(())
             })
@@ -4294,7 +4312,8 @@ fn run_provider_probe(db: &cortex_storage::db::Database, provider_id: &str, mode
 
 fn run_probe_history(db: &cortex_storage::db::Database, provider_id: Option<&str>) {
     let rows = if let Some(pid) = provider_id {
-        db.list_provider_probes_by_provider(pid, 20).unwrap_or_default()
+        db.list_provider_probes_by_provider(pid, 20)
+            .unwrap_or_default()
     } else {
         db.list_provider_probes(20).unwrap_or_default()
     };
@@ -4319,7 +4338,11 @@ fn run_probe_history(db: &cortex_storage::db::Database, provider_id: Option<&str
 }
 
 fn cap_output_preview(text: &str, max: usize) -> String {
-    if text.len() <= max { text.to_string() } else { format!("{}...", &text[..max]) }
+    if text.len() <= max {
+        text.to_string()
+    } else {
+        format!("{}...", &text[..max])
+    }
 }
 
 #[cfg(test)]
@@ -4440,10 +4463,10 @@ mod tests {
             privacy_tags: vec![],
             enabled: true,
             user_configurable: true,
-                free_first: false,
-                requires_api_key: true,
-                safe_for_alpha_probe: false,
-                probe_model: None,
+            free_first: false,
+            requires_api_key: true,
+            safe_for_alpha_probe: false,
+            probe_model: None,
             metadata: Default::default(),
         }
     }
@@ -4649,11 +4672,7 @@ mod tests {
 
         let profiles = store.list_partner_profiles(20).unwrap();
         assert_eq!(profiles.len(), 2);
-        assert!(
-            profiles
-                .iter()
-                .any(|profile| profile.partner_id == "groq")
-        );
+        assert!(profiles.iter().any(|profile| profile.partner_id == "groq"));
         assert!(
             profiles
                 .iter()
@@ -4935,13 +4954,8 @@ mod tests {
             )
             .unwrap();
 
-        seed_synthetic_scorecard(
-            &store,
-            "groq:llama-3-1-8b-instant",
-            "coding_basic_v0",
-            0.75,
-        )
-        .unwrap();
+        seed_synthetic_scorecard(&store, "groq:llama-3-1-8b-instant", "coding_basic_v0", 0.75)
+            .unwrap();
 
         let scorecard = store
             .latest_partner_scorecard("groq:llama-3-1-8b-instant")
@@ -5032,13 +5046,9 @@ mod tests {
         assert!(matches!(policy.mode, ProviderExecutionMode::RealOnly));
 
         let mut adapters = AdapterRegistry::new();
-        let err = ensure_arena_partner_adapter(
-            &db,
-            &mut adapters,
-            "groq:llama-3-1-8b-instant",
-            false,
-        )
-        .unwrap_err();
+        let err =
+            ensure_arena_partner_adapter(&db, &mut adapters, "groq:llama-3-1-8b-instant", false)
+                .unwrap_err();
         assert_eq!(
             err.to_string(),
             "adapter not found: groq/llama-3.1-8b-instant"

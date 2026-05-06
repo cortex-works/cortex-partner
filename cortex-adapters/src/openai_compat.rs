@@ -269,7 +269,7 @@ impl ModelAdapter for OpenAICompatibleAdapter {
                     rate_limits: Some(Box::new(parsed_rate_limits)),
                 },
                 reqwest::StatusCode::PAYMENT_REQUIRED => {
-                    AdapterError::ProviderError(format!("billing_or_quota: HTTP 402"))
+                    AdapterError::ProviderError("billing_or_quota: HTTP 402".to_string())
                 }
                 _ if status.is_server_error() => {
                     AdapterError::ProviderError(format!("HTTP {}: {}", status.as_u16(), error_body))
