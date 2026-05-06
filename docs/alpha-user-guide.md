@@ -1,6 +1,6 @@
 # Alpha User Guide
 
-Cortex Partner — Phase 1.31 Alpha Dogfood Bugfix Batch
+Cortex Partner — Phase 1.34 Playwright MCP Automated Alpha Dogfood
 
 ## What This Is
 

@@ -1,6 +1,8 @@
-# Browser Dashboard (MVP)
+# Browser Dashboard (phase 1.34)
 
 This app is a lightweight browser dashboard for the local Cortex server.
+
+Tested via Playwright MCP browser automation: Run Safe Demo, manual steps, report export, error recovery, localStorage safety — all pass.
 
 ## Development
 

@@ -1,6 +1,17 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.33 — Deep Prototype QC (complete)
+## Status: Phase 1.34 — Playwright MCP Automated Alpha Dogfood (complete)
+
+### Phase 1.34 Active — Playwright MCP Automated Alpha Dogfood
+
+- Full browser-based dogfood via Playwright MCP
+- Verified: dashboard smoke, Run Safe Demo flow, manual step flow, report export, server-down error recovery
+- No UI/API bugs found — Phase 1.33 fixes remain effective
+- Added 7 frontend tests (copyText failure, formatStatus edge cases)
+- Created reusable dogfood script: `scripts/playwright-alpha-dogfood.sh`
+- Created dogfood checklist: `docs/playwright-alpha-dogfood-checklist.md`
+- All security markers verified: no "Execute Real", no secrets, namespaced localStorage
+- See `docs/phase1.34-playwright-alpha-dogfood.md` for full sprint summary
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 

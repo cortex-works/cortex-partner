@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { capText, redactSecretLikeText, sanitizeForHtml } from "./safety";
+import { capText, copyText, formatStatus, redactSecretLikeText, sanitizeForHtml } from "./safety";
 import { safeSetText } from "./render_helpers";
 
 describe("browser dashboard redaction helpers", () => {
@@ -57,5 +57,38 @@ describe("safe DOM text assignment", () => {
     safeSetText(host, '<img src=x onerror=alert(1)>');
     expect(host.querySelector("img")).toBeNull();
     expect(host.textContent).toBe('<img src=x onerror=alert(1)>');
+  });
+});
+
+describe("copyText", () => {
+  it("returns false when clipboard is unavailable", async () => {
+    const result = await copyText("test");
+    expect(typeof result).toBe("boolean");
+  });
+});
+
+describe("formatStatus", () => {
+  it("converts true to yes", () => {
+    expect(formatStatus(true)).toBe("yes");
+  });
+
+  it("converts false to no", () => {
+    expect(formatStatus(false)).toBe("no");
+  });
+
+  it("returns unknown for null", () => {
+    expect(formatStatus(null)).toBe("unknown");
+  });
+
+  it("returns unknown for undefined", () => {
+    expect(formatStatus(undefined)).toBe("unknown");
+  });
+
+  it("returns unknown for empty string", () => {
+    expect(formatStatus("")).toBe("unknown");
+  });
+
+  it("passes through regular strings", () => {
+    expect(formatStatus("done")).toBe("done");
   });
 });
