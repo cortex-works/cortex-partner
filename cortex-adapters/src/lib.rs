@@ -1,6 +1,7 @@
 pub mod cli_adapter;
 pub mod cli_process_runner;
 pub mod factory;
+pub mod gemini;
 pub mod mock;
 pub mod ollama;
 pub mod openai_compat;

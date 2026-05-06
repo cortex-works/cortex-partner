@@ -6,7 +6,7 @@ use cortex_core::{
 };
 
 use crate::{
-    mock::MockAdapter, ollama::OllamaAdapter, openai_compat::OpenAICompatibleAdapter,
+    gemini::GeminiAdapter, mock::MockAdapter, ollama::OllamaAdapter, openai_compat::OpenAICompatibleAdapter,
     registry::RegisteredAdapter, traits::AdapterError,
 };
 
@@ -155,13 +155,79 @@ impl AdapterFactory {
 
     fn build_gemini(
         provider: &ProviderConfig,
-        _model: &ModelConfig,
+        model: &ModelConfig,
         policy: &ProviderExecutionPolicy,
     ) -> Result<Option<RegisteredAdapter>, AdapterFactoryError> {
-        Self::skip_or_error(
-            policy,
-            AdapterFactoryError::UnsupportedProviderKind(provider.kind.clone()),
+        if matches!(policy.mode, ProviderExecutionMode::MockOnly) {
+            return Ok(None);
+        }
+
+        if !policy.enable_real_cloud {
+            return Self::skip_or_error(
+                policy,
+                AdapterFactoryError::PolicyBlocked {
+                    provider_id: provider.provider_id.to_string(),
+                    mode: policy.mode,
+                    capability: "real_cloud",
+                },
+            );
+        }
+
+        let base_url = match provider.base_url.as_deref() {
+            Some(base_url) => base_url,
+            None => {
+                return Self::skip_or_error(
+                    policy,
+                    AdapterFactoryError::MissingBaseUrl {
+                        provider_id: provider.provider_id.to_string(),
+                    },
+                );
+            }
+        };
+
+        let env_name = match provider.api_key_env.as_deref() {
+            Some(env_name) => env_name,
+            None => {
+                return Self::skip_or_error(
+                    policy,
+                    AdapterFactoryError::MissingApiKeyEnv {
+                        provider_id: provider.provider_id.to_string(),
+                    },
+                );
+            }
+        };
+
+        let api_key = match env::var(env_name) {
+            Ok(api_key) => api_key,
+            Err(env::VarError::NotPresent) => {
+                return Self::skip_or_error(
+                    policy,
+                    AdapterFactoryError::AuthError {
+                        provider_id: provider.provider_id.to_string(),
+                        env_name: env_name.to_string(),
+                    },
+                );
+            }
+            Err(env::VarError::NotUnicode(_)) => {
+                return Self::skip_or_error(
+                    policy,
+                    AdapterFactoryError::InvalidApiKeyEnv {
+                        provider_id: provider.provider_id.to_string(),
+                        env_name: env_name.to_string(),
+                    },
+                );
+            }
+        };
+
+        let adapter = GeminiAdapter::new(
+            &provider.provider_id.0,
+            &model.model_id.0,
+            base_url,
+            env_name,
         )
+        .map_err(|e| AdapterFactoryError::Adapter(e))?;
+
+        Ok(Some(Arc::new(adapter)))
     }
 
     fn skip_or_error<T>(
