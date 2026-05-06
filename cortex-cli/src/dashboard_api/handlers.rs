@@ -2953,3 +2953,174 @@ pub async fn not_found(uri: Uri) -> impl IntoResponse {
     )
         .into_response()
 }
+
+pub async fn get_executions_recent(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let rows = db.list_real_exec_requests(20).unwrap_or_default();
+    let out: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "request_id": e.request_id,
+                "status": e.status,
+                "provider_id": e.provider_id,
+                "model_id": e.model_id,
+                "task_summary": cap_text_safe(&e.task_summary, 80),
+                "created_at": e.created_at,
+                "updated_at": e.updated_at,
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({"ok": true, "executions": out})))
+}
+
+pub async fn get_executions_detail(
+    State(state): State<DashboardState>,
+    AxumPath(request_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let req = db.get_real_exec_request(&request_id).unwrap_or(None);
+    match req {
+        Some(r) => {
+            let attempts = db.list_real_exec_attempts(&request_id).unwrap_or_default();
+            Ok(Json(serde_json::json!({
+                "ok": true,
+                "request_id": r.request_id,
+                "status": r.status,
+                "provider_id": r.provider_id,
+                "model_id": r.model_id,
+                "task_summary": cap_text_safe(&r.task_summary, 120),
+                "created_at": r.created_at,
+                "updated_at": r.updated_at,
+                "attempt_count": attempts.len(),
+                "attempts": attempts.iter().map(|a| serde_json::json!({
+                    "attempt_id": a.attempt_id,
+                    "provider_id": a.provider_id,
+                    "model_id": a.model_id,
+                    "status": a.status,
+                    "latency_ms": a.latency_ms,
+                    "error_kind": a.error_kind,
+                    "output_preview": a.output_preview.as_ref().map(|o| cap_text_safe(o, 120)),
+                    "usage_prompt_tokens": a.usage_prompt_tokens,
+                    "usage_completion_tokens": a.usage_completion_tokens,
+                    "usage_total_tokens": a.usage_total_tokens,
+                })).collect::<Vec<_>>(),
+            })))
+        }
+        None => Ok(Json(serde_json::json!({"ok": false, "error": "not found"}))),
+    }
+}
+
+pub async fn get_executions_attempts(
+    State(state): State<DashboardState>,
+    AxumPath(request_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let attempts = db.list_real_exec_attempts(&request_id).unwrap_or_default();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "request_id": request_id,
+        "attempts": attempts.iter().map(|a| serde_json::json!({
+            "attempt_id": a.attempt_id,
+            "provider_id": a.provider_id,
+            "model_id": a.model_id,
+            "status": a.status,
+            "latency_ms": a.latency_ms,
+            "error_kind": a.error_kind,
+            "output_preview": a.output_preview.as_ref().map(|o| cap_text_safe(o, 120)),
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+pub async fn get_executions_budget(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let budget = db
+        .sum_budget_today()
+        .unwrap_or(cortex_storage::db::BudgetSummaryRow {
+            prompt_tokens_today: 0,
+            completion_tokens_today: 0,
+            total_tokens_today: 0,
+            requests_today: 0,
+        });
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "requests_today": budget.requests_today,
+        "total_tokens_today": budget.total_tokens_today,
+        "daily_request_limit": policy.daily_request_limit,
+        "daily_token_limit": policy.daily_token_limit,
+    })))
+}
+
+pub async fn get_executions_policy() -> Result<Json<serde_json::Value>, ApiError> {
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "kill_switch": policy.kill_switch_enabled,
+        "cloud_allowed": policy.allow_cloud_providers,
+        "local_allowed": policy.allow_local_providers,
+        "daily_request_limit": policy.daily_request_limit,
+        "daily_token_limit": policy.daily_token_limit,
+        "max_output_tokens": policy.max_output_tokens,
+        "max_fallbacks": policy.max_fallbacks,
+    })))
+}
+
+pub async fn get_executions_report(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let budget = db
+        .sum_budget_today()
+        .unwrap_or(cortex_storage::db::BudgetSummaryRow {
+            prompt_tokens_today: 0,
+            completion_tokens_today: 0,
+            total_tokens_today: 0,
+            requests_today: 0,
+        });
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    let rows = db.list_real_exec_requests(20).unwrap_or_default();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "policy": {
+            "kill_switch": policy.kill_switch_enabled,
+            "cloud_allowed": policy.allow_cloud_providers,
+            "daily_request_limit": policy.daily_request_limit,
+            "daily_token_limit": policy.daily_token_limit,
+        },
+        "budget": {
+            "requests_today": budget.requests_today,
+            "total_tokens_today": budget.total_tokens_today,
+        },
+        "executions": rows.iter().map(|e| serde_json::json!({
+            "request_id": e.request_id,
+            "status": e.status,
+            "provider_id": e.provider_id,
+            "model_id": e.model_id,
+            "task_preview": cap_text_safe(&e.task_summary, 80),
+            "created_at": e.created_at,
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+fn cap_text_safe(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        text.to_string()
+    } else {
+        format!("{}...", &text[..max])
+    }
+}

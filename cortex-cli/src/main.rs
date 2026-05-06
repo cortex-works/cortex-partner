@@ -45,6 +45,7 @@ use cortex_storage::{
 mod council;
 mod dashboard_api;
 mod exec;
+mod reliability;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
@@ -2113,6 +2114,11 @@ enum ExecAction {
         #[arg(long, default_value_t = false)]
         markdown: bool,
     },
+    #[command(about = "Show provider reliability state")]
+    Reliability {
+        #[arg(long)]
+        provider: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -4144,6 +4150,9 @@ fn run() -> anyhow::Result<()> {
             ExecAction::Report { json, markdown } => {
                 let db = open_db()?;
                 exec::run_exec_report(&db, json, markdown);
+            }
+            ExecAction::Reliability { provider } => {
+                exec::run_exec_reliability(provider.as_deref());
             }
         },
         Commands::Tools { action } => match action {

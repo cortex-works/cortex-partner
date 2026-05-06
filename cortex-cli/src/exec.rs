@@ -767,3 +767,53 @@ pub fn run_exec_report(db: &cortex_storage::db::Database, json: bool, markdown: 
         );
     }
 }
+
+pub fn run_exec_reliability(provider: Option<&str>) {
+    let providers = if let Some(p) = provider {
+        vec![p.to_string()]
+    } else {
+        vec![
+            "groq".into(),
+            "gemini".into(),
+            "cerebras".into(),
+            "openrouter".into(),
+            "ollama_local".into(),
+        ]
+    };
+
+    println!("=== Provider Reliability ===");
+    for pid in &providers {
+        let db_path = std::path::PathBuf::from(
+            std::env::var("CORTEX_DATA_DIR").unwrap_or_else(|_| {
+                format!(
+                    "{}/.cortex",
+                    std::env::var("HOME").unwrap_or_else(|_| ".".into())
+                )
+            }),
+        )
+        .join("cortex.db");
+        if let Ok(db) = cortex_storage::db::Database::open(&db_path) {
+            let probes = db
+                .list_provider_probes_by_provider(pid, 5)
+                .unwrap_or_default();
+            let latest = db.latest_provider_probe(pid).unwrap_or(None);
+            let (status, err) = match &latest {
+                Some(r) => (r.status.as_str(), r.error_kind.as_deref().unwrap_or("-")),
+                None => ("unknown", "-"),
+            };
+            println!(
+                "  {} | status={} | probes={} | latest_error={}",
+                pid,
+                status,
+                probes.len(),
+                err
+            );
+        } else {
+            println!("  {} | status=db_unavailable", pid);
+        }
+    }
+    println!();
+    println!("Circuit breaker: not yet persisted (in-memory)");
+    println!("Run `cortex provider health` for probe-based health.");
+    println!("Run `cortex exec policy` for safety policy.");
+}
