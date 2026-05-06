@@ -3117,6 +3117,259 @@ pub async fn get_executions_report(
     })))
 }
 
+pub async fn get_executions_dashboard_policy() -> Result<Json<serde_json::Value>, ApiError> {
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    let real_providers = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let real_exec = std::env::var("CORTEX_ENABLE_REAL_EXECUTION")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let dashboard_exec = std::env::var("CORTEX_ENABLE_DASHBOARD_REAL_EXECUTION")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+
+    let mut disabled_reasons: Vec<&str> = Vec::new();
+    if !real_providers {
+        disabled_reasons.push("CORTEX_ENABLE_REAL_PROVIDERS not set");
+    }
+    if !real_exec {
+        disabled_reasons.push("CORTEX_ENABLE_REAL_EXECUTION not set");
+    }
+    if !dashboard_exec {
+        disabled_reasons.push("CORTEX_ENABLE_DASHBOARD_REAL_EXECUTION not set");
+    }
+    if policy.kill_switch_enabled {
+        disabled_reasons.push("kill_switch_enabled");
+    }
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "real_providers_enabled": real_providers,
+        "real_execution_enabled": real_exec,
+        "dashboard_real_execution_enabled": dashboard_exec,
+        "kill_switch_enabled": policy.kill_switch_enabled,
+        "can_execute_real": disabled_reasons.is_empty(),
+        "disabled_reasons": disabled_reasons,
+        "daily_request_limit": policy.daily_request_limit,
+        "daily_token_limit": policy.daily_token_limit,
+        "max_input_chars": policy.max_input_chars,
+        "max_output_tokens": policy.max_output_tokens,
+        "required_confirmation": "RUN REAL",
+        "warning": "Real execution may consume provider quota. CLI policy enforced.",
+    })))
+}
+
+#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+pub struct DashboardRealInput {
+    text: String,
+    provider_id: Option<String>,
+    model_id: Option<String>,
+    #[serde(default)]
+    allow_fallback: bool,
+}
+
+#[derive(serde::Deserialize)]
+pub struct DashboardRealExecInput {
+    text: String,
+    provider_id: String,
+    model_id: Option<String>,
+    #[serde(default)]
+    allow_fallback: bool,
+    confirmation_text: String,
+    #[serde(default)]
+    quota_ack: bool,
+}
+
+pub async fn post_executions_dashboard_dry_run(
+    State(state): State<DashboardState>,
+    Json(input): Json<DashboardRealInput>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let real_providers = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let real_exec = std::env::var("CORTEX_ENABLE_REAL_EXECUTION")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let dashboard_exec = std::env::var("CORTEX_ENABLE_DASHBOARD_REAL_EXECUTION")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    if !real_providers || !real_exec || !dashboard_exec {
+        return Ok(Json(serde_json::json!({
+            "ok": true,
+            "can_execute_real": false,
+            "disabled_reason": "gates not enabled",
+        })));
+    }
+
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    if !policy.is_input_allowed(input.text.len()) {
+        return Ok(Json(serde_json::json!({
+            "ok": true,
+            "can_execute_real": false,
+            "error": "input too large",
+            "max_input_chars": policy.max_input_chars,
+        })));
+    }
+
+    let provider_id = input.provider_id.as_deref().unwrap_or("groq");
+    let default_model = match provider_id {
+        "groq" | "gemini" | "cerebras" | "openrouter" | "ollama" | "ollama_local" => {
+            match provider_id {
+                "ollama" => "qwen3.5:4b",
+                "ollama_local" => "qwen3.5:4b",
+                "gemini" => "gemini-2.5-flash-lite",
+                "cerebras" => "llama3.1-8b",
+                "openrouter" => "openrouter/free",
+                _ => "llama-3.1-8b-instant",
+            }
+        }
+        _ => "llama-3.1-8b-instant",
+    };
+
+    let db = state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let budget = db
+        .sum_budget_today()
+        .unwrap_or(cortex_storage::db::BudgetSummaryRow {
+            prompt_tokens_today: 0,
+            completion_tokens_today: 0,
+            total_tokens_today: 0,
+            requests_today: 0,
+        });
+
+    let cost_profile = crate::reliability::CostProfile::for_provider(provider_id, default_model);
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "can_execute_real": true,
+        "provider": provider_id,
+        "model": default_model,
+        "allow_fallback": input.allow_fallback,
+        "fallback_chain": ["groq", "ollama_local"],
+        "budget_requests_today": budget.requests_today,
+        "estimated_cost_units": cost_profile.estimate_cost_units(input.text.len() as u64 / 4, 100),
+        "required_confirmation": "RUN REAL",
+        "warning": "Real execution may consume provider quota.",
+        "policy_status": {
+            "kill_switch": policy.kill_switch_enabled,
+            "daily_request_limit": policy.daily_request_limit,
+        },
+        "text_preview": cap_text_safe(&input.text, 80),
+    })))
+}
+
+pub async fn post_executions_dashboard_real(
+    State(state): State<DashboardState>,
+    Json(input): Json<DashboardRealExecInput>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let real_providers = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let real_exec = std::env::var("CORTEX_ENABLE_REAL_EXECUTION")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let dashboard_exec = std::env::var("CORTEX_ENABLE_DASHBOARD_REAL_EXECUTION")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    if !real_providers || !real_exec || !dashboard_exec {
+        return Err(ApiError::bad_request(
+            "dashboard real execution not enabled",
+        ));
+    }
+    if input.confirmation_text != "RUN REAL" {
+        return Err(ApiError::bad_request(
+            "confirmation_text must be exactly RUN REAL",
+        ));
+    }
+    if !input.quota_ack {
+        return Err(ApiError::bad_request("quota_ack must be true"));
+    }
+
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    if policy.kill_switch_enabled {
+        return Err(ApiError::bad_request("kill switch is active"));
+    }
+    if !policy.is_input_allowed(input.text.len()) {
+        return Err(ApiError::bad_request("input too large"));
+    }
+
+    let db = state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let budget = db
+        .sum_budget_today()
+        .unwrap_or(cortex_storage::db::BudgetSummaryRow {
+            prompt_tokens_today: 0,
+            completion_tokens_today: 0,
+            total_tokens_today: 0,
+            requests_today: 0,
+        });
+    if budget.requests_today as u32 >= policy.daily_request_limit {
+        return Err(ApiError::bad_request("daily request limit reached"));
+    }
+
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let task_hash = cortex_core::valve::hash_input(&input.text);
+    let now = chrono::Utc::now().to_rfc3339();
+
+    db.insert_real_exec_request(
+        &request_id,
+        "dashboard",
+        &cap_text_safe(&input.text, 200),
+        &task_hash,
+        Some(&input.provider_id),
+        input.model_id.as_deref(),
+        "manual",
+        256,
+        input.allow_fallback,
+        "live",
+        "pending",
+        &now,
+        &now,
+    )
+    .map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let model_id = input.model_id.as_deref().unwrap_or("llama-3.1-8b-instant");
+    let resolved = match input.provider_id.as_str() {
+        "ollama" => "ollama_local",
+        other => other,
+    };
+
+    let result =
+        crate::exec::execute_single(&db, &request_id, &input.text, resolved, model_id, true);
+
+    match result {
+        Ok((output, usage)) => {
+            db.update_real_exec_status(&request_id, "done", &chrono::Utc::now().to_rfc3339())
+                .map_err(|e| ApiError::internal(e.to_string()))?;
+            Ok(Json(serde_json::json!({
+                "ok": true,
+                "request_id": request_id,
+                "status": "done",
+                "provider": resolved,
+                "model": model_id,
+                "output_preview": cap_text_safe(&output, 200),
+                "output_hash": cortex_core::valve::hash_input(&output),
+                "usage_prompt_tokens": usage.as_ref().and_then(|u| u.prompt_tokens),
+                "usage_completion_tokens": usage.as_ref().and_then(|u| u.completion_tokens),
+                "usage_total_tokens": usage.as_ref().and_then(|u| u.total_tokens),
+                "dashboard_triggered": true,
+            })))
+        }
+        Err(e) => {
+            db.update_real_exec_status(&request_id, "failed", &chrono::Utc::now().to_rfc3339())
+                .map_err(|e| ApiError::internal(e.to_string()))?;
+            Err(ApiError::internal(format!(
+                "execution failed: {}",
+                cap_text_safe(&e.to_string(), 200)
+            )))
+        }
+    }
+}
+
 fn cap_text_safe(text: &str, max: usize) -> String {
     if text.len() <= max {
         text.to_string()

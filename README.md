@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.39C Reliability Completion Reality Check is complete. Circuit breaker skips unhealthy providers. Reliability state persisted with open/cooldown/closed semantics. Dashboard Real Execution Status panel renders through actual app path. CLI-only real execution with safety policy enforced. Dashboard remains read-only. No Execute Real button. No API keys stored. See `docs/phase1.39-production-reliability.md`.
+Status: Phase 1.40 Controlled Dashboard Real Execution Gate is complete. Dashboard real execution exists behind triple env gate, requires typed confirmation (RUN REAL), quota acknowledgment, and kill switch/budget/circuit checks. CLI-only by default. No API keys stored. See `docs/phase1.40-controlled-dashboard-real-execution.md`.
 
 Core ideas
 

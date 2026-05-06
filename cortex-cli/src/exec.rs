@@ -4,6 +4,20 @@ use cortex_adapters::traits::ModelAdapter;
 use cortex_core::types::*;
 use cortex_core::valve::hash_input;
 
+pub fn execute_single(
+    db: &cortex_storage::db::Database,
+    request_id: &str,
+    text: &str,
+    provider_id: &str,
+    model_id: &str,
+    dashboard_triggered: bool,
+) -> anyhow::Result<(String, Option<ModelUsage>)> {
+    let _ = dashboard_triggered;
+    let (output, usage, _attempt_ids) =
+        execute_provider_probe(db, request_id, text, provider_id, model_id)?;
+    Ok((output, usage))
+}
+
 pub fn run_real_exec(
     db: &cortex_storage::db::Database,
     text: &str,
