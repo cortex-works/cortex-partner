@@ -9,10 +9,18 @@ if [[ "${CORTEX_ENABLE_ALPHA_DOGFOOD_SMOKE:-false}" != "true" ]]; then
   exit 0
 fi
 
-CORTEX="${CORTEX_BIN:-./target/debug/cortex}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CORTEX="${CORTEX_BIN:-$REPO_ROOT/target/debug/cortex}"
 DB_DIR=$(mktemp -d)
 export CORTEX_DATA_DIR="$DB_DIR"
 trap 'rm -rf "$DB_DIR"' EXIT
+
+if [[ ! -x "$CORTEX" ]]; then
+  echo "alpha-dogfood-smoke: FAIL (binary not found: $CORTEX)"
+  echo "hint: run 'cargo build --bin cortex' or set CORTEX_BIN"
+  exit 1
+fi
 
 echo "=== alpha-dogfood-smoke ==="
 echo "Using db dir: $DB_DIR"
@@ -38,6 +46,10 @@ echo "$SEED_AGAIN_OUT" | grep -q "not_real_benchmark: true"
 
 echo "--- alpha report (json) ---"
 REPORT=$("$CORTEX" alpha report)
+if echo "$REPORT" | grep -q "SECRET_SHOULD_NOT_APPEAR"; then
+  echo "alpha-dogfood-smoke: FAIL (secret sentinel leaked in alpha report json)"
+  exit 1
+fi
 echo "$REPORT" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
@@ -50,7 +62,16 @@ print('report ok')
 "
 
 echo "--- alpha report (markdown) ---"
-"$CORTEX" alpha report --markdown | grep "# Cortex Alpha Report"
+REPORT_MD=$("$CORTEX" alpha report --markdown)
+echo "$REPORT_MD" | grep "# Cortex Alpha Report"
+if echo "$REPORT_MD" | grep -q "Execute Real"; then
+  echo "alpha-dogfood-smoke: FAIL (markdown report implies real execution)"
+  exit 1
+fi
+if echo "$REPORT_MD" | grep -q "SECRET_SHOULD_NOT_APPEAR"; then
+  echo "alpha-dogfood-smoke: FAIL (secret sentinel leaked in alpha report markdown)"
+  exit 1
+fi
 
 echo "--- alpha clear-demo-data ---"
 CLEAR_OUT=$("$CORTEX" alpha clear-demo-data)
@@ -71,5 +92,10 @@ DEMO_PLAN_OUT=$("$CORTEX" alpha demo-plan)
 echo "$DEMO_PLAN_OUT"
 echo "$DEMO_PLAN_OUT" | grep -q "execution_mode: mock_only"
 echo "$DEMO_PLAN_OUT" | grep -q "prompt_execution: false"
+if echo "$DEMO_PLAN_OUT" | grep -q "Execute Real"; then
+  echo "alpha-dogfood-smoke: FAIL (demo plan references Execute Real)"
+  exit 1
+fi
 
 echo "=== alpha-dogfood-smoke: PASS ==="
+echo "alpha-dogfood-smoke summary: mock-only checks, synthetic data checks, and leak checks passed"

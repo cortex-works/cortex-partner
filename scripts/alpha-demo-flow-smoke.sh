@@ -12,6 +12,8 @@ if [[ "${CORTEX_ENABLE_ALPHA_DOGFOOD_SMOKE:-false}" != "true" ]]; then
   exit 0
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BASE="${CORTEX_DASHBOARD_URL:-http://127.0.0.1:8787}"
 START_SERVER="${CORTEX_ALPHA_SMOKE_START_SERVER:-false}"
 
@@ -42,11 +44,17 @@ wait_for_server() {
 }
 
 if [[ "$START_SERVER" == "true" ]]; then
-  CORTEX_BIN="${CORTEX_BIN:-./target/debug/cortex}"
+  CORTEX_BIN="${CORTEX_BIN:-$REPO_ROOT/target/debug/cortex}"
   SMOKE_TMP_DIR=$(mktemp -d)
   SERVER_LOG="$SMOKE_TMP_DIR/alpha-demo-flow-server.log"
   export CORTEX_DATA_DIR="$SMOKE_TMP_DIR"
   trap cleanup EXIT
+
+  if [[ ! -x "$CORTEX_BIN" ]]; then
+    echo "alpha-demo-flow-smoke: FAIL (binary not found: $CORTEX_BIN)"
+    echo "hint: run 'cargo build --bin cortex' or set CORTEX_BIN"
+    exit 1
+  fi
 
   echo "alpha-demo-flow-smoke: starting temporary dashboard server"
   "$CORTEX_BIN" dashboard serve --host 127.0.0.1 --port 8787 >"$SERVER_LOG" 2>&1 &
@@ -74,6 +82,10 @@ request_json() {
 
 assert_base_contract() {
   local payload="$1"
+  if echo "$payload" | grep -q "SECRET_SHOULD_NOT_APPEAR"; then
+    echo "alpha-demo-flow-smoke: FAIL (secret sentinel leaked in API payload)"
+    exit 1
+  fi
   echo "$payload" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
@@ -117,6 +129,8 @@ plan_id=d.get('plan_id')
 assert isinstance(plan_id,str) and plan_id, f'plan_id missing: {d}'
 status=d.get('status')
 assert status in ('planned','pending'), f'unexpected status: {status}'
+selected=d.get('selected_partners_count')
+assert isinstance(selected,int) and selected > 0, f'selected_partners_count must be >0 after seed: {d}'
 print(plan_id)
 ")
 echo "ok ($PLAN_ID)"
@@ -147,3 +161,4 @@ echo "ok"
 check_json "POST /api/alpha/demo-data/clear" "POST" "$BASE/api/alpha/demo-data/clear"
 
 echo "=== alpha-demo-flow-smoke: PASS ==="
+echo "alpha-demo-flow-smoke summary: status/seed/plan/execute/clear checks passed"
