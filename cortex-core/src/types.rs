@@ -245,6 +245,7 @@ impl std::fmt::Display for ArenaScoringProfileId {
 pub enum ProviderKind {
     Mock,
     OpenAiCompatible,
+    Gemini,
     LocalOllama,
     LocalLmStudio,
     LocalLlamaCpp,
@@ -374,7 +375,42 @@ pub struct ProviderConfig {
     pub enabled: bool,
     pub user_configurable: bool,
     #[serde(default)]
+    pub free_first: bool,
+    #[serde(default = "default_requires_api_key")]
+    pub requires_api_key: bool,
+    #[serde(default)]
+    pub safe_for_alpha_probe: bool,
+    #[serde(default)]
+    pub probe_model: Option<String>,
+    #[serde(default)]
     pub metadata: HashMap<String, serde_json::Value>,
+}
+
+fn default_requires_api_key() -> bool {
+    true
+}
+
+impl Default for ProviderConfig {
+    fn default() -> Self {
+        Self {
+            provider_id: ProviderId::new(""),
+            kind: ProviderKind::Mock,
+            class: ProviderClass::default(),
+            display_name: String::new(),
+            base_url: None,
+            api_key_env: None,
+            models: vec![],
+            limits: LimitConfig::default(),
+            privacy_tags: vec![],
+            enabled: true,
+            user_configurable: false,
+            free_first: false,
+            requires_api_key: true,
+            safe_for_alpha_probe: false,
+            probe_model: None,
+            metadata: HashMap::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1515,14 +1551,14 @@ mod tests {
     #[test]
     fn test_partner_scorecard_defaults_metadata_to_empty_map() {
         let decoded: PartnerScorecard = serde_json::from_value(serde_json::json!({
-            "partner_id": "groq_free",
+            "partner_id": "groq",
             "suite_id": "coding_basic_v0",
             "overall_score": 0.82,
             "source": "synthetic_seed"
         }))
         .unwrap();
 
-        assert_eq!(decoded.partner_id, PartnerId::new("groq_free"));
+        assert_eq!(decoded.partner_id, PartnerId::new("groq"));
         assert!(decoded.metadata.is_empty());
         assert_eq!(decoded.dimensions, PartnerScoreDimensions::default());
         assert_eq!(decoded.updated_at, None);
@@ -1531,7 +1567,7 @@ mod tests {
     #[test]
     fn test_partner_scorecard_dimensions_roundtrip() {
         let decoded: PartnerScorecard = serde_json::from_value(serde_json::json!({
-            "partner_id": "groq_free:llama-3-3-70b-versatile",
+            "partner_id": "groq:llama-3-3-70b-versatile",
             "suite_id": "coding_basic_v0",
             "overall_score": 0.91,
             "source": "arena_eval_v1",
@@ -1667,7 +1703,7 @@ mod tests {
             selected_role: MatchmakerRole::ReviewDiff,
             complexity: TaskComplexity::Medium,
             ranked_partners: vec![PartnerRank {
-                partner_id: "groq_free:llama-3-3-70b-versatile".to_string(),
+                partner_id: "groq:llama-3-3-70b-versatile".to_string(),
                 role: MatchmakerRole::ReviewDiff,
                 score: 0.87,
                 confidence: 0.82,
@@ -1676,7 +1712,7 @@ mod tests {
                 source_scorecard_id: Some(9),
                 source_suite_id: Some("diff_review_tiny_v1".to_string()),
             }],
-            recommended_partner_id: Some("groq_free:llama-3-3-70b-versatile".to_string()),
+            recommended_partner_id: Some("groq:llama-3-3-70b-versatile".to_string()),
             fallback_partner_ids: vec!["ollama_local:codellama".to_string()],
             instruction_patch: Some("Keep output compact.".to_string()),
             warnings: vec![],
@@ -1695,7 +1731,7 @@ mod tests {
             assignments: vec![CouncilAssignment {
                 assignment_id: "assign-1".to_string(),
                 role: MatchmakerRole::SummarizeLogs,
-                partner_id: "openrouter_free:google-gemini-2-5-flash-lite".to_string(),
+                partner_id: "openrouter:google-gemini-2-5-flash-lite".to_string(),
                 prompt_packet: serde_json::json!({
                     "task_excerpt": "summarize log",
                     "return_mode": "json"

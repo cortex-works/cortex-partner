@@ -1,87 +1,9 @@
 [
   {
-    "provider_id": "openrouter_free",
+    "provider_id": "groq",
     "kind": "open_ai_compatible",
     "class": "free_cloud",
-    "display_name": "OpenRouter (Free)",
-    "base_url": "https://openrouter.ai/api/v1",
-    "api_key_env": "OPENROUTER_API_KEY",
-    "models": [
-      {
-        "model_id": "google/gemini-2.5-flash-lite",
-        "kind": "open_ai_compatible",
-        "class": "free_cloud",
-        "supports_tools": true,
-        "tags": ["free", "google", "openrouter"],
-        "limits": {
-          "context_window": 1048576,
-          "max_output_tokens": 65536
-        },
-        "metadata": {
-          "source": "openrouter_docs",
-          "verified_at": null,
-          "user_override_recommended": false,
-          "must_verify_model_exists": true
-        }
-      },
-      {
-        "model_id": "qwen/qwen3-235b-a22b-instruct",
-        "kind": "open_ai_compatible",
-        "class": "free_cloud",
-        "supports_tools": false,
-        "tags": ["free", "qwen", "openrouter"],
-        "limits": {
-          "context_window": 131072,
-          "max_output_tokens": 8192
-        },
-        "metadata": {
-          "source": "openrouter_docs",
-          "verified_at": null,
-          "user_override_recommended": false,
-          "must_verify_model_exists": true
-        }
-      },
-      {
-        "model_id": "deepseek/deepseek-chat-v3-0324",
-        "kind": "open_ai_compatible",
-        "class": "free_cloud",
-        "supports_tools": false,
-        "tags": ["free", "deepseek", "openrouter"],
-        "limits": {
-          "context_window": 131072,
-          "max_output_tokens": 8192
-        },
-        "metadata": {
-          "source": "openrouter_docs",
-          "verified_at": null,
-          "user_override_recommended": false,
-          "must_verify_model_exists": true
-        }
-      }
-    ],
-    "limits": {
-      "requests_per_minute": 20,
-      "requests_per_day": 50,
-      "context_window": 1048576,
-      "max_output_tokens": 65536,
-      "max_parallel": 1
-    },
-    "privacy_tags": [],
-    "enabled": true,
-    "user_configurable": true,
-    "metadata": {
-      "source": "docs",
-      "verified_at": null,
-      "user_override_recommended": false,
-      "note": "Unfunded: 50 req/day, 20 RPM. $10+ credits: 1000 free-model req/day. Provider-level context_window set to max model value.",
-      "model_notes": "Model-level context_windows are authoritative. Provider limit should not shrink model context."
-    }
-  },
-  {
-    "provider_id": "groq_free",
-    "kind": "open_ai_compatible",
-    "class": "free_cloud",
-    "display_name": "Groq (Free)",
+    "display_name": "Groq",
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "models": [
@@ -131,18 +53,126 @@
     "privacy_tags": [],
     "enabled": true,
     "user_configurable": true,
+    "free_first": true,
+    "requires_api_key": true,
+    "safe_for_alpha_probe": true,
+    "probe_model": "llama-3.1-8b-instant",
     "metadata": {
-      "source": "community_docs_or_user_verified_required",
+      "source": "docs",
       "verified_at": null,
-      "user_override_recommended": true,
-      "note": "Free: 30 RPM, 6000 TPM, 14400 RPD. Limits sourced from community, verify with actual usage."
+      "user_override_recommended": false,
+      "free_tier_note": "Free: 30 RPM, 6000 TPM, 14400 RPD. Limits sourced from community.",
+      "rate_limit_note": "Token-bucket. Free tier subject to change.",
+      "docs_url": "https://console.groq.com/docs",
+      "note": "Free tier. Groq is OpenAI-compatible."
     }
   },
   {
-    "provider_id": "cerebras_free",
+    "provider_id": "gemini",
+    "kind": "gemini",
+    "class": "free_cloud",
+    "display_name": "Google Gemini",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "api_key_env": "GEMINI_API_KEY",
+    "models": [
+      {
+        "model_id": "gemini-2.0-flash-lite",
+        "kind": "gemini",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "google", "gemini", "fast"],
+        "limits": {
+          "context_window": 1048576,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "google_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "gemini-2.5-flash-lite",
+        "kind": "gemini",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "google", "gemini", "fast"],
+        "limits": {
+          "context_window": 1048576,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "google_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "gemini-2.5-flash",
+        "kind": "gemini",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "google", "gemini"],
+        "limits": {
+          "context_window": 1048576,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "google_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "gemini-2.5-pro",
+        "kind": "gemini",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "google", "gemini", "reasoning"],
+        "limits": {
+          "context_window": 1048576,
+          "max_output_tokens": 65536
+        },
+        "metadata": {
+          "source": "google_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      }
+    ],
+    "limits": {
+      "requests_per_minute": 10,
+      "requests_per_day": 1500,
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "max_parallel": 1
+    },
+    "privacy_tags": [],
+    "enabled": true,
+    "user_configurable": true,
+    "free_first": true,
+    "requires_api_key": true,
+    "safe_for_alpha_probe": true,
+    "probe_model": "gemini-2.0-flash-lite",
+    "metadata": {
+      "source": "docs",
+      "verified_at": null,
+      "user_override_recommended": false,
+      "free_tier_note": "Free: 10 RPM, 1500 RPD. Gemini API key is free from Google AI Studio.",
+      "rate_limit_note": "Rate limits apply at Google Cloud project level. Free tier limits may vary.",
+      "docs_url": "https://ai.google.dev/gemini-api/docs",
+      "note": "Uses native Gemini generateContent API. Not OpenAI-compatible."
+    }
+  },
+  {
+    "provider_id": "cerebras",
     "kind": "open_ai_compatible",
     "class": "free_cloud",
-    "display_name": "Cerebras (Free)",
+    "display_name": "Cerebras",
     "base_url": "https://api.cerebras.ai/v1",
     "api_key_env": "CEREBRAS_API_KEY",
     "models": [
@@ -211,11 +241,85 @@
     "privacy_tags": [],
     "enabled": true,
     "user_configurable": true,
+    "free_first": true,
+    "requires_api_key": true,
+    "safe_for_alpha_probe": true,
+    "probe_model": "llama3.1-8b",
     "metadata": {
       "source": "docs",
       "verified_at": null,
       "user_override_recommended": false,
-      "note": "Token-bucket. Free: 30 RPM, 900 RPH, 14400 RPD, 60-64K TPM, 1M TPD."
+      "free_tier_note": "Free: 30 RPM, 900 RPH, 14400 RPD. Token-bucket.",
+      "rate_limit_note": "Token-bucket limits. Free tier subject to change.",
+      "docs_url": "https://cerebras.ai",
+      "note": "OpenAI-compatible. Free tier available."
+    }
+  },
+  {
+    "provider_id": "openrouter",
+    "kind": "open_ai_compatible",
+    "class": "free_cloud",
+    "display_name": "OpenRouter",
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "models": [
+      {
+        "model_id": "openrouter/free",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "openrouter"],
+        "limits": {
+          "context_window": 8192,
+          "max_output_tokens": 2048
+        },
+        "metadata": {
+          "source": "openrouter_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      },
+      {
+        "model_id": "meta-llama/llama-3.2-3b-instruct:free",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": false,
+        "tags": ["free", "llama", "openrouter"],
+        "limits": {
+          "context_window": 131072,
+          "max_output_tokens": 4096
+        },
+        "metadata": {
+          "source": "openrouter_docs",
+          "verified_at": null,
+          "user_override_recommended": false,
+          "must_verify_model_exists": true
+        }
+      }
+    ],
+    "limits": {
+      "requests_per_minute": 20,
+      "requests_per_day": 50,
+      "context_window": 131072,
+      "max_output_tokens": 4096,
+      "max_parallel": 1
+    },
+    "privacy_tags": [],
+    "enabled": true,
+    "user_configurable": true,
+    "free_first": true,
+    "requires_api_key": true,
+    "safe_for_alpha_probe": true,
+    "probe_model": "openrouter/free",
+    "metadata": {
+      "source": "docs",
+      "verified_at": null,
+      "user_override_recommended": false,
+      "free_tier_note": "Unfunded: 50 req/day, 20 RPM. $10+ credits: 1000 free-model req/day.",
+      "rate_limit_note": "Limits by OpenRouter tier. Free models have stricter quotas.",
+      "docs_url": "https://openrouter.ai/docs",
+      "note": "OpenAI-compatible. Access to multiple providers through one API key."
     }
   },
   {
@@ -295,10 +399,17 @@
     "privacy_tags": ["local", "no_network", "privacy_safe"],
     "enabled": true,
     "user_configurable": true,
+    "free_first": false,
+    "requires_api_key": false,
+    "safe_for_alpha_probe": false,
+    "probe_model": null,
     "metadata": {
       "source": "docs",
       "verified_at": null,
       "user_override_recommended": false,
+      "free_tier_note": null,
+      "rate_limit_note": null,
+      "docs_url": "https://ollama.com",
       "note": "No API quotas. Limited only by local hardware."
     }
   }

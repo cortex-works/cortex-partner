@@ -32,7 +32,7 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       status: "ok",
       providers: [
         {
-          provider_id: "openrouter_free",
+          provider_id: "openrouter",
           display_name: "OpenRouter",
           kind: "open_ai_compatible",
           model_count: 1,
@@ -111,7 +111,7 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       status: "ok",
       providers: [
         {
-          provider_id: "openrouter_free",
+          provider_id: "openrouter",
           display_name: "OpenRouter",
           kind: "open_ai_compatible",
           model_count: 1,
@@ -165,9 +165,9 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       message: "benchmark summary",
       partners: [
         {
-          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          partner_id: "openrouter:google-gemini-2-5-flash-lite",
           display_name: "OpenRouter / Gemini",
-          provider_id: "openrouter_free",
+          provider_id: "openrouter",
           model_id: "google/gemini-2.5-flash-lite",
           partner_kind: "provider_model",
           latest_scorecard_source: "synthetic_dev",
@@ -193,7 +193,7 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       task_role: "coding",
       top_partners: [
         {
-          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          partner_id: "openrouter:google-gemini-2-5-flash-lite",
           display_name: "OpenRouter / Gemini",
           score: 0.73,
           confidence: "synthetic_only",
@@ -201,7 +201,7 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       ],
       comparison_table: [
         {
-          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          partner_id: "openrouter:google-gemini-2-5-flash-lite",
           display_name: "OpenRouter / Gemini",
           overall_score: 0.72,
           role_score: 0.75,
@@ -210,10 +210,10 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
           source_badge: "synthetic_dev",
         },
       ],
-      best_overall: "openrouter_free:google-gemini-2-5-flash-lite",
-      best_budget: "openrouter_free:google-gemini-2-5-flash-lite",
-      best_tool_user: "openrouter_free:google-gemini-2-5-flash-lite",
-      best_safe: "openrouter_free:google-gemini-2-5-flash-lite",
+      best_overall: "openrouter:google-gemini-2-5-flash-lite",
+      best_budget: "openrouter:google-gemini-2-5-flash-lite",
+      best_tool_user: "openrouter:google-gemini-2-5-flash-lite",
+      best_safe: "openrouter:google-gemini-2-5-flash-lite",
       warnings: [],
       explanation: "Deterministic compare",
     }),
@@ -228,7 +228,7 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       },
       selected_partners: [
         {
-          partner_id: "openrouter_free:google-gemini-2-5-flash-lite",
+          partner_id: "openrouter:google-gemini-2-5-flash-lite",
           display_name: "OpenRouter / Gemini",
           score: 0.73,
           confidence: "synthetic_only",

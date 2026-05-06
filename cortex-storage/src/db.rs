@@ -3777,8 +3777,8 @@ mod tests {
         let partner_store = PartnerStore::new(db.conn());
         partner_store
             .upsert_partner_profile(
-                "groq_free:llama-3.1-8b-instant",
-                "groq_free",
+                "groq:llama-3.1-8b-instant",
+                "groq",
                 Some("llama-3.1-8b-instant"),
                 "Groq (Free) / llama-3.1-8b-instant",
                 "provider_model",
@@ -3819,7 +3819,7 @@ mod tests {
                 "judgment-1",
                 "run-1",
                 "case-1",
-                "groq_free:llama-3.1-8b-instant",
+                "groq:llama-3.1-8b-instant",
                 "pass",
                 Some(0.9),
                 Some("fast enough"),
@@ -3831,7 +3831,7 @@ mod tests {
                 "event-1",
                 "run-1",
                 Some("case-1"),
-                Some("groq_free"),
+                Some("groq"),
                 "worker.answer_simple",
                 Some("answer_simple"),
                 Some(&hash_input("{\"question\":\"hello\"}")),
@@ -3856,7 +3856,7 @@ mod tests {
 
         let judgments = store.list_arena_judgments("run-1").unwrap();
         assert_eq!(judgments.len(), 1);
-        assert_eq!(judgments[0].partner_id, "groq_free:llama-3.1-8b-instant");
+        assert_eq!(judgments[0].partner_id, "groq:llama-3.1-8b-instant");
         assert_eq!(judgments[0].verdict, "pass");
 
         let events = store.list_arena_tool_events("run-1").unwrap();

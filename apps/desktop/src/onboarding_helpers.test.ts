@@ -9,7 +9,7 @@ import { copyCmd } from "./ui_helpers";
 
 describe("onboarding helper behavior", () => {
   it("returns provider-specific help", () => {
-    const info = providerHelp("openrouter_free");
+    const info = providerHelp("openrouter");
     expect(info).not.toBeNull();
     expect(info?.helpText).toContain("OPENROUTER_API_KEY");
   });

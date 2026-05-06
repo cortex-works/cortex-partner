@@ -2357,7 +2357,7 @@ pub mod cortex_handlers {
 
             runtime
                 .upsert_provider_runtime(
-                    "openrouter_free",
+                    "openrouter",
                     0,
                     0,
                     0,
@@ -2382,7 +2382,7 @@ pub mod cortex_handlers {
                     "hash",
                     state,
                     "normal",
-                    Some("openrouter_free"),
+                    Some("openrouter"),
                     Some("google/gemini-2.5-flash-lite"),
                     Some("auto"),
                     Some(&serde_json::json!({"input": "defer me"}).to_string()),

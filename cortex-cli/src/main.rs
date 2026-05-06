@@ -975,6 +975,7 @@ fn classify_partner_kind(provider: &ProviderConfig, model: &ModelConfig) -> &'st
     match provider.kind {
         ProviderKind::Mock => "mock",
         ProviderKind::Cli => "cli_agent",
+        ProviderKind::Gemini => "provider_model",
         ProviderKind::LocalOllama
         | ProviderKind::LocalLmStudio
         | ProviderKind::LocalLlamaCpp
@@ -997,6 +998,7 @@ fn provider_kind_label(kind: &ProviderKind) -> &'static str {
     match kind {
         ProviderKind::Mock => "mock",
         ProviderKind::OpenAiCompatible => "open_ai_compatible",
+        ProviderKind::Gemini => "gemini",
         ProviderKind::LocalOllama => "local_ollama",
         ProviderKind::LocalLmStudio => "local_lm_studio",
         ProviderKind::LocalLlamaCpp => "local_llama_cpp",
@@ -4163,6 +4165,10 @@ mod tests {
             privacy_tags: vec![],
             enabled: true,
             user_configurable: true,
+                free_first: false,
+                requires_api_key: true,
+                safe_for_alpha_probe: false,
+                probe_model: None,
             metadata: Default::default(),
         }
     }

@@ -1237,6 +1237,10 @@ mod tests {
             privacy_tags: vec![],
             enabled: true,
             user_configurable: true,
+                free_first: false,
+                requires_api_key: true,
+                safe_for_alpha_probe: false,
+                probe_model: None,
             metadata: HashMap::new(),
         }
     }

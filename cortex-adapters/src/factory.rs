@@ -36,6 +36,9 @@ impl AdapterFactory {
             ProviderKind::OpenAiCompatible => {
                 Self::build_openai_compatible(provider, model, policy)
             }
+            ProviderKind::Gemini => {
+                Self::build_gemini(provider, model, policy)
+            }
             ProviderKind::LocalOllama => Self::build_ollama(provider, model, policy),
             _ => Self::skip_or_error(
                 policy,
@@ -148,6 +151,17 @@ impl AdapterFactory {
         );
 
         Ok(Some(Arc::new(adapter)))
+    }
+
+    fn build_gemini(
+        provider: &ProviderConfig,
+        _model: &ModelConfig,
+        policy: &ProviderExecutionPolicy,
+    ) -> Result<Option<RegisteredAdapter>, AdapterFactoryError> {
+        Self::skip_or_error(
+            policy,
+            AdapterFactoryError::UnsupportedProviderKind(provider.kind.clone()),
+        )
     }
 
     fn skip_or_error<T>(
@@ -273,6 +287,10 @@ mod tests {
             privacy_tags: vec![],
             enabled: true,
             user_configurable: true,
+                free_first: false,
+                requires_api_key: true,
+                safe_for_alpha_probe: false,
+                probe_model: None,
             metadata: HashMap::new(),
         }
     }

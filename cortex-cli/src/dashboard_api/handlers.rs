@@ -761,7 +761,7 @@ fn provider_export_template(api_key_env: Option<&str>) -> Option<String> {
 
 fn provider_docs_url(provider_id: &str) -> Option<&'static str> {
     match provider_id {
-        "openrouter_free" | "openrouter" => Some("https://openrouter.ai/docs"),
+        "openrouter" => Some("https://openrouter.ai/docs"),
         "openai" => Some("https://platform.openai.com/api-keys"),
         "anthropic" => Some("https://docs.anthropic.com/en/api"),
         "ollama" => Some("https://ollama.com/"),
