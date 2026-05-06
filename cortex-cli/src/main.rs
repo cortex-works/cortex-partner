@@ -2099,13 +2099,9 @@ enum ExecAction {
         json: bool,
     },
     #[command(about = "Show real execution status")]
-    Status {
-        request_id: String,
-    },
+    Status { request_id: String },
     #[command(about = "Show real execution attempt chain")]
-    Attempts {
-        request_id: String,
-    },
+    Attempts { request_id: String },
 }
 
 #[derive(Subcommand)]
@@ -4106,7 +4102,14 @@ fn run() -> anyhow::Result<()> {
                 json,
             } => {
                 let db = open_db()?;
-                exec::run_dry_run(&db, &text, provider.as_deref(), model.as_deref(), auto, json)?;
+                exec::run_dry_run(
+                    &db,
+                    &text,
+                    provider.as_deref(),
+                    model.as_deref(),
+                    auto,
+                    json,
+                )?;
             }
             ExecAction::History { json } => {
                 let db = open_db()?;

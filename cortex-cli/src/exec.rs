@@ -97,21 +97,15 @@ pub fn run_real_exec(
         }
         Err(e) => {
             let err_msg = format!("{}", e);
-            db.update_real_exec_status(
-                &request_id,
-                "failed",
-                &chrono::Utc::now().to_rfc3339(),
-            )?;
+            db.update_real_exec_status(&request_id, "failed", &chrono::Utc::now().to_rfc3339())?;
             if allow_fallback {
                 println!("  primary failed: {}", cap_text(&err_msg, 120));
                 let fallback_prov = get_fallback_provider(&provider_id_final);
                 if let Some(fb_prov) = fallback_prov {
-                    let fb_model = get_default_model_for_provider(&fb_prov)
-                        .unwrap_or("unknown");
+                    let fb_model = get_default_model_for_provider(&fb_prov).unwrap_or("unknown");
                     println!("  --- fallback: {} / {} ---", fb_prov, fb_model);
-                    let fb_result = execute_provider_probe(
-                        db, &request_id, text, &fb_prov, fb_model,
-                    );
+                    let fb_result =
+                        execute_provider_probe(db, &request_id, text, &fb_prov, fb_model);
                     match fb_result {
                         Ok((output, usage, attempt_ids)) => {
                             db.update_real_exec_status(
@@ -147,9 +141,7 @@ pub fn run_real_exec(
                         }
                     }
                 } else {
-                    anyhow::bail!(
-                        "no fallback provider available. Run `cortex provider health`"
-                    );
+                    anyhow::bail!("no fallback provider available. Run `cortex provider health`");
                 }
             }
             anyhow::bail!("{}", err_msg);
@@ -171,7 +163,14 @@ pub fn run_dry_run(
     println!("=== Real Execution Dry-Run ===");
     println!("  text preview: {}", cap_text(text, 100));
     println!("  provider: {}", provider);
-    println!("  selected_by: {}", if provider == "auto" { "health recommendation" } else { "user" });
+    println!(
+        "  selected_by: {}",
+        if provider == "auto" {
+            "health recommendation"
+        } else {
+            "user"
+        }
+    );
     println!("  status: planned (no provider call made)");
     println!("  fallback_chain: groq → ollama → cerebras");
     println!();
@@ -210,7 +209,9 @@ pub fn run_exec_history(db: &cortex_storage::db::Database, json: bool) {
         } else {
             println!(
                 "  {} | {} | {} | {} | {}",
-                row.created_at, row.request_id, row.status,
+                row.created_at,
+                row.request_id,
+                row.status,
                 row.provider_id.as_deref().unwrap_or("auto"),
                 cap_text(&row.task_summary, 60)
             );
@@ -224,7 +225,10 @@ pub fn run_exec_status(db: &cortex_storage::db::Database, request_id: &str) -> a
         .ok_or_else(|| anyhow::anyhow!("request not found: {}", request_id))?;
     println!("  request_id: {}", req.request_id);
     println!("  status: {}", req.status);
-    println!("  provider: {}", req.provider_id.as_deref().unwrap_or("none"));
+    println!(
+        "  provider: {}",
+        req.provider_id.as_deref().unwrap_or("none")
+    );
     println!("  model: {}", req.model_id.as_deref().unwrap_or("none"));
     println!("  task: {}", cap_text(&req.task_summary, 120));
     println!("  created_at: {}", req.created_at);
@@ -236,7 +240,9 @@ pub fn run_exec_status(db: &cortex_storage::db::Database, request_id: &str) -> a
         for a in &attempts {
             println!(
                 "    {} | {} | {}ms | {}",
-                a.provider_id, a.status, a.latency_ms,
+                a.provider_id,
+                a.status,
+                a.latency_ms,
                 a.output_preview.as_deref().unwrap_or("-")
             );
         }
@@ -244,15 +250,23 @@ pub fn run_exec_status(db: &cortex_storage::db::Database, request_id: &str) -> a
     Ok(())
 }
 
-pub fn run_exec_attempts(db: &cortex_storage::db::Database, request_id: &str) -> anyhow::Result<()> {
+pub fn run_exec_attempts(
+    db: &cortex_storage::db::Database,
+    request_id: &str,
+) -> anyhow::Result<()> {
     let attempts = db.list_real_exec_attempts(request_id).unwrap_or_default();
     if attempts.is_empty() {
         println!("No attempts found for request: {}", request_id);
         return Ok(());
     }
     for a in &attempts {
-        println!("  {} | {} | {} | {} | {}ms | {}",
-            a.attempt_id, a.provider_id, a.model_id, a.status, a.latency_ms,
+        println!(
+            "  {} | {} | {} | {} | {}ms | {}",
+            a.attempt_id,
+            a.provider_id,
+            a.model_id,
+            a.status,
+            a.latency_ms,
             a.output_preview.as_deref().unwrap_or("-")
         );
         if let Some(ref err) = a.error_kind {
@@ -296,10 +310,7 @@ fn execute_provider_probe(
         .get_provider(&pid)
         .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider_id))?;
 
-    let env_name = provider
-        .api_key_env
-        .as_deref()
-        .unwrap_or("");
+    let env_name = provider.api_key_env.as_deref().unwrap_or("");
     let is_local = matches!(provider.class, ProviderClass::Local);
     let api_key = if is_local || env_name.is_empty() {
         String::new()
@@ -312,7 +323,10 @@ fn execute_provider_probe(
         ProviderKind::OpenAiCompatible => {
             let base_url = provider.base_url.as_deref().unwrap_or("");
             let adapter = cortex_adapters::openai_compat::OpenAICompatibleAdapter::new_with_key(
-                provider_id, model_id, base_url, &api_key,
+                provider_id,
+                model_id,
+                base_url,
+                &api_key,
             )?;
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async {
@@ -329,7 +343,10 @@ fn execute_provider_probe(
         ProviderKind::Gemini => {
             let base_url = provider.base_url.as_deref().unwrap_or("");
             let adapter = cortex_adapters::gemini::GeminiAdapter::new_with_key(
-                provider_id, model_id, base_url, &api_key,
+                provider_id,
+                model_id,
+                base_url,
+                &api_key,
             );
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async {
@@ -345,7 +362,8 @@ fn execute_provider_probe(
         }
         ProviderKind::LocalOllama => {
             let base_url = provider.base_url.as_deref().unwrap_or("");
-            let adapter = cortex_adapters::ollama::OllamaAdapter::new(provider_id, model_id, Some(base_url));
+            let adapter =
+                cortex_adapters::ollama::OllamaAdapter::new(provider_id, model_id, Some(base_url));
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async {
                 let resp = adapter
@@ -378,9 +396,15 @@ fn execute_provider_probe(
                 &prompt_hash,
                 output_hash.as_deref(),
                 Some(&output_preview),
-                usage.as_ref().and_then(|u| u.prompt_tokens.map(|t| t as i64)),
-                usage.as_ref().and_then(|u| u.completion_tokens.map(|t| t as i64)),
-                usage.as_ref().and_then(|u| u.total_tokens.map(|t| t as i64)),
+                usage
+                    .as_ref()
+                    .and_then(|u| u.prompt_tokens.map(|t| t as i64)),
+                usage
+                    .as_ref()
+                    .and_then(|u| u.completion_tokens.map(|t| t as i64)),
+                usage
+                    .as_ref()
+                    .and_then(|u| u.total_tokens.map(|t| t as i64)),
                 None,
                 &now,
             );
@@ -411,17 +435,19 @@ fn execute_provider_probe(
     }
 }
 
-fn get_recommended_provider(db: &cortex_storage::db::Database) -> Option<(&'static str, &'static str)> {
+fn get_recommended_provider(
+    db: &cortex_storage::db::Database,
+) -> Option<(&'static str, &'static str)> {
     let candidates = [
         ("groq", "llama-3.1-8b-instant"),
         ("ollama_local", "qwen3.5:4b"),
         ("cerebras", "llama3.1-8b"),
     ];
     for (pid, model) in &candidates {
-        if let Ok(Some(probe)) = db.latest_provider_probe(pid) {
-            if probe.status == "success" {
-                return Some((pid, model));
-            }
+        if let Ok(Some(probe)) = db.latest_provider_probe(pid)
+            && probe.status == "success"
+        {
+            return Some((pid, model));
         }
     }
     None

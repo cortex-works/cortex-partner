@@ -433,6 +433,7 @@ pub struct RealExecAttemptRow {
 }
 
 impl Database {
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_real_exec_request(
         &self,
         request_id: &str,
@@ -456,9 +457,19 @@ impl Database {
               created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             params![
-                request_id, project_id, task_summary, task_hash, provider_id, model_id,
-                route_policy, max_output_tokens, allow_fallback as i64, execution_mode, status,
-                created_at, updated_at
+                request_id,
+                project_id,
+                task_summary,
+                task_hash,
+                provider_id,
+                model_id,
+                route_policy,
+                max_output_tokens,
+                allow_fallback as i64,
+                execution_mode,
+                status,
+                created_at,
+                updated_at
             ],
         )?;
         Ok(())
@@ -485,7 +496,7 @@ impl Database {
             "SELECT request_id, project_id, task_summary, task_hash, provider_id, model_id,
                     route_policy, max_output_tokens, allow_fallback, execution_mode, status,
                     created_at, updated_at
-             FROM real_execution_requests WHERE request_id=?1"
+             FROM real_execution_requests WHERE request_id=?1",
         )?;
         let mut rows = stmt.query_map(params![request_id], |row| {
             Ok(RealExecRequestRow {
@@ -520,7 +531,7 @@ impl Database {
             "SELECT request_id, project_id, task_summary, task_hash, provider_id, model_id,
                     route_policy, max_output_tokens, allow_fallback, execution_mode, status,
                     created_at, updated_at
-             FROM real_execution_requests ORDER BY created_at DESC LIMIT ?1"
+             FROM real_execution_requests ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], |row| {
             Ok(RealExecRequestRow {
@@ -546,6 +557,7 @@ impl Database {
         Ok(results)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_real_exec_attempt(
         &self,
         attempt_id: &str,
@@ -571,9 +583,21 @@ impl Database {
               usage_completion_tokens, usage_total_tokens, rate_limit_json, created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
             params![
-                attempt_id, request_id, provider_id, model_id, status, latency_ms, error_kind,
-                prompt_hash, output_hash, output_preview, usage_prompt_tokens,
-                usage_completion_tokens, usage_total_tokens, rate_limit_json, created_at
+                attempt_id,
+                request_id,
+                provider_id,
+                model_id,
+                status,
+                latency_ms,
+                error_kind,
+                prompt_hash,
+                output_hash,
+                output_preview,
+                usage_prompt_tokens,
+                usage_completion_tokens,
+                usage_total_tokens,
+                rate_limit_json,
+                created_at
             ],
         )?;
         Ok(())
@@ -588,7 +612,7 @@ impl Database {
                     error_kind, prompt_hash, output_hash, output_preview,
                     usage_prompt_tokens, usage_completion_tokens, usage_total_tokens,
                     rate_limit_json, created_at
-             FROM real_execution_attempts WHERE request_id=?1 ORDER BY created_at ASC"
+             FROM real_execution_attempts WHERE request_id=?1 ORDER BY created_at ASC",
         )?;
         let rows = stmt.query_map(params![request_id], |row| {
             Ok(RealExecAttemptRow {
