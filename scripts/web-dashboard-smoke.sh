@@ -116,7 +116,7 @@ fi
 echo "PASS: Prototype Status section marker found"
 
 echo "--- verify mock-only note in built bundle ---"
-if ! grep -R -q "Mock execution only" "$WEB_DIR/dist/assets"; then
+if ! grep -R -q "Mock-only\|Mock execution only" "$WEB_DIR/dist/assets"; then
     echo "FAIL: built frontend bundle missing mock-only note"
     exit 1
 fi

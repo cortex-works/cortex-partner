@@ -35,7 +35,7 @@ absent, how to run it locally, and what the safe demo flow looks like.
 | Real provider execution | not implemented — `execution_mode="configured"` always returns `not_enabled` |
 | CLI prompt execution from UI | not implemented — no shell execution from any dashboard surface |
 | LLM-as-judge scorecards | not implemented — benchmark uses synthetic/dev data |
-| LanceDB semantic memory | not implemented — deferred to optional future phase |
+| LanceDB semantic memory | not implemented — deferred to optional future post-alpha work |
 | Desktop/Tauri packaging | frozen — experimental branch only |
 | CI/CD / GitHub Actions | not added — local verification only during prototype phases |
 | Persistent FlowState | not implemented — Getting Started steps reset on page reload |

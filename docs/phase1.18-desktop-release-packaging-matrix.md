@@ -100,7 +100,7 @@ Phase validation keeps existing defaults unchanged and local-only:
 - smoke scripts remain skip-safe unless explicitly enabled
 - no GitHub Actions in active prototype scope
 - no paid CI/CD in active prototype scope
-- minimal QA until final production prep
+- minimal QA until post-alpha hardening prep
 
 ## Next Recommended Phase
 
