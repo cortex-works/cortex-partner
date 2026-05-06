@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.34 Playwright MCP Automated Alpha Dogfood is complete. The project is a local prototype — dashboard execution is mock-only. No real provider calls occur from the UI. CLI prompt execution is not implemented. LanceDB semantic memory is optional future post-alpha work. Phase 1.34 ran full browser-based dogfood via Playwright MCP, verifying the safe demo flow, manual step flow, report export, localStorage safety, and server-down error recovery — all pass. See `docs/phase1.34-playwright-alpha-dogfood.md` for the sprint summary. The project is browser-first, with a local Rust backend serving both the dashboard UI at `/` and API endpoints at `/api/*` over localhost by default.
+Status: Phase 1.35 Free LLM Provider Integration + Live Probe MVP is complete. Free providers (Groq, Gemini, Cerebras, OpenRouter) are configured with safe probes and CLI diagnostics. Real provider execution remains gated behind `CORTEX_ENABLE_REAL_PROVIDERS=true`. The project is a local prototype — dashboard execution is mock-only. No API keys are stored. See `docs/phase1.35-free-provider-integration.md` for the sprint summary.
 
 Core ideas
 

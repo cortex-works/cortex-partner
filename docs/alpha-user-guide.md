@@ -1,6 +1,6 @@
 # Alpha User Guide
 
-Cortex Partner — Phase 1.34 Playwright MCP Automated Alpha Dogfood
+Cortex Partner — Phase 1.35 Free LLM Provider Integration
 
 ## What This Is
 

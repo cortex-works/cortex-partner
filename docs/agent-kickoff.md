@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.34 Complete — Playwright MCP Automated Alpha Dogfood
+## Current Phase: 1.35 Complete — Free LLM Provider Integration + Live Probe MVP
 
-Phase 1.34 completed full browser-based dogfood via Playwright MCP. All browser scenarios verified: dashboard smoke, Run Safe Demo flow, manual step flow, report export, server-down error recovery, localStorage safety. No bugs found — Phase 1.33 fixes remain effective. Added 7 frontend tests for copyText/failure and formatStatus/edge cases. Created reusable dogfood script and checklist. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Phase 1.35 added free-first LLM provider integration: Groq, Gemini, Cerebras, OpenRouter. Gemini native adapter implemented. CLI probe commands added (free-list, free-doctor, probe, probe-history). Real provider execution gated behind CORTEX_ENABLE_REAL_PROVIDERS=true. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.

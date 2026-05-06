@@ -1,17 +1,17 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.34 — Playwright MCP Automated Alpha Dogfood (complete)
+## Status: Phase 1.35 — Free LLM Provider Integration + Live Probe MVP (complete)
 
-### Phase 1.34 Active — Playwright MCP Automated Alpha Dogfood
+### Phase 1.35 Active — Free LLM Provider Integration
 
-- Full browser-based dogfood via Playwright MCP
-- Verified: dashboard smoke, Run Safe Demo flow, manual step flow, report export, server-down error recovery
-- No UI/API bugs found — Phase 1.33 fixes remain effective
-- Added 7 frontend tests (copyText failure, formatStatus edge cases)
-- Created reusable dogfood script: `scripts/playwright-alpha-dogfood.sh`
-- Created dogfood checklist: `docs/playwright-alpha-dogfood-checklist.md`
-- All security markers verified: no "Execute Real", no secrets, namespaced localStorage
-- See `docs/phase1.34-playwright-alpha-dogfood.md` for full sprint summary
+- Added four free-first providers: Groq, Gemini, Cerebras, OpenRouter
+- Implemented Gemini native adapter (generateContent API with x-goog-api-key auth)
+- Added `cortex provider free-list`, `free-doctor`, `probe`, `probe-history` CLI commands
+- Safe probe sends minimal prompt ("Reply with exactly: OK") with output capped
+- Probe observations persisted in SQLite
+- All real provider execution gated behind CORTEX_ENABLE_REAL_PROVIDERS=true
+- Postponed: Cloudflare, Hugging Face, Mistral, Together AI
+- See `docs/phase1.35-free-provider-integration.md` for full sprint summary
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 
