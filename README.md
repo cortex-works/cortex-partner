@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.37 Production Real Execution Bridge MVP is complete. Real provider execution is available via CLI with explicit env gates. Dashboard remains mock-only. Five providers validated (Ollama, Groq, Cerebras, Gemini, OpenRouter). See `docs/phase1.37-real-execution-bridge.md`.
+Status: Phase 1.38 Production Safety, Budget & Execution Observability is complete. Safety policy (kill switch, quotas, allowlists) enforced. Budget ledger tracks all execution events. CLI-only real execution with observability reports. Dashboard remains mock-only. No API keys stored. See `docs/phase1.38-production-safety.md`.
 
 Core ideas
 

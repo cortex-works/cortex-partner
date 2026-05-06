@@ -640,6 +640,7 @@ impl Database {
         Ok(results)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_budget_event(
         &self,
         event_id: &str,
@@ -679,10 +680,7 @@ impl Database {
         Ok(())
     }
 
-    pub fn list_budget_events(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<BudgetEventRow>, rusqlite::Error> {
+    pub fn list_budget_events(&self, limit: usize) -> Result<Vec<BudgetEventRow>, rusqlite::Error> {
         let limit = limit.min(100);
         let mut stmt = self.conn.prepare(
             "SELECT event_id, request_id, attempt_id, provider_id, model_id, event_type,
@@ -713,9 +711,7 @@ impl Database {
         Ok(results)
     }
 
-    pub fn sum_budget_today(
-        &self,
-    ) -> Result<BudgetSummaryRow, rusqlite::Error> {
+    pub fn sum_budget_today(&self) -> Result<BudgetSummaryRow, rusqlite::Error> {
         let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
         let mut stmt = self.conn.prepare(
             "SELECT COALESCE(SUM(prompt_tokens),0), COALESCE(SUM(completion_tokens),0),

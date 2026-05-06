@@ -2180,6 +2180,7 @@ impl Default for RealExecutionSafetyPolicy {
 }
 
 impl RealExecutionSafetyPolicy {
+    #[allow(clippy::collapsible_if)]
     pub fn from_env() -> Self {
         let mut policy = Self::default();
         if let Ok(v) = std::env::var("CORTEX_REAL_EXECUTION_DAILY_REQUEST_LIMIT") {
@@ -2249,6 +2250,7 @@ impl RealExecutionSafetyPolicy {
 
 #[cfg(test)]
 mod safety_policy_tests {
+    #![allow(clippy::field_reassign_with_default)]
     use super::*;
 
     #[test]

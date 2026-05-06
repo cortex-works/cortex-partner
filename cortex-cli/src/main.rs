@@ -2102,6 +2102,17 @@ enum ExecAction {
     Status { request_id: String },
     #[command(about = "Show real execution attempt chain")]
     Attempts { request_id: String },
+    #[command(about = "Show real execution budget summary")]
+    Budget,
+    #[command(about = "Show real execution safety policy")]
+    Policy,
+    #[command(about = "Show real execution report")]
+    Report {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+        #[arg(long, default_value_t = false)]
+        markdown: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -4122,6 +4133,17 @@ fn run() -> anyhow::Result<()> {
             ExecAction::Attempts { request_id } => {
                 let db = open_db()?;
                 exec::run_exec_attempts(&db, &request_id)?;
+            }
+            ExecAction::Budget => {
+                let db = open_db()?;
+                exec::run_exec_budget(&db);
+            }
+            ExecAction::Policy => {
+                exec::run_exec_policy();
+            }
+            ExecAction::Report { json, markdown } => {
+                let db = open_db()?;
+                exec::run_exec_report(&db, json, markdown);
             }
         },
         Commands::Tools { action } => match action {

@@ -17,7 +17,9 @@ pub fn run_real_exec(
     let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
 
     if policy.is_kill_switch_active() {
-        anyhow::bail!("Real execution kill switch is active. Set CORTEX_REAL_EXECUTION_KILL_SWITCH=false to re-enable.");
+        anyhow::bail!(
+            "Real execution kill switch is active. Set CORTEX_REAL_EXECUTION_KILL_SWITCH=false to re-enable."
+        );
     }
 
     if !policy.is_input_allowed(text.len()) {
@@ -74,7 +76,11 @@ pub fn run_real_exec(
                 Some(resolved),
                 Some(m),
                 "request_blocked",
-                None, None, None, None, &now,
+                None,
+                None,
+                None,
+                None,
+                &now,
                 Some("provider_denied"),
             );
             anyhow::bail!("Provider {} is not allowed by safety policy", resolved);
@@ -157,9 +163,15 @@ pub fn run_real_exec(
                     Some(&provider_id_final),
                     Some(&model_id_final),
                     "usage_recorded",
-                    usage.as_ref().and_then(|u| u.prompt_tokens.map(|t| t as i64)),
-                    usage.as_ref().and_then(|u| u.completion_tokens.map(|t| t as i64)),
-                    usage.as_ref().and_then(|u| u.total_tokens.map(|t| t as i64)),
+                    usage
+                        .as_ref()
+                        .and_then(|u| u.prompt_tokens.map(|t| t as i64)),
+                    usage
+                        .as_ref()
+                        .and_then(|u| u.completion_tokens.map(|t| t as i64)),
+                    usage
+                        .as_ref()
+                        .and_then(|u| u.total_tokens.map(|t| t as i64)),
                     None,
                     &chrono::Utc::now().to_rfc3339(),
                     None,
@@ -571,4 +583,187 @@ fn load_registry() -> anyhow::Result<cortex_core::registry::ProviderRegistry> {
         registry.load_configs(configs);
     }
     Ok(registry)
+}
+
+pub fn run_exec_budget(db: &cortex_storage::db::Database) {
+    let budget = db.sum_budget_today().unwrap_or_else(|e| {
+        eprintln!("budget error: {}", e);
+        cortex_storage::db::BudgetSummaryRow {
+            prompt_tokens_today: 0,
+            completion_tokens_today: 0,
+            total_tokens_today: 0,
+            requests_today: 0,
+        }
+    });
+    println!("=== Real Execution Budget Today ===");
+    println!("  requests: {}", budget.requests_today);
+    println!("  prompt tokens: {}", budget.prompt_tokens_today);
+    println!("  completion tokens: {}", budget.completion_tokens_today);
+    println!("  total tokens: {}", budget.total_tokens_today);
+
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    println!();
+    println!("  daily request limit: {}", policy.daily_request_limit);
+    println!("  daily token limit: {}", policy.daily_token_limit);
+    if budget.requests_today as u32 >= policy.daily_request_limit {
+        println!("  WARNING: daily request limit reached");
+    }
+    if budget.total_tokens_today as u64 >= policy.daily_token_limit {
+        println!("  WARNING: daily token limit reached");
+    }
+
+    let events = db.list_budget_events(10).unwrap_or_default();
+    if !events.is_empty() {
+        println!();
+        println!("  recent events:");
+        for e in &events {
+            println!(
+                "    {} | {} | {} | tokens: {}/{}",
+                e.created_at,
+                e.event_type,
+                e.provider_id.as_deref().unwrap_or("-"),
+                e.total_tokens.unwrap_or(0),
+                e.estimated_cost_units.unwrap_or(0)
+            );
+        }
+    }
+}
+
+pub fn run_exec_policy() {
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    println!("=== Real Execution Safety Policy ===");
+    println!("  kill_switch: {}", policy.kill_switch_enabled);
+    println!(
+        "  cloud_providers: {}",
+        if policy.allow_cloud_providers {
+            "allowed"
+        } else {
+            "disabled"
+        }
+    );
+    println!(
+        "  local_providers: {}",
+        if policy.allow_local_providers {
+            "allowed"
+        } else {
+            "disabled"
+        }
+    );
+    println!("  max_input_chars: {}", policy.max_input_chars);
+    println!("  max_output_tokens: {}", policy.max_output_tokens);
+    println!("  max_attempts: {}", policy.max_attempts);
+    println!("  max_fallbacks: {}", policy.max_fallbacks);
+    println!("  timeout_ms: {}", policy.timeout_ms);
+    println!("  daily_request_limit: {}", policy.daily_request_limit);
+    println!("  daily_token_limit: {}", policy.daily_token_limit);
+    println!(
+        "  per_provider_request_limit: {}",
+        policy.per_provider_request_limit
+    );
+    println!(
+        "  per_provider_token_limit: {}",
+        policy.per_provider_token_limit
+    );
+    println!(
+        "  require_explicit_provider_for_cloud: {}",
+        policy.require_explicit_provider_for_cloud
+    );
+    if !policy.allowlist_providers.is_empty() {
+        println!("  allowlist: {:?}", policy.allowlist_providers);
+    }
+    if !policy.denylist_providers.is_empty() {
+        println!("  denylist: {:?}", policy.denylist_providers);
+    }
+}
+
+pub fn run_exec_report(db: &cortex_storage::db::Database, json: bool, markdown: bool) {
+    let policy = cortex_core::types::RealExecutionSafetyPolicy::from_env();
+    let budget = db
+        .sum_budget_today()
+        .unwrap_or(cortex_storage::db::BudgetSummaryRow {
+            prompt_tokens_today: 0,
+            completion_tokens_today: 0,
+            total_tokens_today: 0,
+            requests_today: 0,
+        });
+    let executions = db.list_real_exec_requests(20).unwrap_or_default();
+
+    if markdown {
+        println!("# Real Execution Report\n");
+        println!("## Policy");
+        println!("- kill_switch: {}", policy.kill_switch_enabled);
+        println!("- cloud: {}", policy.allow_cloud_providers);
+        println!("- local: {}", policy.allow_local_providers);
+        println!("- daily request limit: {}", policy.daily_request_limit);
+        println!("- daily token limit: {}", policy.daily_token_limit);
+        println!();
+        println!("## Budget Today");
+        println!("- requests: {}", budget.requests_today);
+        println!("- total tokens: {}", budget.total_tokens_today);
+        println!();
+        println!("## Recent Executions");
+        for e in &executions {
+            let provider = e.provider_id.as_deref().unwrap_or("auto");
+            println!(
+                "- {} | {} | {} | {}",
+                e.created_at,
+                e.status,
+                provider,
+                cap_text(&e.task_summary, 40)
+            );
+        }
+        println!();
+        println!("## Notes");
+        println!("- Dashboard real execution is not implemented.");
+        println!("- Use CLI only: `cortex exec real --text \"...\" --provider <id>`");
+        println!("- No API keys are stored.");
+        println!("- No raw prompts or outputs are persisted.");
+        return;
+    }
+
+    if json {
+        let out = serde_json::json!({
+            "policy": {
+                "kill_switch": policy.kill_switch_enabled,
+                "cloud_allowed": policy.allow_cloud_providers,
+                "local_allowed": policy.allow_local_providers,
+                "daily_request_limit": policy.daily_request_limit,
+                "daily_token_limit": policy.daily_token_limit,
+            },
+            "budget": {
+                "requests_today": budget.requests_today,
+                "total_tokens_today": budget.total_tokens_today,
+            },
+            "executions": executions.iter().map(|e| serde_json::json!({
+                "request_id": e.request_id,
+                "status": e.status,
+                "provider": e.provider_id,
+                "model": e.model_id,
+                "task_preview": cap_text(&e.task_summary, 80),
+                "created_at": e.created_at,
+            })).collect::<Vec<_>>(),
+        });
+        println!("{}", serde_json::to_string_pretty(&out).unwrap());
+        return;
+    }
+
+    println!("=== Real Execution Report ===");
+    println!(
+        "Policy: kill_switch={} cloud={} local={}",
+        policy.kill_switch_enabled, policy.allow_cloud_providers, policy.allow_local_providers
+    );
+    println!(
+        "Budget: {} requests, {} tokens today",
+        budget.requests_today, budget.total_tokens_today
+    );
+    println!("Recent: {} executions", executions.len());
+    for e in &executions {
+        println!(
+            "  {} | {} | {} | {}",
+            e.created_at,
+            e.status,
+            e.provider_id.as_deref().unwrap_or("auto"),
+            cap_text(&e.task_summary, 40)
+        );
+    }
 }
