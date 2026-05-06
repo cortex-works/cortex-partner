@@ -1,17 +1,13 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.35 — Free LLM Provider Integration + Live Probe MVP (complete)
+## Status: Phase 1.36 — Provider Closure Mega Sprint (complete)
 
-### Phase 1.35 Active — Free LLM Provider Integration
+### Phase 1.36 Active — Provider Closure
 
-- Added four free-first providers: Groq, Gemini, Cerebras, OpenRouter
-- Implemented Gemini native adapter (generateContent API with x-goog-api-key auth)
-- Added `cortex provider free-list`, `free-doctor`, `probe`, `probe-history` CLI commands
-- Safe probe sends minimal prompt ("Reply with exactly: OK") with output capped
-- Probe observations persisted in SQLite
-- All real provider execution gated behind CORTEX_ENABLE_REAL_PROVIDERS=true
-- Postponed: Cloudflare, Hugging Face, Mistral, Together AI
-- See `docs/phase1.35-free-provider-integration.md` for full sprint summary
+- Probe fallback hardening: `--try-fallbacks` with per-provider fallback model chains
+- Provider health summary: `cortex provider health` and `cortex provider recommend`
+- All five providers validated live: Ollama, Groq, Gemini (via fallback), Cerebras, OpenRouter
+- See `docs/phase1.36-provider-closure.md` for full sprint summary
 
 ### Phase 1.19 Active — Web Dashboard Pivot
 

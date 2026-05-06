@@ -1,8 +1,8 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.35 Complete — Free LLM Provider Integration + Live Probe MVP
+## Current Phase: 1.36 Complete — Provider Closure Mega Sprint
 
-Phase 1.35 added free-first LLM provider integration: Groq, Gemini, Cerebras, OpenRouter. Gemini native adapter implemented. CLI probe commands added (free-list, free-doctor, probe, probe-history). Real provider execution gated behind CORTEX_ENABLE_REAL_PROVIDERS=true. Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
+Phase 1.36 closed all remaining provider work: fallback model hardening, health/recommend CLI, live validation of all five providers (Ollama, Groq, Gemini, Cerebras, OpenRouter). Desktop/Tauri packaging work from Phase 1.18 remains frozen as experimental and should not be expanded in current prototype work.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.

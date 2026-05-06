@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.35 Free LLM Provider Integration + Live Probe MVP is complete. Free providers (Groq, Gemini, Cerebras, OpenRouter) are configured with safe probes and CLI diagnostics. Real provider execution remains gated behind `CORTEX_ENABLE_REAL_PROVIDERS=true`. The project is a local prototype — dashboard execution is mock-only. No API keys are stored. See `docs/phase1.35-free-provider-integration.md` for the sprint summary.
+Status: Phase 1.36 Provider Closure is complete. Five free providers (Ollama, Groq, Gemini, Cerebras, OpenRouter) are configured with validate live probes, health summaries, recommendations, and fallback model support. Real provider execution remains gated. Dashboard execution is mock-only. No API keys are stored. See `docs/phase1.36-provider-closure.md` for the sprint summary.
 
 Core ideas
 

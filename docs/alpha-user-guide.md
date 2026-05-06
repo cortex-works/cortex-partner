@@ -1,6 +1,6 @@
 # Alpha User Guide
 
-Cortex Partner — Phase 1.35 Free LLM Provider Integration
+Cortex Partner — Phase 1.36 Provider Closure
 
 ## What This Is
 
