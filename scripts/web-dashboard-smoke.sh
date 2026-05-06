@@ -123,8 +123,8 @@ fi
 echo "PASS: mock-only note found"
 
 echo "--- verify sample task buttons present in built bundle ---"
-if ! grep -R -q "Summarize document" "$WEB_DIR/dist/assets"; then
-    echo "FAIL: built frontend bundle missing sample task button text"
+if ! grep -R -q "Sample tasks:" "$WEB_DIR/dist/assets"; then
+    echo "FAIL: built frontend bundle missing sample task marker"
     exit 1
 fi
 echo "PASS: sample task buttons found"
