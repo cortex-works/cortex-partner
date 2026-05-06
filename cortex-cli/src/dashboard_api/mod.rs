@@ -765,6 +765,50 @@ mod tests {
     }
 
     #[test]
+    fn test_alpha_report_reflects_done_after_execute_mock() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-data/seed",
+            None,
+        ));
+
+        let (_, created) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/create-plan",
+            None,
+        ));
+        let plan_id = created["plan_id"].as_str().unwrap().to_string();
+
+        let execute_payload = json!({ "plan_id": plan_id });
+        let (_, executed) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/alpha/demo-flow/execute-mock",
+            Some(execute_payload),
+        ));
+        assert_eq!(executed["status"], json!("done"));
+
+        let (status, report) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/alpha/report",
+            None,
+        ));
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(report["latest_alpha_plan_status"], json!("done"));
+    }
+
+    #[test]
     fn test_alpha_demo_data_seed_then_status() {
         let tmp = TempDir::new().unwrap();
         let app = build_router(test_state(&tmp));

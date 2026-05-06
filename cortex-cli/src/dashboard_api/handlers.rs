@@ -2426,6 +2426,9 @@ pub async fn post_alpha_seed_demo_data(
     }
 
     if seeded == 0 {
+        state.cache.clear_namespace(BENCHMARK_NS);
+        state.cache.clear_namespace(MATCH_NS);
+        state.cache.clear_namespace(MIXED_NS);
         return Ok(Json(json!({
             "ok": true,
             "seeded": 0,
@@ -2433,6 +2436,10 @@ pub async fn post_alpha_seed_demo_data(
             "message": "Demo data already seeded or protected by non-synthetic scorecards",
         })));
     }
+
+    state.cache.clear_namespace(BENCHMARK_NS);
+    state.cache.clear_namespace(MATCH_NS);
+    state.cache.clear_namespace(MIXED_NS);
 
     Ok(Json(json!({
         "ok": true,
@@ -2466,6 +2473,9 @@ pub async fn post_alpha_clear_demo_data(
             let _ = store.delete_partner_profile(partner_id);
         }
     }
+    state.cache.clear_namespace(BENCHMARK_NS);
+    state.cache.clear_namespace(MATCH_NS);
+    state.cache.clear_namespace(MIXED_NS);
     Ok(Json(json!({
         "ok": true,
         "cleared": cleared,

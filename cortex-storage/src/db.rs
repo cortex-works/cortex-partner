@@ -2951,7 +2951,7 @@ impl<'a> MixedModePlanStore<'a> {
              execution_plan_json, warnings_json, child_job_ids_json,
              created_at, updated_at
              FROM mixed_mode_plans WHERE project_id = ?1
-             ORDER BY created_at DESC LIMIT ?2",
+               ORDER BY updated_at DESC, created_at DESC, rowid DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![project_id, limit as i64], Self::map_row)?;
         let mut plans = Vec::new();
@@ -2970,7 +2970,7 @@ impl<'a> MixedModePlanStore<'a> {
             return Err(rusqlite::Error::InvalidQuery);
         }
         self.conn.execute(
-            "UPDATE mixed_mode_plans SET status = ?1, updated_at = datetime('now') WHERE plan_id = ?2",
+            "UPDATE mixed_mode_plans SET status = ?1, updated_at = strftime('%Y-%m-%d %H:%M:%f','now') WHERE plan_id = ?2",
             params![status, plan_id],
         )?;
         Ok(())
@@ -2983,7 +2983,7 @@ impl<'a> MixedModePlanStore<'a> {
     ) -> Result<(), rusqlite::Error> {
         ensure_json_array(child_job_ids_json)?;
         self.conn.execute(
-            "UPDATE mixed_mode_plans SET child_job_ids_json = ?1, updated_at = datetime('now') WHERE plan_id = ?2",
+            "UPDATE mixed_mode_plans SET child_job_ids_json = ?1, updated_at = strftime('%Y-%m-%d %H:%M:%f','now') WHERE plan_id = ?2",
             params![child_job_ids_json, plan_id],
         )?;
         Ok(())
