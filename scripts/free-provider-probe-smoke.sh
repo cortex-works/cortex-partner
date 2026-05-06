@@ -30,16 +30,14 @@ echo "--- free-doctor ---"
 cargo run --bin cortex -- provider free-doctor
 
 echo "--- check probe gate ---"
-if ! cargo run --bin cortex -- provider probe --provider groq 2>&1 | grep -q "CORTEX_ENABLE_REAL_PROVIDERS"; then
+if CORTEX_ENABLE_REAL_PROVIDERS=false cargo run --bin cortex -- provider probe --provider groq 2>&1 | grep -q "CORTEX_ENABLE_REAL_PROVIDERS"; then
+  echo "PASS: gate enforced when CORTEX_ENABLE_REAL_PROVIDERS=false"
+else
   echo "FAIL: probe should require env gate"
   exit 1
 fi
-echo "PASS: probe gate enforced"
 
-echo "--- probe disabled without gate ---"
-cargo run --bin cortex -- provider probe --provider groq 2>&1 | grep -q "CORTEX_ENABLE_REAL_PROVIDERS" && echo "PASS: gate enforced" || { echo "FAIL: gate not enforced"; exit 1; }
-
-echo "--- probe-history (empty state) ---"
+echo "--- probe-history ---"
 cargo run --bin cortex -- provider probe-history
 
 # Only run live probes if keys are present
