@@ -1312,7 +1312,8 @@ describe("alpha demo panel", () => {
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
     const badges = root.querySelector("[data-testid='alpha-badges']");
-    expect(badges?.textContent).toContain("Mock execution only");
+    expect(badges?.textContent).toContain("Mock-only");
+    expect(badges?.textContent).toContain("CLI engine calls");
     expect(badges?.textContent).toContain("No secrets stored");
   });
 
@@ -1320,8 +1321,7 @@ describe("alpha demo panel", () => {
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
     const warning = root.querySelector("[data-testid='alpha-warning']");
-    expect(warning?.textContent).toContain("Synthetic demo data");
-    expect(warning?.textContent).toContain("local dogfood only");
+    expect(warning?.textContent).toContain("Synthetic demo data is not benchmark evidence");
   });
 
   it("renders alpha status items", async () => {
@@ -1330,8 +1330,9 @@ describe("alpha demo panel", () => {
     const items = root.querySelectorAll("[data-testid='alpha-status-item']");
     expect(items.length).toBeGreaterThan(0);
     const texts = Array.from(items).map((el) => el.textContent ?? "");
-    expect(texts.some((t) => t.includes("execution_mode"))).toBe(true);
-    expect(texts.some((t) => t.includes("prompt_execution"))).toBe(true);
+    expect(texts.some((t) => t.includes("Execution mode"))).toBe(true);
+    expect(texts.some((t) => t.includes("Prompt execution"))).toBe(true);
+    expect(texts.some((t) => t.includes("Demo data"))).toBe(true);
   });
 
   it("renders all alpha action buttons", async () => {
@@ -1361,6 +1362,40 @@ describe("alpha demo panel", () => {
     expect(seedCalled).toBe(true);
     const result = root.querySelector("[data-testid='alpha-action-result']");
     expect(result?.textContent).toContain("Seeded 1");
+  });
+
+  it("seed action refreshes status text to seeded synthetic demo data", async () => {
+    const root = document.createElement("div");
+    let seeded = false;
+    const api = mockApi({
+      getAlphaDemoDataStatus: async () => ({
+        ok: true,
+        demo_data_seeded: seeded,
+        synthetic_partner_count: seeded ? 4 : 0,
+        synthetic_scorecard_count: seeded ? 4 : 0,
+        source: "synthetic_dev",
+        not_real_benchmark: true as const,
+      }),
+      postAlphaSeedDemoData: async () => {
+        seeded = true;
+        return {
+          ok: true,
+          seeded: 4,
+          idempotent: false,
+          source: "synthetic_dev",
+          not_real_benchmark: true as const,
+        };
+      },
+    });
+
+    await mountDashboard(root, api);
+    const seedBtn = root.querySelector<HTMLButtonElement>("[data-testid='alpha-seed-btn']");
+    seedBtn?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    const statusListText = root.querySelector("[data-testid='alpha-status-list']")?.textContent ?? "";
+    expect(statusListText).toContain("Demo data: seeded synthetic demo data");
+    expect(statusListText).toContain("Synthetic partner count: 4");
   });
 
   it("execute button is disabled before a plan exists", async () => {

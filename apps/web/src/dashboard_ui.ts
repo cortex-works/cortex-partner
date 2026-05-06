@@ -1342,7 +1342,7 @@ function renderAlphaDemoPanel(
   badges.setAttribute("data-testid", "alpha-badges");
   safeSetText(
     badges,
-    "Safe local prototype · Mock execution only · No secrets stored",
+    "Safe local prototype · Mock-only — no provider or CLI engine calls · No secrets stored",
   );
   target.appendChild(badges);
 
@@ -1350,7 +1350,7 @@ function renderAlphaDemoPanel(
   warning.setAttribute("data-testid", "alpha-warning");
   safeSetText(
     warning,
-    "Synthetic demo data is for local dogfood only. Do not treat these scores as production partner quality.",
+    "Synthetic demo data is not benchmark evidence.",
   );
   target.appendChild(warning);
 
@@ -1374,30 +1374,36 @@ function renderAlphaDemoPanel(
 
   const statusList = document.createElement("ul");
   statusList.setAttribute("data-testid", "alpha-status-list");
+  let currentDemoDataStatus = demoDataStatus;
 
-  const items: [string, string][] = [
-    ["execution_mode", status.execution_mode],
-    ["prompt_execution", String(status.prompt_execution)],
-    [
-      "real_provider_execution",
-      typeof status.real_provider_execution === "string"
-        ? status.real_provider_execution
-        : "false",
-    ],
-    ["demo_data_seeded", String(demoDataStatus.demo_data_seeded)],
-    [
-      "synthetic_demo_partner_count",
-      String(demoDataStatus.synthetic_partner_count ?? 0),
-    ],
-    ["synthetic_scorecard_count", String(demoDataStatus.synthetic_scorecard_count)],
-  ];
+  function renderAlphaStatusItems(statusValue: AlphaDemoDataStatusResponse): void {
+    statusList.replaceChildren();
+    const demoSeedLabel = statusValue.demo_data_seeded
+      ? "seeded synthetic demo data"
+      : "not seeded";
+    const items: [string, string][] = [
+      ["Execution mode", status.execution_mode],
+      ["Prompt execution", String(status.prompt_execution)],
+      [
+        "Real provider execution",
+        typeof status.real_provider_execution === "string"
+          ? status.real_provider_execution
+          : "false",
+      ],
+      ["Demo data", demoSeedLabel],
+      ["Synthetic partner count", String(statusValue.synthetic_partner_count ?? 0)],
+      ["Synthetic scorecard count", String(statusValue.synthetic_scorecard_count)],
+    ];
 
-  for (const [key, value] of items) {
-    const li = document.createElement("li");
-    li.setAttribute("data-testid", "alpha-status-item");
-    safeSetText(li, `${key}: ${value}`);
-    statusList.appendChild(li);
+    for (const [key, value] of items) {
+      const li = document.createElement("li");
+      li.setAttribute("data-testid", "alpha-status-item");
+      safeSetText(li, `${key}: ${value}`);
+      statusList.appendChild(li);
+    }
   }
+
+  renderAlphaStatusItems(currentDemoDataStatus);
   target.appendChild(statusList);
 
   const resultEl = document.createElement("p");
@@ -1429,6 +1435,8 @@ function renderAlphaDemoPanel(
 
   const seedBtn = makeButton("Seed Demo Data", "alpha-seed-btn", async () => {
     const r = await api.postAlphaSeedDemoData();
+    currentDemoDataStatus = await api.getAlphaDemoDataStatus();
+    renderAlphaStatusItems(currentDemoDataStatus);
     const msg = r.idempotent ? "Already seeded (idempotent)" : `Seeded ${r.seeded} row(s)`;
     safeSetText(resultEl, msg);
   });
@@ -1436,6 +1444,8 @@ function renderAlphaDemoPanel(
 
   const clearBtn = makeButton("Clear Demo Data", "alpha-clear-btn", async () => {
     const r = await api.postAlphaClearDemoData();
+    currentDemoDataStatus = await api.getAlphaDemoDataStatus();
+    renderAlphaStatusItems(currentDemoDataStatus);
     latestPlanId = null;
     latestPlanSelectionCount = 0;
     safeSetText(
@@ -1478,7 +1488,7 @@ function renderAlphaDemoPanel(
   target.appendChild(createPlanBtn);
 
   const executeMockBtn = makeButton(
-    "Execute Mock (no provider calls)",
+    "Execute Mock Plan",
     "alpha-execute-mock-btn",
     async () => {
       if (!latestPlanId) {
