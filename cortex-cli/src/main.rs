@@ -3799,9 +3799,22 @@ fn run() -> anyhow::Result<()> {
                     let db = open_db()?;
                     let store = cortex_storage::db::MixedModePlanStore::new(db.conn());
                     let plans = store.list_mixed_mode_plans("alpha_demo", 5)?;
-                    println!("mock_execute: triggered");
-                    println!("demo_plans_found: {}", plans.len());
-                    println!("note: no real provider calls were made");
+                    if let Some(plan) = plans.first() {
+                        println!("mock_execute: dry-run summary only");
+                        println!("demo_plans_found: {}", plans.len());
+                        println!("latest_plan_id: {}", plan.plan_id);
+                        println!("latest_plan_status: {}", plan.status);
+                        println!(
+                            "note: no real provider calls or CLI prompt calls were made"
+                        );
+                    } else {
+                        println!("mock_execute: skipped");
+                        println!("demo_plans_found: 0");
+                        println!("next_step: create a mock plan in the dashboard, then retry");
+                        println!(
+                            "note: no real provider calls or CLI prompt calls were made"
+                        );
+                    }
                 }
             }
             AlphaAction::OpenDashboard { open } => {
@@ -3811,6 +3824,10 @@ fn run() -> anyhow::Result<()> {
                     dashboard_api::DEFAULT_DASHBOARD_PORT
                 );
                 println!("dashboard_url: {}", url);
+                println!("execution_mode: mock_only");
+                println!("real_provider_execution: not_implemented");
+                println!("cli_prompt_execution: not_implemented");
+                println!("demo_data: synthetic_dev (not benchmark evidence)");
                 if open {
                     #[cfg(target_os = "macos")]
                     let _ = std::process::Command::new("open").arg(&url).status();
@@ -3820,6 +3837,8 @@ fn run() -> anyhow::Result<()> {
                     let _ = std::process::Command::new("cmd")
                         .args(["/C", "start", &url])
                         .status();
+                } else {
+                    println!("tip: pass --open to launch this URL in your browser");
                 }
             }
             AlphaAction::SeedDemoData => {
