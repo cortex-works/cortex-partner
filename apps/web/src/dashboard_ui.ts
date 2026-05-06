@@ -65,6 +65,12 @@ export type DashboardApi = Pick<
 
 interface DashboardElements {
   globalStatus: HTMLElement;
+  homeSummary: HTMLElement;
+  quickActions: HTMLElement;
+  readiness: HTMLElement;
+  notImplemented: HTMLElement;
+  cliCommands: HTMLElement;
+  timeline: HTMLElement;
   overview: HTMLElement;
   config: HTMLElement;
   providers: HTMLElement;
@@ -87,6 +93,137 @@ interface FlowState {
   mockExecuted: boolean;
 }
 
+interface LocalDemoProgress {
+  setupViewed: boolean;
+  demoDataSeeded: boolean;
+  benchmarkViewed: boolean;
+  previewGenerated: boolean;
+  planCreated: boolean;
+  mockExecuted: boolean;
+  reportExported: boolean;
+  latestPlanId?: string;
+  updatedAt?: string;
+}
+
+interface TimelineEntry {
+  at: string;
+  event: string;
+  details?: string;
+}
+
+const LOCAL_PROGRESS_KEY = "cortex.alpha.localProgress";
+const LOCAL_TIMELINE_KEY = "cortex.alpha.timeline";
+
+function emptyProgress(): LocalDemoProgress {
+  return {
+    setupViewed: false,
+    demoDataSeeded: false,
+    benchmarkViewed: false,
+    previewGenerated: false,
+    planCreated: false,
+    mockExecuted: false,
+    reportExported: false,
+  };
+}
+
+function loadLocalProgress(): LocalDemoProgress {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PROGRESS_KEY);
+    if (!raw) return emptyProgress();
+    const parsed = JSON.parse(raw) as Partial<LocalDemoProgress>;
+    return {
+      ...emptyProgress(),
+      ...parsed,
+    };
+  } catch {
+    return emptyProgress();
+  }
+}
+
+function saveLocalProgress(progress: LocalDemoProgress): void {
+  const safe: LocalDemoProgress = {
+    ...progress,
+    updatedAt: new Date().toISOString(),
+  };
+  window.localStorage.setItem(LOCAL_PROGRESS_KEY, JSON.stringify(safe));
+}
+
+function loadTimeline(): TimelineEntry[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_TIMELINE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as TimelineEntry[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((entry) => typeof entry?.event === "string").slice(-50);
+  } catch {
+    return [];
+  }
+}
+
+function saveTimeline(entries: TimelineEntry[]): void {
+  window.localStorage.setItem(LOCAL_TIMELINE_KEY, JSON.stringify(entries.slice(-50)));
+}
+
+function appendTimelineEvent(entries: TimelineEntry[], event: string, details?: string): TimelineEntry[] {
+  const updated = [...entries, { at: new Date().toISOString(), event, details }].slice(-50);
+  saveTimeline(updated);
+  return updated;
+}
+
+function resetLocalProgressAndTimeline(): void {
+  window.localStorage.removeItem(LOCAL_PROGRESS_KEY);
+  window.localStorage.removeItem(LOCAL_TIMELINE_KEY);
+}
+
+function copyTextSafe(text: string): void {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    void navigator.clipboard.writeText(text);
+  }
+}
+
+function downloadTextFile(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function buildAlphaReportMarkdown(report: AlphaReportResponse): string {
+  const limitations = report.known_limitations.length
+    ? report.known_limitations.map((line) => `- ${line}`).join("\n")
+    : "- No limitations listed";
+  return [
+    "# Cortex Alpha Report",
+    "",
+    `- Version: ${report.version}`,
+    `- Timestamp: ${report.timestamp}`,
+    `- Execution mode: ${report.execution_mode}`,
+    "",
+    "## Summary",
+    "",
+    `- Providers: ${report.provider_count}`,
+    `- CLI engines: ${report.cli_engine_count}`,
+    `- Partners: ${report.partner_count}`,
+    `- Synthetic scorecards: ${report.synthetic_scorecard_count}`,
+    `- Plans: ${report.plan_count}`,
+    `- Latest alpha plan status: ${report.latest_alpha_plan_status ?? "none"}`,
+    `- Latest alpha plan id: ${report.latest_alpha_plan_id ?? "none"}`,
+    "",
+    "## Known Limitations",
+    "",
+    limitations,
+    "",
+  ].join("\n");
+}
+
 export function mountDashboard(root: HTMLElement, api: DashboardApi): Promise<void> {
   const elements = renderStaticShell(root);
   return refreshDashboard(elements, api);
@@ -98,11 +235,17 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     <main class="shell">
       <header class="hero">
         <h1>Cortex Partner Dashboard</h1>
-        <p class="subtitle">Phase 1.25 Mixed Mode / Matchmaker UX</p>
-        <p class="hint">Local API at /api/*, browser UI at /</p>
+        <p class="subtitle">Phase 1.32 Prototype Completion Sprint</p>
+        <p class="hint">Local API at /api/*, browser UI at /, all alpha flows are mock-only</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
+      <section id="home-summary" class="card"></section>
+      <section id="quick-actions" class="card"></section>
+      <section id="readiness" class="card"></section>
+      <section id="not-implemented" class="card"></section>
+      <section id="cli-commands" class="card"></section>
       <section id="getting-started" class="card"></section>
+      <section id="timeline" class="card"></section>
       <section id="proto-status" class="card"></section>
       <section id="overview" class="card"></section>
       <section id="config" class="card"></section>
@@ -129,6 +272,12 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
 
   return {
     globalStatus: get("global-status"),
+    homeSummary: get("home-summary"),
+    quickActions: get("quick-actions"),
+    readiness: get("readiness"),
+    notImplemented: get("not-implemented"),
+    cliCommands: get("cli-commands"),
+    timeline: get("timeline"),
     gettingStarted: get("getting-started"),
     protoStatus: get("proto-status"),
     overview: get("overview"),
@@ -185,6 +334,7 @@ function renderGettingStarted(
   setupActionsRequired: number,
   hasPartners: boolean,
   flowState: FlowState,
+  onResetLocalProgress: () => void,
 ): void {
   const steps: Array<{
     label: string;
@@ -275,6 +425,21 @@ function renderGettingStarted(
     stepsContainer.appendChild(card);
   }
 
+  const localNote = document.createElement("p");
+  localNote.className = "muted";
+  safeSetText(
+    localNote,
+    "Progress is stored only in this browser (localStorage), not in the database.",
+  );
+  target.appendChild(localNote);
+
+  const resetButton = document.createElement("button");
+  resetButton.type = "button";
+  resetButton.setAttribute("data-testid", "reset-local-progress");
+  safeSetText(resetButton, "Reset Local Progress");
+  resetButton.addEventListener("click", onResetLocalProgress);
+  target.appendChild(resetButton);
+
   target.appendChild(stepsContainer);
 }
 
@@ -295,6 +460,140 @@ function renderOverview(target: HTMLElement, status: StatusResponse): void {
   );
 
   clearAndAppend(target, createText("h2", "Overview"), grid, flagsTitle, flags);
+}
+
+function renderHomeSummary(target: HTMLElement, status: StatusResponse, alphaStatus: AlphaStatusResponse): void {
+  const summary = document.createElement("div");
+  summary.className = "grid two-col";
+  summary.appendChild(renderKeyValue("Dashboard mode", "mock_only"));
+  summary.appendChild(renderKeyValue("Alpha status", alphaStatus.status));
+  summary.appendChild(renderKeyValue("API uptime", `${status.uptime_seconds}s`));
+  summary.appendChild(renderKeyValue("Version", status.version));
+
+  clearAndAppend(
+    target,
+    createText("h2", "Home"),
+    createText(
+      "p",
+      "This prototype is safe by default: no real provider execution and no CLI prompt execution.",
+    ),
+    summary,
+  );
+}
+
+function renderQuickActions(
+  target: HTMLElement,
+  onRunSafeDemo: () => void,
+  onOpenBenchmark: () => void,
+  onOpenMatchmaker: () => void,
+): void {
+  const row = document.createElement("div");
+  row.className = "button-row";
+
+  const safeDemo = document.createElement("button");
+  safeDemo.type = "button";
+  safeDemo.textContent = "Run Safe Demo";
+  safeDemo.setAttribute("data-testid", "quick-run-safe-demo");
+  safeDemo.addEventListener("click", onRunSafeDemo);
+  row.appendChild(safeDemo);
+
+  const benchmark = document.createElement("button");
+  benchmark.type = "button";
+  benchmark.textContent = "Open Benchmark";
+  benchmark.addEventListener("click", onOpenBenchmark);
+  row.appendChild(benchmark);
+
+  const matchmaker = document.createElement("button");
+  matchmaker.type = "button";
+  matchmaker.textContent = "Open Matchmaker";
+  matchmaker.addEventListener("click", onOpenMatchmaker);
+  row.appendChild(matchmaker);
+
+  clearAndAppend(
+    target,
+    createText("h2", "Quick Actions"),
+    createText("p", "One-click local actions for demo day."),
+    row,
+  );
+}
+
+function renderReadiness(target: HTMLElement, progress: LocalDemoProgress): void {
+  const items = [
+    `Setup checked: ${formatStatus(progress.setupViewed)}`,
+    `Benchmark viewed: ${formatStatus(progress.benchmarkViewed)}`,
+    `Preview created: ${formatStatus(progress.previewGenerated)}`,
+    `Plan persisted: ${formatStatus(progress.planCreated)}`,
+    `Mock executed: ${formatStatus(progress.mockExecuted)}`,
+    `Report exported: ${formatStatus(progress.reportExported)}`,
+  ];
+  clearAndAppend(target, createText("h2", "Readiness"), renderList(items, { emptyText: "No readiness items" }));
+}
+
+function renderNotImplemented(target: HTMLElement): void {
+  const items = [
+    "Real provider execution",
+    "CLI prompt execution",
+    "LanceDB semantic memory integration",
+    "CI/CD automation and hosted deployment",
+  ];
+  clearAndAppend(
+    target,
+    createText("h2", "Not Implemented (By Design)"),
+    renderList(items, { emptyText: "No gaps listed" }),
+  );
+}
+
+function renderCliCommandsCard(target: HTMLElement): void {
+  const commands = [
+    "cortex alpha status",
+    "cortex alpha doctor",
+    "cortex alpha guide",
+    "cortex alpha report --markdown",
+    "cortex dashboard routes",
+  ];
+
+  const list = document.createElement("div");
+  for (const command of commands) {
+    const row = document.createElement("div");
+    row.className = "button-row";
+    const text = document.createElement("code");
+    text.textContent = command;
+    row.appendChild(text);
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.textContent = "Copy";
+    copyBtn.addEventListener("click", () => copyTextSafe(command));
+    row.appendChild(copyBtn);
+    list.appendChild(row);
+  }
+
+  clearAndAppend(target, createText("h2", "CLI Commands"), list);
+}
+
+function renderTimeline(target: HTMLElement, entries: TimelineEntry[]): void {
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.textContent = "Copy Timeline Summary";
+  copyButton.setAttribute("data-testid", "copy-timeline-summary");
+  copyButton.addEventListener("click", () => {
+    const summary = entries
+      .map((entry) => `${entry.at} | ${entry.event}${entry.details ? ` | ${entry.details}` : ""}`)
+      .join("\n");
+    copyTextSafe(summary || "No timeline events yet.");
+  });
+
+  const listItems = entries
+    .slice()
+    .reverse()
+    .map((entry) => `${entry.at} - ${entry.event}${entry.details ? ` (${entry.details})` : ""}`);
+
+  clearAndAppend(
+    target,
+    createText("h2", "Alpha Session Timeline"),
+    createText("p", "Stored in browser localStorage. Use reset in Getting Started to clear."),
+    copyButton,
+    renderList(listItems, { emptyText: "No timeline events yet" }),
+  );
 }
 
 function renderSafety(target: HTMLElement): void {
@@ -1235,20 +1534,76 @@ async function refreshDashboard(
       ]);
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
+    let progress = loadLocalProgress();
+    let timeline = loadTimeline();
+
+    const persistProgress = (
+      patch: Partial<LocalDemoProgress>,
+      event?: string,
+      details?: string,
+    ) => {
+      progress = { ...progress, ...patch };
+      saveLocalProgress(progress);
+      if (event) {
+        timeline = appendTimelineEvent(timeline, event, details);
+      }
+      renderReadiness(elements.readiness, progress);
+      renderTimeline(elements.timeline, timeline);
+    };
+
+    if (!progress.setupViewed) {
+      persistProgress({ setupViewed: true }, "setup checked");
+    }
+    if (!progress.benchmarkViewed) {
+      persistProgress({ benchmarkViewed: benchmarkPartners.partners.length > 0 }, "benchmark viewed");
+    }
+
     const flowState: FlowState = {
       previewGenerated: false,
       planCreated: false,
       mockExecuted: false,
     };
+
     const refreshGettingStarted = () => {
       renderGettingStarted(
         elements.gettingStarted,
         setupProviders.summary.actions_required,
         benchmarkPartners.partners.length > 0,
         flowState,
+        () => {
+          resetLocalProgressAndTimeline();
+          void refreshDashboard(elements, api);
+        },
       );
     };
+
+    renderHomeSummary(elements.homeSummary, status, alphaStatus);
+    renderNotImplemented(elements.notImplemented);
+    renderCliCommandsCard(elements.cliCommands);
+    renderReadiness(elements.readiness, progress);
+    renderTimeline(elements.timeline, timeline);
+
     refreshGettingStarted();
+
+    const tryRunSafeDemo = () => {
+      const button = elements.quickActions.querySelector<HTMLButtonElement>("[data-testid='quick-run-safe-demo']");
+      const alphaRun = elements.alphaDemoPanel.querySelector<HTMLButtonElement>("[data-testid='run-safe-demo']");
+      if (button) button.disabled = true;
+      if (alphaRun) alphaRun.click();
+      if (button) {
+        window.setTimeout(() => {
+          button.disabled = false;
+        }, 1200);
+      }
+    };
+
+    renderQuickActions(
+      elements.quickActions,
+      tryRunSafeDemo,
+      () => elements.benchmark.scrollIntoView({ behavior: "smooth", block: "start" }),
+      () => elements.matchmaker.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+
     renderProtoStatus(elements.protoStatus);
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
@@ -1276,6 +1631,7 @@ async function refreshDashboard(
       try {
         const result = await api.postCacheRefresh();
         renderCacheRefreshResult(result, resultEl);
+        persistProgress({}, "cache refreshed", result.refreshed_at);
       } catch (error) {
         const message = error instanceof Error ? error.message : "request failed";
         safeSetText(resultEl, `Refresh failed: ${message}`);
@@ -1302,10 +1658,12 @@ async function refreshDashboard(
     renderBenchmarkSection(elements.benchmark, benchmarkPartners, api);
     const onMockExecuted = () => {
       flowState.mockExecuted = true;
+      persistProgress({ mockExecuted: true }, "mock execution completed");
       refreshGettingStarted();
     };
     const onCreatePlan = () => {
       flowState.planCreated = true;
+      persistProgress({ planCreated: true }, "mixed plan persisted");
       refreshGettingStarted();
       void api.getMatchmakerPlans().then((updated) => {
         renderMixedModePlansSection(elements.mixedModePlans, updated, api, () => { /* no-op nested refresh */ }, onMockExecuted);
@@ -1313,6 +1671,7 @@ async function refreshDashboard(
     };
     renderMatchmakerSection(elements.matchmaker, api, () => {
       flowState.previewGenerated = true;
+      persistProgress({ previewGenerated: true }, "matchmaker preview created");
       refreshGettingStarted();
     });
     renderMixedModePlansSection(elements.mixedModePlans, mixedPlans, api, onCreatePlan, onMockExecuted);
@@ -1322,6 +1681,7 @@ async function refreshDashboard(
       alphaDemoData,
       alphaReport,
       api,
+      persistProgress,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
@@ -1335,6 +1695,11 @@ function renderAlphaDemoPanel(
   demoDataStatus: AlphaDemoDataStatusResponse,
   alphaReport: AlphaReportResponse,
   api: DashboardApi,
+  persistProgress: (
+    patch: Partial<LocalDemoProgress>,
+    event?: string,
+    details?: string,
+  ) => void,
 ): void {
   clearAndAppend(target, createText("h2", "Alpha Demo Panel"));
 
@@ -1410,6 +1775,30 @@ function renderAlphaDemoPanel(
   resultEl.setAttribute("data-testid", "alpha-action-result");
   target.appendChild(resultEl);
 
+  const runSafeDemoState = document.createElement("ul");
+  runSafeDemoState.setAttribute("data-testid", "alpha-safe-demo-state");
+  const runSafeDemoSteps = [
+    "Seed demo data",
+    "Preview demo flow",
+    "Create mock plan",
+    "Execute mock plan",
+    "Generate alpha report",
+  ];
+  const stepElements = runSafeDemoSteps.map((label) => {
+    const li = document.createElement("li");
+    safeSetText(li, `${label}: pending`);
+    runSafeDemoState.appendChild(li);
+    return li;
+  });
+  target.appendChild(runSafeDemoState);
+
+  const setSafeDemoStep = (idx: number, stateLabel: string): void => {
+    const step = stepElements[idx];
+    if (step) {
+      safeSetText(step, `${runSafeDemoSteps[idx]}: ${stateLabel}`);
+    }
+  };
+
   function makeButton(
     label: string,
     testid: string,
@@ -1437,6 +1826,7 @@ function renderAlphaDemoPanel(
     const r = await api.postAlphaSeedDemoData();
     currentDemoDataStatus = await api.getAlphaDemoDataStatus();
     renderAlphaStatusItems(currentDemoDataStatus);
+    persistProgress({ demoDataSeeded: true }, "demo data seeded", `seeded=${r.seeded}`);
     const msg = r.idempotent ? "Already seeded (idempotent)" : `Seeded ${r.seeded} row(s)`;
     safeSetText(resultEl, msg);
   });
@@ -1448,6 +1838,13 @@ function renderAlphaDemoPanel(
     renderAlphaStatusItems(currentDemoDataStatus);
     latestPlanId = null;
     latestPlanSelectionCount = 0;
+    persistProgress({
+      demoDataSeeded: currentDemoDataStatus.demo_data_seeded,
+      planCreated: false,
+      mockExecuted: false,
+      previewGenerated: false,
+      latestPlanId: undefined,
+    });
     safeSetText(
       latestPlanSummary,
       "Latest plan: none · status: none · selected partners: 0",
@@ -1462,6 +1859,7 @@ function renderAlphaDemoPanel(
     "alpha-preview-btn",
     async () => {
       const r = await api.postAlphaDemoFlowPreview();
+      persistProgress({ previewGenerated: true }, "matchmaker preview created", "alpha demo panel");
       safeSetText(
         resultEl,
         `Preview: ${r.preview} (partners available: ${r.available_partners})`,
@@ -1477,6 +1875,7 @@ function renderAlphaDemoPanel(
       const r = await api.postAlphaDemoFlowCreatePlan();
       latestPlanId = r.plan_id;
       latestPlanSelectionCount = r.selected_partners_count ?? latestPlanSelectionCount;
+      persistProgress({ planCreated: true, latestPlanId: r.plan_id }, "mixed plan persisted", r.plan_id);
       safeSetText(
         latestPlanSummary,
         `Latest plan: ${r.plan_id} · status: planned · selected partners: ${latestPlanSelectionCount}`,
@@ -1496,6 +1895,7 @@ function renderAlphaDemoPanel(
         return;
       }
       const r = await api.postAlphaDemoFlowExecuteMock({ plan_id: latestPlanId });
+      persistProgress({ mockExecuted: true }, "mock execution completed", r.plan_id);
       safeSetText(
         latestPlanSummary,
         `Latest plan: ${r.plan_id} · status: ${r.status} · selected partners: ${latestPlanSelectionCount}`,
@@ -1506,26 +1906,92 @@ function renderAlphaDemoPanel(
   executeMockBtn.disabled = latestPlanId === null;
   target.appendChild(executeMockBtn);
 
+  const runSafeDemoBtn = makeButton(
+    "Run Safe Demo",
+    "run-safe-demo",
+    async () => {
+      setSafeDemoStep(0, "running");
+      const seeded = await api.postAlphaSeedDemoData();
+      currentDemoDataStatus = await api.getAlphaDemoDataStatus();
+      renderAlphaStatusItems(currentDemoDataStatus);
+      persistProgress({ demoDataSeeded: true }, "demo data seeded", `seeded=${seeded.seeded}`);
+      setSafeDemoStep(0, "done");
+
+      setSafeDemoStep(1, "running");
+      const preview = await api.postAlphaDemoFlowPreview();
+      persistProgress({ previewGenerated: true }, "matchmaker preview created", `partners=${preview.available_partners}`);
+      setSafeDemoStep(1, "done");
+
+      setSafeDemoStep(2, "running");
+      const created = await api.postAlphaDemoFlowCreatePlan();
+      latestPlanId = created.plan_id;
+      latestPlanSelectionCount = created.selected_partners_count ?? latestPlanSelectionCount;
+      safeSetText(
+        latestPlanSummary,
+        `Latest plan: ${created.plan_id} · status: planned · selected partners: ${latestPlanSelectionCount}`,
+      );
+      executeMockBtn.disabled = false;
+      persistProgress({ planCreated: true, latestPlanId: created.plan_id }, "mixed plan persisted", created.plan_id);
+      setSafeDemoStep(2, "done");
+
+      setSafeDemoStep(3, "running");
+      const executed = await api.postAlphaDemoFlowExecuteMock({ plan_id: created.plan_id });
+      safeSetText(
+        latestPlanSummary,
+        `Latest plan: ${executed.plan_id} · status: ${executed.status} · selected partners: ${latestPlanSelectionCount}`,
+      );
+      persistProgress({ mockExecuted: true }, "mock execution completed", executed.plan_id);
+      setSafeDemoStep(3, "done");
+
+      setSafeDemoStep(4, "running");
+      const report = await api.getAlphaReport();
+      persistProgress({ reportExported: true }, "alpha report generated", report.latest_alpha_plan_id ?? "none");
+      setSafeDemoStep(4, "done");
+
+      safeSetText(
+        resultEl,
+        `Safe demo completed: ${executed.plan_id} (${executed.status}), providers=${report.provider_count}, scorecards=${report.synthetic_scorecard_count}`,
+      );
+    },
+  );
+  target.appendChild(runSafeDemoBtn);
+
   const exportReportBtn = makeButton(
-    "Export Alpha Report",
+    "Download Alpha Report JSON",
     "alpha-export-report-btn",
     async () => {
       const report = await api.getAlphaReport();
       const reportText = JSON.stringify(report, null, 2);
-      const blob = new Blob([reportText], { type: "application/json" });
-      const objectUrl = URL.createObjectURL(blob);
-      try {
-        const link = document.createElement("a");
-        link.href = objectUrl;
-        link.download = "cortex-alpha-report.json";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } finally {
-        URL.revokeObjectURL(objectUrl);
-      }
+      downloadTextFile("cortex-alpha-report.json", reportText, "application/json");
+      persistProgress({ reportExported: true }, "alpha report generated", "json export");
       safeSetText(resultEl, "Exported cortex-alpha-report.json");
     },
   );
   target.appendChild(exportReportBtn);
+
+  const downloadMdBtn = makeButton(
+    "Download Alpha Report Markdown",
+    "alpha-export-markdown-btn",
+    async () => {
+      const report = await api.getAlphaReport();
+      const markdown = buildAlphaReportMarkdown(report);
+      downloadTextFile("cortex-alpha-report.md", markdown, "text/markdown");
+      persistProgress({ reportExported: true }, "alpha report generated", "markdown export");
+      safeSetText(resultEl, "Exported cortex-alpha-report.md");
+    },
+  );
+  target.appendChild(downloadMdBtn);
+
+  const copyMdBtn = makeButton(
+    "Copy Alpha Report Markdown",
+    "alpha-copy-markdown-btn",
+    async () => {
+      const report = await api.getAlphaReport();
+      const markdown = buildAlphaReportMarkdown(report);
+      copyTextSafe(markdown);
+      persistProgress({ reportExported: true }, "alpha report generated", "markdown copied");
+      safeSetText(resultEl, "Copied alpha report markdown");
+    },
+  );
+  target.appendChild(copyMdBtn);
 }

@@ -2081,6 +2081,8 @@ enum AlphaAction {
         #[arg(long, default_value_t = false)]
         markdown: bool,
     },
+    #[command(about = "Print command and route guide for alpha demo")]
+    Guide,
 }
 
 #[derive(Subcommand)]
@@ -2268,11 +2270,23 @@ fn build_alpha_report(db: &Database) -> anyhow::Result<serde_json::Value> {
         })
         .count();
     let plan_count = mixed_store.list_mixed_mode_plans("alpha_demo", 500)?.len();
-    let latest_alpha_plan_status = mixed_store
+    let latest_alpha_plan = mixed_store
         .list_mixed_mode_plans("alpha_demo", 1)?
-        .first()
+        .into_iter()
+        .next();
+    let latest_alpha_plan_status = latest_alpha_plan
+        .as_ref()
         .map(|p| p.status.clone())
         .unwrap_or_else(|| "none".to_string());
+    let latest_alpha_plan_id = latest_alpha_plan
+        .as_ref()
+        .map(|p| p.plan_id.clone())
+        .unwrap_or_else(|| "none".to_string());
+    let latest_alpha_selected_partners_count = latest_alpha_plan
+        .as_ref()
+        .and_then(|row| serde_json::from_str::<serde_json::Value>(&row.selected_partners_json).ok())
+        .and_then(|value| value.as_array().map(|arr| arr.len()))
+        .unwrap_or(0);
     let cache_entries = CacheStore::new(db.conn())
         .count_by_namespace()
         .unwrap_or_default()
@@ -2295,7 +2309,28 @@ fn build_alpha_report(db: &Database) -> anyhow::Result<serde_json::Value> {
         "synthetic_demo_partner_count": synthetic_demo_partner_count,
         "scorecard_count": scorecard_count,
         "plan_count": plan_count,
+        "latest_alpha_plan_id": latest_alpha_plan_id,
         "latest_alpha_plan_status": latest_alpha_plan_status,
+        "latest_alpha_selected_partners_count": latest_alpha_selected_partners_count,
+        "setup_status": {
+            "providers_configured": provider_count > 0,
+            "cli_engines_configured": cli_engine_count > 0,
+        },
+        "dashboard_status": {
+            "local_url": "http://127.0.0.1:8787",
+            "bind_default": "localhost_only",
+        },
+        "benchmark_summary": {
+            "synthetic_source": "synthetic_dev",
+            "synthetic_scorecards": scorecard_count,
+            "synthetic_demo_partners": synthetic_demo_partner_count,
+        },
+        "issue_report_checklist": [
+            "alpha status and doctor are green",
+            "demo data is synthetic only",
+            "latest plan is mock executed",
+            "report exported as json or markdown"
+        ],
         "cache_status_summary": {
             "sqlite_namespaces": cache_entries,
         },
@@ -2322,7 +2357,17 @@ fn render_alpha_report_markdown(report: &serde_json::Value) -> String {
     let latest_alpha_plan_status = report["latest_alpha_plan_status"]
         .as_str()
         .unwrap_or("none");
+    let latest_alpha_plan_id = report["latest_alpha_plan_id"].as_str().unwrap_or("none");
+    let latest_alpha_selected_partners_count = report["latest_alpha_selected_partners_count"]
+        .as_u64()
+        .unwrap_or(0);
     let demo_seeded = report["demo_data_seeded"].as_bool().unwrap_or(false);
+    let setup_providers = report["setup_status"]["providers_configured"]
+        .as_bool()
+        .unwrap_or(false);
+    let setup_cli = report["setup_status"]["cli_engines_configured"]
+        .as_bool()
+        .unwrap_or(false);
     format!(
         "# Cortex Alpha Report\n\n\
          - **Version**: {version}\n\
@@ -2340,8 +2385,19 @@ fn render_alpha_report_markdown(report: &serde_json::Value) -> String {
          | Synthetic demo partners | {synthetic_partner_count} |\n\
          | Synthetic scorecards | {scorecard_count} |\n\
          | Plans | {plan_count} |\n\
+         | Latest alpha plan id | {latest_alpha_plan_id} |\n\
          | Latest alpha plan status | {latest_alpha_plan_status} |\n\
+         | Latest selected partners | {latest_alpha_selected_partners_count} |\n\
          | Demo data seeded | {demo_seeded} |\n\n\
+         ## Setup And Dashboard\n\n\
+         - Providers configured: {setup_providers}\n\
+         - CLI engines configured: {setup_cli}\n\
+         - Dashboard URL: http://127.0.0.1:8787\n\n\
+         ## Issue Report Checklist\n\n\
+         - alpha status and doctor are green\n\
+         - demo data is synthetic only\n\
+         - latest plan is mock executed\n\
+         - report exported as json or markdown\n\n\
          ## Known Limitations\n\n\
          - Real provider execution is not implemented\n\
          - CLI prompt execution is not implemented\n\
@@ -3860,6 +3916,17 @@ fn run() -> anyhow::Result<()> {
                 if markdown {
                     println!("{}", render_alpha_report_markdown(&report));
                 }
+            }
+            AlphaAction::Guide => {
+                println!("alpha_guide:");
+                println!("  status: cortex alpha status");
+                println!("  doctor: cortex alpha doctor");
+                println!("  dashboard: cortex dashboard serve");
+                println!("  demo_flow: cortex alpha demo-plan --mock-execute");
+                println!("  report_json: cortex alpha report --json");
+                println!("  report_markdown: cortex alpha report --markdown");
+                println!("  routes: cortex dashboard routes | rg '/api/alpha/'");
+                println!("mode: mock_only");
             }
         },
         Commands::Tools { action } => match action {
