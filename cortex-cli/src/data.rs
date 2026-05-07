@@ -52,9 +52,7 @@ pub fn run_data_status(json: bool) -> anyhow::Result<()> {
 
     let mut probe_count = 0i64;
     let mut exec_count = 0i64;
-    if db_exists
-        && let Ok(db) = open_db()
-    {
+    if db_exists && let Ok(db) = open_db() {
         probe_count = db.list_provider_probes(1).unwrap_or_default().len() as i64;
         exec_count = db.list_real_exec_requests(1).unwrap_or_default().len() as i64;
     }

@@ -1,0 +1,47 @@
+# v0.1 Local Alpha Release Checklist
+
+## Before Release
+
+- [ ] Run `./scripts/v0.1-release-check.sh`
+- [ ] Run `./scripts/local-alpha-doctor.sh`
+- [ ] Run `cortex provider free-doctor` with keys sourced
+- [ ] Verify `.env` is not tracked: `git ls-files .env` returns empty
+- [ ] Verify archive is clean: no `.DS_Store`, no `target/`, no `node_modules/`, no `.env`
+- [ ] Read `RELEASE_NOTES.md` for accuracy
+
+## Rotate Keys If Exposed
+
+If API keys were ever accidentally shared in screenshots, chat logs, or git history:
+- [ ] Rotate `GROQ_API_KEY` at https://console.groq.com
+- [ ] Rotate `GEMINI_API_KEY` at https://aistudio.google.com/apikey
+- [ ] Rotate `CEREBRAS_API_KEY` at https://cerebras.ai
+- [ ] Rotate `OPENROUTER_API_KEY` at https://openrouter.ai
+
+## Create Release
+
+```bash
+# Tag the release
+git tag v0.1.0-alpha.1
+
+# Push tag
+git push origin v0.1.0-alpha.1
+
+# Create source archive
+git archive --format=zip --output cortex-partner-v0.1.0-alpha.1-source.zip HEAD
+```
+
+## GitHub Release (Manual, Optional)
+
+1. Go to https://github.com/cortex-works/cortex-partner/releases
+2. Click "Draft a new release"
+3. Tag: `v0.1.0-alpha.1`
+4. Check "Set as pre-release"
+5. Title: "v0.1.0-alpha.1 — Initial Local Alpha"
+6. Paste `RELEASE_NOTES.md` content
+7. Attach `cortex-partner-v0.1.0-alpha.1-source.zip`
+8. Do NOT attach `.env`
+
+## Post-Release
+- [ ] Announce to interested users
+- [ ] Wait for manual dogfood feedback
+- [ ] Triage issues without rushing v0.2

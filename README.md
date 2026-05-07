@@ -1,8 +1,10 @@
-cortex-partner
+cortex-partner v0.1.0-alpha.1
 
-cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
+cortex-partner is a hobby open-source local-first LLM routing sidecar. It sits between a frontier coding agent (Claude Code, Cline, etc.) and a pool of free or local LLM workers, handling routing, rate limits, and compact result handling.
 
-Status: Local Alpha path. Session 2 (Browser Local UX Final) complete. Prototype complete. Provider layer validated. Project is being scoped for v0.1 hobby OSS release with 3 sessions remaining. See `docs/local-alpha-scope.md`.
+**Status: v0.1.0-alpha.1 — Initial Local Alpha. Not production software.**
+
+See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Supported Providers
 
@@ -17,60 +19,43 @@ Status: Local Alpha path. Session 2 (Browser Local UX Final) complete. Prototype
 ## Quick Start
 
 ```bash
-# Build
+git clone https://github.com/cortex-works/cortex-partner.git
+cd cortex-partner
+cp .env.example .env  # edit with your provider keys
+source .env
 cargo build --release
-
-# Start dashboard
+cd apps/web && npm install && npm run build && cd ../..
 ./target/release/cortex dashboard serve --host 127.0.0.1 --port 8787
-
-# Check providers
-./target/release/cortex provider free-doctor
-
-# Run real execution (requires env gates)
-export CORTEX_ENABLE_REAL_PROVIDERS=true
-export CORTEX_ENABLE_REAL_EXECUTION=true
-./target/release/cortex exec real --text "Say OK" --provider ollama --model qwen3.5:4b
 ```
+
+Open http://127.0.0.1:8787 in your browser.
+
+## CLI Commands
+
+```bash
+cortex dashboard serve       # Start dashboard
+cortex provider free-doctor   # Check provider setup
+cortex provider health        # Provider health summary
+cortex provider probe --provider groq  # Test a provider
+cortex exec real --text "..." --provider ollama  # Real execution (CLI only)
+cortex data status            # Local data info
+cortex data export --output ./export  # Export safe bundle
+cortex data backup             # Backup SQLite DB
+cortex alpha guide             # Alpha user guide
+```
+
+Real execution requires env gates. See [Real Execution Bridge](docs/real-execution-bridge.md).
 
 ## Architecture
 
 ```
-cortex-core/      — Domain types, registry, limits, routing, contracts
+cortex-core/      — Domain types, registry, limits, routing
 cortex-storage/   — SQLite WAL persistence
-cortex-adapters/  — ModelAdapter trait + OpenAI, Ollama, Gemini, Mock adapters
+cortex-adapters/  — Model adapters (OpenAI, Gemini, Ollama, Mock)
 cortex-cli/       — CLI and dashboard API
-cortex-mcp/       — MCP JSON-RPC stdio server
+cortex-mcp/       — MCP JSON-RPC stdio server (6 read-only tools)
 apps/web/         — Browser dashboard (Vite + TypeScript)
 ```
-
-## v0.1 Roadmap (≤4 sessions remaining)
-
-1. Browser local UX final
-2. OSS install + config final
-3. Local data export / reset / backup
-4. v0.1 Local Alpha release prep
-
-## Out of Scope / Deferred
-
-- LanceDB semantic memory
-- LLM-as-judge
-- Desktop/Tauri (frozen, experimental code retained for reference)
-- CI/CD / GitHub Actions
-- Playwright / browser automation
-- Cloud deployment / SaaS
-- Enterprise auth / multi-user
-- Write tools / autonomous execution
-- Advanced circuit breaker / cost accounting
-- Additional provider integrations
-- Paid-first providers
-
-## Security
-
-- API keys from env vars only, never stored
-- No raw prompts/outputs in database (hashes and capped previews)
-- Dashboard real execution behind triple env gate + typed confirmation
-- Local binding enforced by default
-- MCP tools are read-only (6 tools)
 
 ## Docs
 
@@ -78,12 +63,20 @@ apps/web/         — Browser dashboard (Vite + TypeScript)
 - [Configuration](docs/configuration.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Local Alpha Scope](docs/local-alpha-scope.md)
+- [Free Provider Setup](docs/free-provider-setup.md)
+- [Real Execution Bridge](docs/real-execution-bridge.md)
 
-## Philosophy
+## Limitations
 
-- Good enough for local use. Easy to install, run, and understand.
-- Free/local providers first.
-- Users who need enterprise behavior can fork and extend.
-- Hybrid routing — off-load routine tasks to free/local models, reserve frontier models for complex reasoning.
-- Asynchronous jobs with ID-based polling.
-- Token optimisation through compression and structured packets.
+- Not production software
+- Dashboard real execution is not available (CLI only)
+- No cloud hosting / SaaS
+- No multi-user auth
+- No CI/CD
+- Desktop/Tauri is frozen
+- No write tools or autonomous execution
+- Provider quotas may rate-limit free tiers
+
+## Out of Scope
+
+LanceDB, LLM-as-judge, write tools, enterprise auth, cloud deployment, CI/CD, additional providers.
