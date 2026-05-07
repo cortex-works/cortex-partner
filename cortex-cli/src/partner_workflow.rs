@@ -162,7 +162,7 @@ fn run_ollama_native_tools(text: &str, model: &str) -> anyhow::Result<()> {
     println!("=== Ollama Native Tool Loop ===");
     println!("  model: {}", model);
 
-    let tools: Vec<serde_json::Value> = [
+    let tools: Vec<serde_json::Value> = Vec::from([
         serde_json::json!({
             "type": "function",
             "function": {
@@ -191,7 +191,7 @@ fn run_ollama_native_tools(text: &str, model: &str) -> anyhow::Result<()> {
                 "parameters": { "type": "object", "properties": {}, "required": [] }
             }
         }),
-    ];
+    ]);
 
     let prompt = format!(
         "Use available tools to gather context, then answer the task. Task: {}",
