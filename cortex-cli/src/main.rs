@@ -47,6 +47,7 @@ mod dashboard_api;
 mod data;
 mod dynamic_tools;
 mod exec;
+mod partner_workflow;
 mod reliability;
 mod token_bench;
 
@@ -1807,6 +1808,23 @@ enum PartnerAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Run partner workflow with tools")]
+    Run {
+        #[arg(long)]
+        text: String,
+        #[arg(long, default_value_t = false)]
+        mock_tools: bool,
+        #[arg(long, default_value_t = false)]
+        tools: bool,
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long, default_value = "qwen3.5:4b")]
+        model: String,
+        #[arg(long, default_value_t = false)]
+        native_tools: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2220,6 +2238,15 @@ enum ToolAction {
     DynamicPolicy,
     #[command(about = "Show dynamic tool audit log")]
     DynamicAudit {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show provider native tool capabilities")]
+    NativeCapabilities {
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -3021,6 +3048,25 @@ fn run() -> anyhow::Result<()> {
                     token_bench::run_token_report_json()?;
                 } else {
                     token_bench::run_token_report()?;
+                }
+            }
+            PartnerAction::Run {
+                text,
+                mock_tools,
+                tools,
+                dry_run,
+                provider: _,
+                model,
+                native_tools,
+            } => {
+                if dry_run {
+                    partner_workflow::run_partner_dry_run(&text)?;
+                } else if native_tools {
+                    partner_workflow::run_partner_with_tools(&text, "ollama", &model, true)?;
+                } else if tools || mock_tools {
+                    partner_workflow::run_partner_mock_tools(&text)?;
+                } else {
+                    println!("Use --mock-tools, --tools, or --dry-run.");
                 }
             }
         },
@@ -4457,6 +4503,17 @@ fn run() -> anyhow::Result<()> {
                         );
                     }
                 }
+            }
+            ToolAction::NativeCapabilities {
+                provider,
+                model,
+                json,
+            } => {
+                partner_workflow::run_native_capabilities(
+                    provider.as_deref(),
+                    model.as_deref(),
+                    json,
+                )?;
             }
         },
     }
