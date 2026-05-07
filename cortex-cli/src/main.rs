@@ -1860,6 +1860,27 @@ enum PartnerAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "List available models")]
+    Models {
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Auto-select best model")]
+    AutoSelect {
+        #[arg(long)]
+        use_case: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Hybrid partner plan")]
+    HybridPlan {
+        #[arg(long)]
+        use_case: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -3131,6 +3152,15 @@ fn run() -> anyhow::Result<()> {
             }
             PartnerAction::RecommendProvider { use_case, json } => {
                 partner_workflow::run_recommend_provider(&use_case, json)?;
+            }
+            PartnerAction::Models { provider, json } => {
+                partner_workflow::run_models_list(provider.as_deref(), json)?;
+            }
+            PartnerAction::AutoSelect { use_case, json } => {
+                partner_workflow::run_auto_select(&use_case, json)?;
+            }
+            PartnerAction::HybridPlan { use_case, json } => {
+                partner_workflow::run_hybrid_plan(&use_case, json)?;
             }
         },
         Commands::Job { action } => match action {

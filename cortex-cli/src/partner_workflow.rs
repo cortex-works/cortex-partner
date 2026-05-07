@@ -563,3 +563,156 @@ pub fn run_recommend_provider(use_case: &str, json: bool) -> anyhow::Result<()> 
     }
     Ok(())
 }
+
+pub fn run_models_list(provider: Option<&str>, json: bool) -> anyhow::Result<()> {
+    let all = vec![
+        (
+            "ollama",
+            "qwen3.5:4b",
+            "installed",
+            "good",
+            "local native tools, no quota",
+            "",
+        ),
+        (
+            "groq",
+            "llama-3.3-70b-versatile",
+            "available",
+            "good",
+            "current fast cloud, tool-capable",
+            "",
+        ),
+        (
+            "groq",
+            "llama-3.1-8b-instant",
+            "available",
+            "usable",
+            "fast legacy, still free",
+            "",
+        ),
+        (
+            "cerebras",
+            "gpt-oss-120b",
+            "available",
+            "good",
+            "current large model, free",
+            "",
+        ),
+        (
+            "cerebras",
+            "llama3.1-8b",
+            "available",
+            "deprecated",
+            "to be deprecated May 2026",
+            "deprecation: May 27 2026",
+        ),
+        (
+            "gemini",
+            "gemini-2.5-flash-lite",
+            "available",
+            "good",
+            "current free tier, tool-capable",
+            "",
+        ),
+        (
+            "gemini",
+            "gemini-2.5-flash",
+            "available",
+            "good",
+            "current free tier, tool-capable",
+            "",
+        ),
+        (
+            "gemini",
+            "gemini-2.0-flash-lite",
+            "available",
+            "unsupported_tools",
+            "no function calling",
+            "",
+        ),
+        (
+            "openrouter",
+            "meta-llama/llama-3.2-3b-instruct:free",
+            "available",
+            "usable",
+            "named free model with text output",
+            "",
+        ),
+        (
+            "openrouter",
+            "openrouter/free",
+            "available",
+            "empty_output",
+            "unstable, often empty",
+            "",
+        ),
+    ];
+    let filtered: Vec<_> = if let Some(p) = provider {
+        all.iter()
+            .filter(|(pid, _, _, _, _, _)| *pid == p)
+            .collect()
+    } else {
+        all.iter().collect()
+    };
+    if json {
+        let out: Vec<serde_json::Value> = filtered.iter().map(|(pid,mid,st,q,notes,dep)| {
+            let mut m = serde_json::json!({"provider":pid,"model":mid,"status":st,"quality":q,"notes":notes});
+            if !dep.is_empty() { m["deprecation_note"] = (*dep).into(); }
+            m
+        }).collect();
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!("=== Model Registry ===");
+        for (pid, mid, _st, q, notes, dep) in &filtered {
+            let dn = if dep.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", dep)
+            };
+            println!("  {} | {} | {} | {}{}", pid, mid, q, notes, dn);
+        }
+    }
+    Ok(())
+}
+
+pub fn run_auto_select(use_case: &str, json: bool) -> anyhow::Result<()> {
+    let has_ollama = std::process::Command::new("ollama")
+        .arg("list")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("qwen"))
+        .unwrap_or(false);
+    let (prov, model, reason) = match use_case {
+        "repo_summary" | "diff_triage" | "local_data" if has_ollama => {
+            ("ollama", "qwen3.5:4b", "local tool-capable")
+        }
+        _ => ("groq", "llama-3.3-70b-versatile", "fast cloud free"),
+    };
+    let out = serde_json::json!({"mode":"auto","use_case":use_case,"selected_provider":prov,"selected_model":model,"reason":reason});
+    if json {
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!("  AUTO → {} / {} — {}", prov, model, reason);
+    }
+    Ok(())
+}
+
+pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
+    let large = matches!(use_case, "repo_summary" | "diff_triage" | "issue_report");
+    let strategy = if large {
+        "dynamic_tools_then_model"
+    } else {
+        "no_tools"
+    };
+    let tools: Vec<&str> = if large {
+        vec!["project.git.status", "project.files.list"]
+    } else {
+        vec![]
+    };
+    let out = serde_json::json!({"mode":"hybrid","use_case":use_case,"strategy":strategy,"tools":tools,"provider":"groq","model":"llama-3.3-70b-versatile","reduction":if large {"30-82%"} else {"minimal"}});
+    if json {
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!("  HYBRID → {} tools: {:?}", strategy, tools);
+    }
+    Ok(())
+}
