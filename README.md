@@ -72,6 +72,13 @@ apps/web/         — Browser dashboard (Vite + TypeScript)
 - Local binding enforced by default
 - MCP tools are read-only (6 tools)
 
+## Docs
+
+- [Install Guide](docs/install.md)
+- [Configuration](docs/configuration.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Local Alpha Scope](docs/local-alpha-scope.md)
+
 ## Philosophy
 
 - Good enough for local use. Easy to install, run, and understand.
