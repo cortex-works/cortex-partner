@@ -1,6 +1,6 @@
 cortex-partner v0.1.0-alpha.1
 
-**Status: Phase 1.45 — Partner Use-Case Workflow + Provider Tool Parity complete. Dynamic MCP tools, partner workflows, token optimization all operational. Not production software.**
+**Status: Phase 1.47 — Browser Model UX + Provider Live Parity. Model registry, AUTO/HYBRID partner routing, dynamic tools, provider parity matrix all operational. Not production software.**
 
 See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md).
 
