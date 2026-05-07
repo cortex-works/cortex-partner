@@ -44,6 +44,7 @@ use cortex_storage::{
 
 mod council;
 mod dashboard_api;
+mod data;
 mod exec;
 mod reliability;
 
@@ -1716,6 +1717,11 @@ enum Commands {
         #[command(subcommand)]
         action: ExecAction,
     },
+    #[command(about = "Local data management commands")]
+    Data {
+        #[command(subcommand)]
+        action: DataAction,
+    },
     #[command(about = "Local tool broker commands", visible_alias = "tool")]
     Tools {
         #[command(subcommand)]
@@ -2118,6 +2124,41 @@ enum ExecAction {
     Reliability {
         #[arg(long)]
         provider: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum DataAction {
+    #[command(about = "Show local data status")]
+    Status {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Export safe local data bundle")]
+    Export {
+        #[arg(long)]
+        output: String,
+    },
+    #[command(about = "Create SQLite backup")]
+    Backup {
+        #[arg(long)]
+        output: Option<String>,
+    },
+    #[command(about = "List backups")]
+    Backups,
+    #[command(about = "Dry-run restore from backup")]
+    Restore {
+        #[arg(long)]
+        from: String,
+    },
+    #[command(about = "Reset demo data")]
+    ResetDemo,
+    #[command(about = "Reset all local data (destructive)")]
+    ResetAll {
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+        #[arg(long)]
+        confirm: Option<String>,
     },
 }
 
@@ -4153,6 +4194,17 @@ fn run() -> anyhow::Result<()> {
             }
             ExecAction::Reliability { provider } => {
                 exec::run_exec_reliability(provider.as_deref());
+            }
+        },
+        Commands::Data { action } => match action {
+            DataAction::Status { json } => data::run_data_status(json)?,
+            DataAction::Export { output } => data::run_data_export(&output)?,
+            DataAction::Backup { output } => data::run_data_backup(output.as_deref())?,
+            DataAction::Backups => data::run_data_backups()?,
+            DataAction::Restore { from } => data::run_data_restore_dry_run(&from)?,
+            DataAction::ResetDemo => data::run_data_reset_demo()?,
+            DataAction::ResetAll { dry_run, confirm } => {
+                data::run_data_reset_all(dry_run, confirm.as_deref())?
             }
         },
         Commands::Tools { action } => match action {
