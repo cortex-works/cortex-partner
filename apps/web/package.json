@@ -8,9 +8,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run build",
+    "e2e": "playwright test",
+    "e2e:v01": "playwright test --config playwright.config.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.59.0",
     "jsdom": "^24.1.3",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",

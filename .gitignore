@@ -21,3 +21,4 @@ scripts/tmp/
 apps/web/node_modules/
 apps/web/dist/
 .playwright-mcp/
+apps/web/test-results/
