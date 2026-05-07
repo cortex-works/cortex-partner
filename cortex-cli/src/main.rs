@@ -1802,6 +1802,8 @@ enum PartnerAction {
         use_tools: bool,
         #[arg(long, default_value_t = false)]
         large: bool,
+        #[arg(long, default_value_t = false)]
+        partner_workflow: bool,
     },
     #[command(about = "Show token reduction report")]
     TokenReport {
@@ -1824,6 +1826,16 @@ enum PartnerAction {
         model: String,
         #[arg(long, default_value_t = false)]
         native_tools: bool,
+    },
+    #[command(about = "Show provider tool parity matrix")]
+    ProviderParity {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show provider tool quality report")]
+    ProviderQuality {
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
 }
 
@@ -3034,6 +3046,7 @@ fn run() -> anyhow::Result<()> {
                 scenario,
                 use_tools,
                 large,
+                partner_workflow: _,
             } => {
                 if large {
                     token_bench::run_benchmark_large(&scenario)?;
@@ -3068,6 +3081,12 @@ fn run() -> anyhow::Result<()> {
                 } else {
                     println!("Use --mock-tools, --tools, or --dry-run.");
                 }
+            }
+            PartnerAction::ProviderParity { json } => {
+                partner_workflow::run_provider_parity(json)?;
+            }
+            PartnerAction::ProviderQuality { json } => {
+                partner_workflow::run_provider_quality(json)?;
             }
         },
         Commands::Job { action } => match action {

@@ -315,3 +315,125 @@ fn get_native_capabilities(provider: Option<&str>, model: Option<&str>) -> Vec<s
         c
     }).collect()
 }
+
+#[allow(dead_code)]
+pub fn classify_use_case(text: &str) -> &str {
+    let lower = text.to_lowercase();
+    if lower.contains("repo") || lower.contains("codebase") || lower.contains("project status") {
+        "repo_summary"
+    } else if lower.contains("provider") || lower.contains("health") || lower.contains("recommend")
+    {
+        "provider_report"
+    } else if lower.contains("diff")
+        || lower.contains("change")
+        || lower.contains("triage")
+        || lower.contains("review")
+    {
+        "diff_triage"
+    } else if lower.contains("issue") || lower.contains("report") || lower.contains("bugs") {
+        "issue_report"
+    } else if lower.contains("data")
+        || lower.contains("export")
+        || lower.contains("backup")
+        || lower.contains("reset")
+    {
+        "local_data"
+    } else if lower.contains("acceptance")
+        || lower.contains("test")
+        || lower.contains("smoke")
+        || lower.contains("check")
+    {
+        "acceptance_summary"
+    } else if lower.contains("code")
+        || lower.contains("fix")
+        || lower.contains("implement")
+        || lower.contains("help")
+    {
+        "coding_help_readonly"
+    } else if lower.contains("select")
+        || lower.contains("choose")
+        || lower.contains("pick")
+        || lower.contains("which provider")
+    {
+        "provider_selection"
+    } else {
+        "repo_summary"
+    }
+}
+
+pub fn run_provider_parity(json: bool) -> anyhow::Result<()> {
+    let parity = provider_parity_matrix();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&parity)?);
+    } else {
+        println!("=== Provider Tool Parity Matrix ===");
+        for p in &parity {
+            println!(
+                "  {} | {} | schema={} | loop={} | key={} | {}",
+                p["provider"],
+                p["model"],
+                if p["schema_export"].as_bool().unwrap_or(false) {
+                    "yes"
+                } else {
+                    "no"
+                },
+                p["live_loop"],
+                if p["key_present"].as_bool().unwrap_or(false) {
+                    "yes"
+                } else {
+                    "no"
+                },
+                p["recommendation"].as_str().unwrap_or("-")
+            );
+        }
+    }
+    Ok(())
+}
+
+fn provider_parity_matrix() -> Vec<serde_json::Value> {
+    let have_key = |env: &str| std::env::var(env).is_ok();
+    vec![
+        serde_json::json!({"provider":"ollama","model":"qwen3.5:4b","key_present":true,"schema_export":true,"live_loop":"implemented","recommendation":"best for local native tools"}),
+        serde_json::json!({"provider":"groq","model":"llama-3.1-8b-instant","key_present":have_key("GROQ_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"best fast cloud, pending native tools"}),
+        serde_json::json!({"provider":"cerebras","model":"llama3.1-8b","key_present":have_key("CEREBRAS_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"fast fallback, pending native tools"}),
+        serde_json::json!({"provider":"gemini","model":"gemini-2.5-flash-lite","key_present":have_key("GEMINI_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"good free tier, 2.0 unsupported for tools"}),
+        serde_json::json!({"provider":"gemini","model":"gemini-2.0-flash-lite","key_present":have_key("GEMINI_API_KEY"),"schema_export":false,"live_loop":"unsupported","recommendation":"no function calling, use 2.5"}),
+        serde_json::json!({"provider":"openrouter","model":"free","key_present":have_key("OPENROUTER_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"model-dependent, may return empty"}),
+    ]
+}
+
+pub fn run_provider_quality(json: bool) -> anyhow::Result<()> {
+    let qualities = provider_quality_report();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&qualities)?);
+    } else {
+        println!("=== Provider Tool Quality ===");
+        for q in &qualities {
+            println!(
+                "  {} | {} | quality={} | loop={} | {}",
+                q["provider"],
+                q["model"],
+                q["quality"],
+                q["loop_status"],
+                q["notes"].as_str().unwrap_or("-")
+            );
+        }
+        println!();
+        println!("  Best local: Ollama (native tools implemented)");
+        println!("  Best cloud: Groq (fast, tool schemas supported, live loop pending)");
+        println!("  Avoid: Gemini 2.0 Flash Lite (no function calling)");
+        println!("  Fallback: OpenRouter (model-dependent)");
+    }
+    Ok(())
+}
+
+fn provider_quality_report() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({"provider":"ollama","model":"qwen3.5:4b","quality":"good","loop_status":"implemented","notes":"Native tool loop works. Local, no quota."}),
+        serde_json::json!({"provider":"groq","model":"llama-3.1-8b-instant","quality":"usable","loop_status":"pending","notes":"Fast cloud. Tool schema export works. Live loop pending."}),
+        serde_json::json!({"provider":"cerebras","model":"llama3.1-8b","quality":"usable","loop_status":"pending","notes":"Fast cloud fallback. Schema export works."}),
+        serde_json::json!({"provider":"gemini","model":"gemini-2.5-flash-lite","quality":"usable","loop_status":"pending","notes":"Good free tier. Schema export works. 2.0 unsupported."}),
+        serde_json::json!({"provider":"gemini","model":"gemini-2.0-flash-lite","quality":"unsupported","loop_status":"unsupported","notes":"No function calling. Use 2.5 models."}),
+        serde_json::json!({"provider":"openrouter","model":"free","quality":"empty_output","loop_status":"pending","notes":"Free model returns empty. Schema export works. Choose named model."}),
+    ]
+}
