@@ -45,6 +45,7 @@ use cortex_storage::{
 mod council;
 mod dashboard_api;
 mod data;
+mod dynamic_tools;
 mod exec;
 mod reliability;
 mod token_bench;
@@ -2196,6 +2197,23 @@ enum ToolAction {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+    #[command(about = "List dynamic development tools")]
+    Catalog,
+    #[command(about = "Run a dynamic tool")]
+    DynamicRun {
+        tool_id: String,
+        #[arg(long, default_value = "{}")]
+        json_args: String,
+    },
+    #[command(about = "Show provider-native tool schema")]
+    NativeSchema {
+        #[arg(long)]
+        provider: String,
+        #[arg(long, default_value = "default")]
+        model: String,
+    },
+    #[command(about = "Show dynamic tool execution policy")]
+    DynamicPolicy,
 }
 
 #[derive(Subcommand)]
@@ -4337,6 +4355,41 @@ fn run() -> anyhow::Result<()> {
                         println!("---");
                     }
                 }
+            }
+            ToolAction::Catalog => {
+                let tools = dynamic_tools::list_tools();
+                println!("=== Dynamic Tools ===");
+                for t in &tools {
+                    println!(
+                        "  {} | {} | {} | {}",
+                        t.tool_id, t.category, t.safety_level, t.display_name
+                    );
+                }
+            }
+            ToolAction::DynamicRun { tool_id, json_args } => {
+                let args: serde_json::Value =
+                    serde_json::from_str(&json_args).unwrap_or(serde_json::json!({}));
+                let result = dynamic_tools::execute_tool(&tool_id, &args)?;
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            }
+            ToolAction::NativeSchema { provider, model } => {
+                let schema = dynamic_tools::provider_native_schema(&provider, &model);
+                println!("{}", serde_json::to_string_pretty(&schema)?);
+            }
+            ToolAction::DynamicPolicy => {
+                let policy = cortex_core::types::ToolExecutionPolicy::default();
+                println!("=== Tool Execution Policy ===");
+                println!(
+                    "  max_tool_calls_per_task: {}",
+                    policy.max_tool_calls_per_task
+                );
+                println!(
+                    "  max_result_chars_per_tool: {}",
+                    policy.max_result_chars_per_tool
+                );
+                println!("  allow_mutating_tools: {}", policy.allow_mutating_tools);
+                println!("  allow_shell: {}", policy.allow_shell);
+                println!("  allow_network: {}", policy.allow_network);
             }
         },
     }
