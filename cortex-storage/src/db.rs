@@ -838,6 +838,93 @@ impl Database {
         }
         Ok(results)
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_dynamic_tool_invocation(
+        &self,
+        invocation_id: &str,
+        tool_id: &str,
+        status: &str,
+        source: &str,
+        input_hash: Option<&str>,
+        input_preview: Option<&str>,
+        output_hash: Option<&str>,
+        output_preview: Option<&str>,
+        estimated_input_tokens: Option<i64>,
+        estimated_output_tokens: Option<i64>,
+        duration_ms: Option<i64>,
+        truncated: bool,
+        error_kind: Option<&str>,
+        created_at: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO dynamic_tool_invocations
+             (invocation_id, tool_id, status, source, input_hash, input_preview,
+              output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
+              duration_ms, truncated, error_kind, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+            params![
+                invocation_id, tool_id, status, source, input_hash, input_preview,
+                output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
+                duration_ms, truncated as i64, error_kind, created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_dynamic_tool_invocations(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<DynamicToolInvocationRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, tool_id, status, source, input_hash, input_preview,
+                    output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
+                    duration_ms, truncated, error_kind, created_at
+             FROM dynamic_tool_invocations ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(DynamicToolInvocationRow {
+                invocation_id: row.get(0)?,
+                tool_id: row.get(1)?,
+                status: row.get(2)?,
+                source: row.get(3)?,
+                input_hash: row.get(4)?,
+                input_preview: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                estimated_input_tokens: row.get(8)?,
+                estimated_output_tokens: row.get(9)?,
+                duration_ms: row.get(10)?,
+                truncated: row.get::<_, i64>(11)? != 0,
+                error_kind: row.get(12)?,
+                created_at: row.get(13)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DynamicToolInvocationRow {
+    pub invocation_id: String,
+    pub tool_id: String,
+    pub status: String,
+    pub source: String,
+    pub input_hash: Option<String>,
+    pub input_preview: Option<String>,
+    pub output_hash: Option<String>,
+    pub output_preview: Option<String>,
+    pub estimated_input_tokens: Option<i64>,
+    pub estimated_output_tokens: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub truncated: bool,
+    pub error_kind: Option<String>,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone)]

@@ -231,23 +231,24 @@ pub fn execute_tool(tool_id: &str, args_json: &serde_json::Value) -> anyhow::Res
             if let Ok(entries) = std::fs::read_dir(&root) {
                 for entry in entries.flatten().take(20) {
                     let path = entry.path();
-                    if path.is_file() && !is_sensitive_path(&path.to_string_lossy())
+                    if path.is_file()
+                        && !is_sensitive_path(&path.to_string_lossy())
                         && let Ok(content) = std::fs::read_to_string(&path)
                     {
                         for (i, line) in content.lines().enumerate() {
-                                if line.to_lowercase().contains(&query.to_lowercase()) {
-                                    matches.push(serde_json::json!({
-                                        "path": path.file_name().unwrap().to_string_lossy(),
-                                        "line": i + 1,
-                                        "snippet": cap_text(line, 120),
-                                    }));
-                                }
-                                if matches.len() >= 20 {
-                                    break;
-                                }
+                            if line.to_lowercase().contains(&query.to_lowercase()) {
+                                matches.push(serde_json::json!({
+                                    "path": path.file_name().unwrap().to_string_lossy(),
+                                    "line": i + 1,
+                                    "snippet": cap_text(line, 120),
+                                }));
+                            }
+                            if matches.len() >= 20 {
+                                break;
                             }
                         }
                     }
+                }
             }
             let text = serde_json::to_string(&matches).unwrap_or_default();
             let dur = start.elapsed().as_millis() as u64;

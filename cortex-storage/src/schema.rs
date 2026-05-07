@@ -469,4 +469,24 @@ CREATE TABLE IF NOT EXISTS provider_reliability_state (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (provider_id, model_id)
 );
+
+CREATE TABLE IF NOT EXISTS dynamic_tool_invocations (
+    invocation_id TEXT PRIMARY KEY,
+    tool_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'cli',
+    input_hash TEXT,
+    input_preview TEXT,
+    output_hash TEXT,
+    output_preview TEXT,
+    estimated_input_tokens INTEGER,
+    estimated_output_tokens INTEGER,
+    duration_ms INTEGER,
+    truncated INTEGER NOT NULL DEFAULT 0,
+    error_kind TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_dynamic_invocations_tool ON dynamic_tool_invocations(tool_id);
+CREATE INDEX IF NOT EXISTS idx_dynamic_invocations_created ON dynamic_tool_invocations(created_at);
 ";

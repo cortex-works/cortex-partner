@@ -1797,6 +1797,8 @@ enum PartnerAction {
     BenchmarkTokens {
         #[arg(long)]
         scenario: String,
+        #[arg(long, default_value_t = false)]
+        use_tools: bool,
     },
     #[command(about = "Show token reduction report")]
     TokenReport {
@@ -2214,6 +2216,11 @@ enum ToolAction {
     },
     #[command(about = "Show dynamic tool execution policy")]
     DynamicPolicy,
+    #[command(about = "Show dynamic tool audit log")]
+    DynamicAudit {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2994,8 +3001,15 @@ fn run() -> anyhow::Result<()> {
                     println!("Recommendation confidence: low");
                 }
             }
-            PartnerAction::BenchmarkTokens { scenario } => {
-                token_bench::run_benchmark_tokens(&scenario)?;
+            PartnerAction::BenchmarkTokens {
+                scenario,
+                use_tools,
+            } => {
+                if use_tools {
+                    token_bench::run_benchmark_with_tools(&scenario)?;
+                } else {
+                    token_bench::run_benchmark_tokens(&scenario)?;
+                }
             }
             PartnerAction::TokenReport { json } => {
                 if json {
@@ -4367,9 +4381,26 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             ToolAction::DynamicRun { tool_id, json_args } => {
+                let db = open_db()?;
                 let args: serde_json::Value =
                     serde_json::from_str(&json_args).unwrap_or(serde_json::json!({}));
                 let result = dynamic_tools::execute_tool(&tool_id, &args)?;
+                let _ = db.insert_dynamic_tool_invocation(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &tool_id,
+                    &result.status,
+                    "cli",
+                    Some(&result.output_hash),
+                    Some(&result.capped_text),
+                    Some(&result.output_hash),
+                    Some(&result.capped_text),
+                    Some(result.estimated_tokens as i64),
+                    Some(0),
+                    Some(result.duration_ms as i64),
+                    result.truncated,
+                    result.error_kind.as_deref(),
+                    &chrono::Utc::now().to_rfc3339(),
+                );
                 println!("{}", serde_json::to_string_pretty(&result)?);
             }
             ToolAction::NativeSchema { provider, model } => {
@@ -4390,6 +4421,37 @@ fn run() -> anyhow::Result<()> {
                 println!("  allow_mutating_tools: {}", policy.allow_mutating_tools);
                 println!("  allow_shell: {}", policy.allow_shell);
                 println!("  allow_network: {}", policy.allow_network);
+            }
+            ToolAction::DynamicAudit { json } => {
+                let db = open_db()?;
+                let rows = db.list_dynamic_tool_invocations(20).unwrap_or_default();
+                if json {
+                    let items: Vec<serde_json::Value> = rows
+                        .iter()
+                        .map(|r| {
+                            serde_json::json!({
+                                "tool_id": r.tool_id, "status": r.status, "source": r.source,
+                                "duration_ms": r.duration_ms, "created_at": r.created_at,
+                                "output_preview": r.output_preview,
+                            })
+                        })
+                        .collect();
+                    println!("{}", serde_json::to_string_pretty(&items).unwrap());
+                } else {
+                    if rows.is_empty() {
+                        println!("No tool invocations recorded.");
+                    }
+                    for r in &rows {
+                        println!(
+                            "  {} | {} | {} | {}ms | {}",
+                            r.created_at,
+                            r.tool_id,
+                            r.status,
+                            r.duration_ms.unwrap_or(0),
+                            r.source
+                        );
+                    }
+                }
             }
         },
     }
