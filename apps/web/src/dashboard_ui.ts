@@ -87,6 +87,11 @@ interface DashboardElements {
   alphaDemoPanel: HTMLElement;
   execStatus: HTMLElement;
   localData: HTMLElement;
+  providerModels: HTMLElement;
+  dynamicToolsPanel: HTMLElement;
+  partnerRouting: HTMLElement;
+  tokenReduction: HTMLElement;
+  providerParity: HTMLElement;
 }
 
 interface FlowState {
@@ -281,6 +286,11 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="mixed-mode-plans" class="card"></section>
       <section id="safety" class="card"></section>
       <section id="exec-status" class="card"></section>
+      <section id="provider-models" class="card"></section>
+      <section id="dynamic-tools-panel" class="card"></section>
+      <section id="partner-routing" class="card"></section>
+      <section id="token-reduction" class="card"></section>
+      <section id="provider-parity" class="card"></section>
       <section id="local-data" class="card"></section>
       <section id="alpha-demo" class="card"></section>
     </main>
@@ -317,6 +327,11 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     safety: get("safety"),
     execStatus: get("exec-status"),
     localData: get("local-data"),
+    providerModels: get("provider-models"),
+    dynamicToolsPanel: get("dynamic-tools-panel"),
+    partnerRouting: get("partner-routing"),
+    tokenReduction: get("token-reduction"),
+    providerParity: get("provider-parity"),
     alphaDemoPanel: get("alpha-demo"),
   };
 }
@@ -688,6 +703,84 @@ function renderLocalData(
   actions.appendChild(todo);
 
   info.appendChild(actions);
+  target.appendChild(info);
+}
+
+function renderProviderModels(target: HTMLElement): void {
+  clearAndAppend(target, createText("h2", "Provider Models"));
+  const info = document.createElement("div");
+  info.setAttribute("data-testid", "provider-models-info");
+  const providers = [
+    { id: "ollama", name: "Ollama (Local)", model: "qwen3.5:4b", note: "local, no quota, tool-capable" },
+    { id: "groq", name: "Groq", model: "llama-3.3-70b-versatile", note: "fast cloud, tool-capable, free" },
+    { id: "cerebras", name: "Cerebras", model: "gpt-oss-120b", note: "large model, free. llama3.1-8b deprecated May 2026" },
+    { id: "gemini", name: "Gemini", model: "gemini-2.5-flash-lite", note: "free tier, tool-capable. 2.0 unsupported" },
+    { id: "openrouter", name: "OpenRouter", model: "meta-llama/llama-3.2-3b-instruct:free", note: "named free model preferred. openrouter/free unstable" },
+  ];
+  for (const p of providers) {
+    const card = document.createElement("div");
+    card.className = "model-card";
+    card.setAttribute("data-testid", `model-card-${p.id}`);
+    card.appendChild(createText("strong", p.name));
+    card.appendChild(createText("p", `Model: ${p.model}`));
+    card.appendChild(createText("p", p.note));
+    info.appendChild(card);
+  }
+  const warn = document.createElement("p");
+  safeSetText(warn, "Real provider execution remains CLI/env-gated.");
+  info.appendChild(warn);
+  target.appendChild(info);
+}
+
+function renderDynamicToolsPanel(target: HTMLElement): void {
+  clearAndAppend(target, createText("h2", "Dynamic Tools"));
+  const info = document.createElement("div");
+  info.setAttribute("data-testid", "dynamic-tools-info");
+  const tools = ["project.files.list", "project.files.read", "project.search_text", "project.git.status", "project.git.diff_summary", "cortex.provider.health"];
+  const list = renderList(tools.map(t => `${t} — read-only, enabled`), { emptyText: "No tools" });
+  info.appendChild(list);
+  const warn = document.createElement("p");
+  safeSetText(warn, "Write/mutating tools disabled. No arbitrary shell from browser.");
+  info.appendChild(warn);
+  target.appendChild(info);
+}
+
+function renderPartnerRouting(target: HTMLElement): void {
+  clearAndAppend(target, createText("h2", "Partner Routing"));
+  const info = document.createElement("div");
+  info.setAttribute("data-testid", "partner-routing-info");
+  const items = [
+    "AUTO: selects best provider/model from registry and health",
+    "HYBRID: dynamic tools + compact model prompt for large tasks",
+    "8 use cases: repo, provider, diff, issue, data, acceptance, coding, selection",
+  ];
+  info.appendChild(renderList(items, { emptyText: "" }));
+  target.appendChild(info);
+}
+
+function renderTokenReduction(target: HTMLElement): void {
+  clearAndAppend(target, createText("h2", "Token Reduction"));
+  const info = document.createElement("div");
+  info.setAttribute("data-testid", "token-reduction-info");
+  info.appendChild(createText("p", "Large-context tasks benefit from dynamic tools and partner routing."));
+  info.appendChild(createText("p", "repo_summary_large: 773→138 tokens (82% total reduction, target met)"));
+  info.appendChild(createText("p", "Small tasks may see no benefit from tool overhead."));
+  target.appendChild(info);
+}
+
+function renderProviderParity(target: HTMLElement): void {
+  clearAndAppend(target, createText("h2", "Provider Tool Parity"));
+  const info = document.createElement("div");
+  info.setAttribute("data-testid", "provider-parity-info");
+  const items = [
+    "Ollama: good — native tool loop implemented",
+    "Groq: usable — schema supported, loop pending",
+    "Cerebras: usable — schema supported, loop pending",
+    "Gemini 2.5: usable — schema supported, loop pending",
+    "Gemini 2.0: unsupported — no function calling",
+    "OpenRouter: empty_output — free model unstable",
+  ];
+  info.appendChild(renderList(items, { emptyText: "" }));
   target.appendChild(info);
 }
 
@@ -1705,6 +1798,11 @@ async function refreshDashboard(
     renderSafety(elements.safety);
     renderExecStatus(elements.execStatus, status);
     renderLocalData(elements.localData, status);
+    renderProviderModels(elements.providerModels);
+    renderDynamicToolsPanel(elements.dynamicToolsPanel);
+    renderPartnerRouting(elements.partnerRouting);
+    renderTokenReduction(elements.tokenReduction);
+    renderProviderParity(elements.providerParity);
 
     renderConfig(elements.config, config, async (resultEl, button) => {
       button.disabled = true;

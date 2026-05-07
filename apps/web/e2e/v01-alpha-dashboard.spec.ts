@@ -143,3 +143,45 @@ test.describe("v0.1 Security Checks", () => {
     expect(vals).not.toMatch(/sk-[a-zA-Z0-9]{8,}/);
   });
 });
+
+test.describe("v0.2 Dashboard Panels", () => {
+  test("Provider Models panel visible", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#provider-models")).toBeVisible();
+    await expect(page.locator("#provider-models")).toContainText("Ollama");
+    await expect(page.locator("#provider-models")).toContainText("Groq");
+  });
+
+  test("Dynamic Tools panel visible", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#dynamic-tools-panel")).toBeVisible();
+    await expect(page.locator("#dynamic-tools-panel")).toContainText("project.git.status");
+    await expect(page.locator("#dynamic-tools-panel")).toContainText("read-only");
+  });
+
+  test("Partner Routing panel visible", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#partner-routing")).toBeVisible();
+    await expect(page.locator("#partner-routing")).toContainText("AUTO");
+  });
+
+  test("Token Reduction panel visible", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#token-reduction")).toBeVisible();
+    await expect(page.locator("#token-reduction")).toContainText("reduction");
+  });
+
+  test("Provider Parity panel visible", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#provider-parity")).toBeVisible();
+    await expect(page.locator("#provider-parity")).toContainText("Ollama");
+  });
+
+  test("no API key values in new panels", async ({ page }) => {
+    await page.goto("/");
+    for (const id of ["provider-models", "dynamic-tools-panel", "partner-routing", "token-reduction", "provider-parity"]) {
+      const section = page.locator(`#${id}`);
+      await expect(section).not.toContainText(/sk-[a-zA-Z0-9]{20,}/);
+    }
+  });
+});
