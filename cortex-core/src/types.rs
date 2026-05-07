@@ -2303,3 +2303,204 @@ mod safety_policy_tests {
         assert!(!json.contains("GEMINI_API_KEY"));
     }
 }
+
+// ---- Dynamic Tool Catalog Types ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolSafetyLevel {
+    ReadOnly,
+    LocalReadOnlyCommand,
+    MutatingDisabled,
+    DangerousDisabled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ToolCapability {
+    pub tool_id: String,
+    pub display_name: String,
+    pub description: String,
+    pub category: String,
+    pub input_schema_json: serde_json::Value,
+    pub output_schema_json: Option<serde_json::Value>,
+    pub safety_level: ToolSafetyLevel,
+    pub enabled_by_default: bool,
+    pub user_enabled: bool,
+    pub requires_env: Option<String>,
+    pub requires_project_root: bool,
+    pub provider_native_compatible: bool,
+    pub mcp_exposed: bool,
+    pub token_cost_hint: i64,
+    pub result_cap_chars: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ToolGroup {
+    pub group_id: String,
+    pub display_name: String,
+    pub enabled: bool,
+    pub tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ToolExecutionPolicy {
+    pub max_tool_calls_per_task: u32,
+    pub max_result_chars_per_tool: u32,
+    pub max_total_tool_result_chars: u32,
+    pub allow_mutating_tools: bool,
+    pub allow_shell: bool,
+    pub allow_network: bool,
+    pub allow_provider_native_tools: bool,
+    pub require_user_enable_for_optional_tools: bool,
+}
+
+impl Default for ToolExecutionPolicy {
+    fn default() -> Self {
+        Self {
+            max_tool_calls_per_task: 5,
+            max_result_chars_per_tool: 4000,
+            max_total_tool_result_chars: 16000,
+            allow_mutating_tools: false,
+            allow_shell: false,
+            allow_network: false,
+            allow_provider_native_tools: true,
+            require_user_enable_for_optional_tools: true,
+        }
+    }
+}
+
+// ---- Token Benchmark Types ----
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TokenBenchmark {
+    pub benchmark_id: String,
+    pub task_id: String,
+    pub scenario: String,
+    pub baseline_input_tokens: u64,
+    pub baseline_output_tokens: u64,
+    pub baseline_total_tokens: u64,
+    pub optimized_input_tokens: u64,
+    pub optimized_output_tokens: u64,
+    pub optimized_total_tokens: u64,
+    pub input_reduction_percent: f64,
+    pub output_reduction_percent: f64,
+    pub total_reduction_percent: f64,
+    pub provider_id: String,
+    pub model_id: String,
+    pub tool_count: i64,
+    pub success: bool,
+    pub notes: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TokenReport {
+    pub scenarios: Vec<TokenBenchmark>,
+    pub avg_input_reduction: f64,
+    pub avg_total_reduction: f64,
+    pub best_scenario: String,
+    pub estimated_tokens_saved: u64,
+    pub recommendation: String,
+}
+
+fn estimate_tokens(text: &str) -> u64 {
+    (text.len() as u64).div_ceil(4)
+}
+
+fn compute_reduction(baseline: u64, optimized: u64) -> f64 {
+    if baseline == 0 {
+        return 0.0;
+    }
+    ((baseline as f64 - optimized as f64) / baseline as f64 * 100.0).max(0.0)
+}
+
+impl TokenBenchmark {
+    pub fn new(scenario: &str, provider_id: &str, model_id: &str) -> Self {
+        Self {
+            benchmark_id: uuid::Uuid::new_v4().to_string(),
+            task_id: uuid::Uuid::new_v4().to_string(),
+            scenario: scenario.to_string(),
+            baseline_input_tokens: 0,
+            baseline_output_tokens: 0,
+            baseline_total_tokens: 0,
+            optimized_input_tokens: 0,
+            optimized_output_tokens: 0,
+            optimized_total_tokens: 0,
+            input_reduction_percent: 0.0,
+            output_reduction_percent: 0.0,
+            total_reduction_percent: 0.0,
+            provider_id: provider_id.to_string(),
+            model_id: model_id.to_string(),
+            tool_count: 0,
+            success: false,
+            notes: String::new(),
+            created_at: chrono::Utc::now().to_rfc3339(),
+        }
+    }
+
+    pub fn set_baseline(&mut self, prompt: &str, output: &str) {
+        self.baseline_input_tokens = estimate_tokens(prompt);
+        self.baseline_output_tokens = estimate_tokens(output);
+        self.baseline_total_tokens = self.baseline_input_tokens + self.baseline_output_tokens;
+    }
+
+    pub fn set_optimized(&mut self, prompt: &str, output: &str, tool_results_chars: u64) {
+        self.optimized_input_tokens = estimate_tokens(prompt) + tool_results_chars / 4;
+        self.optimized_output_tokens = estimate_tokens(output);
+        self.optimized_total_tokens = self.optimized_input_tokens + self.optimized_output_tokens;
+        self.input_reduction_percent =
+            compute_reduction(self.baseline_input_tokens, self.optimized_input_tokens);
+        self.output_reduction_percent =
+            compute_reduction(self.baseline_output_tokens, self.optimized_output_tokens);
+        self.total_reduction_percent =
+            compute_reduction(self.baseline_total_tokens, self.optimized_total_tokens);
+        self.success = self.total_reduction_percent > 0.0;
+    }
+}
+
+impl TokenReport {
+    pub fn from_benchmarks(benchmarks: &[TokenBenchmark]) -> Self {
+        let n = benchmarks.len().max(1) as f64;
+        let avg_input = benchmarks
+            .iter()
+            .map(|b| b.input_reduction_percent)
+            .sum::<f64>()
+            / n;
+        let avg_total = benchmarks
+            .iter()
+            .map(|b| b.total_reduction_percent)
+            .sum::<f64>()
+            / n;
+        let saved: u64 = benchmarks
+            .iter()
+            .map(|b| {
+                b.baseline_total_tokens
+                    .saturating_sub(b.optimized_total_tokens)
+            })
+            .sum();
+        let best = benchmarks
+            .iter()
+            .max_by(|a, b| {
+                a.total_reduction_percent
+                    .partial_cmp(&b.total_reduction_percent)
+                    .unwrap()
+            })
+            .map(|b| b.scenario.clone())
+            .unwrap_or_default();
+        let recommendation = if avg_total >= 10.0 {
+            "Partner routing reduces tokens. Use --tools for context-heavy tasks.".into()
+        } else if avg_total > 0.0 {
+            "Minimal token reduction. Tool overhead balances gains on small tasks.".into()
+        } else {
+            "No token reduction measured. Use tools for large context, not small prompts.".into()
+        };
+        Self {
+            scenarios: benchmarks.to_vec(),
+            avg_input_reduction: avg_input,
+            avg_total_reduction: avg_total,
+            best_scenario: best,
+            estimated_tokens_saved: saved,
+            recommendation,
+        }
+    }
+}

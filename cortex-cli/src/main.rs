@@ -47,6 +47,7 @@ mod dashboard_api;
 mod data;
 mod exec;
 mod reliability;
+mod token_bench;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
@@ -1791,6 +1792,16 @@ enum PartnerAction {
     Scorecards { partner_id: String },
     #[command(about = "Recommend how to use a partner")]
     Recommend { partner_id: String },
+    #[command(about = "Run token reduction benchmark")]
+    BenchmarkTokens {
+        #[arg(long)]
+        scenario: String,
+    },
+    #[command(about = "Show token reduction report")]
+    TokenReport {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2963,6 +2974,16 @@ fn run() -> anyhow::Result<()> {
                 } else {
                     println!("Recommendation: needs_benchmark");
                     println!("Recommendation confidence: low");
+                }
+            }
+            PartnerAction::BenchmarkTokens { scenario } => {
+                token_bench::run_benchmark_tokens(&scenario)?;
+            }
+            PartnerAction::TokenReport { json } => {
+                if json {
+                    token_bench::run_token_report_json()?;
+                } else {
+                    token_bench::run_token_report()?;
                 }
             }
         },
