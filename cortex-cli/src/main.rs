@@ -1837,6 +1837,29 @@ enum PartnerAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Run partner workflow by use case")]
+    Workflow {
+        #[arg(long)]
+        use_case: Option<String>,
+        #[arg(long, default_value_t = false)]
+        all: bool,
+        #[arg(long, default_value_t = false)]
+        mock_tools: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show provider × use-case quality matrix")]
+    QualityMatrix {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Recommend provider for a use case")]
+    RecommendProvider {
+        #[arg(long)]
+        use_case: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -3087,6 +3110,25 @@ fn run() -> anyhow::Result<()> {
             }
             PartnerAction::ProviderQuality { json } => {
                 partner_workflow::run_provider_quality(json)?;
+            }
+            PartnerAction::Workflow {
+                use_case,
+                all,
+                mock_tools,
+                json,
+            } => {
+                partner_workflow::run_workflow(
+                    use_case.as_deref().unwrap_or("repo_summary"),
+                    mock_tools,
+                    all,
+                    json,
+                )?;
+            }
+            PartnerAction::QualityMatrix { json } => {
+                partner_workflow::run_quality_matrix(json)?;
+            }
+            PartnerAction::RecommendProvider { use_case, json } => {
+                partner_workflow::run_recommend_provider(&use_case, json)?;
             }
         },
         Commands::Job { action } => match action {

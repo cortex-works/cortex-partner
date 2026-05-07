@@ -437,3 +437,129 @@ fn provider_quality_report() -> Vec<serde_json::Value> {
         serde_json::json!({"provider":"openrouter","model":"free","quality":"empty_output","loop_status":"pending","notes":"Free model returns empty. Schema export works. Choose named model."}),
     ]
 }
+
+pub fn run_workflow(use_case: &str, mock: bool, all: bool, json: bool) -> anyhow::Result<()> {
+    let cases: Vec<String> = if all {
+        vec![
+            "repo_summary",
+            "provider_report",
+            "diff_triage",
+            "issue_report",
+            "local_data",
+            "acceptance_summary",
+            "coding_help_readonly",
+            "provider_selection",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+    } else {
+        vec![use_case.to_string()]
+    };
+
+    let mut results: Vec<serde_json::Value> = Vec::new();
+    for case in &cases {
+        let text = match case.as_str() {
+            "repo_summary" => "Summarize the current repository status",
+            "provider_report" => "Show provider health and recommendations",
+            "diff_triage" => "Review recent git changes and summarize",
+            "issue_report" => "Check for project issues and report",
+            "local_data" => "Show local data status and export guidance",
+            "acceptance_summary" => "Summarize acceptance test results",
+            "coding_help_readonly" => "Help with read-only code review of the project",
+            "provider_selection" => "Recommend the best provider for a local task",
+            _ => "Summarize project status",
+        };
+        if mock {
+            println!("  --- {} ---", case);
+            run_partner_mock_tools(text)?;
+            println!();
+            if json {
+                results.push(serde_json::json!({"use_case": case, "status": "mock_executed"}));
+            }
+        }
+    }
+    if json && !results.is_empty() {
+        println!("{}", serde_json::to_string_pretty(&results)?);
+    }
+    Ok(())
+}
+
+pub fn run_quality_matrix(json: bool) -> anyhow::Result<()> {
+    let use_cases = [
+        "repo_summary",
+        "provider_report",
+        "diff_triage",
+        "issue_report",
+        "local_data",
+        "acceptance_summary",
+        "coding_help_readonly",
+        "provider_selection",
+    ];
+    let providers = [
+        ("ollama", "qwen3.5:4b", "implemented"),
+        ("groq", "llama-3.1-8b-instant", "pending"),
+        ("cerebras", "llama3.1-8b", "pending"),
+        ("gemini", "gemini-2.5-flash-lite", "pending"),
+        ("gemini", "gemini-2.0-flash-lite", "unsupported"),
+        ("openrouter", "free", "pending"),
+    ];
+
+    let mut matrix: Vec<serde_json::Value> = Vec::new();
+    for (pid, mid, ls) in &providers {
+        for uc in &use_cases {
+            let q = if *ls == "unsupported" {
+                "unsupported"
+            } else if *ls == "implemented" && *pid == "ollama" {
+                "good"
+            } else if *pid == "openrouter" {
+                "empty_output"
+            } else {
+                "usable"
+            };
+            matrix.push(serde_json::json!({"provider":pid,"model":mid,"use_case":uc,"native_loop":ls,"quality":q,"recommended":q=="good"||q=="usable"}));
+        }
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&matrix)?);
+    } else {
+        println!("=== Provider × Use-Case Quality Matrix ===");
+        for m in &matrix {
+            println!(
+                "  {} | {} | {} | {}",
+                m["provider"], m["use_case"], m["native_loop"], m["quality"]
+            );
+        }
+        println!();
+        println!(
+            "  Best: Ollama (native tools). Cloud: Groq/Cerebras. Avoid: Gemini 2.0, OpenRouter free."
+        );
+    }
+    Ok(())
+}
+
+pub fn run_recommend_provider(use_case: &str, json: bool) -> anyhow::Result<()> {
+    let rec = match use_case {
+        "repo_summary" => {
+            serde_json::json!({"use_case":use_case,"primary":"ollama","fallback":"groq","reason":"Ollama local native tools, Groq fast cloud"})
+        }
+        "provider_report" => {
+            serde_json::json!({"use_case":use_case,"primary":"groq","fallback":"cerebras","reason":"Groq fast, Cerebras fallback"})
+        }
+        "diff_triage" => {
+            serde_json::json!({"use_case":use_case,"primary":"ollama","fallback":"groq","reason":"Local tools for git context"})
+        }
+        _ => {
+            serde_json::json!({"use_case":use_case,"primary":"groq","fallback":"ollama","reason":"Default: fast cloud, local fallback"})
+        }
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&rec)?);
+    } else {
+        println!(
+            "  {} → primary: {}, fallback: {}",
+            rec["use_case"], rec["primary"], rec["fallback"]
+        );
+    }
+    Ok(())
+}
