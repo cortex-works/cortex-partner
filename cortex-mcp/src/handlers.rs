@@ -391,9 +391,9 @@ pub mod cortex_handlers {
         }
 
         fn handle_tools_list(&self, request: &McpRequest) -> McpResponse {
-            let tools: Vec<serde_json::Value> =
+            let mut tools: Vec<serde_json::Value> =
                 mcp_tools().iter().map(|t| t.to_mcp_tool()).collect();
-
+            tools.extend(dynamic_mcp_tools());
             McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
         }
 
@@ -642,11 +642,17 @@ pub mod cortex_handlers {
                 "cortex.run" => self.handle_cortex_run(request, &args),
                 "cortex.batch" => self.handle_cortex_batch(request, &args),
                 "cortex.resume_context" => self.handle_cortex_resume_context(request, &args),
-                _ => McpResponse::error(
-                    request.id.clone(),
-                    -32602,
-                    &format!("Unknown tool: {}", tool_name),
-                ),
+                _ => {
+                    if let Some(result) = try_dynamic_tool(tool_name, &args) {
+                        result
+                    } else {
+                        McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            &format!("Unknown tool: {}", tool_name),
+                        )
+                    }
+                }
             }
         }
 
@@ -2207,6 +2213,189 @@ pub mod cortex_handlers {
                 )
             })
             .unwrap_or(true)
+    }
+
+    fn dynamic_mcp_tools() -> Vec<serde_json::Value> {
+        vec![
+            serde_json::json!({
+                "name": "project.git.status",
+                "description": "Run git status --short under project root. Read-only.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                },
+            }),
+            serde_json::json!({
+                "name": "project.files.read",
+                "description": "Read a file under project root. Denies .env and sensitive files.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "File path relative to project root" },
+                    },
+                    "required": ["path"],
+                },
+            }),
+            serde_json::json!({
+                "name": "project.files.list",
+                "description": "List files under project root. Read-only. Capped at 50 entries.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Directory path" },
+                    },
+                },
+            }),
+            serde_json::json!({
+                "name": "project.search_text",
+                "description": "Search text in project files. Read-only. Capped at 20 matches.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Search query" },
+                    },
+                    "required": ["query"],
+                },
+            }),
+            serde_json::json!({
+                "name": "project.git.diff_summary",
+                "description": "Return compact git diff summary. Read-only.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                },
+            }),
+            serde_json::json!({
+                "name": "cortex.provider.health",
+                "description": "Show provider health summary from probe history. Read-only.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                },
+            }),
+        ]
+    }
+
+    fn try_dynamic_tool(name: &str, args: &serde_json::Value) -> Option<McpResponse> {
+        let tool_ids = [
+            "project.git.status",
+            "project.files.read",
+            "project.files.list",
+            "project.search_text",
+            "project.git.diff_summary",
+            "cortex.provider.health",
+        ];
+        if !tool_ids.contains(&name) {
+            return None;
+        }
+
+        let result = execute_dynamic_tool_impl(name, args);
+        let content = serde_json::json!([{
+            "type": "text",
+            "text": serde_json::to_string_pretty(&result).unwrap_or_default(),
+        }]);
+        Some(McpResponse::success(
+            serde_json::Value::String("dynamic-tool".into()),
+            serde_json::json!({ "content": content }),
+        ))
+    }
+
+    fn execute_dynamic_tool_impl(tool_id: &str, args: &serde_json::Value) -> serde_json::Value {
+        use std::process::Command;
+        let cap = |t: &str, n: usize| -> String {
+            if t.len() <= n {
+                t.into()
+            } else {
+                format!("{}...", &t[..n])
+            }
+        };
+        match tool_id {
+            "project.git.status" => {
+                let out = Command::new("git").args(["status", "--short"]).output();
+                match out {
+                    Ok(o) => {
+                        let text = String::from_utf8_lossy(&o.stdout).to_string();
+                        serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": cap(&text, 2000), "estimated_tokens": text.len() as u64 / 4 })
+                    }
+                    Err(e) => {
+                        serde_json::json!({ "tool_id": tool_id, "status": "error", "error": format!("{}", e) })
+                    }
+                }
+            }
+            "project.files.read" => {
+                let path = args
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("README.md");
+                let lower = path.to_lowercase();
+                if lower.contains(".env")
+                    || lower.contains("id_rsa")
+                    || lower.contains(".pem")
+                    || lower.contains(".key")
+                {
+                    return serde_json::json!({ "tool_id": tool_id, "status": "denied", "error": "sensitive file" });
+                }
+                match std::fs::read_to_string(path) {
+                    Ok(content) => {
+                        let capped = cap(&content, 4000);
+                        serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": capped, "estimated_tokens": capped.len() as u64 / 4 })
+                    }
+                    Err(e) => {
+                        serde_json::json!({ "tool_id": tool_id, "status": "error", "error": format!("{}", e) })
+                    }
+                }
+            }
+            "project.files.list" => {
+                let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+                let entries: Vec<String> = std::fs::read_dir(path)
+                    .map(|rd| {
+                        rd.filter_map(|e| e.ok())
+                            .map(|e| e.file_name().to_string_lossy().to_string())
+                            .take(50)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                serde_json::json!({ "tool_id": tool_id, "status": "ok", "entries": entries, "count": entries.len() })
+            }
+            "project.search_text" => {
+                let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+                let mut matches = vec![];
+                if let Ok(entries) = std::fs::read_dir(".") {
+                    for e in entries.flatten().take(10) {
+                        if let Ok(content) = std::fs::read_to_string(e.path()) {
+                            for (i, line) in content.lines().enumerate() {
+                                if line.to_lowercase().contains(&query.to_lowercase()) {
+                                    matches.push(serde_json::json!({"file": e.file_name().to_string_lossy(), "line": i+1, "snippet": cap(line, 120)}));
+                                }
+                                if matches.len() >= 10 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                serde_json::json!({ "tool_id": tool_id, "status": "ok", "matches": matches, "query": query })
+            }
+            "project.git.diff_summary" => {
+                let out = Command::new("git").args(["diff", "--stat"]).output();
+                match out {
+                    Ok(o) => {
+                        let text = String::from_utf8_lossy(&o.stdout).to_string();
+                        serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": cap(&text, 2000) })
+                    }
+                    Err(e) => {
+                        serde_json::json!({ "tool_id": tool_id, "status": "error", "error": format!("{}", e) })
+                    }
+                }
+            }
+            "cortex.provider.health" => {
+                serde_json::json!({ "tool_id": tool_id, "status": "ok", "health": "Provider health available via CLI: cortex provider health" })
+            }
+            _ => {
+                serde_json::json!({ "tool_id": tool_id, "status": "error", "error": "unknown tool" })
+            }
+        }
     }
 
     #[cfg(test)]

@@ -864,9 +864,20 @@ impl Database {
               duration_ms, truncated, error_kind, created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
-                invocation_id, tool_id, status, source, input_hash, input_preview,
-                output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
-                duration_ms, truncated as i64, error_kind, created_at
+                invocation_id,
+                tool_id,
+                status,
+                source,
+                input_hash,
+                input_preview,
+                output_hash,
+                output_preview,
+                estimated_input_tokens,
+                estimated_output_tokens,
+                duration_ms,
+                truncated as i64,
+                error_kind,
+                created_at
             ],
         )?;
         Ok(())

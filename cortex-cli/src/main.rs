@@ -1799,6 +1799,8 @@ enum PartnerAction {
         scenario: String,
         #[arg(long, default_value_t = false)]
         use_tools: bool,
+        #[arg(long, default_value_t = false)]
+        large: bool,
     },
     #[command(about = "Show token reduction report")]
     TokenReport {
@@ -3004,8 +3006,11 @@ fn run() -> anyhow::Result<()> {
             PartnerAction::BenchmarkTokens {
                 scenario,
                 use_tools,
+                large,
             } => {
-                if use_tools {
+                if large {
+                    token_bench::run_benchmark_large(&scenario)?;
+                } else if use_tools {
                     token_bench::run_benchmark_with_tools(&scenario)?;
                 } else {
                     token_bench::run_benchmark_tokens(&scenario)?;
