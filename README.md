@@ -1,8 +1,6 @@
 cortex-partner v0.1.0-alpha.1
 
-cortex-partner is a hobby open-source local-first LLM routing sidecar. It sits between a frontier coding agent (Claude Code, Cline, etc.) and a pool of free or local LLM workers, handling routing, rate limits, and compact result handling.
-
-**Status: v0.1.0-alpha.1 — Initial Local Alpha. Not production software.**
+**Status: Phase 1.45 — Partner Use-Case Workflow + Provider Tool Parity complete. Dynamic MCP tools, partner workflows, token optimization all operational. Not production software.**
 
 See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md).
 

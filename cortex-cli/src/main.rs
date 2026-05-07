@@ -3069,9 +3069,11 @@ fn run() -> anyhow::Result<()> {
                 scenario,
                 use_tools,
                 large,
-                partner_workflow: _,
+                partner_workflow,
             } => {
-                if large {
+                if partner_workflow {
+                    token_bench::run_benchmark_partner_workflow(&scenario)?;
+                } else if large {
                     token_bench::run_benchmark_large(&scenario)?;
                 } else if use_tools {
                     token_bench::run_benchmark_with_tools(&scenario)?;
