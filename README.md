@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Local Alpha path. Prototype complete. Provider layer validated (Ollama, Groq, Gemini, Cerebras, OpenRouter). Project is now being scoped down for v0.1 hobby OSS release. See `docs/local-alpha-scope.md`.
+Status: Local Alpha path. Session 2 (Browser Local UX Final) complete. Prototype complete. Provider layer validated. Project is being scoped for v0.1 hobby OSS release with 3 sessions remaining. See `docs/local-alpha-scope.md`.
 
 ## Supported Providers
 

@@ -86,6 +86,7 @@ interface DashboardElements {
   protoStatus: HTMLElement;
   alphaDemoPanel: HTMLElement;
   execStatus: HTMLElement;
+  localData: HTMLElement;
 }
 
 interface FlowState {
@@ -255,9 +256,9 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
   root.innerHTML = `
     <main class="shell">
       <header class="hero">
-        <h1>Cortex Partner Dashboard</h1>
-        <p class="subtitle">Phase 1.32 Prototype Completion Sprint</p>
-        <p class="hint">Local API at /api/*, browser UI at /, all alpha flows are mock-only</p>
+        <h1>Cortex Partner v0.1 Local Alpha</h1>
+        <p class="subtitle">Local-first LLM routing sidecar</p>
+        <p class="hint">Runs on your machine · API keys stay in env · No cloud account required (except optional provider APIs) · Not production software</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
       <section id="home-summary" class="card"></section>
@@ -280,6 +281,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="mixed-mode-plans" class="card"></section>
       <section id="safety" class="card"></section>
       <section id="exec-status" class="card"></section>
+      <section id="local-data" class="card"></section>
       <section id="alpha-demo" class="card"></section>
     </main>
   `;
@@ -314,6 +316,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     mixedModePlans: get("mixed-mode-plans"),
     safety: get("safety"),
     execStatus: get("exec-status"),
+    localData: get("local-data"),
     alphaDemoPanel: get("alpha-demo"),
   };
 }
@@ -642,6 +645,49 @@ function renderExecStatus(
   safeSetText(cmd, 'cortex exec real --text "..." --provider <id>');
   info.appendChild(cmd);
 
+  target.appendChild(info);
+}
+
+function renderLocalData(
+  target: HTMLElement,
+  status: Awaited<ReturnType<DashboardApi["getStatus"]>>,
+): void {
+  clearAndAppend(target, createText("h2", "Local Data"));
+
+  const info = document.createElement("div");
+  info.setAttribute("data-testid", "local-data-info");
+
+  const items = [
+    "All data stored locally in SQLite · No cloud upload",
+    "API keys from environment variables only · Never stored in database",
+    "Use buttons below to manage demo data and browser progress",
+  ];
+  info.appendChild(renderList(items, { emptyText: "" }));
+
+  const actions = document.createElement("div");
+  actions.setAttribute("data-testid", "local-data-actions");
+
+  const clearBtn = document.createElement("button");
+  clearBtn.textContent = "Clear Demo Data (via API)";
+  clearBtn.setAttribute("data-testid", "clear-demo-btn");
+  actions.appendChild(clearBtn);
+
+  const resetBtn = document.createElement("button");
+  resetBtn.textContent = "Reset Local Progress";
+  resetBtn.setAttribute("data-testid", "local-data-reset-btn");
+  actions.appendChild(resetBtn);
+
+  const dbPath = document.createElement("p");
+  safeSetText(dbPath, `Database: ${status.db_path || "local SQLite"}`);
+  dbPath.setAttribute("data-testid", "local-db-path");
+  actions.appendChild(dbPath);
+
+  const todo = document.createElement("p");
+  safeSetText(todo, "Full backup and export features coming in a future update.");
+  todo.setAttribute("data-testid", "backup-placeholder");
+  actions.appendChild(todo);
+
+  info.appendChild(actions);
   target.appendChild(info);
 }
 
@@ -1658,6 +1704,7 @@ async function refreshDashboard(
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
     renderExecStatus(elements.execStatus, status);
+    renderLocalData(elements.localData, status);
 
     renderConfig(elements.config, config, async (resultEl, button) => {
       button.disabled = true;
