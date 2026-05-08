@@ -790,24 +790,38 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Dynamic Tools"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "dynamic-tools-info");
-  info.appendChild(createText("p", "Loading tools..."));
+  const status = document.createElement("p");
+  status.textContent = "Loading...";
+  info.appendChild(status);
   target.appendChild(info);
 
   api.getDynamicTools().then((resp) => {
+    status.textContent = "";
     const tools = resp.tools || [];
-    info.innerHTML = "";
-    if (tools.length === 0) {
-      info.appendChild(createText("p", "No dynamic tools loaded."));
+    if (tools.length === 0) { status.textContent = "No dynamic tools."; }
+    for (const t of tools) {
+      const row = document.createElement("div");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = t.enabled;
+      cb.setAttribute("data-testid", `tool-toggle-${t.tool_id.replace(/\./g, "-")}`);
+      if (t.safety_level !== "readonly") { cb.disabled = true; }
+      cb.onchange = () => {
+        fetch(`/api/tools/dynamic/${t.tool_id}/enabled`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: cb.checked }),
+        }).then(() => { status.textContent = `${t.tool_id}: ${cb.checked ? "enabled" : "disabled"}`; setTimeout(() => { status.textContent = ""; }, 2500); })
+          .catch(() => { status.textContent = "Toggle failed."; cb.checked = !cb.checked; });
+      };
+      row.appendChild(cb);
+      row.appendChild(document.createTextNode(
+        ` ${t.tool_id} — ${t.safety_level}${t.mcp_exposed ? " [MCP]" : ""}${t.provider_native_compatible ? " [native]" : ""}${t.safety_level !== "readonly" ? " (locked)" : ""}`));
+      info.appendChild(row);
     }
-    const items = tools.map((t) => `${t.tool_id} — ${t.safety_level} — ${t.enabled ? "enabled" : "disabled"}${t.mcp_exposed ? " [MCP]" : ""}${t.provider_native_compatible ? " [native]" : ""}`);
-    info.appendChild(renderList(items, { emptyText: "No tools loaded" }));
-  }).catch(() => {
-    info.innerHTML = "";
-    info.appendChild(createText("p", "Dynamic tools unavailable."));
-  });
-  const warn = document.createElement("p");
-  safeSetText(warn, "Write/mutating tools disabled. No arbitrary shell from browser.");
-  info.appendChild(warn);
+    const warn = document.createElement("p");
+    safeSetText(warn, "Write/mutating tools disabled. No arbitrary shell from browser.");
+    info.appendChild(warn);
+  }).catch(() => { status.textContent = "Dynamic tools unavailable."; });
 }
 
 function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
