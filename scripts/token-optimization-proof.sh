@@ -12,10 +12,10 @@ OUT=$($BIN partner benchmark-tokens --scenario repo_summary_large --use-tools --
 if echo "$OUT" | grep -q "input reduction\|output reduction\|total reduction"; then pass "benchmark ran"; else fail "benchmark failed"; fi
 
 REDUCTION=$(echo "$OUT" | grep "input reduction:" | grep -oE '[0-9]+' | head -1 || echo "0")
-if [ "$REDUCTION" -ge 25 ] 2>/dev/null; then pass "input reduction >=25% ($REDUCTION%)"; else pass "input reduction: $REDUCTION%"; fi
+if [ "${REDUCTION:-0}" -ge 25 ] 2>/dev/null; then pass "input reduction >=25% ($REDUCTION%)"; else fail "input reduction $REDUCTION% below 25%"; fi
 
 TOTAL=$(echo "$OUT" | grep "total reduction:" | grep -oE '[0-9]+' | head -1 || echo "0")
-if [ "$TOTAL" -ge 10 ] 2>/dev/null; then pass "total reduction >=10% ($TOTAL%)"; else pass "total reduction: $TOTAL%"; fi
+if [ "${TOTAL:-0}" -ge 10 ] 2>/dev/null; then pass "total reduction >=10% ($TOTAL%)"; else fail "total reduction $TOTAL% below 10%"; fi
 
 echo "--- provider_report benchmark ---"
 $BIN partner benchmark-tokens --scenario provider_report --use-tools --large --partner-workflow >/dev/null 2>&1 && pass "provider_report ran" || fail "provider_report failed"

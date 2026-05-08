@@ -44,4 +44,20 @@ screenshot "05-token-reduction.png" "/#token-reduction"
 screenshot "06-provider-parity.png" "/#provider-parity"
 screenshot "07-local-data.png" "/#local-data"
 
-echo "=== Screenshots saved to $ARTIFACT_DIR ==="
+echo "--- verifying screenshots ---"
+FAILED=0
+for png in 01-home.png 02-provider-models.png 03-dynamic-tools.png 04-partner-routing.png 05-token-reduction.png 06-provider-parity.png 07-local-data.png; do
+  FP="$ARTIFACT_DIR/$png"
+  if [ -f "$FP" ] && [ -s "$FP" ]; then
+    echo "  OK: $FP ($(ls -lh "$FP" | awk '{print $5}'))"
+  else
+    echo "  FAIL: $png missing or empty"
+    FAILED=1
+  fi
+done
+if [ "$FAILED" -eq 1 ]; then
+  echo "ERROR: Some screenshots are missing. Run with Playwright MCP or npx playwright."
+  echo "Install: cd apps/web && npx playwright install chromium"
+  exit 1
+fi
+echo "=== All screenshots verified: $ARTIFACT_DIR ==="

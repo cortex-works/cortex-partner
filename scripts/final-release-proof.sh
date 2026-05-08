@@ -50,11 +50,16 @@ else
   echo ""; echo "===== Browser Acceptance: SKIP ====="
 fi
 
-# Optional: screenshots
-if [[ "${CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW:-}" == "true" ]]; then
+# Strict mode: screenshots required
+if [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
   run_script "UI Screenshots" "./scripts/ui-screenshot-overview.sh"
+  run_script "Review Artifact" "./scripts/package-review-artifacts.sh"
+elif [[ "${CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW:-}" == "true" ]]; then
+  run_script "UI Screenshots" "./scripts/ui-screenshot-overview.sh"
+  run_script "Review Artifact" "./scripts/package-review-artifacts.sh"
 else
   echo ""; echo "===== UI Screenshots: SKIP ====="
+  echo ""; echo "===== Review Artifact: SKIP ====="
 fi
 
 echo ""
