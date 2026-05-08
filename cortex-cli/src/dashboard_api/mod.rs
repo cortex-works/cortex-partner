@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 
 mod handlers;
@@ -17,21 +17,22 @@ pub use security::validate_bind_host;
 pub use state::DashboardState;
 
 use handlers::{
-    get_alpha_demo_data_status, get_alpha_report, get_alpha_status, get_arena_runs,
-    get_benchmark_compare, get_benchmark_partners, get_cache_status, get_cli_engine_validations,
-    get_cli_engines, get_config_status, get_council_plans, get_dashboard_asset, get_dashboard_root,
-    get_dynamic_tools, get_executions_attempts, get_executions_budget,
-    get_executions_dashboard_policy, get_executions_detail, get_executions_policy,
-    get_executions_recent, get_executions_report, get_matchmaker_plan, get_matchmaker_plans,
-    get_models, get_partner_auto_select, get_partner_hybrid_plan, get_partner_parity,
-    get_partner_token_report, get_partners, get_providers, get_setup_cli_engines,
-    get_setup_providers, get_status, get_tools, not_found, post_alpha_clear_demo_data,
-    post_alpha_demo_flow_create_plan, post_alpha_demo_flow_execute_mock,
-    post_alpha_demo_flow_preview, post_alpha_seed_demo_data, post_benchmark_recommend,
-    post_cache_refresh, post_cli_engine_probe, post_config_validate,
+    delete_models_selected, get_alpha_demo_data_status, get_alpha_report, get_alpha_status,
+    get_arena_runs, get_benchmark_compare, get_benchmark_partners, get_cache_status,
+    get_cli_engine_validations, get_cli_engines, get_config_status, get_council_plans,
+    get_dashboard_asset, get_dashboard_root, get_dynamic_tools, get_executions_attempts,
+    get_executions_budget, get_executions_dashboard_policy, get_executions_detail,
+    get_executions_policy, get_executions_recent, get_executions_report, get_matchmaker_plan,
+    get_matchmaker_plans, get_models, get_partner_auto_select, get_partner_hybrid_plan,
+    get_partner_parity, get_partner_token_report, get_partners, get_providers,
+    get_setup_cli_engines, get_setup_providers, get_status, get_tools, not_found,
+    post_alpha_clear_demo_data, post_alpha_demo_flow_create_plan,
+    post_alpha_demo_flow_execute_mock, post_alpha_demo_flow_preview, post_alpha_seed_demo_data,
+    post_benchmark_recommend, post_cache_refresh, post_cli_engine_probe, post_config_validate,
     post_executions_dashboard_dry_run, post_executions_dashboard_real, post_matchmaker_create_plan,
     post_matchmaker_plan, post_matchmaker_plan_cancel, post_matchmaker_plan_execute,
-    post_setup_cache_refresh, post_setup_cli_probe, post_setup_config_validate,
+    post_models_auto, post_models_refresh, post_models_selected, post_setup_cache_refresh,
+    post_setup_cli_probe, post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -165,6 +166,16 @@ pub fn build_router(state: DashboardState) -> Router {
             post(post_executions_dashboard_real),
         )
         .route("/api/models", get(get_models))
+        .route("/api/models/refresh", post(post_models_refresh))
+        .route(
+            "/api/models/{provider_id}/selected",
+            post(post_models_selected),
+        )
+        .route(
+            "/api/models/{provider_id}/selected",
+            delete(delete_models_selected),
+        )
+        .route("/api/models/{provider_id}/auto", post(post_models_auto))
         .route("/api/tools/dynamic", get(get_dynamic_tools))
         .route("/api/partner/auto-select", get(get_partner_auto_select))
         .route("/api/partner/hybrid-plan", get(get_partner_hybrid_plan))

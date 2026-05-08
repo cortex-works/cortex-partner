@@ -489,4 +489,10 @@ CREATE TABLE IF NOT EXISTS dynamic_tool_invocations (
 
 CREATE INDEX IF NOT EXISTS idx_dynamic_invocations_tool ON dynamic_tool_invocations(tool_id);
 CREATE INDEX IF NOT EXISTS idx_dynamic_invocations_created ON dynamic_tool_invocations(created_at);
+
+CREATE TABLE IF NOT EXISTS browser_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 ";

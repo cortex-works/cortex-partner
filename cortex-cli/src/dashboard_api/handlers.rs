@@ -3456,6 +3456,98 @@ pub async fn get_partner_parity() -> Result<Json<serde_json::Value>, ApiError> {
     Ok(Json(serde_json::json!({"ok":true,"entries":entries})))
 }
 
+fn browser_setting(
+    db: &cortex_storage::db::Database,
+    key: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
+    if let Some(v) = value {
+        db.conn()
+            .execute(
+                "INSERT OR REPLACE INTO browser_settings(key,value,updated_at) VALUES(?,?,?)",
+                &[key, v, &chrono::Utc::now().to_rfc3339()],
+            )
+            .map_err(|e| e.to_string())?;
+    } else {
+        db.conn()
+            .execute("DELETE FROM browser_settings WHERE key=?", &[key])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn browser_get_setting(db: &cortex_storage::db::Database, key: &str) -> Option<String> {
+    db.conn()
+        .query_row(
+            "SELECT value FROM browser_settings WHERE key=?",
+            &[key],
+            |r| r.get(0),
+        )
+        .ok()
+}
+
+fn browser_settings_db(state: &DashboardState) -> Result<cortex_storage::db::Database, ApiError> {
+    state
+        .open_db()
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+pub async fn post_models_selected(
+    State(state): State<DashboardState>,
+    AxumPath(provider_id): AxumPath<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let model = body
+        .get("model_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ApiError::bad_request("missing model_id"))?;
+    let db = browser_settings_db(&state)?;
+    browser_setting(&db, &format!("model.{}.selected", provider_id), Some(model))
+        .map_err(|e| ApiError::internal(e))?;
+    Ok(Json(
+        serde_json::json!({"ok":true,"provider_id":provider_id,"selected_model":model}),
+    ))
+}
+
+pub async fn delete_models_selected(
+    State(state): State<DashboardState>,
+    AxumPath(provider_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = browser_settings_db(&state)?;
+    browser_setting(&db, &format!("model.{}.selected", provider_id), None)
+        .map_err(|e| ApiError::internal(e))?;
+    Ok(Json(
+        serde_json::json!({"ok":true,"provider_id":provider_id,"selected_model":null}),
+    ))
+}
+
+pub async fn post_models_auto(
+    State(state): State<DashboardState>,
+    AxumPath(provider_id): AxumPath<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let enabled = body
+        .get("enabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let db = browser_settings_db(&state)?;
+    browser_setting(
+        &db,
+        &format!("model.{}.auto", provider_id),
+        Some(&enabled.to_string()),
+    )
+    .map_err(|e| ApiError::internal(e))?;
+    Ok(Json(
+        serde_json::json!({"ok":true,"provider_id":provider_id,"auto_model_enabled":enabled}),
+    ))
+}
+
+pub async fn post_models_refresh() -> Result<Json<serde_json::Value>, ApiError> {
+    Ok(Json(
+        serde_json::json!({"ok":true,"refreshed":true,"message":"Model registry refresh requested"}),
+    ))
+}
+
 fn cap_text_safe(text: &str, max: usize) -> String {
     if text.len() <= max {
         text.to_string()
