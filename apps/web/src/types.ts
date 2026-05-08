@@ -540,5 +540,82 @@ export interface AlphaDemoFlowExecuteMockResponse {
   real_provider_execution: false;
   idempotent?: boolean;
   message: string;
-  status: string;
 }
+
+export interface ModelInfo {
+  provider: string;
+  model: string;
+  status: string;
+  quality: string;
+  notes: string;
+  deprecation_note?: string;
+}
+
+export interface ProviderModelsResponse {
+  ok: boolean;
+  providers?: Array<{
+    provider_id: string;
+    display_name: string;
+    key_present: boolean;
+    models: ModelInfo[];
+    selected_model?: string;
+    auto_model_enabled?: boolean;
+    recommended_model?: string;
+    recommendation_reason?: string;
+  }>;
+}
+
+export interface DynamicToolInfo {
+  tool_id: string;
+  display_name: string;
+  safety_level: string;
+  enabled: boolean;
+  mcp_exposed: boolean;
+  provider_native_compatible: boolean;
+}
+
+export interface DynamicToolsResponse {
+  ok: boolean;
+  tools?: DynamicToolInfo[];
+  groups?: Array<{ group_id: string; enabled: boolean; tools: string[] }>;
+}
+
+export interface RoutingPlan {
+  mode: string;
+  use_case: string;
+  selected_provider?: string;
+  selected_model?: string;
+  selected_tools?: string[];
+  reason?: string;
+  strategy?: string;
+  reduction?: string;
+}
+
+export interface RoutingPlanResponse { ok: boolean; plan?: RoutingPlan; }
+
+export interface TokenReportData {
+  scenarios?: Array<{
+    scenario: string;
+    baseline_total_tokens: number;
+    optimized_total_tokens: number;
+    total_reduction_percent: number;
+    tool_count: number;
+    target_met?: boolean;
+  }>;
+  avg_total_reduction?: number;
+  recommendation?: string;
+}
+
+export interface TokenReportResponse { ok: boolean; report?: TokenReportData; }
+
+export interface ParityEntry {
+  provider: string;
+  model: string;
+  schema_export?: boolean;
+  live_loop?: string;
+  quality?: string;
+  key_present?: boolean;
+  recommendation?: string;
+}
+
+export interface ParityResponse { ok: boolean; entries?: ParityEntry[]; }

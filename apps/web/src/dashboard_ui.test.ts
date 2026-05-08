@@ -400,6 +400,11 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       message: "Mock execution complete. No provider calls were made.",
       status: "done",
     }),
+    getModels: async () => ({ ok: true, providers: [] }),
+    getDynamicTools: async () => ({ ok: true, tools: [] }),
+    getRoutingPlan: async () => ({ ok: true, plan: { mode: "auto", use_case: "repo_summary" } }),
+    getTokenReport: async () => ({ ok: true, report: { avg_total_reduction: 0 } }),
+    getProviderParity: async () => ({ ok: true, entries: [] }),
   };
 
   return {

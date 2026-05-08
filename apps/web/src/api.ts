@@ -32,6 +32,11 @@ import type {
   AlphaReportResponse,
   AlphaStatusResponse,
   ToolsResponse,
+  DynamicToolsResponse,
+  ProviderModelsResponse,
+  RoutingPlanResponse,
+  TokenReportResponse,
+  ParityResponse,
 } from "./types";
 import { capText, redactSecretLikeText } from "./safety";
 
@@ -293,6 +298,22 @@ export function postAlphaDemoFlowExecuteMock(input?: {
 }): Promise<AlphaDemoFlowExecuteMockResponse> {
   return requestJson<AlphaDemoFlowExecuteMockResponse>(
     "/api/alpha/demo-flow/execute-mock",
-    { method: "POST", body: JSON.stringify(input ?? {}) },
+    { method: "POST", body: input },
   );
+}
+
+export function getModels(): Promise<ProviderModelsResponse> {
+  return requestJson<ProviderModelsResponse>("/api/models").catch(() => ({ ok: true, providers: [] }));
+}
+export function getDynamicTools(): Promise<DynamicToolsResponse> {
+  return requestJson<DynamicToolsResponse>("/api/tools/dynamic").catch(() => ({ ok: true, tools: [] }));
+}
+export function getRoutingPlan(params: string): Promise<RoutingPlanResponse> {
+  return requestJson<RoutingPlanResponse>(`/api/partner/${params}`).catch(() => ({ ok: true }));
+}
+export function getTokenReport(): Promise<TokenReportResponse> {
+  return requestJson<TokenReportResponse>("/api/partner/token-report").catch(() => ({ ok: true }));
+}
+export function getProviderParity(): Promise<ParityResponse> {
+  return requestJson<ParityResponse>("/api/partner/provider-parity").catch(() => ({ ok: true }));
 }

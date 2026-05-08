@@ -61,6 +61,11 @@ export type DashboardApi = Pick<
   | "postAlphaDemoFlowPreview"
   | "postAlphaDemoFlowCreatePlan"
   | "postAlphaDemoFlowExecuteMock"
+  | "getModels"
+  | "getDynamicTools"
+  | "getRoutingPlan"
+  | "getTokenReport"
+  | "getProviderParity"
 >;
 
 interface DashboardElements {
@@ -706,7 +711,8 @@ function renderLocalData(
   target.appendChild(info);
 }
 
-function renderProviderModels(target: HTMLElement): void {
+function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
+  void api;
   clearAndAppend(target, createText("h2", "Provider Models"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "provider-models-info");
@@ -732,7 +738,8 @@ function renderProviderModels(target: HTMLElement): void {
   target.appendChild(info);
 }
 
-function renderDynamicToolsPanel(target: HTMLElement): void {
+function renderDynamicToolsPanel(target: HTMLElement, _api: DashboardApi): void {
+  void _api;
   clearAndAppend(target, createText("h2", "Dynamic Tools"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "dynamic-tools-info");
@@ -745,7 +752,8 @@ function renderDynamicToolsPanel(target: HTMLElement): void {
   target.appendChild(info);
 }
 
-function renderPartnerRouting(target: HTMLElement): void {
+function renderPartnerRouting(target: HTMLElement, _api: DashboardApi): void {
+  void _api;
   clearAndAppend(target, createText("h2", "Partner Routing"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "partner-routing-info");
@@ -758,7 +766,8 @@ function renderPartnerRouting(target: HTMLElement): void {
   target.appendChild(info);
 }
 
-function renderTokenReduction(target: HTMLElement): void {
+function renderTokenReduction(target: HTMLElement, _api: DashboardApi): void {
+  void _api;
   clearAndAppend(target, createText("h2", "Token Reduction"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "token-reduction-info");
@@ -768,7 +777,8 @@ function renderTokenReduction(target: HTMLElement): void {
   target.appendChild(info);
 }
 
-function renderProviderParity(target: HTMLElement): void {
+function renderProviderParity(target: HTMLElement, _api: DashboardApi): void {
+  void _api;
   clearAndAppend(target, createText("h2", "Provider Tool Parity"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "provider-parity-info");
@@ -1798,11 +1808,11 @@ async function refreshDashboard(
     renderSafety(elements.safety);
     renderExecStatus(elements.execStatus, status);
     renderLocalData(elements.localData, status);
-    renderProviderModels(elements.providerModels);
-    renderDynamicToolsPanel(elements.dynamicToolsPanel);
-    renderPartnerRouting(elements.partnerRouting);
-    renderTokenReduction(elements.tokenReduction);
-    renderProviderParity(elements.providerParity);
+    renderProviderModels(elements.providerModels, api);
+    renderDynamicToolsPanel(elements.dynamicToolsPanel, api);
+    renderPartnerRouting(elements.partnerRouting, api);
+    renderTokenReduction(elements.tokenReduction, api);
+    renderProviderParity(elements.providerParity, api);
 
     renderConfig(elements.config, config, async (resultEl, button) => {
       button.disabled = true;
