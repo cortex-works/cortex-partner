@@ -400,11 +400,6 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       message: "Mock execution complete. No provider calls were made.",
       status: "done",
     }),
-    getModels: async () => ({ ok: true, providers: [] }),
-    getDynamicTools: async () => ({ ok: true, tools: [] }),
-    getRoutingPlan: async () => ({ ok: true, plan: { mode: "auto", use_case: "repo_summary" } }),
-    getTokenReport: async () => ({ ok: true, report: { avg_total_reduction: 0 } }),
-    getProviderParity: async () => ({ ok: true, entries: [] }),
   };
 
   return {
@@ -1703,70 +1698,5 @@ describe("Real Execution Status panel (rendered via app)", () => {
     expect(section?.innerHTML).not.toMatch(/sk-/);
     expect(section?.innerHTML).not.toMatch(/ghp_/);
     expect(section?.innerHTML).not.toMatch(/SECRET/);
-  });
-});
-
-describe("v0.1 Local Alpha dashboard UX", () => {
-  it("landing title says v0.1 Local Alpha", async () => {
-    const root = document.createElement("div");
-    root.id = "app";
-    document.body.appendChild(root);
-    await mountDashboard(root, mockApi());
-    const h1 = root.querySelector("h1");
-    expect(h1?.textContent).toContain("Local Alpha");
-  });
-
-  it("landing page shows local-first messaging", async () => {
-    const root = document.createElement("div");
-    root.id = "app";
-    document.body.appendChild(root);
-    await mountDashboard(root, mockApi());
-    expect(root.textContent).toMatch(/local-first/i);
-    expect(root.textContent).not.toMatch(/production-ready/i);
-  });
-
-  it("does not contain enterprise or SaaS claims", async () => {
-    const root = document.createElement("div");
-    root.id = "app";
-    document.body.appendChild(root);
-    await mountDashboard(root, mockApi());
-    expect(root.textContent).not.toMatch(/enterprise/i);
-    expect(root.textContent).not.toMatch(/SaaS/i);
-  });
-
-  it("Local Data section renders", async () => {
-    const root = document.createElement("div");
-    root.id = "app";
-    document.body.appendChild(root);
-    await mountDashboard(root, mockApi());
-    const section = root.querySelector("#local-data");
-    expect(section).not.toBeNull();
-    if (section) {
-      expect(section.textContent).toMatch(/Local Data/i);
-      expect(section.textContent).toMatch(/SQLite/i);
-    }
-  });
-
-  it("Local Data shows clear demo and reset buttons", async () => {
-    const root = document.createElement("div");
-    root.id = "app";
-    document.body.appendChild(root);
-    await mountDashboard(root, mockApi());
-    const section = root.querySelector("#local-data");
-    expect(section?.querySelector("[data-testid='clear-demo-btn']")).not.toBeNull();
-    expect(section?.querySelector("[data-testid='local-data-reset-btn']")).not.toBeNull();
-    expect(section?.querySelector("[data-testid='backup-placeholder']")).not.toBeNull();
-  });
-
-  it("no Execute Real button in landing page", async () => {
-    const root = document.createElement("div");
-    root.id = "app";
-    document.body.appendChild(root);
-    await mountDashboard(root, mockApi());
-    const buttons = Array.from(root.querySelectorAll("button"));
-    const realButtons = buttons.filter((b) =>
-      /execute real|run real|start real/i.test(b.textContent || ""),
-    );
-    expect(realButtons.length).toBe(0);
   });
 });

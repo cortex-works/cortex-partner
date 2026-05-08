@@ -61,11 +61,6 @@ export type DashboardApi = Pick<
   | "postAlphaDemoFlowPreview"
   | "postAlphaDemoFlowCreatePlan"
   | "postAlphaDemoFlowExecuteMock"
-  | "getModels"
-  | "getDynamicTools"
-  | "getRoutingPlan"
-  | "getTokenReport"
-  | "getProviderParity"
 >;
 
 interface DashboardElements {
@@ -91,12 +86,6 @@ interface DashboardElements {
   protoStatus: HTMLElement;
   alphaDemoPanel: HTMLElement;
   execStatus: HTMLElement;
-  localData: HTMLElement;
-  providerModels: HTMLElement;
-  dynamicToolsPanel: HTMLElement;
-  partnerRouting: HTMLElement;
-  tokenReduction: HTMLElement;
-  providerParity: HTMLElement;
 }
 
 interface FlowState {
@@ -266,9 +255,9 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
   root.innerHTML = `
     <main class="shell">
       <header class="hero">
-        <h1>Cortex Partner v0.1 Local Alpha</h1>
-        <p class="subtitle">Local-first LLM routing sidecar</p>
-        <p class="hint">Runs on your machine · API keys stay in env · No cloud account required (except optional provider APIs) · Not production software</p>
+        <h1>Cortex Partner Dashboard</h1>
+        <p class="subtitle">Phase 1.32 Prototype Completion Sprint</p>
+        <p class="hint">Local API at /api/*, browser UI at /, all alpha flows are mock-only</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
       <section id="home-summary" class="card"></section>
@@ -291,12 +280,6 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="mixed-mode-plans" class="card"></section>
       <section id="safety" class="card"></section>
       <section id="exec-status" class="card"></section>
-      <section id="provider-models" class="card"></section>
-      <section id="dynamic-tools-panel" class="card"></section>
-      <section id="partner-routing" class="card"></section>
-      <section id="token-reduction" class="card"></section>
-      <section id="provider-parity" class="card"></section>
-      <section id="local-data" class="card"></section>
       <section id="alpha-demo" class="card"></section>
     </main>
   `;
@@ -331,12 +314,6 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     mixedModePlans: get("mixed-mode-plans"),
     safety: get("safety"),
     execStatus: get("exec-status"),
-    localData: get("local-data"),
-    providerModels: get("provider-models"),
-    dynamicToolsPanel: get("dynamic-tools-panel"),
-    partnerRouting: get("partner-routing"),
-    tokenReduction: get("token-reduction"),
-    providerParity: get("provider-parity"),
     alphaDemoPanel: get("alpha-demo"),
   };
 }
@@ -666,219 +643,6 @@ function renderExecStatus(
   info.appendChild(cmd);
 
   target.appendChild(info);
-}
-
-function renderLocalData(
-  target: HTMLElement,
-  status: Awaited<ReturnType<DashboardApi["getStatus"]>>,
-): void {
-  clearAndAppend(target, createText("h2", "Local Data"));
-
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "local-data-info");
-
-  const items = [
-    "All data stored locally in SQLite · No cloud upload",
-    "API keys from environment variables only · Never stored in database",
-    "Use buttons below to manage demo data and browser progress",
-  ];
-  info.appendChild(renderList(items, { emptyText: "" }));
-
-  const actions = document.createElement("div");
-  actions.setAttribute("data-testid", "local-data-actions");
-
-  const clearBtn = document.createElement("button");
-  clearBtn.textContent = "Clear Demo Data (via API)";
-  clearBtn.setAttribute("data-testid", "clear-demo-btn");
-  actions.appendChild(clearBtn);
-
-  const resetBtn = document.createElement("button");
-  resetBtn.textContent = "Reset Local Progress";
-  resetBtn.setAttribute("data-testid", "local-data-reset-btn");
-  actions.appendChild(resetBtn);
-
-  const dbPath = document.createElement("p");
-  safeSetText(dbPath, `Database: ${status.db_path || "local SQLite"}`);
-  dbPath.setAttribute("data-testid", "local-db-path");
-  actions.appendChild(dbPath);
-
-  const todo = document.createElement("p");
-  safeSetText(todo, "Full backup and export features coming in a future update.");
-  todo.setAttribute("data-testid", "backup-placeholder");
-  actions.appendChild(todo);
-
-  info.appendChild(actions);
-  target.appendChild(info);
-}
-
-function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Provider Models"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "provider-models-info");
-
-  const refreshBtn = document.createElement("button");
-  refreshBtn.textContent = "Refresh Models";
-  refreshBtn.setAttribute("data-testid", "refresh-models-btn");
-  refreshBtn.onclick = () => { location.reload(); };
-  info.appendChild(refreshBtn);
-
-  const status = document.createElement("p");
-  status.textContent = "Loading...";
-  info.appendChild(status);
-  target.appendChild(info);
-
-  api.getModels().then((resp) => {
-    status.textContent = "";
-    const providers = resp.providers || [];
-    if (providers.length === 0) {
-      status.textContent = "No provider models available.";
-    }
-    for (const p of providers) {
-      const card = document.createElement("div");
-      card.className = "model-card";
-      card.setAttribute("data-testid", `model-card-${p.provider_id}`);
-      card.appendChild(createText("strong", p.display_name));
-      card.appendChild(createText("p", `Key: ${p.key_present ? "present" : "missing"} | Recommended: ${p.recommended_model || "none"}`));
-
-      const sel = document.createElement("select");
-      sel.setAttribute("data-testid", `model-select-${p.provider_id}`);
-      const opt0 = document.createElement("option");
-      opt0.textContent = "-- select model --";
-      opt0.value = "";
-      sel.appendChild(opt0);
-      for (const m of p.models) {
-        const badge = m.quality === "deprecated" ? " [DEPR]" : m.quality === "unsupported_tools" ? " [NO TOOLS]" : m.quality === "empty_output" ? " [UNSTABLE]" : "";
-        const opt = document.createElement("option");
-        opt.textContent = `${m.model} (${m.quality})${badge}`;
-        opt.value = m.model;
-        if (m.model === p.selected_model) opt.selected = true;
-        sel.appendChild(opt);
-      }
-      sel.onchange = () => {
-        if (sel.value) {
-          fetch(`/api/models/${p.provider_id}/selected`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model_id: sel.value }) }).then(() => { status.textContent = `Selected: ${sel.value}`; }).catch(() => { status.textContent = "Selection failed."; });
-        }
-      };
-      card.appendChild(sel);
-
-      const autoLbl = document.createElement("label");
-      const autoCb = document.createElement("input");
-      autoCb.type = "checkbox";
-      autoCb.checked = p.auto_model_enabled === true;
-      autoCb.setAttribute("data-testid", `auto-toggle-${p.provider_id}`);
-      autoCb.onchange = () => {
-        fetch(`/api/models/${p.provider_id}/auto`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: autoCb.checked }) }).then(() => { status.textContent = `Auto ${autoCb.checked ? "enabled" : "disabled"}`; }).catch(() => { status.textContent = "Auto toggle failed."; });
-      };
-      autoLbl.appendChild(autoCb);
-      autoLbl.appendChild(document.createTextNode(" Auto"));
-      card.appendChild(autoLbl);
-
-      if (p.recommended_model && p.recommendation_reason) {
-        card.appendChild(createText("p", p.recommendation_reason));
-      }
-      info.appendChild(card);
-    }
-    if (info.querySelectorAll(".model-card").length === 0) {
-      status.textContent = "Provider models unavailable.";
-    }
-  }).catch(() => {
-    status.textContent = "Provider models unavailable. Check server.";
-  });
-}
-
-function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Dynamic Tools"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "dynamic-tools-info");
-  const status = document.createElement("p");
-  status.textContent = "Loading...";
-  info.appendChild(status);
-  target.appendChild(info);
-
-  api.getDynamicTools().then((resp) => {
-    status.textContent = "";
-    const tools = resp.tools || [];
-    if (tools.length === 0) { status.textContent = "No dynamic tools."; }
-    for (const t of tools) {
-      const row = document.createElement("div");
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = t.enabled;
-      cb.setAttribute("data-testid", `tool-toggle-${t.tool_id.replace(/\./g, "-")}`);
-      if (t.safety_level !== "readonly") { cb.disabled = true; }
-      cb.onchange = () => {
-        fetch(`/api/tools/dynamic/${t.tool_id}/enabled`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: cb.checked }),
-        }).then(() => { status.textContent = `${t.tool_id}: ${cb.checked ? "enabled" : "disabled"}`; setTimeout(() => { status.textContent = ""; }, 2500); })
-          .catch(() => { status.textContent = "Toggle failed."; cb.checked = !cb.checked; });
-      };
-      row.appendChild(cb);
-      row.appendChild(document.createTextNode(
-        ` ${t.tool_id} — ${t.safety_level}${t.mcp_exposed ? " [MCP]" : ""}${t.provider_native_compatible ? " [native]" : ""}${t.safety_level !== "readonly" ? " (locked)" : ""}`));
-      info.appendChild(row);
-    }
-    const warn = document.createElement("p");
-    safeSetText(warn, "Write/mutating tools disabled. No arbitrary shell from browser.");
-    info.appendChild(warn);
-  }).catch(() => { status.textContent = "Dynamic tools unavailable."; });
-}
-
-function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Partner Routing"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "partner-routing-info");
-  const uc = document.createElement("select"); uc.setAttribute("data-testid", "routing-use-case");
-  for (const v of ["repo_summary","provider_report","diff_triage","issue_report","local_data","acceptance_summary","coding_help_readonly","provider_selection"]) { const o = document.createElement("option"); o.value = v; o.textContent = v; uc.appendChild(o); }
-  const md = document.createElement("select"); md.setAttribute("data-testid", "routing-mode");
-  for (const v of ["auto","hybrid"]) { const o = document.createElement("option"); o.value = v; o.textContent = v; md.appendChild(o); }
-  const btn = document.createElement("button"); btn.textContent = "Get Plan"; btn.setAttribute("data-testid", "routing-refresh");
-  info.appendChild(uc); info.appendChild(md); info.appendChild(btn);
-  const status = document.createElement("p"); info.appendChild(status); target.appendChild(info);
-  const fetchPlan = () => {
-    status.textContent = "Loading...";
-    const ep = md.value === "hybrid" ? `hybrid-plan?use_case=${uc.value}` : `auto-select?use_case=${uc.value}`;
-    api.getRoutingPlan(ep).then((resp) => {
-      status.textContent = resp.plan ? `${resp.plan.mode} | ${resp.plan.selected_provider || "auto"} | ${resp.plan.selected_model || "auto"}` : "No plan available.";
-    }).catch(() => { status.textContent = "Routing plan unavailable."; });
-  };
-  btn.onclick = fetchPlan; fetchPlan();
-}
-
-function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Token Reduction"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "token-reduction-info");
-  const btn = document.createElement("button"); btn.textContent = "Refresh Report"; btn.setAttribute("data-testid", "token-refresh");
-  info.appendChild(btn);
-  const status = document.createElement("p"); info.appendChild(status); target.appendChild(info);
-  const load = () => {
-    status.textContent = "Loading...";
-    api.getTokenReport().then((resp) => {
-      const r = resp.report;
-      status.textContent = r && r.scenarios && r.scenarios.length > 0
-        ? r.scenarios.map((s: {scenario:string,baseline_total_tokens:number,optimized_total_tokens:number,total_reduction_percent:number}) => `${s.scenario}: ${s.baseline_total_tokens}→${s.optimized_total_tokens} (${s.total_reduction_percent}%)`).join(" | ")
-        : "No benchmarks yet. Run: cortex partner benchmark-tokens --use-tools --large";
-    }).catch(() => { status.textContent = "Token report unavailable."; });
-  };
-  btn.onclick = load; load();
-}
-
-function renderProviderParity(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Provider Tool Parity"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "provider-parity-info");
-  const btn = document.createElement("button"); btn.textContent = "Refresh Parity"; btn.setAttribute("data-testid", "parity-refresh");
-  info.appendChild(btn);
-  const status = document.createElement("p"); info.appendChild(status); target.appendChild(info);
-  const load = () => {
-    status.textContent = "Loading...";
-    api.getProviderParity().then((resp) => {
-      const e = resp.entries || [];
-      status.textContent = e.length > 0 ? e.map((x) => `${x.provider}:${x.quality || "?"}`).join(" | ") : "No parity data.";
-    }).catch(() => { status.textContent = "Provider parity unavailable."; });
-  };
-  btn.onclick = load; load();
 }
 
 function renderSafety(target: HTMLElement): void {
@@ -1894,12 +1658,6 @@ async function refreshDashboard(
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
     renderExecStatus(elements.execStatus, status);
-    renderLocalData(elements.localData, status);
-    renderProviderModels(elements.providerModels, api);
-    renderDynamicToolsPanel(elements.dynamicToolsPanel, api);
-    renderPartnerRouting(elements.partnerRouting, api);
-    renderTokenReduction(elements.tokenReduction, api);
-    renderProviderParity(elements.providerParity, api);
 
     renderConfig(elements.config, config, async (resultEl, button) => {
       button.disabled = true;

@@ -1,8 +1,8 @@
-cortex-partner v0.1.0-alpha.1
+cortex-partner
 
-**Status: Phase 1.47 — Browser Model UX + Provider Live Parity. Model registry, AUTO/HYBRID partner routing, dynamic tools, provider parity matrix all operational. Not production software.**
+cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md).
+Status: Local Alpha path. Prototype complete. Provider layer validated (Ollama, Groq, Gemini, Cerebras, OpenRouter). Project is now being scoped down for v0.1 hobby OSS release. See `docs/local-alpha-scope.md`.
 
 ## Supported Providers
 
@@ -17,64 +17,66 @@ See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md).
 ## Quick Start
 
 ```bash
-git clone https://github.com/cortex-works/cortex-partner.git
-cd cortex-partner
-cp .env.example .env  # edit with your provider keys
-source .env
+# Build
 cargo build --release
-cd apps/web && npm install && npm run build && cd ../..
+
+# Start dashboard
 ./target/release/cortex dashboard serve --host 127.0.0.1 --port 8787
+
+# Check providers
+./target/release/cortex provider free-doctor
+
+# Run real execution (requires env gates)
+export CORTEX_ENABLE_REAL_PROVIDERS=true
+export CORTEX_ENABLE_REAL_EXECUTION=true
+./target/release/cortex exec real --text "Say OK" --provider ollama --model qwen3.5:4b
 ```
-
-Open http://127.0.0.1:8787 in your browser.
-
-## CLI Commands
-
-```bash
-cortex dashboard serve       # Start dashboard
-cortex provider free-doctor   # Check provider setup
-cortex provider health        # Provider health summary
-cortex provider probe --provider groq  # Test a provider
-cortex exec real --text "..." --provider ollama  # Real execution (CLI only)
-cortex data status            # Local data info
-cortex data export --output ./export  # Export safe bundle
-cortex data backup             # Backup SQLite DB
-cortex alpha guide             # Alpha user guide
-```
-
-Real execution requires env gates. See [Real Execution Bridge](docs/real-execution-bridge.md).
 
 ## Architecture
 
 ```
-cortex-core/      — Domain types, registry, limits, routing
+cortex-core/      — Domain types, registry, limits, routing, contracts
 cortex-storage/   — SQLite WAL persistence
-cortex-adapters/  — Model adapters (OpenAI, Gemini, Ollama, Mock)
+cortex-adapters/  — ModelAdapter trait + OpenAI, Ollama, Gemini, Mock adapters
 cortex-cli/       — CLI and dashboard API
-cortex-mcp/       — MCP JSON-RPC stdio server (6 read-only tools)
+cortex-mcp/       — MCP JSON-RPC stdio server
 apps/web/         — Browser dashboard (Vite + TypeScript)
 ```
 
-## Docs
+## v0.1 Roadmap (≤4 sessions remaining)
 
-- [Install Guide](docs/install.md)
-- [Configuration](docs/configuration.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [Local Alpha Scope](docs/local-alpha-scope.md)
-- [Free Provider Setup](docs/free-provider-setup.md)
-- [Real Execution Bridge](docs/real-execution-bridge.md)
+1. Browser local UX final
+2. OSS install + config final
+3. Local data export / reset / backup
+4. v0.1 Local Alpha release prep
 
-## Limitations
+## Out of Scope / Deferred
 
-- Not production software
-- Dashboard real execution is not available (CLI only)
-- No cloud hosting / SaaS
-- No multi-user auth
-- No CI/CD
-- Desktop/Tauri is frozen
-- No write tools or autonomous execution
-- Provider quotas may rate-limit free tiers
+- LanceDB semantic memory
+- LLM-as-judge
+- Desktop/Tauri (frozen, experimental code retained for reference)
+- CI/CD / GitHub Actions
+- Playwright / browser automation
+- Cloud deployment / SaaS
+- Enterprise auth / multi-user
+- Write tools / autonomous execution
+- Advanced circuit breaker / cost accounting
+- Additional provider integrations
+- Paid-first providers
 
-## Out of Scope
+## Security
 
-LanceDB, LLM-as-judge, write tools, enterprise auth, cloud deployment, CI/CD, additional providers.
+- API keys from env vars only, never stored
+- No raw prompts/outputs in database (hashes and capped previews)
+- Dashboard real execution behind triple env gate + typed confirmation
+- Local binding enforced by default
+- MCP tools are read-only (6 tools)
+
+## Philosophy
+
+- Good enough for local use. Easy to install, run, and understand.
+- Free/local providers first.
+- Users who need enterprise behavior can fork and extend.
+- Hybrid routing — off-load routine tasks to free/local models, reserve frontier models for complex reasoning.
+- Asynchronous jobs with ID-based polling.
+- Token optimisation through compression and structured packets.
