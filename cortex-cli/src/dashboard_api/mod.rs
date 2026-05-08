@@ -20,9 +20,11 @@ use handlers::{
     get_alpha_demo_data_status, get_alpha_report, get_alpha_status, get_arena_runs,
     get_benchmark_compare, get_benchmark_partners, get_cache_status, get_cli_engine_validations,
     get_cli_engines, get_config_status, get_council_plans, get_dashboard_asset, get_dashboard_root,
-    get_executions_attempts, get_executions_budget, get_executions_dashboard_policy,
-    get_executions_detail, get_executions_policy, get_executions_recent, get_executions_report,
-    get_matchmaker_plan, get_matchmaker_plans, get_partners, get_providers, get_setup_cli_engines,
+    get_dynamic_tools, get_executions_attempts, get_executions_budget,
+    get_executions_dashboard_policy, get_executions_detail, get_executions_policy,
+    get_executions_recent, get_executions_report, get_matchmaker_plan, get_matchmaker_plans,
+    get_models, get_partner_auto_select, get_partner_hybrid_plan, get_partner_parity,
+    get_partner_token_report, get_partners, get_providers, get_setup_cli_engines,
     get_setup_providers, get_status, get_tools, not_found, post_alpha_clear_demo_data,
     post_alpha_demo_flow_create_plan, post_alpha_demo_flow_execute_mock,
     post_alpha_demo_flow_preview, post_alpha_seed_demo_data, post_benchmark_recommend,
@@ -162,6 +164,12 @@ pub fn build_router(state: DashboardState) -> Router {
             "/api/executions/dashboard-real",
             post(post_executions_dashboard_real),
         )
+        .route("/api/models", get(get_models))
+        .route("/api/tools/dynamic", get(get_dynamic_tools))
+        .route("/api/partner/auto-select", get(get_partner_auto_select))
+        .route("/api/partner/hybrid-plan", get(get_partner_hybrid_plan))
+        .route("/api/partner/token-report", get(get_partner_token_report))
+        .route("/api/partner/provider-parity", get(get_partner_parity))
         .fallback(not_found)
         .layer(cors_layer())
         .with_state(state)
