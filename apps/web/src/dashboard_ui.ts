@@ -715,37 +715,74 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Provider Models"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "provider-models-info");
-  info.appendChild(createText("p", "Loading provider models..."));
+
+  const refreshBtn = document.createElement("button");
+  refreshBtn.textContent = "Refresh Models";
+  refreshBtn.setAttribute("data-testid", "refresh-models-btn");
+  refreshBtn.onclick = () => { location.reload(); };
+  info.appendChild(refreshBtn);
+
+  const status = document.createElement("p");
+  status.textContent = "Loading...";
+  info.appendChild(status);
   target.appendChild(info);
 
   api.getModels().then((resp) => {
+    status.textContent = "";
     const providers = resp.providers || [];
-    info.innerHTML = "";
     if (providers.length === 0) {
-      info.appendChild(createText("p", "No provider models available. Start dashboard to load provider data."));
+      status.textContent = "No provider models available.";
     }
     for (const p of providers) {
       const card = document.createElement("div");
       card.className = "model-card";
       card.setAttribute("data-testid", `model-card-${p.provider_id}`);
       card.appendChild(createText("strong", p.display_name));
-      card.appendChild(createText("p", `Key: ${p.key_present ? "present" : "missing"} | Auto: ${p.auto_model_enabled ? "yes" : "no"}`));
+      card.appendChild(createText("p", `Key: ${p.key_present ? "present" : "missing"} | Recommended: ${p.recommended_model || "none"}`));
+
+      const sel = document.createElement("select");
+      sel.setAttribute("data-testid", `model-select-${p.provider_id}`);
+      const opt0 = document.createElement("option");
+      opt0.textContent = "-- select model --";
+      opt0.value = "";
+      sel.appendChild(opt0);
       for (const m of p.models) {
-        const badge = m.quality === "deprecated" ? " [DEPRECATED]" : m.quality === "unsupported_tools" ? " [NO TOOLS]" : m.quality === "empty_output" ? " [UNSTABLE]" : "";
-        card.appendChild(createText("p", `  ${m.model} (${m.quality})${badge}: ${m.notes}`));
+        const badge = m.quality === "deprecated" ? " [DEPR]" : m.quality === "unsupported_tools" ? " [NO TOOLS]" : m.quality === "empty_output" ? " [UNSTABLE]" : "";
+        const opt = document.createElement("option");
+        opt.textContent = `${m.model} (${m.quality})${badge}`;
+        opt.value = m.model;
+        if (m.model === p.selected_model) opt.selected = true;
+        sel.appendChild(opt);
       }
-      if (p.recommended_model) {
-        card.appendChild(createText("p", `Recommended: ${p.recommended_model}${p.recommendation_reason ? " — " + p.recommendation_reason : ""}`));
+      sel.onchange = () => {
+        if (sel.value) {
+          fetch(`/api/models/${p.provider_id}/selected`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model_id: sel.value }) }).then(() => { status.textContent = `Selected: ${sel.value}`; }).catch(() => { status.textContent = "Selection failed."; });
+        }
+      };
+      card.appendChild(sel);
+
+      const autoLbl = document.createElement("label");
+      const autoCb = document.createElement("input");
+      autoCb.type = "checkbox";
+      autoCb.checked = p.auto_model_enabled === true;
+      autoCb.setAttribute("data-testid", `auto-toggle-${p.provider_id}`);
+      autoCb.onchange = () => {
+        fetch(`/api/models/${p.provider_id}/auto`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: autoCb.checked }) }).then(() => { status.textContent = `Auto ${autoCb.checked ? "enabled" : "disabled"}`; }).catch(() => { status.textContent = "Auto toggle failed."; });
+      };
+      autoLbl.appendChild(autoCb);
+      autoLbl.appendChild(document.createTextNode(" Auto"));
+      card.appendChild(autoLbl);
+
+      if (p.recommended_model && p.recommendation_reason) {
+        card.appendChild(createText("p", p.recommendation_reason));
       }
       info.appendChild(card);
     }
-    if (info.children.length === 0) {
-      info.appendChild(createText("p", "Provider models unavailable."));
+    if (info.querySelectorAll(".model-card").length === 0) {
+      status.textContent = "Provider models unavailable.";
     }
   }).catch(() => {
-    info.innerHTML = "";
-    info.appendChild(createText("p", "Provider models unavailable."));
-    info.appendChild(createText("p", "Run: cortex dashboard serve"));
+    status.textContent = "Provider models unavailable. Check server.";
   });
 }
 
