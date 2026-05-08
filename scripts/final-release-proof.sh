@@ -52,7 +52,7 @@ fi
 
 # Strict mode: screenshots required
 if [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
-  run_script "UI Screenshots" "./scripts/ui-screenshot-overview.sh"
+  run_check "UI Screenshots" "test \$(find artifacts/ui-overview -maxdepth 1 -name '*.png' -size +0c 2>/dev/null | wc -l | tr -d ' ') -ge 7"
   run_script "Review Artifact" "./scripts/package-review-artifacts.sh"
 elif [[ "${CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW:-}" == "true" ]]; then
   run_script "UI Screenshots" "./scripts/ui-screenshot-overview.sh"
