@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Local Alpha path. Prototype complete. Provider layer validated (Ollama, Groq, Gemini, Cerebras, OpenRouter). Project is now being scoped down for v0.1 hobby OSS release. See `docs/local-alpha-scope.md`.
+Status: Phase 1.64 - Screenshot Freshness + Strict Proof Regeneration + Final UX Artifact Validation. Local Alpha path. Prototype complete. Provider layer validated (Ollama, Groq, Gemini, Cerebras, OpenRouter). See `docs/phase1.64-screenshot-integrity.md` and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
@@ -43,6 +43,27 @@ cortex-mcp/       — MCP JSON-RPC stdio server
 apps/web/         — Browser dashboard (Vite + TypeScript)
 ```
 
+## Proof and Artifacts
+
+```bash
+# strict proof regenerates screenshots and review artifact during the run
+CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh
+
+# regenerate fresh manifest-backed screenshots
+CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh
+
+# package the phase1.64 review artifact
+PHASE_NAME=phase1.64 ./scripts/package-review-artifacts.sh
+
+# create the clean source archive from HEAD
+git archive --format=zip --output cortex-partner-phase1.64-screenshot-integrity.zip HEAD
+```
+
+- Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json`
+- Review artifact: `cortex-partner-phase1.64-review-artifacts.zip`
+- Source archive: `cortex-partner-phase1.64-screenshot-integrity.zip`
+- Release readiness: **97%**
+
 ## v0.1 Roadmap (≤4 sessions remaining)
 
 1. Browser local UX final
@@ -71,6 +92,13 @@ apps/web/         — Browser dashboard (Vite + TypeScript)
 - Dashboard real execution behind triple env gate + typed confirmation
 - Local binding enforced by default
 - MCP tools are read-only (6 tools)
+
+## Current Limitations
+
+- Non-Ollama native loops are still pending
+- Dashboard Execute Real remains unavailable
+- Dynamic write tools remain disabled
+- Live provider parity remains env-gated
 
 ## Philosophy
 

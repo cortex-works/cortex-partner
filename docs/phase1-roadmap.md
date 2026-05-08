@@ -1,16 +1,23 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.63 — No-Push-Until-Proof Release Closure ✓
+## Status: Phase 1.64 — Screenshot Freshness + Strict Proof Regeneration + Final UX Artifact Validation ✓
 
 Target: **Cortex Partner v0.1 Local Alpha** — a hobby open-source local-first LLM routing sidecar.
 
-### Remaining Work (≤4 sessions)
+Phase 1.64 closes release artifact integrity:
 
-1. **Phase 1.40**: Scope freeze and roadmap prune (current)
-2. **Phase 1.41**: Browser local UX final
-3. **Phase 1.42**: OSS install + config final
-4. **Phase 1.43**: Local data export / reset / backup
-5. **Phase 1.44**: v0.1 Local Alpha release prep
+- strict proof regenerates screenshots during the current run
+- screenshot manifest records timestamp, git SHA, selector marker, size, and SHA-256
+- review artifact packaging rejects stale or duplicate screenshot state
+- browser interaction proof validates real request traffic for dashboard controls
+
+Release readiness: **97%**
+
+Remaining limitations:
+- non-Ollama native loops pending
+- dashboard Execute Real unavailable
+- write tools disabled
+- live provider parity env-gated
 
 ### Completed (prototype)
 
@@ -20,6 +27,8 @@ Phase 1.34: Playwright MCP Alpha Dogfood<br>
 Phase 1.35-1.36: Free Provider Integration, Provider Closure<br>
 Phase 1.37: Real Execution Bridge MVP<br>
 Phase 1.38-1.39C: Production Safety, Budget, Reliability, Dashboard Panel
+Phase 1.63: No-Push-Until-Proof Release Closure<br>
+Phase 1.64: Screenshot Integrity Closure
 
 ### Deferred / Out of Scope
 

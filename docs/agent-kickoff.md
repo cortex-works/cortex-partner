@@ -1,10 +1,10 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.40 — Hobby OSS Scope Freeze
+## Current Phase: 1.64 — Screenshot Integrity Closure
 
 Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
 
-Remaining work sessions: ≤4. See `docs/local-alpha-scope.md` for full scope definition.
+Strict proof now regenerates screenshots and packages a fresh review artifact during the run. See `docs/phase1.64-screenshot-integrity.md` for the current artifact-integrity rules.
 
 Key constraints for remaining work:
 - Keep scope small and focused on local-first OSS release
@@ -16,6 +16,13 @@ Key constraints for remaining work:
 - Browser dashboard is local only
 - CLI real execution is gated behind env vars
 - API keys from env vars only
+
+Phase 1.64 artifact integrity facts:
+- `CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh` must regenerate screenshots, not just verify existing files.
+- `artifacts/ui-overview/screenshot-manifest.json` is the source of truth for screenshot freshness and uniqueness.
+- `PHASE_NAME=phase1.64 ./scripts/package-review-artifacts.sh` validates manifest-backed screenshot checksums before packaging.
+- `cd apps/web && npm run e2e:v01` now starts a local dashboard automatically through Playwright webServer config.
+- `apps/web/e2e/v01-browser-controls.spec.ts` asserts POST/DELETE/GET traffic for provider, tool, routing, token, and parity browser controls.
 
 Dashboard API QC facts:
 - `cortex dashboard serve --host 127.0.0.1 --port 8787` and `cortex dashboard routes` are implemented.
