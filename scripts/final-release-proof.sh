@@ -1,38 +1,86 @@
 #!/usr/bin/env bash
-# Final Release Proof Runner — Repaired
-# Handles both shell commands and script paths correctly.
+# Final Release Proof Runner
 set -euo pipefail
 
-PASS_SUITES=0; FAIL_SUITES=0; FAILED=""
+PASS_SUITES=0
+FAIL_SUITES=0
+SKIP_SUITES=0
+FAILED=""
+RESULT_ROWS=()
+
+record_result() {
+  local name="$1" status="$2" detail="${3:-}"
+  RESULT_ROWS+=("$name|$status|$detail")
+  case "$status" in
+    PASS) PASS_SUITES=$((PASS_SUITES+1)) ;;
+    FAIL)
+      FAIL_SUITES=$((FAIL_SUITES+1))
+      FAILED="$FAILED $name"
+      ;;
+    SKIP) SKIP_SUITES=$((SKIP_SUITES+1)) ;;
+  esac
+}
 
 run_check() {
   local name="$1"; shift
-  echo ""; echo "===== $name ====="
+  echo ""
+  echo "===== $name ====="
   if ( eval "$@" ) >/dev/null 2>&1; then
-    echo "===== $name: PASS ====="; PASS_SUITES=$((PASS_SUITES+1))
+    echo "===== $name: PASS ====="
+    record_result "$name" "PASS"
   else
-    echo "===== $name: FAIL ====="; FAIL_SUITES=$((FAIL_SUITES+1)); FAILED="$FAILED $name"
+    echo "===== $name: FAIL ====="
+    record_result "$name" "FAIL"
   fi
 }
 
 run_script() {
   local name="$1" script="$2"
-  echo ""; echo "===== $name ====="
+  echo ""
+  echo "===== $name ====="
   if bash "$script" >/dev/null 2>&1; then
-    echo "===== $name: PASS ====="; PASS_SUITES=$((PASS_SUITES+1))
+    echo "===== $name: PASS ====="
+    record_result "$name" "PASS"
   else
-    echo "===== $name: FAIL ====="; FAIL_SUITES=$((FAIL_SUITES+1)); FAILED="$FAILED $name"
+    echo "===== $name: FAIL ====="
+    record_result "$name" "FAIL"
   fi
 }
 
+skip_check() {
+  local name="$1" detail="${2:-optional}"
+  echo ""
+  echo "===== $name: SKIP ====="
+  record_result "$name" "SKIP" "$detail"
+}
+
+print_summary() {
+  echo ""
+  echo "-----------------------------------------"
+  printf '%-28s %s\n' "Suite" "Result"
+  echo "-----------------------------------------"
+  local row name status detail
+  for row in "${RESULT_ROWS[@]}"; do
+    IFS='|' read -r name status detail <<<"$row"
+    if [[ -n "$detail" ]]; then
+      printf '%-28s %s (%s)\n' "$name" "$status" "$detail"
+    else
+      printf '%-28s %s\n' "$name" "$status"
+    fi
+  done
+  echo "-----------------------------------------"
+}
+
 echo "========================================="
-echo "  Final Release Proof (Repaired)"
+echo "  Final Release Proof"
 echo "========================================="
 
 PROOF_RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export CORTEX_PROOF_RUN_STARTED_AT="$PROOF_RUN_STARTED_AT"
+PHASE_NAME="${PHASE_NAME:-phase1.65}"
 
 run_check "Rust Format"   "cargo fmt --all -- --check"
+run_check "Clippy" "cargo clippy --all-targets --all-features -- -D warnings"
 run_check "Rust Tests"   "cargo test --all"
 run_check "Frontend Check" "cd apps/web && npm run check"
 
@@ -47,27 +95,27 @@ run_script "Dynamic Tools Smoke" "./scripts/dynamic-tools-smoke.sh"
 # Optional: browser acceptance
 if [[ "${CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE:-}" == "true" ]] || [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
   run_check "Browser Acceptance" "CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE=true ./scripts/v0.1-browser-acceptance.sh"
-elif [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
-  echo ""; echo "===== Browser Acceptance: FAIL (required in strict mode) ====="; FAIL_SUITES=$((FAIL_SUITES+1)); FAILED="$FAILED browser_acceptance"
 else
-  echo ""; echo "===== Browser Acceptance: SKIP ====="
+  skip_check "Browser Acceptance" "set CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE=true to run"
 fi
 
 # Strict mode: screenshots must be regenerated for this run
 if [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
   run_check "UI Screenshots" "CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh"
-  run_check "Review Artifact" "PHASE_NAME=${PHASE_NAME:-phase1.64} ./scripts/package-review-artifacts.sh"
+  run_check "Review Artifact" "PHASE_NAME=$PHASE_NAME ./scripts/package-review-artifacts.sh"
 elif [[ "${CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW:-}" == "true" ]]; then
   run_check "UI Screenshots" "CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh"
-  run_check "Review Artifact" "PHASE_NAME=${PHASE_NAME:-phase1.64} ./scripts/package-review-artifacts.sh"
+  run_check "Review Artifact" "PHASE_NAME=$PHASE_NAME ./scripts/package-review-artifacts.sh"
 else
-  echo ""; echo "===== UI Screenshots: SKIP ====="
-  echo ""; echo "===== Review Artifact: SKIP ====="
+  skip_check "UI Screenshots" "set CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true"
+  skip_check "Review Artifact" "requires fresh screenshots"
 fi
+
+print_summary
 
 echo ""
 echo "========================================="
-echo "  Final Proof: $PASS_SUITES passed, $FAIL_SUITES failed"
+echo "  Final Proof: $PASS_SUITES passed, $FAIL_SUITES failed, $SKIP_SUITES skipped"
 echo "========================================="
 if [ "$FAIL_SUITES" -gt 0 ]; then echo "FAILED:$FAILED"; exit 1; fi
 echo "All release proofs pass."
