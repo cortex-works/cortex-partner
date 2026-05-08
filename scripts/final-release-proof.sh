@@ -77,7 +77,7 @@ echo "========================================="
 
 PROOF_RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export CORTEX_PROOF_RUN_STARTED_AT="$PROOF_RUN_STARTED_AT"
-PHASE_NAME="${PHASE_NAME:-phase1.65}"
+PHASE_NAME="${PHASE_NAME:-phase1.66}"
 
 run_check "Rust Format"   "cargo fmt --all -- --check"
 run_check "Clippy" "cargo clippy --all-targets --all-features -- -D warnings"
@@ -90,6 +90,9 @@ run_script "Partner Workflow Proof" "./scripts/partner-workflow-proof.sh"
 run_script "Token Optimization Proof" "./scripts/token-optimization-proof.sh"
 run_script "MCP Dynamic Tools Proof" "./scripts/mcp-dynamic-tools-proof.sh"
 run_script "Provider Parity Proof" "./scripts/provider-parity-proof.sh"
+run_script "Provider Tool Parity" "./scripts/provider-tool-parity-smoke.sh"
+run_script "Model Parity Smoke" "./scripts/model-parity-smoke.sh"
+run_script "Live Provider Dogfood" "./scripts/live-provider-dogfood.sh"
 run_script "Dynamic Tools Smoke" "./scripts/dynamic-tools-smoke.sh"
 
 # Optional: browser acceptance

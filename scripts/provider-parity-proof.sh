@@ -5,7 +5,7 @@ PASS=0; FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 echo "=== Provider Parity Proof ==="
-BIN="cargo run --bin cortex --"
+BIN="cargo run --quiet --bin cortex --"
 
 R=$($BIN partner provider-parity --json 2>/dev/null)
 echo "$R" | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null && pass "provider-parity json parses" || fail "provider-parity json"
@@ -19,6 +19,11 @@ $BIN partner provider-quality --json 2>/dev/null | python3 -c "import sys,json; 
 echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); u=[x for x in d if 'unsupported' in str(x.get('live_loop','')) or 'unsupported' in str(x.get('recommendation',''))]; assert len(u)>=1" 2>/dev/null && pass "unsupported models flagged" || fail "unsupported models"
 
 echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); e=[x for x in d if 'empty' in str(x.get('quality','')) or 'empty' in str(x.get('recommendation',''))]; assert len(e)>=1" 2>/dev/null && pass "empty_output flagged" || fail "empty_output"
+
+echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); assert all('probe_status' in x for x in d)" 2>/dev/null && pass "probe status surfaced" || fail "probe status"
+
+Q=$($BIN partner quality-matrix --json 2>/dev/null)
+echo "$Q" | python3 -c "import sys,json; d=json.load(sys.stdin); assert len(d)>=20" 2>/dev/null && pass "quality-matrix json parses" || fail "quality-matrix json"
 
 if echo "$R" | grep -qiE "SECRET|sk-[a-zA-Z0-9]{20,}"; then fail "secrets in output"; else pass "no secrets"; fi
 

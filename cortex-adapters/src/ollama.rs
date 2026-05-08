@@ -128,6 +128,39 @@ impl OllamaAdapter {
         }
     }
 
+    fn request_messages(request: &ModelRequest) -> Vec<Value> {
+        if let Some(messages) = request
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("messages"))
+            .and_then(|messages| messages.as_array())
+        {
+            return messages.clone();
+        }
+
+        let mut messages = Vec::new();
+        if let Some(system) = &request.system {
+            messages.push(serde_json::json!({
+                "role": "system",
+                "content": system,
+            }));
+        }
+        messages.push(serde_json::json!({
+            "role": "user",
+            "content": request.user,
+        }));
+        messages
+    }
+
+    fn request_tools(request: &ModelRequest) -> Option<Value> {
+        request.tool_schemas.as_ref().and_then(|tools| {
+            tools
+                .get("tools")
+                .cloned()
+                .or_else(|| tools.as_array().map(|_| tools.clone()))
+        })
+    }
+
     pub async fn list_models(&self) -> Result<Vec<String>, AdapterError> {
         let response = self
             .client
@@ -204,27 +237,14 @@ impl ModelAdapter for OllamaAdapter {
         let start = Instant::now();
         let url = self.chat_url();
 
-        let mut messages = Vec::new();
-        if let Some(system) = &request.system {
-            messages.push(serde_json::json!({
-                "role": "system",
-                "content": system,
-            }));
-        }
-        messages.push(serde_json::json!({
-            "role": "user",
-            "content": request.user,
-        }));
-
         let mut body = serde_json::json!({
             "model": self.model_id.0,
-            "messages": messages,
+            "messages": Self::request_messages(&request),
             "stream": false,
         });
 
-        if let Some(ref tools) = request.tool_schemas {
-            // TODO: Ollama tool-calling loop
-            body["tools"] = tools.clone();
+        if let Some(tools) = Self::request_tools(&request) {
+            body["tools"] = tools;
         }
         if let Some(ref schema) = request.response_schema {
             body["format"] = schema.clone();

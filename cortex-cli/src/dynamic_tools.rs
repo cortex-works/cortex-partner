@@ -3,6 +3,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use cortex_core::valve::hash_input;
+use serde_json::json;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ToolResult {
@@ -90,6 +91,55 @@ pub struct ToolDef {
 
 pub fn list_tools() -> Vec<ToolDef> {
     default_tool_catalog()
+}
+
+pub fn native_tool_name(tool_id: &str) -> String {
+    tool_id.replace('.', "_")
+}
+
+pub fn canonical_tool_id_from_native(name: &str) -> Option<String> {
+    default_tool_catalog()
+        .iter()
+        .find(|tool| native_tool_name(&tool.tool_id) == name)
+        .map(|tool| tool.tool_id.clone())
+}
+
+fn tool_parameters_schema(tool_id: &str) -> serde_json::Value {
+    match tool_id {
+        "project.files.list" => json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Optional project-relative directory to list. Defaults to the project root."
+                }
+            }
+        }),
+        "project.files.read" => json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Project-relative file path to read. Sensitive files such as .env and key material are denied."
+                }
+            },
+            "required": ["path"]
+        }),
+        "project.search_text" => json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Case-insensitive text to search for in project files."
+                }
+            },
+            "required": ["query"]
+        }),
+        _ => json!({
+            "type": "object",
+            "properties": {}
+        }),
+    }
 }
 
 fn project_root() -> Option<PathBuf> {
@@ -329,12 +379,9 @@ pub fn provider_native_schema(provider: &str, _model: &str) -> serde_json::Value
                     serde_json::json!({
                         "type": "function",
                         "function": {
-                            "name": t.tool_id.replace('.', "_"),
+                            "name": native_tool_name(&t.tool_id),
                             "description": t.description,
-                            "parameters": {
-                                "type": "object",
-                                "properties": {},
-                            },
+                            "parameters": tool_parameters_schema(&t.tool_id),
                         },
                     })
                 })
@@ -349,12 +396,9 @@ pub fn provider_native_schema(provider: &str, _model: &str) -> serde_json::Value
                     serde_json::json!({
                         "type": "function",
                         "function": {
-                            "name": t.tool_id.replace('.', "_"),
+                            "name": native_tool_name(&t.tool_id),
                             "description": t.description,
-                            "parameters": {
-                                "type": "object",
-                                "properties": {},
-                            },
+                            "parameters": tool_parameters_schema(&t.tool_id),
                         },
                     })
                 })
@@ -376,12 +420,9 @@ pub fn provider_native_schema(provider: &str, _model: &str) -> serde_json::Value
                 .filter(|t| t.safety_level == "readonly")
                 .map(|t| {
                     serde_json::json!({
-                        "name": t.tool_id.replace('.', "_"),
+                        "name": native_tool_name(&t.tool_id),
                         "description": t.description,
-                        "parameters": {
-                            "type": "object",
-                            "properties": {},
-                        },
+                        "parameters": tool_parameters_schema(&t.tool_id),
                     })
                 })
                 .collect();

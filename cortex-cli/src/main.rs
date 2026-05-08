@@ -3114,14 +3114,15 @@ fn run() -> anyhow::Result<()> {
                 mock_tools,
                 tools,
                 dry_run,
-                provider: _,
+                provider,
                 model,
                 native_tools,
             } => {
                 if dry_run {
                     partner_workflow::run_partner_dry_run(&text)?;
                 } else if native_tools {
-                    partner_workflow::run_partner_with_tools(&text, "ollama", &model, true)?;
+                    let provider = provider.as_deref().unwrap_or("ollama");
+                    partner_workflow::run_partner_with_tools(&text, provider, &model, true)?;
                 } else if tools || mock_tools {
                     partner_workflow::run_partner_mock_tools(&text)?;
                 } else {

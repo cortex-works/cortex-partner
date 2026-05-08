@@ -7,7 +7,7 @@ pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 skip() { echo "  SKIP: $1"; }
 echo "=== Provider Tool Parity Smoke ==="
-BIN="cargo run --bin cortex --"
+BIN="cargo run --quiet --bin cortex --"
 
 echo "--- provider-parity ---"
 if $BIN partner provider-parity --json 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); assert len(d)>=3" 2>/dev/null; then pass "provider-parity (>=3 providers)"; else fail "provider-parity"; fi

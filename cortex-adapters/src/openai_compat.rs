@@ -70,7 +70,16 @@ impl OpenAICompatibleAdapter {
         format!("Bearer {}", self.api_key)
     }
 
-    fn build_request_body(&self, request: &ModelRequest) -> Value {
+    fn request_messages(request: &ModelRequest) -> Vec<Value> {
+        if let Some(messages) = request
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("messages"))
+            .and_then(|messages| messages.as_array())
+        {
+            return messages.clone();
+        }
+
         let mut messages = Vec::new();
         if let Some(system) = &request.system {
             messages.push(serde_json::json!({
@@ -82,10 +91,22 @@ impl OpenAICompatibleAdapter {
             "role": "user",
             "content": request.user,
         }));
+        messages
+    }
 
+    fn request_tools(request: &ModelRequest) -> Option<Value> {
+        request.tool_schemas.as_ref().and_then(|tools| {
+            tools
+                .get("tools")
+                .cloned()
+                .or_else(|| tools.as_array().map(|_| tools.clone()))
+        })
+    }
+
+    fn build_request_body(&self, request: &ModelRequest) -> Value {
         let mut body = serde_json::json!({
             "model": self.model_id.0,
-            "messages": messages,
+            "messages": Self::request_messages(request),
             "stream": false,
         });
 
@@ -95,8 +116,8 @@ impl OpenAICompatibleAdapter {
         if let Some(temp) = request.temperature {
             body["temperature"] = serde_json::json!(temp);
         }
-        if let Some(ref tools) = request.tool_schemas {
-            body["tools"] = tools.clone();
+        if let Some(tools) = Self::request_tools(request) {
+            body["tools"] = tools;
         }
         if let Some(ref schema) = request.response_schema {
             body["response_format"] = serde_json::json!({
@@ -609,6 +630,61 @@ mod tests {
         let rate_limits = parse_model_response_rate_limits(&response);
         assert_eq!(rate_limits.remaining_requests, Some(9));
         assert_eq!(rate_limits.limit_tokens, Some(1000));
+    }
+
+    #[tokio::test]
+    async fn test_metadata_messages_and_wrapped_tools_are_forwarded() {
+        let (base_url, captured, handle) = serve_once(MockHttpResponse {
+            status: 200,
+            reason: "OK",
+            headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+            body: serde_json::json!({
+                "choices": [{
+                    "message": { "content": "done" },
+                    "finish_reason": "stop"
+                }]
+            })
+            .to_string(),
+        });
+        let adapter =
+            OpenAICompatibleAdapter::new_with_key("groq", "test-model", &base_url, "sk-secret")
+                .unwrap();
+
+        adapter
+            .complete(ModelRequest {
+                user: "ignored".to_string(),
+                tool_schemas: Some(serde_json::json!({
+                    "provider": "groq",
+                    "tools": [{
+                        "type": "function",
+                        "function": {
+                            "name": "project_git_status",
+                            "parameters": {"type": "object", "properties": {}}
+                        }
+                    }]
+                })),
+                metadata: Some(serde_json::json!({
+                    "messages": [
+                        {"role": "user", "content": "first"},
+                        {"role": "assistant", "content": "second"}
+                    ]
+                })),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        handle.join().unwrap();
+        let captured = captured.lock().unwrap().take().unwrap();
+        let request_body: Value = serde_json::from_str(&captured.body).unwrap();
+
+        assert_eq!(request_body["messages"][0]["content"], "first");
+        assert_eq!(request_body["messages"][1]["content"], "second");
+        assert!(request_body["tools"].is_array());
+        assert_eq!(
+            request_body["tools"][0]["function"]["name"],
+            "project_git_status"
+        );
     }
 
     #[tokio::test]

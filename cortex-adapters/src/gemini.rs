@@ -63,10 +63,23 @@ impl GeminiAdapter {
         )
     }
 
-    fn build_request_body(&self, request: &ModelRequest) -> Value {
-        let mut parts = Vec::new();
-        parts.push(serde_json::json!({"text": request.user}));
+    fn request_contents(request: &ModelRequest) -> Vec<Value> {
+        if let Some(contents) = request
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("contents"))
+            .and_then(|contents| contents.as_array())
+        {
+            return contents.clone();
+        }
 
+        vec![serde_json::json!({
+            "role": "user",
+            "parts": [{"text": request.user}]
+        })]
+    }
+
+    fn build_request_body(&self, request: &ModelRequest) -> Value {
         let mut generation_config = serde_json::json!({});
         if let Some(temp) = request.temperature {
             generation_config["temperature"] = serde_json::json!(temp);
@@ -78,18 +91,29 @@ impl GeminiAdapter {
         }
 
         let mut body = serde_json::json!({
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": parts
-                }
-            ],
+            "contents": Self::request_contents(request),
             "generationConfig": generation_config
         });
 
         if let Some(system) = &request.system {
             body["systemInstruction"] = serde_json::json!({
                 "parts": [{"text": system}]
+            });
+        }
+
+        if let Some(functions) = request
+            .tool_schemas
+            .as_ref()
+            .and_then(|schema| schema.get("functionDeclarations"))
+            .and_then(|functions| functions.as_array())
+        {
+            body["tools"] = serde_json::json!([{
+                "functionDeclarations": functions,
+            }]);
+            body["toolConfig"] = serde_json::json!({
+                "functionCallingConfig": {
+                    "mode": "AUTO"
+                }
             });
         }
 
@@ -122,17 +146,33 @@ impl GeminiAdapter {
         }
 
         let mut text_parts: Vec<String> = Vec::new();
+        let mut tool_calls: Vec<Value> = Vec::new();
         for candidate in candidates {
             if let Some(content) = candidate["content"]["parts"].as_array() {
-                for part in content {
+                for (index, part) in content.iter().enumerate() {
                     if let Some(text) = part["text"].as_str() {
                         text_parts.push(text.to_string());
+                    }
+                    if let Some(function_call) = part.get("functionCall") {
+                        let name = function_call
+                            .get("name")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("unknown_function");
+                        let args = function_call.get("args").cloned().unwrap_or(Value::Null);
+                        tool_calls.push(serde_json::json!({
+                            "id": format!("gemini-call-{}", index + 1),
+                            "type": "function",
+                            "function": {
+                                "name": name,
+                                "arguments": args,
+                            }
+                        }));
                     }
                 }
             }
         }
 
-        if text_parts.is_empty() {
+        if text_parts.is_empty() && tool_calls.is_empty() {
             return Err(AdapterError::ProviderError(
                 "no text parts in response".into(),
             ));
@@ -153,7 +193,11 @@ impl GeminiAdapter {
 
         Ok(ModelResponse {
             text,
-            tool_calls: None,
+            tool_calls: if tool_calls.is_empty() {
+                None
+            } else {
+                Some(Value::Array(tool_calls))
+            },
             usage,
             raw_headers: None,
             finish_reason,
@@ -364,6 +408,62 @@ mod tests {
         });
         assert!(body.to_string().contains("hello"));
         assert!(!body.to_string().contains("test-key"));
+    }
+
+    #[test]
+    fn test_request_body_includes_function_declarations() {
+        let adapter = test_adapter();
+        let body = adapter.build_request_body(&ModelRequest {
+            user: "hello".into(),
+            tool_schemas: Some(serde_json::json!({
+                "functionDeclarations": [{
+                    "name": "project_git_status",
+                    "description": "Show git status",
+                    "parameters": {"type": "object", "properties": {}}
+                }]
+            })),
+            ..Default::default()
+        });
+
+        assert_eq!(
+            body["tools"][0]["functionDeclarations"][0]["name"],
+            "project_git_status"
+        );
+        assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "AUTO");
+    }
+
+    #[test]
+    fn test_parse_function_call_response() {
+        let adapter = test_adapter();
+        let result = adapter.parse_response(
+            r#"{
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "functionCall": {
+                                        "name": "project_git_status",
+                                        "args": {"path": "."}
+                                    }
+                                }
+                            ],
+                            "role": "model"
+                        },
+                        "finishReason": "STOP"
+                    }
+                ]
+            }"#,
+            25,
+        );
+
+        assert!(result.is_ok());
+        let response = result.unwrap();
+        assert_eq!(response.text, "");
+        assert!(response.tool_calls.is_some());
+        let tool_calls = response.tool_calls.unwrap();
+        assert_eq!(tool_calls[0]["function"]["name"], "project_git_status");
+        assert_eq!(tool_calls[0]["function"]["arguments"]["path"], ".");
     }
 
     #[test]

@@ -1,10 +1,475 @@
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
+
+use cortex_adapters::{
+    gemini::GeminiAdapter, ollama::OllamaAdapter, openai_compat::OpenAICompatibleAdapter,
+    registry::RegisteredAdapter,
+};
+use cortex_core::{
+    registry::ProviderRegistry,
+    types::{
+        ModelConfig, ModelId, ModelRequest, ModelResponse, ProviderConfig, ProviderId, ProviderKind,
+    },
+    valve::hash_input,
+};
+use cortex_storage::db::{Database, ProviderProbeRow};
+use serde_json::{Value, json};
 
 fn cap_text(text: &str, max: usize) -> String {
     if text.len() <= max {
         text.to_string()
     } else {
         format!("{}...", &text[..max])
+    }
+}
+
+const MAX_NATIVE_TOOL_TURNS: usize = 4;
+
+#[derive(Debug, Clone)]
+struct PartnerToolCall {
+    call_id: String,
+    native_name: String,
+    tool_id: String,
+    arguments_json: Value,
+}
+
+#[derive(Debug)]
+struct ExecutedPartnerToolCall {
+    call: PartnerToolCall,
+    result: crate::dynamic_tools::ToolResult,
+}
+
+fn canonical_partner_provider_id(provider: &str) -> &str {
+    match provider {
+        "ollama" => "ollama_local",
+        other => other,
+    }
+}
+
+fn display_partner_provider_id(provider: &str) -> &str {
+    match provider {
+        "ollama_local" => "ollama",
+        other => other,
+    }
+}
+
+fn real_native_tool_gates_enabled() -> bool {
+    let providers = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
+        .map(|value| value == "true")
+        .unwrap_or(false);
+    let execution = std::env::var("CORTEX_ENABLE_REAL_EXECUTION")
+        .map(|value| value == "true")
+        .unwrap_or(false);
+    providers && execution
+}
+
+fn require_real_native_tool_gates() -> anyhow::Result<()> {
+    if real_native_tool_gates_enabled() {
+        Ok(())
+    } else {
+        anyhow::bail!(
+            "CORTEX_ENABLE_REAL_PROVIDERS and CORTEX_ENABLE_REAL_EXECUTION must both be true"
+        )
+    }
+}
+
+fn default_model_for_provider(
+    provider: &ProviderConfig,
+    requested_model: &str,
+) -> anyhow::Result<String> {
+    if !requested_model.is_empty() {
+        return Ok(requested_model.to_string());
+    }
+
+    if let Some(model_id) = provider.probe_model.as_deref() {
+        return Ok(model_id.to_string());
+    }
+
+    provider
+        .models
+        .first()
+        .map(|model| model.model_id.0.clone())
+        .ok_or_else(|| {
+            anyhow::anyhow!("provider {} has no configured models", provider.provider_id)
+        })
+}
+
+fn resolve_provider_and_model(
+    provider: &str,
+    model: &str,
+) -> anyhow::Result<(ProviderConfig, ModelConfig)> {
+    let registry = crate::load_registry()?;
+    let provider_id = ProviderId::new(canonical_partner_provider_id(provider));
+    let provider_config = registry
+        .get_provider(&provider_id)
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("provider not found: {}", provider))?;
+    let model_id = default_model_for_provider(&provider_config, model)?;
+
+    let model_config = provider_config
+        .models
+        .iter()
+        .find(|candidate| candidate.model_id.0 == model_id)
+        .cloned()
+        .unwrap_or_else(|| ModelConfig {
+            model_id: ModelId::new(&model_id),
+            kind: provider_config.kind.clone(),
+            class: provider_config.class,
+            limits: provider_config.limits.clone(),
+            supports_tools: true,
+            tags: Vec::new(),
+            metadata: Default::default(),
+        });
+
+    Ok((provider_config, model_config))
+}
+
+fn build_live_adapter(
+    provider: &ProviderConfig,
+    model: &ModelConfig,
+) -> anyhow::Result<RegisteredAdapter> {
+    match provider.kind {
+        ProviderKind::LocalOllama => Ok(Arc::new(OllamaAdapter::new(
+            provider.provider_id.0.as_str(),
+            model.model_id.0.as_str(),
+            provider.base_url.as_deref(),
+        ))),
+        ProviderKind::OpenAiCompatible => {
+            let env_name = provider.api_key_env.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("provider {} is missing api_key_env", provider.provider_id)
+            })?;
+            let api_key =
+                std::env::var(env_name).map_err(|_| anyhow::anyhow!("{} not set", env_name))?;
+            let base_url = provider.base_url.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("provider {} is missing base_url", provider.provider_id)
+            })?;
+            Ok(Arc::new(OpenAICompatibleAdapter::new_with_key(
+                provider.provider_id.0.as_str(),
+                model.model_id.0.as_str(),
+                base_url,
+                &api_key,
+            )?))
+        }
+        ProviderKind::Gemini => {
+            let env_name = provider.api_key_env.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("provider {} is missing api_key_env", provider.provider_id)
+            })?;
+            let api_key =
+                std::env::var(env_name).map_err(|_| anyhow::anyhow!("{} not set", env_name))?;
+            let base_url = provider.base_url.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("provider {} is missing base_url", provider.provider_id)
+            })?;
+            Ok(Arc::new(GeminiAdapter::new_with_key(
+                provider.provider_id.0.as_str(),
+                model.model_id.0.as_str(),
+                base_url,
+                &api_key,
+            )))
+        }
+        _ => anyhow::bail!(
+            "provider kind {:?} is not supported for native partner tools",
+            provider.kind
+        ),
+    }
+}
+
+fn parse_tool_call_arguments(arguments: &Value) -> Value {
+    match arguments {
+        Value::String(text) => serde_json::from_str(text).unwrap_or_else(|_| json!({})),
+        Value::Object(_) | Value::Array(_) => arguments.clone(),
+        _ => json!({}),
+    }
+}
+
+fn parse_partner_tool_calls(tool_calls: &Value) -> Vec<PartnerToolCall> {
+    tool_calls
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, call)| {
+            let function = call.get("function").unwrap_or(call);
+            let native_name = function
+                .get("name")
+                .and_then(|value| value.as_str())
+                .or_else(|| call.get("name").and_then(|value| value.as_str()))?;
+            let arguments = function
+                .get("arguments")
+                .or_else(|| function.get("args"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let tool_id = crate::dynamic_tools::canonical_tool_id_from_native(native_name)
+                .unwrap_or_else(|| native_name.replace('_', "."));
+            let call_id = call
+                .get("id")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("tool-call-{}", index + 1));
+
+            Some(PartnerToolCall {
+                call_id,
+                native_name: native_name.to_string(),
+                tool_id,
+                arguments_json: parse_tool_call_arguments(&arguments),
+            })
+        })
+        .collect()
+}
+
+fn tool_execution_error(call: &PartnerToolCall, message: &str) -> crate::dynamic_tools::ToolResult {
+    crate::dynamic_tools::ToolResult {
+        tool_id: call.tool_id.clone(),
+        status: "error".into(),
+        output_json: json!({"error": message}),
+        capped_text: message.into(),
+        output_hash: hash_input(message),
+        truncated: false,
+        estimated_tokens: (message.len() as u64) / 4,
+        duration_ms: 0,
+        safety_level: "readonly".into(),
+        error_kind: Some("tool_error".into()),
+    }
+}
+
+fn execute_partner_tool_calls(tool_calls: &[PartnerToolCall]) -> Vec<ExecutedPartnerToolCall> {
+    tool_calls
+        .iter()
+        .map(|call| {
+            let result = crate::dynamic_tools::execute_tool(&call.tool_id, &call.arguments_json)
+                .unwrap_or_else(|error| tool_execution_error(call, &error.to_string()));
+            ExecutedPartnerToolCall {
+                call: call.clone(),
+                result,
+            }
+        })
+        .collect()
+}
+
+fn complete_with_adapter(
+    adapter: RegisteredAdapter,
+    request: ModelRequest,
+) -> anyhow::Result<ModelResponse> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async move { Ok(adapter.complete(request).await?) })
+}
+
+fn partner_prompt(text: &str) -> String {
+    format!(
+        "Use the available read-only tools when they reduce uncertainty. After tool results, answer the task directly. Task: {}",
+        text
+    )
+}
+
+fn openai_assistant_message(response_text: &str, tool_calls: &[PartnerToolCall]) -> Value {
+    let content = if response_text.is_empty() {
+        Value::Null
+    } else {
+        Value::String(response_text.to_string())
+    };
+    let tool_calls_json: Vec<Value> = tool_calls
+        .iter()
+        .map(|call| {
+            json!({
+                "id": call.call_id,
+                "type": "function",
+                "function": {
+                    "name": call.native_name,
+                    "arguments": call.arguments_json.to_string(),
+                }
+            })
+        })
+        .collect();
+
+    json!({
+        "role": "assistant",
+        "content": content,
+        "tool_calls": tool_calls_json,
+    })
+}
+
+fn run_openai_native_tool_loop(
+    adapter: RegisteredAdapter,
+    tool_schema: Value,
+    prompt: &str,
+) -> anyhow::Result<()> {
+    let start = Instant::now();
+    let mut messages = vec![json!({"role": "user", "content": prompt})];
+    let mut total_tool_tokens = 0u64;
+
+    for turn in 0..MAX_NATIVE_TOOL_TURNS {
+        let response = complete_with_adapter(
+            adapter.clone(),
+            ModelRequest {
+                user: prompt.to_string(),
+                max_output_tokens: Some(256),
+                tool_schemas: Some(tool_schema.clone()),
+                metadata: Some(json!({"messages": messages.clone()})),
+                ..Default::default()
+            },
+        )?;
+        let tool_calls = response
+            .tool_calls
+            .as_ref()
+            .map(parse_partner_tool_calls)
+            .unwrap_or_default();
+
+        if tool_calls.is_empty() {
+            println!("  final_answer: {}", cap_text(&response.text, 300));
+            println!("  turns: {}", turn + 1);
+            println!("  total_duration: {}ms", start.elapsed().as_millis());
+            println!("  tool_result_tokens: {}", total_tool_tokens);
+            return Ok(());
+        }
+
+        println!(
+            "  turn {} requested {} tool calls",
+            turn + 1,
+            tool_calls.len()
+        );
+        let executed_calls = execute_partner_tool_calls(&tool_calls);
+        messages.push(openai_assistant_message(&response.text, &tool_calls));
+
+        for executed in &executed_calls {
+            total_tool_tokens += executed.result.estimated_tokens;
+            println!("  tool_call: {}", executed.call.tool_id);
+            println!("  result: {}", cap_text(&executed.result.capped_text, 140));
+            messages.push(json!({
+                "role": "tool",
+                "tool_call_id": executed.call.call_id,
+                "name": executed.call.native_name,
+                "content": serde_json::to_string(&executed.result.output_json)?,
+            }));
+        }
+    }
+
+    anyhow::bail!(
+        "native tool loop exceeded {} turns without a final answer",
+        MAX_NATIVE_TOOL_TURNS
+    )
+}
+
+fn run_gemini_native_tool_loop(
+    adapter: RegisteredAdapter,
+    tool_schema: Value,
+    prompt: &str,
+) -> anyhow::Result<()> {
+    let start = Instant::now();
+    let mut contents = vec![json!({
+        "role": "user",
+        "parts": [{"text": prompt}],
+    })];
+    let mut total_tool_tokens = 0u64;
+
+    for turn in 0..MAX_NATIVE_TOOL_TURNS {
+        let response = complete_with_adapter(
+            adapter.clone(),
+            ModelRequest {
+                user: prompt.to_string(),
+                max_output_tokens: Some(256),
+                tool_schemas: Some(tool_schema.clone()),
+                metadata: Some(json!({"contents": contents.clone()})),
+                ..Default::default()
+            },
+        )?;
+        let tool_calls = response
+            .tool_calls
+            .as_ref()
+            .map(parse_partner_tool_calls)
+            .unwrap_or_default();
+
+        if tool_calls.is_empty() {
+            println!("  final_answer: {}", cap_text(&response.text, 300));
+            println!("  turns: {}", turn + 1);
+            println!("  total_duration: {}ms", start.elapsed().as_millis());
+            println!("  tool_result_tokens: {}", total_tool_tokens);
+            return Ok(());
+        }
+
+        println!(
+            "  turn {} requested {} tool calls",
+            turn + 1,
+            tool_calls.len()
+        );
+        let executed_calls = execute_partner_tool_calls(&tool_calls);
+        contents.push(json!({
+            "role": "model",
+            "parts": tool_calls
+                .iter()
+                .map(|call| {
+                    json!({
+                        "functionCall": {
+                            "name": call.native_name,
+                            "args": call.arguments_json,
+                        }
+                    })
+                })
+                .collect::<Vec<_>>()
+        }));
+
+        for executed in &executed_calls {
+            total_tool_tokens += executed.result.estimated_tokens;
+            println!("  tool_call: {}", executed.call.tool_id);
+            println!("  result: {}", cap_text(&executed.result.capped_text, 140));
+        }
+
+        contents.push(json!({
+            "role": "user",
+            "parts": executed_calls
+                .iter()
+                .map(|executed| {
+                    json!({
+                        "functionResponse": {
+                            "name": executed.call.native_name,
+                            "response": {
+                                "result": executed.result.output_json,
+                            }
+                        }
+                    })
+                })
+                .collect::<Vec<_>>()
+        }));
+    }
+
+    anyhow::bail!(
+        "native tool loop exceeded {} turns without a final answer",
+        MAX_NATIVE_TOOL_TURNS
+    )
+}
+
+fn run_provider_native_tools(text: &str, provider: &str, model: &str) -> anyhow::Result<()> {
+    require_real_native_tool_gates()?;
+
+    let (provider_config, model_config) = resolve_provider_and_model(provider, model)?;
+    let display_provider = display_partner_provider_id(provider_config.provider_id.0.as_str());
+    let tool_schema =
+        crate::dynamic_tools::provider_native_schema(display_provider, &model_config.model_id.0);
+
+    if tool_schema
+        .get("function_calling_supported")
+        .and_then(|value| value.as_bool())
+        == Some(false)
+    {
+        let note = tool_schema
+            .get("note")
+            .and_then(|value| value.as_str())
+            .unwrap_or("native tools are unsupported for this provider/model");
+        anyhow::bail!(note.to_string());
+    }
+
+    let adapter = build_live_adapter(&provider_config, &model_config)?;
+    println!("=== Native Tool Loop ===");
+    println!("  provider: {}", display_provider);
+    println!("  model: {}", model_config.model_id.0);
+
+    let prompt = partner_prompt(text);
+    match provider_config.kind {
+        ProviderKind::Gemini => run_gemini_native_tool_loop(adapter, tool_schema, &prompt),
+        ProviderKind::OpenAiCompatible | ProviderKind::LocalOllama => {
+            run_openai_native_tool_loop(adapter, tool_schema, &prompt)
+        }
+        _ => anyhow::bail!(
+            "provider kind {:?} is not supported for native tools",
+            provider_config.kind
+        ),
     }
 }
 
@@ -143,112 +608,10 @@ pub fn run_partner_with_tools(
     model: &str,
     native_tools: bool,
 ) -> anyhow::Result<()> {
-    if native_tools && provider == "ollama" {
-        return run_ollama_native_tools(text, model);
+    if native_tools {
+        return run_provider_native_tools(text, provider, model);
     }
     run_partner_mock_tools(text)
-}
-
-fn run_ollama_native_tools(text: &str, model: &str) -> anyhow::Result<()> {
-    let gate = std::env::var("CORTEX_ENABLE_REAL_PROVIDERS")
-        .map(|v| v == "true")
-        .unwrap_or(false);
-    let gate2 = std::env::var("CORTEX_ENABLE_REAL_EXECUTION")
-        .map(|v| v == "true")
-        .unwrap_or(false);
-    if !gate || !gate2 {
-        anyhow::bail!("CORTEX_ENABLE_REAL_PROVIDERS and CORTEX_ENABLE_REAL_EXECUTION must be true");
-    }
-    println!("=== Ollama Native Tool Loop ===");
-    println!("  model: {}", model);
-
-    let tools: Vec<serde_json::Value> = Vec::from([
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "project_git_status",
-                "description": "Run git status to check repository state",
-                "parameters": { "type": "object", "properties": {}, "required": [] }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "project_files_read",
-                "description": "Read a file from the project",
-                "parameters": {
-                    "type": "object",
-                    "properties": { "path": { "type": "string" } },
-                    "required": ["path"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "cortex_provider_health",
-                "description": "Get provider health status",
-                "parameters": { "type": "object", "properties": {}, "required": [] }
-            }
-        }),
-    ]);
-
-    let prompt = format!(
-        "Use available tools to gather context, then answer the task. Task: {}",
-        text
-    );
-    let body = serde_json::json!({
-        "model": model,
-        "stream": false,
-        "messages": [{ "role": "user", "content": prompt }],
-        "tools": tools,
-    });
-
-    let client = reqwest::blocking::Client::new();
-    let resp = client
-        .post("http://127.0.0.1:11434/api/chat")
-        .json(&body)
-        .timeout(std::time::Duration::from_secs(120))
-        .send()
-        .map_err(|e| anyhow::anyhow!("Ollama request failed: {}", e))?;
-
-    let response: serde_json::Value = resp.json()?;
-    if let Some(tool_calls) = response["message"]["tool_calls"].as_array() {
-        println!("  ollama returned {} tool calls", tool_calls.len());
-        for tc in tool_calls {
-            let fn_name = tc["function"]["name"].as_str().unwrap_or("unknown");
-            println!("  tool_call: {}", fn_name);
-            let fn_args = tc["function"]["arguments"].clone();
-
-            let result = match fn_name {
-                "project_git_status" => {
-                    let out = std::process::Command::new("git")
-                        .args(["status", "--short"])
-                        .output();
-                    out.map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                        .unwrap_or_default()
-                }
-                "project_files_read" => {
-                    let path = fn_args
-                        .get("path")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("README.md");
-                    std::fs::read_to_string(path).unwrap_or_default()
-                }
-                "cortex_provider_health" => {
-                    "Provider health available via CLI: cortex provider health".into()
-                }
-                _ => "unknown tool".into(),
-            };
-            println!("  result: {}", cap_text(&result, 120));
-        }
-    } else {
-        let content = response["message"]["content"].as_str().unwrap_or("");
-        println!("  ollama response (no tool calls)");
-        println!("  output: {}", cap_text(content, 200));
-    }
-
-    Ok(())
 }
 
 pub fn run_native_capabilities(
@@ -278,42 +641,25 @@ pub fn run_native_capabilities(
 }
 
 fn get_native_capabilities(provider: Option<&str>, model: Option<&str>) -> Vec<serde_json::Value> {
-    let all = [
-        ("ollama", "all", true, "pending", 6, ""),
-        ("groq", "all", true, "pending", 6, ""),
-        ("cerebras", "all", true, "pending", 6, ""),
-        ("openrouter", "all", true, "pending", 6, "model-dependent"),
-        ("gemini", "gemini-2.5-flash-lite", true, "pending", 6, ""),
-        ("gemini", "gemini-2.5-flash", true, "pending", 6, ""),
-        ("gemini", "gemini-2.5-pro", true, "pending", 6, ""),
-        (
-            "gemini",
-            "gemini-2.0-flash-lite",
-            false,
-            "unsupported",
-            0,
-            "no function calling support",
-        ),
-    ];
-
-    all.iter().filter(|(pid, _mid, ..)| {
-        if let Some(p) = provider { *pid == p } else { true }
-    }).filter(|(_, mid, ..)| {
-        if let Some(m) = model { *mid == m || *mid == "all" } else { true }
-    }).map(|(pid, mid, schema, loop_status, count, reason)| {
-        let mut c = serde_json::json!({
-            "provider_id": pid,
-            "model_id": mid,
-            "schema_export_supported": schema,
-            "live_tool_loop_status": loop_status,
-            "supported_tool_count": count,
-            "unsupported_reason": if reason.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(reason.to_string()) },
-        });
-        if loop_status == &"pending" && pid == &"ollama" {
-            c["live_tool_loop_status"] = serde_json::Value::String("implemented".into());
-        }
-        c
-    }).collect()
+    build_partner_model_reports(provider, model)
+        .map(|reports| {
+            reports
+                .into_iter()
+                .map(|report| {
+                    let (_, _, unsupported_reason, supported_tool_count) =
+                        native_support(&report.provider_id, &report.model_id);
+                    json!({
+                        "provider_id": report.provider_id,
+                        "model_id": report.model_id,
+                        "schema_export_supported": report.schema_export_supported,
+                        "live_tool_loop_status": report.live_loop_status,
+                        "supported_tool_count": supported_tool_count,
+                        "unsupported_reason": unsupported_reason,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[allow(dead_code)]
@@ -361,6 +707,559 @@ pub fn classify_use_case(text: &str) -> &str {
     }
 }
 
+const PARTNER_PROVIDER_ORDER: [&str; 5] =
+    ["ollama_local", "groq", "cerebras", "gemini", "openrouter"];
+const PARTNER_USE_CASES: [&str; 8] = [
+    "repo_summary",
+    "provider_report",
+    "diff_triage",
+    "issue_report",
+    "local_data",
+    "acceptance_summary",
+    "coding_help_readonly",
+    "provider_selection",
+];
+
+#[derive(Debug, Clone)]
+struct PartnerModelReport {
+    provider_id: String,
+    display_name: String,
+    model_id: String,
+    status: String,
+    quality: String,
+    key_present: bool,
+    schema_export_supported: bool,
+    live_loop_status: String,
+    notes: String,
+    recommendation: String,
+    deprecation_note: Option<String>,
+    probe_status: Option<String>,
+    probe_latency_ms: Option<i64>,
+    local: bool,
+}
+
+fn provider_configs_in_order(registry: &ProviderRegistry) -> Vec<ProviderConfig> {
+    let mut providers = Vec::new();
+
+    for provider_id in PARTNER_PROVIDER_ORDER {
+        if let Some(provider) = registry.get_provider(&ProviderId::new(provider_id)) {
+            providers.push(provider.clone());
+        }
+    }
+
+    for card in registry.list_provider_cards() {
+        if providers
+            .iter()
+            .any(|provider| provider.provider_id == card.provider.provider_id)
+        {
+            continue;
+        }
+        providers.push(card.provider.clone());
+    }
+
+    providers
+}
+
+fn open_partner_db() -> Option<Database> {
+    crate::open_db().ok()
+}
+
+fn latest_probe_for_model(
+    db: Option<&Database>,
+    provider_id: &str,
+    model_id: &str,
+) -> Option<ProviderProbeRow> {
+    let db = db?;
+    db.list_provider_probes_by_provider(provider_id, 20)
+        .ok()?
+        .into_iter()
+        .find(|row| row.model_id == model_id)
+}
+
+fn model_deprecation_note(provider_id: &str, model_id: &str) -> Option<&'static str> {
+    match (provider_id, model_id) {
+        ("cerebras", "llama3.1-8b") => Some("May 27 2026"),
+        _ => None,
+    }
+}
+
+fn model_note(provider_id: &str, model: &ModelConfig) -> String {
+    match (provider_id, model.model_id.0.as_str()) {
+        ("ollama", "qwen3.5:4b") => "local native tools, no quota".into(),
+        ("groq", "llama-3.3-70b-versatile") => "current fast cloud, tool-capable".into(),
+        ("groq", "llama-3.1-8b-instant") => "fast legacy, still free".into(),
+        ("cerebras", "gpt-oss-120b") => "current large model, free".into(),
+        ("cerebras", "llama3.1-8b") => "to be deprecated May 2026".into(),
+        ("gemini", "gemini-2.5-flash-lite") => "current free tier, tool-capable".into(),
+        ("gemini", "gemini-2.5-flash") => "current free tier, tool-capable".into(),
+        ("gemini", "gemini-2.5-pro") => "current free tier, long-context".into(),
+        ("gemini", "gemini-2.0-flash-lite") => "no function calling".into(),
+        ("openrouter", "meta-llama/llama-3.2-3b-instruct:free") => {
+            "named free model with text output".into()
+        }
+        ("openrouter", "openrouter/free") => "unstable, often empty".into(),
+        _ => {
+            if model.tags.iter().any(|tag| tag == "fast") {
+                "fast path".into()
+            } else if model.tags.iter().any(|tag| tag == "large") {
+                "large-context option".into()
+            } else {
+                "runtime-configured model".into()
+            }
+        }
+    }
+}
+
+fn native_support(provider_id: &str, model_id: &str) -> (bool, String, Option<String>, u64) {
+    let schema = crate::dynamic_tools::provider_native_schema(provider_id, model_id);
+    let explicitly_unsupported = schema.get("supported").and_then(|value| value.as_bool())
+        == Some(false)
+        || schema
+            .get("function_calling_supported")
+            .and_then(|value| value.as_bool())
+            == Some(false);
+    let schema_export_supported = !explicitly_unsupported
+        && (schema
+            .get("tools")
+            .and_then(|value| value.as_array())
+            .is_some()
+            || schema
+                .get("functionDeclarations")
+                .and_then(|value| value.as_array())
+                .is_some()
+            || schema
+                .get("function_calling_supported")
+                .and_then(|value| value.as_bool())
+                == Some(true));
+    let unsupported_reason = if schema_export_supported {
+        None
+    } else {
+        schema
+            .get("note")
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .or_else(|| Some("native tools unsupported".into()))
+    };
+    let supported_tool_count = if schema_export_supported {
+        crate::dynamic_tools::supported_tool_ids().len() as u64
+    } else {
+        0
+    };
+
+    (
+        schema_export_supported,
+        if schema_export_supported {
+            "implemented".into()
+        } else {
+            "unsupported".into()
+        },
+        unsupported_reason,
+        supported_tool_count,
+    )
+}
+
+fn model_quality(
+    local: bool,
+    probe: Option<&ProviderProbeRow>,
+    schema_export_supported: bool,
+    model_id: &str,
+    deprecation_note: Option<&str>,
+) -> String {
+    if model_id == "openrouter/free" {
+        return "empty_output".into();
+    }
+    if deprecation_note.is_some() {
+        return "deprecated".into();
+    }
+    if !schema_export_supported {
+        return "unsupported_tools".into();
+    }
+    if local || probe.is_some_and(|row| row.status == "success") {
+        return "good".into();
+    }
+    "usable".into()
+}
+
+fn model_recommendation(
+    provider_id: &str,
+    key_present: bool,
+    probe: Option<&ProviderProbeRow>,
+    quality: &str,
+    unsupported_reason: Option<&str>,
+) -> String {
+    if let Some(reason) = unsupported_reason {
+        return reason.to_string();
+    }
+    if !key_present && provider_id != "ollama" {
+        return "set provider API key".into();
+    }
+    if quality == "empty_output" {
+        return "use a named model instead".into();
+    }
+    if probe.is_some_and(|row| row.status == "success") {
+        return match provider_id {
+            "ollama" => "best for local native tools".into(),
+            "groq" => "fast cloud (healthy)".into(),
+            "cerebras" => "large free fallback (healthy)".into(),
+            "gemini" => "long-context free tier (healthy)".into(),
+            "openrouter" => "named-model fallback (healthy)".into(),
+            _ => "healthy".into(),
+        };
+    }
+    match provider_id {
+        "ollama" => "best for local native tools".into(),
+        "groq" => "fast cloud".into(),
+        "cerebras" => "large free fallback".into(),
+        "gemini" => "long-context free tier".into(),
+        "openrouter" => "use named model".into(),
+        _ => "usable".into(),
+    }
+}
+
+fn ollama_model_installed(model_id: &str) -> bool {
+    std::process::Command::new("ollama")
+        .arg("list")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).contains(model_id))
+        .unwrap_or(false)
+}
+
+fn model_status(local: bool, model_id: &str) -> String {
+    if !local {
+        return "available".into();
+    }
+    if ollama_model_installed(model_id) {
+        "installed".into()
+    } else {
+        "configured".into()
+    }
+}
+
+fn build_partner_model_reports(
+    provider_filter: Option<&str>,
+    model_filter: Option<&str>,
+) -> anyhow::Result<Vec<PartnerModelReport>> {
+    let registry = crate::load_registry()?;
+    let db = open_partner_db();
+    let provider_filter = provider_filter.map(canonical_partner_provider_id);
+    let mut reports = Vec::new();
+
+    for provider in provider_configs_in_order(&registry) {
+        if provider_filter.is_some_and(|filter| provider.provider_id.0 != filter) {
+            continue;
+        }
+
+        let display_provider_id = display_partner_provider_id(provider.provider_id.0.as_str());
+        let local = matches!(provider.kind, ProviderKind::LocalOllama);
+        let key_present = local
+            || provider
+                .api_key_env
+                .as_deref()
+                .map(|env_name| std::env::var(env_name).is_ok())
+                .unwrap_or(true);
+
+        for model in &provider.models {
+            if model_filter.is_some_and(|filter| model.model_id.0 != filter) {
+                continue;
+            }
+
+            let probe = latest_probe_for_model(
+                db.as_ref(),
+                provider.provider_id.0.as_str(),
+                model.model_id.0.as_str(),
+            );
+            let (schema_export_supported, live_loop_status, unsupported_reason, _) =
+                native_support(display_provider_id, model.model_id.0.as_str());
+            let deprecation_note =
+                model_deprecation_note(display_provider_id, model.model_id.0.as_str())
+                    .map(str::to_string);
+            let quality = model_quality(
+                local,
+                probe.as_ref(),
+                schema_export_supported,
+                model.model_id.0.as_str(),
+                deprecation_note.as_deref(),
+            );
+            let recommendation = model_recommendation(
+                display_provider_id,
+                key_present,
+                probe.as_ref(),
+                &quality,
+                unsupported_reason.as_deref(),
+            );
+
+            reports.push(PartnerModelReport {
+                provider_id: display_provider_id.to_string(),
+                display_name: provider.display_name.clone(),
+                model_id: model.model_id.0.clone(),
+                status: model_status(local, model.model_id.0.as_str()),
+                quality,
+                key_present,
+                schema_export_supported,
+                live_loop_status,
+                notes: model_note(display_provider_id, model),
+                recommendation,
+                deprecation_note,
+                probe_status: probe.as_ref().map(|row| row.status.clone()),
+                probe_latency_ms: probe.as_ref().map(|row| row.latency_ms),
+                local,
+            });
+        }
+    }
+
+    Ok(reports)
+}
+
+fn preferred_model_score(report: &PartnerModelReport) -> i32 {
+    let mut score = match report.quality.as_str() {
+        "good" => 60,
+        "usable" => 40,
+        "deprecated" => 15,
+        "empty_output" => -30,
+        "unsupported_tools" => -60,
+        _ => 0,
+    };
+    if report.probe_status.as_deref() == Some("success") {
+        score += 10;
+    }
+    if report.local {
+        score += 10;
+    }
+    if matches!(
+        report.model_id.as_str(),
+        "qwen3.5:4b" | "gpt-oss-120b" | "gemini-2.5-flash-lite"
+    ) {
+        score += 6;
+    }
+    if report.model_id.contains("70b") {
+        score += 5;
+    }
+    if report.model_id.contains("2.0-flash-lite") || report.model_id == "openrouter/free" {
+        score -= 20;
+    }
+    score
+}
+
+fn use_case_prefers_local(use_case: &str) -> bool {
+    matches!(
+        use_case,
+        "repo_summary" | "diff_triage" | "local_data" | "coding_help_readonly"
+    )
+}
+
+fn selected_tools_for_use_case(use_case: &str) -> Vec<&'static str> {
+    match use_case {
+        "repo_summary" => vec!["project.files.list", "project.git.status"],
+        "provider_report" => vec!["cortex.provider.health"],
+        "diff_triage" => vec!["project.git.status", "project.git.diff_summary"],
+        "issue_report" => vec!["project.search_text", "project.files.read"],
+        "local_data" => vec!["project.files.list", "project.files.read"],
+        "acceptance_summary" => vec!["project.files.read", "project.git.status"],
+        "coding_help_readonly" => vec!["project.search_text", "project.files.read"],
+        "provider_selection" => vec!["cortex.provider.health"],
+        _ => vec!["project.git.status"],
+    }
+}
+
+fn rank_report_for_use_case(report: &PartnerModelReport, use_case: &str) -> i32 {
+    let mut score = preferred_model_score(report);
+
+    if report.live_loop_status == "implemented" {
+        score += 20;
+    }
+    if report.probe_status.as_deref() == Some("success") {
+        score += 15;
+    }
+    if report.probe_status.as_deref() == Some("error") {
+        score -= 15;
+    }
+    if !report.key_present && !report.local {
+        score -= 40;
+    }
+    if use_case_prefers_local(use_case) && report.local {
+        score += 25;
+    }
+    if !use_case_prefers_local(use_case) && !report.local {
+        score += 5;
+    }
+    if report.provider_id == "groq" && matches!(use_case, "provider_report" | "provider_selection")
+    {
+        score += 5;
+    }
+    if report.provider_id == "gemini" && use_case == "issue_report" {
+        score += 4;
+    }
+
+    score
+}
+
+fn auto_select_reason(report: &PartnerModelReport, use_case: &str) -> String {
+    if report.local && use_case_prefers_local(use_case) {
+        "local native tools with no quota".into()
+    } else if report.probe_status.as_deref() == Some("success") {
+        format!(
+            "healthy {} provider with native tool support",
+            report.provider_id
+        )
+    } else {
+        report.recommendation.clone()
+    }
+}
+
+fn sorted_reports_for_use_case(use_case: &str) -> anyhow::Result<Vec<PartnerModelReport>> {
+    let mut reports = build_partner_model_reports(None, None)?;
+    reports.sort_by(|left, right| {
+        rank_report_for_use_case(right, use_case).cmp(&rank_report_for_use_case(left, use_case))
+    });
+    Ok(reports)
+}
+
+pub(crate) fn partner_auto_select_value(use_case: &str) -> anyhow::Result<Value> {
+    let reports = sorted_reports_for_use_case(use_case)?;
+    let selected = reports
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("no partner models configured"))?;
+    Ok(json!({
+        "mode": "auto",
+        "use_case": use_case,
+        "selected_provider": selected.provider_id,
+        "selected_model": selected.model_id,
+        "reason": auto_select_reason(selected, use_case),
+    }))
+}
+
+pub(crate) fn partner_recommend_value(use_case: &str) -> anyhow::Result<Value> {
+    let reports = sorted_reports_for_use_case(use_case)?;
+    let primary = reports
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("no partner models configured"))?;
+    let fallback = reports
+        .iter()
+        .find(|candidate| candidate.provider_id != primary.provider_id)
+        .unwrap_or(primary);
+    Ok(json!({
+        "use_case": use_case,
+        "primary": primary.provider_id,
+        "primary_model": primary.model_id,
+        "fallback": fallback.provider_id,
+        "fallback_model": fallback.model_id,
+        "reason": auto_select_reason(primary, use_case),
+    }))
+}
+
+pub(crate) fn partner_hybrid_plan_value(use_case: &str) -> anyhow::Result<Value> {
+    let auto = partner_auto_select_value(use_case)?;
+    let selected_tools = selected_tools_for_use_case(use_case);
+    let strategy = if selected_tools.is_empty() {
+        "no_tools"
+    } else {
+        "dynamic_tools_then_model"
+    };
+    Ok(json!({
+        "mode": "hybrid",
+        "use_case": use_case,
+        "strategy": strategy,
+        "selected_tools": selected_tools,
+        "selected_provider": auto["selected_provider"],
+        "selected_model": auto["selected_model"],
+        "provider": auto["selected_provider"],
+        "model": auto["selected_model"],
+        "reduction": if selected_tools.is_empty() { "minimal" } else { "30-82%" },
+    }))
+}
+
+pub(crate) fn partner_models_inventory_value() -> anyhow::Result<Value> {
+    let reports = build_partner_model_reports(None, None)?;
+    let mut providers = Vec::new();
+
+    for provider_id in ["ollama", "groq", "cerebras", "gemini", "openrouter"] {
+        let provider_reports: Vec<_> = reports
+            .iter()
+            .filter(|report| report.provider_id == provider_id)
+            .cloned()
+            .collect();
+        if provider_reports.is_empty() {
+            continue;
+        }
+
+        let recommended = provider_reports
+            .iter()
+            .max_by_key(|report| preferred_model_score(report))
+            .cloned()
+            .unwrap_or_else(|| provider_reports[0].clone());
+
+        let models: Vec<Value> = provider_reports
+            .iter()
+            .map(|report| {
+                let mut value = json!({
+                    "provider": report.provider_id,
+                    "model": report.model_id,
+                    "status": report.status,
+                    "quality": report.quality,
+                    "notes": report.notes,
+                });
+                if let Some(ref note) = report.deprecation_note {
+                    value["deprecation_note"] = Value::String(note.clone());
+                }
+                value
+            })
+            .collect();
+
+        providers.push(json!({
+            "provider_id": provider_reports[0].provider_id,
+            "display_name": provider_reports[0].display_name,
+            "key_present": provider_reports[0].key_present,
+            "auto_model_enabled": true,
+            "recommended_model": recommended.model_id,
+            "recommendation_reason": recommended.recommendation,
+            "models": models,
+        }));
+    }
+
+    Ok(json!({"providers": providers}))
+}
+
+pub(crate) fn partner_parity_entries() -> anyhow::Result<Vec<Value>> {
+    let reports = build_partner_model_reports(None, None)?;
+    Ok(reports
+        .iter()
+        .map(|report| {
+            json!({
+                "provider": report.provider_id,
+                "model": report.model_id,
+                "key_present": report.key_present,
+                "schema_export": report.schema_export_supported,
+                "live_loop": report.live_loop_status,
+                "quality": report.quality,
+                "recommendation": report.recommendation,
+                "probe_status": report.probe_status,
+                "probe_latency_ms": report.probe_latency_ms,
+            })
+        })
+        .collect())
+}
+
+fn quality_matrix_entries() -> anyhow::Result<Vec<Value>> {
+    let reports = build_partner_model_reports(None, None)?;
+    let mut matrix = Vec::new();
+
+    for use_case in PARTNER_USE_CASES {
+        let auto = partner_auto_select_value(use_case)?;
+        for report in &reports {
+            matrix.push(json!({
+                "provider": report.provider_id,
+                "model": report.model_id,
+                "use_case": use_case,
+                "native_loop": report.live_loop_status,
+                "quality": report.quality,
+                "recommended": auto["selected_provider"] == report.provider_id && auto["selected_model"] == report.model_id,
+            }));
+        }
+    }
+
+    Ok(matrix)
+}
+
 pub fn run_provider_parity(json: bool) -> anyhow::Result<()> {
     let parity = provider_parity_matrix();
     if json {
@@ -391,15 +1290,7 @@ pub fn run_provider_parity(json: bool) -> anyhow::Result<()> {
 }
 
 fn provider_parity_matrix() -> Vec<serde_json::Value> {
-    let have_key = |env: &str| std::env::var(env).is_ok();
-    vec![
-        serde_json::json!({"provider":"ollama","model":"qwen3.5:4b","key_present":true,"schema_export":true,"live_loop":"implemented","recommendation":"best for local native tools"}),
-        serde_json::json!({"provider":"groq","model":"llama-3.1-8b-instant","key_present":have_key("GROQ_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"best fast cloud, pending native tools"}),
-        serde_json::json!({"provider":"cerebras","model":"llama3.1-8b","key_present":have_key("CEREBRAS_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"fast fallback, pending native tools"}),
-        serde_json::json!({"provider":"gemini","model":"gemini-2.5-flash-lite","key_present":have_key("GEMINI_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"good free tier, 2.0 unsupported for tools"}),
-        serde_json::json!({"provider":"gemini","model":"gemini-2.0-flash-lite","key_present":have_key("GEMINI_API_KEY"),"schema_export":false,"live_loop":"unsupported","recommendation":"no function calling, use 2.5"}),
-        serde_json::json!({"provider":"openrouter","model":"free","key_present":have_key("OPENROUTER_API_KEY"),"schema_export":true,"live_loop":"pending","recommendation":"model-dependent, may return empty"}),
-    ]
+    partner_parity_entries().unwrap_or_default()
 }
 
 pub fn run_provider_quality(json: bool) -> anyhow::Result<()> {
@@ -428,14 +1319,22 @@ pub fn run_provider_quality(json: bool) -> anyhow::Result<()> {
 }
 
 fn provider_quality_report() -> Vec<serde_json::Value> {
-    vec![
-        serde_json::json!({"provider":"ollama","model":"qwen3.5:4b","quality":"good","loop_status":"implemented","notes":"Native tool loop works. Local, no quota."}),
-        serde_json::json!({"provider":"groq","model":"llama-3.1-8b-instant","quality":"usable","loop_status":"pending","notes":"Fast cloud. Tool schema export works. Live loop pending."}),
-        serde_json::json!({"provider":"cerebras","model":"llama3.1-8b","quality":"usable","loop_status":"pending","notes":"Fast cloud fallback. Schema export works."}),
-        serde_json::json!({"provider":"gemini","model":"gemini-2.5-flash-lite","quality":"usable","loop_status":"pending","notes":"Good free tier. Schema export works. 2.0 unsupported."}),
-        serde_json::json!({"provider":"gemini","model":"gemini-2.0-flash-lite","quality":"unsupported","loop_status":"unsupported","notes":"No function calling. Use 2.5 models."}),
-        serde_json::json!({"provider":"openrouter","model":"free","quality":"empty_output","loop_status":"pending","notes":"Free model returns empty. Schema export works. Choose named model."}),
-    ]
+    build_partner_model_reports(None, None)
+        .map(|reports| {
+            reports
+                .into_iter()
+                .map(|report| {
+                    json!({
+                        "provider": report.provider_id,
+                        "model": report.model_id,
+                        "quality": report.quality,
+                        "loop_status": report.live_loop_status,
+                        "notes": report.notes,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn run_workflow(use_case: &str, mock: bool, all: bool, json: bool) -> anyhow::Result<()> {
@@ -496,40 +1395,7 @@ pub fn run_workflow(use_case: &str, mock: bool, all: bool, json: bool) -> anyhow
 }
 
 pub fn run_quality_matrix(json: bool) -> anyhow::Result<()> {
-    let use_cases = [
-        "repo_summary",
-        "provider_report",
-        "diff_triage",
-        "issue_report",
-        "local_data",
-        "acceptance_summary",
-        "coding_help_readonly",
-        "provider_selection",
-    ];
-    let providers = [
-        ("ollama", "qwen3.5:4b", "implemented"),
-        ("groq", "llama-3.1-8b-instant", "pending"),
-        ("cerebras", "llama3.1-8b", "pending"),
-        ("gemini", "gemini-2.5-flash-lite", "pending"),
-        ("gemini", "gemini-2.0-flash-lite", "unsupported"),
-        ("openrouter", "free", "pending"),
-    ];
-
-    let mut matrix: Vec<serde_json::Value> = Vec::new();
-    for (pid, mid, ls) in &providers {
-        for uc in &use_cases {
-            let q = if *ls == "unsupported" {
-                "unsupported"
-            } else if *ls == "implemented" && *pid == "ollama" {
-                "good"
-            } else if *pid == "openrouter" {
-                "empty_output"
-            } else {
-                "usable"
-            };
-            matrix.push(serde_json::json!({"provider":pid,"model":mid,"use_case":uc,"native_loop":ls,"quality":q,"recommended":q=="good"||q=="usable"}));
-        }
-    }
+    let matrix = quality_matrix_entries()?;
     if json {
         println!("{}", serde_json::to_string_pretty(&matrix)?);
     } else {
@@ -549,20 +1415,7 @@ pub fn run_quality_matrix(json: bool) -> anyhow::Result<()> {
 }
 
 pub fn run_recommend_provider(use_case: &str, json: bool) -> anyhow::Result<()> {
-    let rec = match use_case {
-        "repo_summary" => {
-            serde_json::json!({"use_case":use_case,"primary":"ollama","fallback":"groq","reason":"Ollama local native tools, Groq fast cloud"})
-        }
-        "provider_report" => {
-            serde_json::json!({"use_case":use_case,"primary":"groq","fallback":"cerebras","reason":"Groq fast, Cerebras fallback"})
-        }
-        "diff_triage" => {
-            serde_json::json!({"use_case":use_case,"primary":"ollama","fallback":"groq","reason":"Local tools for git context"})
-        }
-        _ => {
-            serde_json::json!({"use_case":use_case,"primary":"groq","fallback":"ollama","reason":"Default: fast cloud, local fallback"})
-        }
-    };
+    let rec = partner_recommend_value(use_case)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&rec)?);
     } else {
@@ -575,154 +1428,64 @@ pub fn run_recommend_provider(use_case: &str, json: bool) -> anyhow::Result<()> 
 }
 
 pub fn run_models_list(provider: Option<&str>, json: bool) -> anyhow::Result<()> {
-    let all = vec![
-        (
-            "ollama",
-            "qwen3.5:4b",
-            "installed",
-            "good",
-            "local native tools, no quota",
-            "",
-        ),
-        (
-            "groq",
-            "llama-3.3-70b-versatile",
-            "available",
-            "good",
-            "current fast cloud, tool-capable",
-            "",
-        ),
-        (
-            "groq",
-            "llama-3.1-8b-instant",
-            "available",
-            "usable",
-            "fast legacy, still free",
-            "",
-        ),
-        (
-            "cerebras",
-            "gpt-oss-120b",
-            "available",
-            "good",
-            "current large model, free",
-            "",
-        ),
-        (
-            "cerebras",
-            "llama3.1-8b",
-            "available",
-            "deprecated",
-            "to be deprecated May 2026",
-            "deprecation: May 27 2026",
-        ),
-        (
-            "gemini",
-            "gemini-2.5-flash-lite",
-            "available",
-            "good",
-            "current free tier, tool-capable",
-            "",
-        ),
-        (
-            "gemini",
-            "gemini-2.5-flash",
-            "available",
-            "good",
-            "current free tier, tool-capable",
-            "",
-        ),
-        (
-            "gemini",
-            "gemini-2.0-flash-lite",
-            "available",
-            "unsupported_tools",
-            "no function calling",
-            "",
-        ),
-        (
-            "openrouter",
-            "meta-llama/llama-3.2-3b-instruct:free",
-            "available",
-            "usable",
-            "named free model with text output",
-            "",
-        ),
-        (
-            "openrouter",
-            "openrouter/free",
-            "available",
-            "empty_output",
-            "unstable, often empty",
-            "",
-        ),
-    ];
-    let filtered: Vec<_> = if let Some(p) = provider {
-        all.iter()
-            .filter(|(pid, _, _, _, _, _)| *pid == p)
-            .collect()
-    } else {
-        all.iter().collect()
-    };
+    let filtered = build_partner_model_reports(provider, None)?;
     if json {
-        let out: Vec<serde_json::Value> = filtered.iter().map(|(pid,mid,st,q,notes,dep)| {
-            let mut m = serde_json::json!({"provider":pid,"model":mid,"status":st,"quality":q,"notes":notes});
-            if !dep.is_empty() { m["deprecation_note"] = (*dep).into(); }
-            m
-        }).collect();
+        let out: Vec<serde_json::Value> = filtered
+            .iter()
+            .map(|report| {
+                let mut value = json!({
+                    "provider": report.provider_id,
+                    "model": report.model_id,
+                    "status": report.status,
+                    "quality": report.quality,
+                    "notes": report.notes,
+                });
+                if let Some(ref note) = report.deprecation_note {
+                    value["deprecation_note"] = Value::String(note.clone());
+                }
+                value
+            })
+            .collect();
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else {
         println!("=== Model Registry ===");
-        for (pid, mid, _st, q, notes, dep) in &filtered {
-            let dn = if dep.is_empty() {
-                String::new()
+        for report in &filtered {
+            let dn = if let Some(ref note) = report.deprecation_note {
+                format!(" [{}]", note)
             } else {
-                format!(" [{}]", dep)
+                String::new()
             };
-            println!("  {} | {} | {} | {}{}", pid, mid, q, notes, dn);
+            println!(
+                "  {} | {} | {} | {}{}",
+                report.provider_id, report.model_id, report.quality, report.notes, dn
+            );
         }
     }
     Ok(())
 }
 
 pub fn run_auto_select(use_case: &str, json: bool) -> anyhow::Result<()> {
-    let has_ollama = std::process::Command::new("ollama")
-        .arg("list")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("qwen"))
-        .unwrap_or(false);
-    let (prov, model, reason) = match use_case {
-        "repo_summary" | "diff_triage" | "local_data" if has_ollama => {
-            ("ollama", "qwen3.5:4b", "local tool-capable")
-        }
-        _ => ("groq", "llama-3.3-70b-versatile", "fast cloud free"),
-    };
-    let out = serde_json::json!({"mode":"auto","use_case":use_case,"selected_provider":prov,"selected_model":model,"reason":reason});
+    let out = partner_auto_select_value(use_case)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else {
-        println!("  AUTO → {} / {} — {}", prov, model, reason);
+        println!(
+            "  AUTO → {} / {} — {}",
+            out["selected_provider"], out["selected_model"], out["reason"]
+        );
     }
     Ok(())
 }
 
 pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
-    let large = matches!(use_case, "repo_summary" | "diff_triage" | "issue_report");
-    let strategy = if large {
-        "dynamic_tools_then_model"
-    } else {
-        "no_tools"
-    };
-    let tools: Vec<&str> = if large {
-        vec!["project.git.status", "project.files.list"]
-    } else {
-        vec![]
-    };
-    let out = serde_json::json!({"mode":"hybrid","use_case":use_case,"strategy":strategy,"tools":tools,"provider":"groq","model":"llama-3.3-70b-versatile","reduction":if large {"30-82%"} else {"minimal"}});
+    let out = partner_hybrid_plan_value(use_case)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else {
-        println!("  HYBRID → {} tools: {:?}", strategy, tools);
+        println!(
+            "  HYBRID → {} tools: {:?}",
+            out["strategy"], out["selected_tools"]
+        );
     }
     Ok(())
 }
