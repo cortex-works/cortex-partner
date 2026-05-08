@@ -1,6 +1,6 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.40 — Hobby OSS Scope Freeze
+## Status: Phase 1.63 — No-Push-Until-Proof Release Closure ✓
 
 Target: **Cortex Partner v0.1 Local Alpha** — a hobby open-source local-first LLM routing sidecar.
 
