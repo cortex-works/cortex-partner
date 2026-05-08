@@ -7,14 +7,14 @@ fail() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 echo "=== Provider Parity Proof ==="
 BIN="cargo run --bin cortex --"
 
-R=$($BIN partner provider-parity --json 2>&1)
+R=$($BIN partner provider-parity --json 2>/dev/null)
 echo "$R" | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null && pass "provider-parity json parses" || fail "provider-parity json"
 
 for prov in ollama groq cerebras gemini openrouter; do
   echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); assert any(x.get('provider','')=='$prov' for x in d)" 2>/dev/null && pass "$prov listed" || fail "$prov missing"
 done
 
-$BIN partner provider-quality --json 2>&1 | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null && pass "provider-quality json parses" || fail "provider-quality json"
+$BIN partner provider-quality --json 2>/dev/null | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null && pass "provider-quality json parses" || fail "provider-quality json"
 
 echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); u=[x for x in d if 'unsupported' in str(x.get('live_loop','')) or 'unsupported' in str(x.get('recommendation',''))]; assert len(u)>=1" 2>/dev/null && pass "unsupported models flagged" || fail "unsupported models"
 

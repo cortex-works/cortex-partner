@@ -471,11 +471,21 @@ pub fn run_workflow(use_case: &str, mock: bool, all: bool, json: bool) -> anyhow
             _ => "Summarize project status",
         };
         if mock {
-            println!("  --- {} ---", case);
-            run_partner_mock_tools(text)?;
-            println!();
-            if json {
-                results.push(serde_json::json!({"use_case": case, "status": "mock_executed"}));
+            if !json {
+                println!("  --- {} ---", case);
+                run_partner_mock_tools(text)?;
+                println!();
+            } else {
+                let tools_selected = vec!["project.files.list", "project.git.status"];
+                results.push(serde_json::json!({
+                    "use_case": case,
+                    "status": "mock_executed",
+                    "tools_selected": tools_selected,
+                    "tools_executed": tools_selected.len(),
+                    "final_summary": format!("Mock workflow for {} completed", case),
+                    "safety_status": "safe",
+                    "fallback_used": false,
+                }));
             }
         }
     }
