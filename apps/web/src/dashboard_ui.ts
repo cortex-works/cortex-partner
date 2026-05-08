@@ -828,77 +828,57 @@ function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Partner Routing"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "partner-routing-info");
-  info.appendChild(createText("p", "Loading routing plan..."));
-  target.appendChild(info);
-
-  api.getRoutingPlan("auto-select?use_case=repo_summary").then((resp) => {
-    info.innerHTML = "";
-    if (resp.plan) {
-      const p = resp.plan;
-      info.appendChild(createText("p", `Mode: ${p.mode} | Use case: ${p.use_case}`));
-      info.appendChild(createText("p", `Provider: ${p.selected_provider || "auto"} | Model: ${p.selected_model || "auto"}`));
-      if (p.selected_tools && p.selected_tools.length > 0) {
-        info.appendChild(createText("p", `Tools: ${p.selected_tools.join(", ")}`));
-      }
-      if (p.reason) { info.appendChild(createText("p", `Reason: ${p.reason}`)); }
-      if (p.reduction) { info.appendChild(createText("p", `Expected reduction: ${p.reduction}`)); }
-    } else {
-      info.appendChild(createText("p", "Routing plan unavailable."));
-    }
-  }).catch(() => {
-    info.innerHTML = "";
-    info.appendChild(createText("p", "Partner routing unavailable."));
-    info.appendChild(createText("p", "Run: cortex partner workflow --use-case repo_summary --mock-tools"));
-  });
+  const uc = document.createElement("select"); uc.setAttribute("data-testid", "routing-use-case");
+  for (const v of ["repo_summary","provider_report","diff_triage","issue_report","local_data","acceptance_summary","coding_help_readonly","provider_selection"]) { const o = document.createElement("option"); o.value = v; o.textContent = v; uc.appendChild(o); }
+  const md = document.createElement("select"); md.setAttribute("data-testid", "routing-mode");
+  for (const v of ["auto","hybrid"]) { const o = document.createElement("option"); o.value = v; o.textContent = v; md.appendChild(o); }
+  const btn = document.createElement("button"); btn.textContent = "Get Plan"; btn.setAttribute("data-testid", "routing-refresh");
+  info.appendChild(uc); info.appendChild(md); info.appendChild(btn);
+  const status = document.createElement("p"); info.appendChild(status); target.appendChild(info);
+  const fetchPlan = () => {
+    status.textContent = "Loading...";
+    const ep = md.value === "hybrid" ? `hybrid-plan?use_case=${uc.value}` : `auto-select?use_case=${uc.value}`;
+    api.getRoutingPlan(ep).then((resp) => {
+      status.textContent = resp.plan ? `${resp.plan.mode} | ${resp.plan.selected_provider || "auto"} | ${resp.plan.selected_model || "auto"}` : "No plan available.";
+    }).catch(() => { status.textContent = "Routing plan unavailable."; });
+  };
+  btn.onclick = fetchPlan; fetchPlan();
 }
 
 function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Token Reduction"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "token-reduction-info");
-  info.appendChild(createText("p", "Loading token report..."));
-  target.appendChild(info);
-
-  api.getTokenReport().then((resp) => {
-    info.innerHTML = "";
-    const report = resp.report;
-    if (report && report.scenarios && report.scenarios.length > 0) {
-      for (const s of report.scenarios) {
-        info.appendChild(createText("p", `${s.scenario}: ${s.baseline_total_tokens}→${s.optimized_total_tokens} tokens (${s.total_reduction_percent}% reduction, ${s.target_met ? "target met" : "below target"})`));
-      }
-      if (report.avg_total_reduction !== undefined) {
-        info.appendChild(createText("p", `Avg total reduction: ${report.avg_total_reduction}%`));
-      }
-      if (report.recommendation) { info.appendChild(createText("p", report.recommendation)); }
-    } else {
-      info.appendChild(createText("p", "No token benchmark data yet."));
-      info.appendChild(createText("p", "Run: cortex partner benchmark-tokens --scenario repo_summary_large --use-tools --large"));
-    }
-  }).catch(() => {
-    info.innerHTML = "";
-    info.appendChild(createText("p", "Token report unavailable."));
-  });
+  const btn = document.createElement("button"); btn.textContent = "Refresh Report"; btn.setAttribute("data-testid", "token-refresh");
+  info.appendChild(btn);
+  const status = document.createElement("p"); info.appendChild(status); target.appendChild(info);
+  const load = () => {
+    status.textContent = "Loading...";
+    api.getTokenReport().then((resp) => {
+      const r = resp.report;
+      status.textContent = r && r.scenarios && r.scenarios.length > 0
+        ? r.scenarios.map((s: {scenario:string,baseline_total_tokens:number,optimized_total_tokens:number,total_reduction_percent:number}) => `${s.scenario}: ${s.baseline_total_tokens}→${s.optimized_total_tokens} (${s.total_reduction_percent}%)`).join(" | ")
+        : "No benchmarks yet. Run: cortex partner benchmark-tokens --use-tools --large";
+    }).catch(() => { status.textContent = "Token report unavailable."; });
+  };
+  btn.onclick = load; load();
 }
 
 function renderProviderParity(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Provider Tool Parity"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "provider-parity-info");
-  info.appendChild(createText("p", "Loading provider parity..."));
-  target.appendChild(info);
-
-  api.getProviderParity().then((resp) => {
-    info.innerHTML = "";
-    const entries = resp.entries || [];
-    if (entries.length === 0) {
-      info.appendChild(createText("p", "No provider parity data."));
-    }
-    const items = entries.map((e) => `${e.provider} | ${e.model} | loop: ${e.live_loop || "?"} | quality: ${e.quality || "?"} | key: ${e.key_present ? "yes" : "no"}`);
-    info.appendChild(renderList(items, { emptyText: "No parity data" }));
-  }).catch(() => {
-    info.innerHTML = "";
-    info.appendChild(createText("p", "Provider parity unavailable."));
-  });
+  const btn = document.createElement("button"); btn.textContent = "Refresh Parity"; btn.setAttribute("data-testid", "parity-refresh");
+  info.appendChild(btn);
+  const status = document.createElement("p"); info.appendChild(status); target.appendChild(info);
+  const load = () => {
+    status.textContent = "Loading...";
+    api.getProviderParity().then((resp) => {
+      const e = resp.entries || [];
+      status.textContent = e.length > 0 ? e.map((x: {provider:string, quality:string}) => `${x.provider}:${x.quality}`).join(" | ") : "No parity data.";
+    }).catch(() => { status.textContent = "Provider parity unavailable."; });
+  };
+  btn.onclick = load; load();
 }
 
 function renderSafety(target: HTMLElement): void {
