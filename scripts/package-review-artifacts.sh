@@ -2,10 +2,13 @@
 # Package Review Artifacts
 # Creates review artifact zip with screenshots and docs
 set -euo pipefail
+
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
-PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.63}}"
+MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
+PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.64}}"
 ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
+CURRENT_SHA="$(git -C "$DIR" rev-parse HEAD)"
 
 if [ ! -d "$SCREENSHOT_DIR" ]; then
   echo "ERROR: No screenshots found at $SCREENSHOT_DIR"
@@ -13,25 +16,89 @@ if [ ! -d "$SCREENSHOT_DIR" ]; then
   exit 1
 fi
 
-PNG_COUNT=$(find "$SCREENSHOT_DIR" -maxdepth 1 -name "*.png" -size +0c | wc -l | tr -d ' ')
-if [ "$PNG_COUNT" -lt 7 ]; then
-  echo "ERROR: Only $PNG_COUNT screenshots found (need 7)"
+if [ ! -f "$MANIFEST_PATH" ]; then
+  echo "ERROR: Missing screenshot manifest at $MANIFEST_PATH"
   exit 1
 fi
 
-echo "Packaging $PNG_COUNT screenshots from $SCREENSHOT_DIR"
+echo "Validating screenshot manifest: $MANIFEST_PATH"
+python3 - "$DIR" "$MANIFEST_PATH" "$CURRENT_SHA" "${CORTEX_PROOF_RUN_STARTED_AT:-}" <<'PY'
+import datetime as dt
+import hashlib
+import json
+import pathlib
+import sys
+
+repo_root = pathlib.Path(sys.argv[1])
+manifest_path = pathlib.Path(sys.argv[2])
+current_sha = sys.argv[3]
+proof_started_at = sys.argv[4]
+manifest = json.loads(manifest_path.read_text())
+
+generated_at = manifest.get("generated_at")
+if not isinstance(generated_at, str):
+    raise SystemExit("manifest missing generated_at")
+generated_dt = dt.datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
+
+if proof_started_at:
+    proof_dt = dt.datetime.fromisoformat(proof_started_at.replace("Z", "+00:00"))
+    if generated_dt < proof_dt:
+        raise SystemExit(
+            f"manifest is stale: generated_at={generated_at} proof_started_at={proof_started_at}"
+        )
+
+if manifest.get("git_sha") != current_sha:
+    raise SystemExit(
+        f"manifest git_sha mismatch: {manifest.get('git_sha')} != {current_sha}"
+    )
+
+shots = manifest.get("screenshots")
+if not isinstance(shots, list) or len(shots) != 7:
+    raise SystemExit(f"expected 7 screenshots in manifest, found {len(shots) if isinstance(shots, list) else 'invalid'}")
+
+seen = set()
+for shot in shots:
+    rel_path = shot.get("path")
+    if not isinstance(rel_path, str):
+        raise SystemExit("manifest screenshot missing path")
+    path = repo_root / rel_path
+    if not path.is_file():
+        raise SystemExit(f"missing screenshot file: {path}")
+    size = path.stat().st_size
+    if size <= 0:
+        raise SystemExit(f"empty screenshot file: {path}")
+    if shot.get("size_bytes") != size:
+        raise SystemExit(f"size mismatch for {path}: manifest={shot.get('size_bytes')} actual={size}")
+    actual_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    if shot.get("sha256") != actual_sha:
+        raise SystemExit(f"sha256 mismatch for {path}")
+    if actual_sha in seen:
+        raise SystemExit(f"duplicate screenshot sha256 detected: {actual_sha}")
+    seen.add(actual_sha)
+
+print("manifest freshness and checksum validation passed")
+PY
+
+echo "Packaging screenshots and docs from $SCREENSHOT_DIR"
 
 cd "$DIR"
 rm -f "$ZIPNAME"
 
-zip -r "$ZIPNAME" artifacts/ui-overview/*.png >/dev/null 2>&1
+zip -q "$ZIPNAME" artifacts/ui-overview/*.png artifacts/ui-overview/screenshot-manifest.json
 
-for doc in "docs/${PHASE_NAME}-no-push-release-closure.md" docs/release-readiness-report.md docs/manual-dogfood-guide.md; do
-  [ -f "$doc" ] && zip "$ZIPNAME" "$doc" >/dev/null 2>&1 && echo "  added $doc" || true
+for doc in docs/phase1.64-screenshot-integrity.md docs/release-readiness-report.md docs/manual-dogfood-guide.md; do
+  if [ -f "$doc" ]; then
+    zip -q "$ZIPNAME" "$doc"
+    echo "  added $doc"
+  fi
 done
 
-# Verify zip is clean
-if unzip -l "$ZIPNAME" 2>/dev/null | grep -qiE "\.env$|id_rsa|\.pem$|\.key$|node_modules/|target/|dist/"; then
+if rg -n '(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})' artifacts/ui-overview/screenshot-manifest.json docs/phase1.64-screenshot-integrity.md docs/release-readiness-report.md docs/manual-dogfood-guide.md 2>/dev/null; then
+  echo "ERROR: review artifact inputs contain key-like secrets"
+  exit 1
+fi
+
+if unzip -l "$ZIPNAME" 2>/dev/null | grep -qiE '\.env$|id_rsa|\.pem$|\.key$|node_modules/|target/|dist/'; then
   echo "ERROR: review artifact contains excluded files"
   exit 1
 fi

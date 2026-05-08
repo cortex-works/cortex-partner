@@ -1,23 +1,23 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { execFileSync } from "node:child_process";
-import { expect, test } from "@playwright/test";
+import { chromium } from "@playwright/test";
 
-interface ScreenshotConfig {
+type ScreenshotConfig = {
   name: string;
   selector: string;
   markerText: string;
-}
+};
 
-interface ScreenshotManifestEntry {
+type ScreenshotManifestEntry = {
   name: string;
   path: string;
   size_bytes: number;
   sha256: string;
   section_selector: string;
   marker_text: string;
-}
+};
 
 const screenshotConfigs: ScreenshotConfig[] = [
   { name: "01-home.png", selector: "#home-summary", markerText: "Dashboard mode" },
@@ -39,37 +39,56 @@ function getGitSha(repoRoot: string): string {
   return execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
 }
 
-test.describe("UI screenshot overview", () => {
-  test("captures section-specific screenshots with unique checksums", async ({ page }, testInfo) => {
-    const dashboardUrl = process.env.CORTEX_DASHBOARD_TEST_URL || "http://127.0.0.1:8792";
-    const repoRoot = getRepoRoot();
-    const artifactDir = join(repoRoot, "artifacts", "ui-overview");
-    const manifestPath = join(artifactDir, "screenshot-manifest.json");
+async function main(): Promise<void> {
+  const dashboardUrl = process.env.CORTEX_DASHBOARD_TEST_URL || "http://127.0.0.1:8792";
+  const repoRoot = getRepoRoot();
+  const artifactDir = join(repoRoot, "artifacts", "ui-overview");
+  const manifestPath = join(artifactDir, "screenshot-manifest.json");
 
-    await mkdir(artifactDir, { recursive: true });
+  await mkdir(artifactDir, { recursive: true });
 
-    await page.goto("/", { waitUntil: "networkidle" });
-    await expect(page.locator("#global-status")).toContainText("Dashboard data loaded.");
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+
+  try {
+    await page.goto(dashboardUrl, { waitUntil: "networkidle" });
+    await page.locator("#global-status").waitFor({ state: "visible" });
+    await page.locator("#global-status").filter({ hasText: "Dashboard data loaded." }).waitFor({ state: "visible" });
 
     const bodyText = await page.locator("body").innerText();
-    expect(bodyText).not.toContain("SECRET_SHOULD_NOT_APPEAR");
-    expect(bodyText).not.toMatch(apiKeyPattern);
+    if (bodyText.includes("SECRET_SHOULD_NOT_APPEAR")) {
+      throw new Error("secret marker leaked in page body");
+    }
+    if (apiKeyPattern.test(bodyText)) {
+      throw new Error("API key-like value leaked in page body");
+    }
 
     const entries: ScreenshotManifestEntry[] = [];
     const seen = new Set<string>();
 
     for (const config of screenshotConfigs) {
       const locator = page.locator(config.selector);
-      await expect(locator).toBeVisible();
-      await expect(locator).toContainText(config.markerText, { timeout: 15000 });
+      await locator.waitFor({ state: "visible" });
+      await page.locator(config.selector).filter({ hasText: config.markerText }).waitFor({ state: "visible", timeout: 15000 });
       await locator.scrollIntoViewIfNeeded();
 
       const outputPath = join(artifactDir, config.name);
       try {
         await locator.screenshot({ path: outputPath });
       } catch {
-        await page.locator(config.selector).scrollIntoViewIfNeeded();
-        await page.screenshot({ path: outputPath, fullPage: false });
+        const box = await locator.boundingBox();
+        if (!box) {
+          throw new Error(`unable to determine bounds for ${config.selector}`);
+        }
+        await page.screenshot({
+          path: outputPath,
+          clip: {
+            x: box.x,
+            y: box.y,
+            width: Math.max(box.width, 1),
+            height: Math.max(box.height, 1),
+          },
+        });
       }
 
       const fileBuffer = await readFile(outputPath);
@@ -108,10 +127,13 @@ test.describe("UI screenshot overview", () => {
       )}\n`,
       "utf8",
     );
+  } finally {
+    await browser.close();
+  }
+}
 
-    await testInfo.attach("screenshot-manifest", {
-      path: manifestPath,
-      contentType: "application/json",
-    });
-  });
+void main().catch((error) => {
+  const message = error instanceof Error ? error.stack || error.message : String(error);
+  console.error(message);
+  process.exit(1);
 });

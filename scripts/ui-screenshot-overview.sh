@@ -61,7 +61,7 @@ fi
 
 echo "--- capture section screenshots ---"
 cd "$PROJECT_ROOT/apps/web"
-if ! npx playwright test e2e/screenshot-overview.spec.ts --config playwright.config.ts --project=chromium; then
+if ! npm run e2e:screenshots; then
   echo "ERROR: screenshot helper failed"
   exit 1
 fi

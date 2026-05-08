@@ -29,6 +29,9 @@ echo "========================================="
 echo "  Final Release Proof (Repaired)"
 echo "========================================="
 
+PROOF_RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+export CORTEX_PROOF_RUN_STARTED_AT="$PROOF_RUN_STARTED_AT"
+
 run_check "Rust Format"   "cargo fmt --all -- --check"
 run_check "Rust Tests"   "cargo test --all"
 run_check "Frontend Check" "cd apps/web && npm run check"
@@ -43,20 +46,20 @@ run_script "Dynamic Tools Smoke" "./scripts/dynamic-tools-smoke.sh"
 
 # Optional: browser acceptance
 if [[ "${CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE:-}" == "true" ]] || [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
-  run_script "Browser Acceptance" "./scripts/v0.1-browser-acceptance.sh"
+  run_check "Browser Acceptance" "CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE=true ./scripts/v0.1-browser-acceptance.sh"
 elif [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
   echo ""; echo "===== Browser Acceptance: FAIL (required in strict mode) ====="; FAIL_SUITES=$((FAIL_SUITES+1)); FAILED="$FAILED browser_acceptance"
 else
   echo ""; echo "===== Browser Acceptance: SKIP ====="
 fi
 
-# Strict mode: screenshots required
+# Strict mode: screenshots must be regenerated for this run
 if [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
-  run_check "UI Screenshots" "test \$(find artifacts/ui-overview -maxdepth 1 -name '*.png' -size +0c 2>/dev/null | wc -l | tr -d ' ') -ge 7"
-  run_script "Review Artifact" "./scripts/package-review-artifacts.sh"
+  run_check "UI Screenshots" "CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh"
+  run_check "Review Artifact" "PHASE_NAME=${PHASE_NAME:-phase1.64} ./scripts/package-review-artifacts.sh"
 elif [[ "${CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW:-}" == "true" ]]; then
-  run_script "UI Screenshots" "./scripts/ui-screenshot-overview.sh"
-  run_script "Review Artifact" "./scripts/package-review-artifacts.sh"
+  run_check "UI Screenshots" "CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh"
+  run_check "Review Artifact" "PHASE_NAME=${PHASE_NAME:-phase1.64} ./scripts/package-review-artifacts.sh"
 else
   echo ""; echo "===== UI Screenshots: SKIP ====="
   echo ""; echo "===== Review Artifact: SKIP ====="
