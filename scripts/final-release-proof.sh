@@ -8,7 +8,7 @@ PASS_SUITES=0; FAIL_SUITES=0; FAILED=""
 run_check() {
   local name="$1"; shift
   echo ""; echo "===== $name ====="
-  if eval "$@" >/dev/null 2>&1; then
+  if ( eval "$@" ) >/dev/null 2>&1; then
     echo "===== $name: PASS ====="; PASS_SUITES=$((PASS_SUITES+1))
   else
     echo "===== $name: FAIL ====="; FAIL_SUITES=$((FAIL_SUITES+1)); FAILED="$FAILED $name"

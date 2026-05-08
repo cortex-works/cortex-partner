@@ -4,7 +4,8 @@
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
-ZIPNAME="cortex-partner-phase1.59-review-artifacts.zip"
+PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.63}}"
+ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
 
 if [ ! -d "$SCREENSHOT_DIR" ]; then
   echo "ERROR: No screenshots found at $SCREENSHOT_DIR"
@@ -13,8 +14,8 @@ if [ ! -d "$SCREENSHOT_DIR" ]; then
 fi
 
 PNG_COUNT=$(find "$SCREENSHOT_DIR" -maxdepth 1 -name "*.png" -size +0c | wc -l | tr -d ' ')
-if [ "$PNG_COUNT" -lt 5 ]; then
-  echo "ERROR: Only $PNG_COUNT screenshots found (need 5+)"
+if [ "$PNG_COUNT" -lt 7 ]; then
+  echo "ERROR: Only $PNG_COUNT screenshots found (need 7)"
   exit 1
 fi
 
@@ -25,7 +26,7 @@ rm -f "$ZIPNAME"
 
 zip -r "$ZIPNAME" artifacts/ui-overview/*.png >/dev/null 2>&1
 
-for doc in docs/phase1.59-release-artifact-completion.md docs/release-readiness-report.md docs/manual-dogfood-guide.md; do
+for doc in "docs/${PHASE_NAME}-no-push-release-closure.md" docs/release-readiness-report.md docs/manual-dogfood-guide.md; do
   [ -f "$doc" ] && zip "$ZIPNAME" "$doc" >/dev/null 2>&1 && echo "  added $doc" || true
 done
 
