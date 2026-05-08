@@ -1,12 +1,15 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.64 — Screenshot Freshness + Strict Proof Regeneration + Final UX Artifact Validation ✓
+## Status: Phase 1.65 — Release UX Polish + Proof Gate Hardening ✓
 
 Target: **Cortex Partner v0.1 Local Alpha** — a hobby open-source local-first LLM routing sidecar.
 
-Phase 1.64 closes release artifact integrity:
+Phase 1.65 closes release polish and proof hardening:
 
-- strict proof regenerates screenshots during the current run
+- screenshot-facing dashboard panels are reviewable and selector-scoped for artifact capture
+- strict proof includes clippy and regenerates screenshots during the current run
+- core release readiness no longer false-passes required checks
+- token proof reports `partner_workflow_proof` and `tool_backed_large_proof` separately
 - screenshot manifest records timestamp, git SHA, selector marker, size, and SHA-256
 - review artifact packaging rejects stale or duplicate screenshot state
 - browser interaction proof validates real request traffic for dashboard controls
@@ -28,7 +31,8 @@ Phase 1.35-1.36: Free Provider Integration, Provider Closure<br>
 Phase 1.37: Real Execution Bridge MVP<br>
 Phase 1.38-1.39C: Production Safety, Budget, Reliability, Dashboard Panel
 Phase 1.63: No-Push-Until-Proof Release Closure<br>
-Phase 1.64: Screenshot Integrity Closure
+Phase 1.64: Screenshot Integrity Closure<br>
+Phase 1.65: Release UX Polish + Proof Gate Hardening
 
 ### Deferred / Out of Scope
 

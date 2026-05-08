@@ -1,10 +1,10 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.64 — Screenshot Integrity Closure
+## Current Phase: 1.65 — Release UX Polish + Proof Gate Hardening
 
 Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
 
-Strict proof now regenerates screenshots and packages a fresh review artifact during the run. See `docs/phase1.64-screenshot-integrity.md` for the current artifact-integrity rules.
+Strict proof now runs clippy, regenerates screenshots, and packages a fresh review artifact during the run. See `docs/phase1.65-release-polish.md` for the current release-polish rules.
 
 Key constraints for remaining work:
 - Keep scope small and focused on local-first OSS release
@@ -17,10 +17,12 @@ Key constraints for remaining work:
 - CLI real execution is gated behind env vars
 - API keys from env vars only
 
-Phase 1.64 artifact integrity facts:
-- `CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh` must regenerate screenshots, not just verify existing files.
+Phase 1.65 release polish facts:
+- `CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh` must run clippy, regenerate screenshots, and package the review artifact during the same run.
 - `artifacts/ui-overview/screenshot-manifest.json` is the source of truth for screenshot freshness and uniqueness.
-- `PHASE_NAME=phase1.64 ./scripts/package-review-artifacts.sh` validates manifest-backed screenshot checksums before packaging.
+- `PHASE_NAME=phase1.65 ./scripts/package-review-artifacts.sh` validates manifest-backed screenshot checksums before packaging.
+- `scripts/core-release-readiness.sh` fails required checks instead of reporting false passes.
+- `scripts/token-optimization-proof.sh` now reports `partner_workflow_proof` separately from `tool_backed_large_proof`.
 - `cd apps/web && npm run e2e:v01` now starts a local dashboard automatically through Playwright webServer config.
 - `apps/web/e2e/v01-browser-controls.spec.ts` asserts POST/DELETE/GET traffic for provider, tool, routing, token, and parity browser controls.
 

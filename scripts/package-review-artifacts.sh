@@ -6,9 +6,15 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
 MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
-PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.64}}"
+PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.65}}"
 ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
 CURRENT_SHA="$(git -C "$DIR" rev-parse HEAD)"
+ARTIFACT_DOCS=(
+    docs/phase1.65-release-polish.md
+    docs/release-readiness-report.md
+    docs/manual-dogfood-guide.md
+    docs/partner-token-optimization.md
+)
 
 if [ ! -d "$SCREENSHOT_DIR" ]; then
   echo "ERROR: No screenshots found at $SCREENSHOT_DIR"
@@ -86,14 +92,19 @@ rm -f "$ZIPNAME"
 
 zip -q "$ZIPNAME" artifacts/ui-overview/*.png artifacts/ui-overview/screenshot-manifest.json
 
-for doc in docs/phase1.64-screenshot-integrity.md docs/release-readiness-report.md docs/manual-dogfood-guide.md; do
+FOUND_DOCS=()
+for doc in "${ARTIFACT_DOCS[@]}"; do
   if [ -f "$doc" ]; then
     zip -q "$ZIPNAME" "$doc"
+        FOUND_DOCS+=("$doc")
     echo "  added $doc"
   fi
 done
 
-if rg -n '(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})' artifacts/ui-overview/screenshot-manifest.json docs/phase1.64-screenshot-integrity.md docs/release-readiness-report.md docs/manual-dogfood-guide.md 2>/dev/null; then
+SECRET_SCAN_INPUTS=(artifacts/ui-overview/screenshot-manifest.json)
+SECRET_SCAN_INPUTS+=("${FOUND_DOCS[@]}")
+
+if rg -n '(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})' "${SECRET_SCAN_INPUTS[@]}" 2>/dev/null; then
   echo "ERROR: review artifact inputs contain key-like secrets"
   exit 1
 fi
