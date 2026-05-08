@@ -594,16 +594,34 @@ export interface RoutingPlan {
 
 export interface RoutingPlanResponse { ok: boolean; plan?: RoutingPlan; }
 
+export interface TokenReportScenario {
+  benchmark_id?: string;
+  task_id?: string;
+  scenario: string;
+  baseline_input_tokens?: number;
+  baseline_output_tokens?: number;
+  baseline_total_tokens: number;
+  optimized_input_tokens?: number;
+  optimized_output_tokens?: number;
+  optimized_total_tokens: number;
+  input_reduction_percent?: number;
+  output_reduction_percent?: number;
+  total_reduction_percent: number;
+  provider_id?: string;
+  model_id?: string;
+  tool_count: number;
+  success?: boolean;
+  notes?: string;
+  created_at?: string;
+  target_met?: boolean;
+}
+
 export interface TokenReportData {
-  scenarios?: Array<{
-    scenario: string;
-    baseline_total_tokens: number;
-    optimized_total_tokens: number;
-    total_reduction_percent: number;
-    tool_count: number;
-    target_met?: boolean;
-  }>;
+  scenarios?: TokenReportScenario[];
+  avg_input_reduction?: number;
   avg_total_reduction?: number;
+  best_scenario?: string;
+  estimated_tokens_saved?: number;
   recommendation?: string;
 }
 

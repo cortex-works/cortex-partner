@@ -8,15 +8,20 @@ import type {
   CacheRefreshResponse,
   CliEngineValidation,
   ConfigValidateResponse,
+  DynamicToolInfo,
   MatchmakerPlanResponse,
+  ModelInfo,
   MixedModeCreatePlanResponse,
   MixedModePlanSummary,
   MixedModePlansResponse,
+  ParityEntry,
   PlanExecuteResponse,
+  RoutingPlan,
   SetupActionResponse,
   SetupCliEnginesResponse,
   SetupProvidersResponse,
   StatusResponse,
+  TokenReportData,
 } from "./types";
 import type * as apiModule from "./api";
 import { escapeHtml, formatStatus } from "./safety";
@@ -346,6 +351,179 @@ function setNotice(target: HTMLElement, message: string, isError = false): void 
   target.classList.toggle("error", isError);
 }
 
+type UiTone = "neutral" | "accent" | "success" | "warning" | "danger";
+
+type TokenScenario = NonNullable<TokenReportData["scenarios"]>[number];
+
+function createSectionHeader(title: string, description: string): HTMLElement {
+  const header = document.createElement("div");
+  header.className = "panel-head";
+
+  const copy = document.createElement("div");
+  copy.className = "panel-copy";
+  copy.appendChild(createText("h2", title));
+  copy.appendChild(createText("p", description));
+
+  header.appendChild(copy);
+  return header;
+}
+
+function createBadge(label: string, tone: UiTone = "neutral", chip = false): HTMLElement {
+  return createText("span", label, `${chip ? "chip" : "badge"} ${chip ? "chip" : "badge"}-${tone}`);
+}
+
+function createBadgeRow(items: Array<{ label: string; tone?: UiTone; chip?: boolean }>): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "badge-row";
+  for (const item of items) {
+    row.appendChild(createBadge(item.label, item.tone ?? "neutral", item.chip ?? false));
+  }
+  return row;
+}
+
+function createMetricCard(label: string, value: string, detail?: string, tone: UiTone = "neutral"): HTMLElement {
+  const card = document.createElement("article");
+  card.className = `metric-card metric-card-${tone}`;
+  card.appendChild(createText("span", label, "metric-label"));
+  card.appendChild(createText("strong", value, "metric-value"));
+  if (detail) {
+    card.appendChild(createText("p", detail, "metric-detail"));
+  }
+  return card;
+}
+
+function createInfoPair(label: string, value: string): HTMLElement {
+  const pair = document.createElement("div");
+  pair.className = "info-pair";
+  pair.appendChild(createText("span", label, "info-label"));
+  pair.appendChild(createText("span", value, "info-value"));
+  return pair;
+}
+
+function createChipRow(items: Array<{ label: string; tone?: UiTone }>): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "chip-row";
+  for (const item of items) {
+    row.appendChild(createBadge(item.label, item.tone ?? "neutral", true));
+  }
+  return row;
+}
+
+function createStatusLine(message = ""): HTMLParagraphElement {
+  return createText("p", message, "status-line") as HTMLParagraphElement;
+}
+
+function setStatusLine(target: HTMLElement, message: string, tone: UiTone = "neutral"): void {
+  target.className = `status-line status-${tone}`;
+  safeSetText(target, message, 400);
+}
+
+function toneFromBoolean(value: boolean | undefined): UiTone {
+  return value ? "success" : "warning";
+}
+
+function toneFromQuality(value: string | undefined): UiTone {
+  switch ((value ?? "").toLowerCase()) {
+    case "good":
+    case "implemented":
+    case "ready":
+      return "success";
+    case "deprecated":
+    case "unsupported_tools":
+    case "mutating_disabled":
+      return "warning";
+    case "empty_output":
+    case "missing":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+function yesNo(value: boolean | undefined): string {
+  return value ? "yes" : "no";
+}
+
+function formatPercent(value: number | undefined): string {
+  if (typeof value !== "number" || Number.isNaN(value)) {
+    return "n/a";
+  }
+  return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`;
+}
+
+function formatLoopStatus(value: string | undefined): string {
+  return value ? value.replace(/_/g, " ") : "pending";
+}
+
+function modelQualityBadges(models: ModelInfo[]): Array<{ label: string; tone: UiTone }> {
+  const badges: Array<{ label: string; tone: UiTone }> = [];
+  if (models.some((model) => model.quality === "deprecated")) {
+    badges.push({ label: "deprecated", tone: "warning" });
+  }
+  if (models.some((model) => model.quality === "unsupported_tools")) {
+    badges.push({ label: "no tools", tone: "warning" });
+  }
+  if (models.some((model) => model.quality === "empty_output")) {
+    badges.push({ label: "unstable", tone: "danger" });
+  }
+  return badges;
+}
+
+function toolSourceSummary(tool: DynamicToolInfo): string {
+  const sources: string[] = [];
+  if (tool.mcp_exposed) {
+    sources.push("MCP");
+  }
+  if (tool.provider_native_compatible) {
+    sources.push("native schema");
+  }
+  return sources.length > 0 ? sources.join(" + ") : "local catalog";
+}
+
+function parityIssueBadges(entry: ParityEntry): Array<{ label: string; tone: UiTone }> {
+  const badges: Array<{ label: string; tone: UiTone }> = [];
+  switch ((entry.quality ?? "").toLowerCase()) {
+    case "deprecated":
+      badges.push({ label: "deprecated", tone: "warning" });
+      break;
+    case "unsupported_tools":
+      badges.push({ label: "unsupported tools", tone: "warning" });
+      break;
+    case "empty_output":
+      badges.push({ label: "empty output", tone: "danger" });
+      break;
+    case "pending":
+      badges.push({ label: "pending", tone: "warning" });
+      break;
+    default:
+      break;
+  }
+  if (entry.schema_export === false) {
+    badges.push({ label: "schema pending", tone: "warning" });
+  }
+  if ((entry.live_loop ?? "pending") !== "implemented") {
+    badges.push({ label: "loop pending", tone: "warning" });
+  }
+  return badges;
+}
+
+function pickPrimaryScenario(report: TokenReportData | undefined): TokenScenario | undefined {
+  const scenarios = report?.scenarios ?? [];
+  return scenarios
+    .slice()
+    .sort((left, right) => (right.total_reduction_percent ?? 0) - (left.total_reduction_percent ?? 0))[0];
+}
+
+function tokenConfidenceLabel(scenario: TokenScenario): string {
+  if (scenario.target_met) {
+    return "release target met";
+  }
+  if (scenario.success === false) {
+    return "needs rerun";
+  }
+  return "measured below target";
+}
+
 function renderProtoStatus(target: HTMLElement): void {
   const features: Array<{ name: string; status: string }> = [
     { name: "Local API", status: "ready" },
@@ -509,21 +687,85 @@ function renderOverview(target: HTMLElement, status: StatusResponse): void {
 }
 
 function renderHomeSummary(target: HTMLElement, status: StatusResponse, alphaStatus: AlphaStatusResponse): void {
-  const summary = document.createElement("div");
-  summary.className = "grid two-col";
-  summary.appendChild(renderKeyValue("Dashboard mode", "mock_only"));
-  summary.appendChild(renderKeyValue("Alpha status", alphaStatus.status));
-  summary.appendChild(renderKeyValue("API uptime", `${status.uptime_seconds}s`));
-  summary.appendChild(renderKeyValue("Version", status.version));
+  const metrics = document.createElement("div");
+  metrics.className = "metric-grid";
+  metrics.appendChild(createMetricCard("Dashboard mode", "mock_only", "No real provider execution", "accent"));
+  metrics.appendChild(createMetricCard("Alpha status", alphaStatus.status, "Review surface is local-first", toneFromQuality(alphaStatus.status)));
+  metrics.appendChild(createMetricCard("API uptime", `${status.uptime_seconds}s`, `Version ${status.version}`, "success"));
+  metrics.appendChild(createMetricCard("Local data", status.db_path ? "SQLite ready" : "SQLite local", "Keys remain in env only", "neutral"));
+
+  const readiness = document.createElement("div");
+  readiness.className = "review-grid";
+  readiness.appendChild(
+    renderCard(
+      "Providers",
+      [
+        createText("p", "Provider cards show key presence, selected model, recommendation, and quality flags without exposing secrets."),
+        createChipRow([
+          { label: "key presence visible", tone: "success" },
+          { label: "clear selected", tone: "neutral" },
+        ]),
+      ],
+      "item-card review-card",
+    ),
+  );
+  readiness.appendChild(
+    renderCard(
+      "Dynamic Tools",
+      [
+        createText("p", "Read-only tools stay toggleable from the browser while locked tools remain visibly disabled."),
+        createChipRow([
+          { label: "read-only toggles", tone: "success" },
+          { label: "locked mutating tools", tone: "warning" },
+        ]),
+      ],
+      "item-card review-card",
+    ),
+  );
+  readiness.appendChild(
+    renderCard(
+      "Partner Routing",
+      [
+        createText("p", "Auto and hybrid plans remain reviewable with provider, model, tools, and rationale in a single glance."),
+        createChipRow([
+          { label: "auto / hybrid", tone: "accent" },
+          { label: "reason visible", tone: "neutral" },
+        ]),
+      ],
+      "item-card review-card",
+    ),
+  );
+  readiness.appendChild(
+    renderCard(
+      "Local Data",
+      [
+        createText("p", "SQLite path, browser-local progress, and demo-data actions stay explicit and local-only."),
+        createChipRow([
+          { label: "local SQLite", tone: "success" },
+          { label: "CLI-only real execution", tone: "warning" },
+        ]),
+      ],
+      "item-card review-card",
+    ),
+  );
 
   clearAndAppend(
     target,
-    createText("h2", "Home"),
+    createSectionHeader("Home", "Local-first review surface for routing, proof, and SQLite-backed state."),
+    createBadgeRow([
+      { label: "mock-only dashboard", tone: "accent" },
+      { label: "read-only dynamic tools", tone: "success" },
+      { label: "CLI-only real execution", tone: "warning" },
+      { label: "local SQLite data", tone: "neutral" },
+    ]),
     createText(
       "p",
-      "This prototype is safe by default: no real provider execution and no CLI prompt execution.",
+      "This alpha is intentionally narrow: a safe browser surface for model selection, tool review, routing proof, and local data inspection.",
+      "panel-note",
     ),
-    summary,
+    metrics,
+    createText("h3", "Release Review Readiness", "section-label"),
+    readiness,
   );
 }
 
@@ -564,15 +806,20 @@ function renderQuickActions(
 }
 
 function renderReadiness(target: HTMLElement, progress: LocalDemoProgress): void {
-  const items = [
-    `Setup checked: ${formatStatus(progress.setupViewed)}`,
-    `Benchmark viewed: ${formatStatus(progress.benchmarkViewed)}`,
-    `Preview created: ${formatStatus(progress.previewGenerated)}`,
-    `Plan persisted: ${formatStatus(progress.planCreated)}`,
-    `Mock executed: ${formatStatus(progress.mockExecuted)}`,
-    `Report exported: ${formatStatus(progress.reportExported)}`,
-  ];
-  clearAndAppend(target, createText("h2", "Readiness"), renderList(items, { emptyText: "No readiness items" }));
+  const cards = document.createElement("div");
+  cards.className = "metric-grid";
+  cards.appendChild(createMetricCard("Setup", formatStatus(progress.setupViewed), "Provider and CLI checks", toneFromBoolean(progress.setupViewed)));
+  cards.appendChild(createMetricCard("Benchmark", formatStatus(progress.benchmarkViewed), "Partner benchmark review", toneFromBoolean(progress.benchmarkViewed)));
+  cards.appendChild(createMetricCard("Preview", formatStatus(progress.previewGenerated), "Matchmaker dry run", toneFromBoolean(progress.previewGenerated)));
+  cards.appendChild(createMetricCard("Plan", formatStatus(progress.planCreated), "Persisted local plan", toneFromBoolean(progress.planCreated)));
+  cards.appendChild(createMetricCard("Mock Run", formatStatus(progress.mockExecuted), "Mock-only execution", toneFromBoolean(progress.mockExecuted)));
+  cards.appendChild(createMetricCard("Report", formatStatus(progress.reportExported), "Manual review artifact", toneFromBoolean(progress.reportExported)));
+
+  clearAndAppend(
+    target,
+    createSectionHeader("Readiness", "Browser-local checklist for demo and release review. Stored only in localStorage."),
+    cards,
+  );
 }
 
 function renderNotImplemented(target: HTMLElement): void {
@@ -671,96 +918,169 @@ function renderExecStatus(
 function renderLocalData(
   target: HTMLElement,
   status: Awaited<ReturnType<DashboardApi["getStatus"]>>,
+  api: DashboardApi,
 ): void {
-  clearAndAppend(target, createText("h2", "Local Data"));
+  const metrics = document.createElement("div");
+  metrics.className = "metric-grid";
+  metrics.appendChild(createMetricCard("Storage", "SQLite", status.db_path ?? "Local database path available", "success"));
+  metrics.appendChild(createMetricCard("Secrets", "env only", "No API key values stored in the UI", "success"));
+  metrics.appendChild(createMetricCard("Browser state", "localStorage", "Resettable without touching SQLite", "neutral"));
+  metrics.appendChild(createMetricCard("Network", "localhost", "No cloud upload in this alpha", "accent"));
 
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "local-data-info");
-
-  const items = [
-    "All data stored locally in SQLite. No cloud upload.",
-    "API keys remain in environment variables only.",
-    "Use the dashboard to inspect local demo state safely.",
-  ];
-  info.appendChild(renderList(items, { emptyText: "" }));
-
+  const statusLine = createStatusLine();
   const actions = document.createElement("div");
   actions.setAttribute("data-testid", "local-data-actions");
   actions.className = "button-row";
 
   const clearBtn = document.createElement("button");
-  clearBtn.textContent = "Clear Demo Data (via API)";
+  clearBtn.type = "button";
+  clearBtn.textContent = "Clear Demo Data";
   clearBtn.setAttribute("data-testid", "clear-demo-btn");
+  clearBtn.className = "button-secondary";
+  clearBtn.addEventListener("click", async () => {
+    clearBtn.disabled = true;
+    setStatusLine(statusLine, "Clearing seeded demo data...", "neutral");
+    try {
+      const result = await api.postAlphaClearDemoData();
+      resetLocalProgressAndTimeline();
+      setStatusLine(statusLine, `Cleared ${result.cleared} row(s). Reloading local dashboard...`, "success");
+      window.setTimeout(() => window.location.reload(), 500);
+    } catch {
+      setStatusLine(statusLine, "Clear demo data failed.", "danger");
+    } finally {
+      clearBtn.disabled = false;
+    }
+  });
   actions.appendChild(clearBtn);
 
   const resetBtn = document.createElement("button");
+  resetBtn.type = "button";
   resetBtn.textContent = "Reset Local Progress";
   resetBtn.setAttribute("data-testid", "local-data-reset-btn");
+  resetBtn.className = "button-secondary";
+  resetBtn.addEventListener("click", () => {
+    resetLocalProgressAndTimeline();
+    setStatusLine(statusLine, "Local browser progress reset. Reloading...", "success");
+    window.setTimeout(() => window.location.reload(), 300);
+  });
   actions.appendChild(resetBtn);
 
-  const dbPath = document.createElement("p");
-  safeSetText(dbPath, `Database: ${status.db_path || "local SQLite"}`);
-  dbPath.setAttribute("data-testid", "local-db-path");
-  actions.appendChild(dbPath);
+  const details = document.createElement("div");
+  details.className = "local-data-grid";
+  details.appendChild(createInfoPair("Database", status.db_path || "local SQLite"));
+  details.appendChild(createInfoPair("Backup / export", "manual in this phase"));
+  details.appendChild(createInfoPair("Demo state", "synthetic + local only"));
+  details.appendChild(createInfoPair("Real execution", "CLI-only"));
 
-  const todo = document.createElement("p");
-  safeSetText(todo, "Backup and export remain explicit manual operations in this phase.");
-  todo.setAttribute("data-testid", "backup-placeholder");
-  actions.appendChild(todo);
-
-  info.appendChild(actions);
-  target.appendChild(info);
+  clearAndAppend(
+    target,
+    createSectionHeader("Local Data", "Compact local-state controls for demo data, browser progress, and SQLite visibility."),
+    metrics,
+    statusLine,
+    actions,
+    details,
+    createText("p", "Backup/export stays manual in this alpha, and browser actions never expose API keys or enable real execution.", "panel-note"),
+  );
 }
 
 function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Provider Models"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "provider-models-info");
+  const controls = document.createElement("div");
+  controls.className = "button-row";
 
   const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
   refreshBtn.textContent = "Refresh Models";
   refreshBtn.setAttribute("data-testid", "refresh-models-btn");
-  refreshBtn.onclick = () => {
-    location.reload();
-  };
-  info.appendChild(refreshBtn);
+  refreshBtn.addEventListener("click", () => window.location.reload());
+  controls.appendChild(refreshBtn);
 
-  const status = document.createElement("p");
-  status.textContent = "Loading...";
-  info.appendChild(status);
-  target.appendChild(info);
+  const status = createStatusLine("Loading provider models...");
+  const grid = document.createElement("div");
+  grid.className = "review-grid";
+  grid.setAttribute("data-testid", "provider-models-info");
+
+  clearAndAppend(
+    target,
+    createSectionHeader("Provider Models", "Select a review model per provider, keep auto mode where useful, and surface recommendation state clearly."),
+    controls,
+    status,
+    grid,
+  );
+
+  const updateSelection = async (providerId: string, modelId: string): Promise<void> => {
+    try {
+      if (modelId) {
+        await fetch(`/api/models/${providerId}/selected`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model_id: modelId }),
+        });
+        setStatusLine(status, `Selected model updated to ${modelId}.`, "success");
+        return;
+      }
+
+      await fetch(`/api/models/${providerId}/selected`, { method: "DELETE" });
+      setStatusLine(status, "Selected model cleared.", "success");
+    } catch {
+      setStatusLine(status, modelId ? "Selection failed." : "Selection clear failed.", "danger");
+    }
+  };
 
   api.getModels().then((resp) => {
-    status.textContent = "";
+    grid.replaceChildren();
     const providers = resp.providers || [];
     if (providers.length === 0) {
-      status.textContent = "No provider models available.";
+      setStatusLine(status, "No provider models available.", "warning");
+      return;
     }
+
+    setStatusLine(status, "Provider model state loaded. Changes remain local to this dashboard server.", "success");
+
     for (const provider of providers) {
-      const card = document.createElement("div");
+      const card = document.createElement("article");
       card.className = "model-card";
       card.setAttribute("data-testid", `model-card-${provider.provider_id}`);
-      card.appendChild(createText("strong", provider.display_name));
-      card.appendChild(
-        createText(
-          "p",
-          `Key: ${provider.key_present ? "present" : "missing"} | Recommended: ${provider.recommended_model || "none"}`,
-        ),
+
+      const header = document.createElement("div");
+      header.className = "card-header";
+      header.appendChild(createText("h3", provider.display_name));
+      header.appendChild(
+        createBadgeRow([
+          { label: `key ${yesNo(provider.key_present)}`, tone: toneFromBoolean(provider.key_present) },
+          { label: provider.auto_model_enabled ? "auto on" : "manual", tone: provider.auto_model_enabled ? "accent" : "neutral" },
+          ...modelQualityBadges(provider.models),
+        ]),
       );
+      card.appendChild(header);
+
+      const infoGrid = document.createElement("div");
+      infoGrid.className = "info-grid";
+      infoGrid.appendChild(createInfoPair("Selected model", provider.selected_model || "none"));
+      infoGrid.appendChild(createInfoPair("Recommended", provider.recommended_model || "none"));
+      infoGrid.appendChild(createInfoPair("Available models", String(provider.models.length)));
+      infoGrid.appendChild(createInfoPair("Mode", provider.auto_model_enabled ? "auto recommendation" : "manual override"));
+      card.appendChild(infoGrid);
+
+      const formRow = document.createElement("div");
+      formRow.className = "form-row";
+
+      const selectWrap = document.createElement("label");
+      selectWrap.className = "control-field";
+      selectWrap.appendChild(createText("span", "Selected model", "info-label"));
 
       const sel = document.createElement("select");
       sel.setAttribute("data-testid", `model-select-${provider.provider_id}`);
       const opt0 = document.createElement("option");
-      opt0.textContent = "-- select model --";
+      opt0.textContent = "Auto / none";
       opt0.value = "";
       sel.appendChild(opt0);
       for (const model of provider.models) {
         const badge = model.quality === "deprecated"
-          ? " [DEPR]"
+          ? " [deprecated]"
           : model.quality === "unsupported_tools"
-            ? " [NO TOOLS]"
+            ? " [no tools]"
             : model.quality === "empty_output"
-              ? " [UNSTABLE]"
+              ? " [unstable]"
               : "";
         const opt = document.createElement("option");
         opt.textContent = `${model.model} (${model.quality})${badge}`;
@@ -770,86 +1090,108 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
         }
         sel.appendChild(opt);
       }
-      sel.onchange = () => {
-        if (sel.value) {
-          void fetch(`/api/models/${provider.provider_id}/selected`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model_id: sel.value }),
-          })
-            .then(() => {
-              status.textContent = `Selected: ${sel.value}`;
-            })
-            .catch(() => {
-              status.textContent = "Selection failed.";
-            });
-          return;
-        }
+      sel.addEventListener("change", async () => {
+        await updateSelection(provider.provider_id, sel.value);
+      });
+      selectWrap.appendChild(sel);
+      formRow.appendChild(selectWrap);
 
-        void fetch(`/api/models/${provider.provider_id}/selected`, {
-          method: "DELETE",
-        })
-          .then(() => {
-            status.textContent = "Selection cleared.";
-          })
-          .catch(() => {
-            status.textContent = "Selection clear failed.";
-          });
-      };
-      card.appendChild(sel);
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.textContent = "Clear Selected";
+      clearBtn.className = "button-secondary";
+      clearBtn.addEventListener("click", async () => {
+        sel.value = "";
+        await updateSelection(provider.provider_id, "");
+      });
+      formRow.appendChild(clearBtn);
 
       const autoLbl = document.createElement("label");
+      autoLbl.className = "toggle-row";
       const autoCb = document.createElement("input");
       autoCb.type = "checkbox";
       autoCb.checked = provider.auto_model_enabled === true;
       autoCb.setAttribute("data-testid", `auto-toggle-${provider.provider_id}`);
-      autoCb.onchange = () => {
-        void fetch(`/api/models/${provider.provider_id}/auto`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: autoCb.checked }),
-        })
-          .then(() => {
-            status.textContent = `Auto ${autoCb.checked ? "enabled" : "disabled"}`;
-          })
-          .catch(() => {
-            status.textContent = "Auto toggle failed.";
+      autoCb.addEventListener("change", async () => {
+        try {
+          await fetch(`/api/models/${provider.provider_id}/auto`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: autoCb.checked }),
           });
-      };
+          setStatusLine(status, `Auto recommendation ${autoCb.checked ? "enabled" : "disabled"}.`, "success");
+        } catch {
+          setStatusLine(status, "Auto toggle failed.", "danger");
+          autoCb.checked = !autoCb.checked;
+        }
+      });
       autoLbl.appendChild(autoCb);
-      autoLbl.appendChild(document.createTextNode(" Auto"));
-      card.appendChild(autoLbl);
+      autoLbl.appendChild(createText("span", "Auto select recommended model"));
+      formRow.appendChild(autoLbl);
+      card.appendChild(formRow);
 
       if (provider.recommended_model && provider.recommendation_reason) {
-        card.appendChild(createText("p", provider.recommendation_reason));
+        card.appendChild(createText("p", provider.recommendation_reason, "panel-note"));
       }
-      info.appendChild(card);
-    }
-    if (info.querySelectorAll(".model-card").length === 0) {
-      status.textContent = "Provider models unavailable.";
+
+      const modelList = document.createElement("div");
+      modelList.className = "chip-row";
+      for (const model of provider.models) {
+        modelList.appendChild(createBadge(`${model.model} · ${model.quality}`, toneFromQuality(model.quality), true));
+      }
+      card.appendChild(modelList);
+      grid.appendChild(card);
     }
   }).catch(() => {
-    status.textContent = "Provider models unavailable. Check server.";
+    setStatusLine(status, "Provider models unavailable. Check server.", "danger");
   });
 }
 
 function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Dynamic Tools"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "dynamic-tools-info");
-  const status = document.createElement("p");
-  status.textContent = "Loading...";
-  info.appendChild(status);
-  target.appendChild(info);
+  const status = createStatusLine("Loading dynamic tool catalog...");
+  const table = document.createElement("div");
+  table.className = "tool-table";
+  table.setAttribute("data-testid", "dynamic-tools-info");
+
+  clearAndAppend(
+    target,
+    createSectionHeader("Dynamic Tools", "Review tool exposure, safety, and native-schema compatibility without enabling mutating browser actions."),
+    createText("p", "Read-only tools can be toggled here. Locked tools remain visibly disabled and browser-safe.", "panel-note"),
+    status,
+    table,
+  );
 
   api.getDynamicTools().then((resp) => {
-    status.textContent = "";
+    table.replaceChildren();
     const tools = resp.tools || [];
     if (tools.length === 0) {
-      status.textContent = "No dynamic tools.";
+      setStatusLine(status, "No dynamic tools.", "warning");
+      return;
     }
+
+    setStatusLine(status, "Dynamic tool catalog loaded.", "success");
+
+    const header = document.createElement("div");
+    header.className = "tool-row tool-header";
+    for (const label of ["Tool", "Safety", "Enabled", "MCP", "Native schema", "Cap / source"]) {
+      header.appendChild(createText("span", label, "tool-cell"));
+    }
+    table.appendChild(header);
+
     for (const tool of tools) {
       const row = document.createElement("div");
+      row.className = `tool-row${tool.safety_level !== "readonly" ? " tool-row-locked" : ""}`;
+
+      const nameCell = document.createElement("div");
+      nameCell.className = "tool-cell";
+      nameCell.appendChild(createText("strong", tool.display_name || tool.tool_id, "tool-title"));
+      nameCell.appendChild(createText("p", tool.tool_id, "tool-subtitle"));
+      row.appendChild(nameCell);
+
+      row.appendChild(createBadge(tool.safety_level.replace(/_/g, " "), toneFromQuality(tool.safety_level)));
+
+      const toggleCell = document.createElement("label");
+      toggleCell.className = "tool-cell tool-toggle-wrap";
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = tool.enabled;
@@ -857,39 +1199,44 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
       if (tool.safety_level !== "readonly") {
         cb.disabled = true;
       }
-      cb.onchange = () => {
-        void fetch(`/api/tools/dynamic/${tool.tool_id}/enabled`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: cb.checked }),
-        })
-          .then(() => {
-            status.textContent = `${tool.tool_id}: ${cb.checked ? "enabled" : "disabled"}`;
-            window.setTimeout(() => {
-              status.textContent = "";
-            }, 2500);
-          })
-          .catch(() => {
-            status.textContent = "Toggle failed.";
-            cb.checked = !cb.checked;
+      cb.addEventListener("change", async () => {
+        try {
+          await fetch(`/api/tools/dynamic/${tool.tool_id}/enabled`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: cb.checked }),
           });
-      };
-      row.appendChild(cb);
-      row.appendChild(document.createTextNode(
-        ` ${tool.tool_id} - ${tool.safety_level}${tool.mcp_exposed ? " [MCP]" : ""}${tool.provider_native_compatible ? " [native]" : ""}${tool.safety_level !== "readonly" ? " (locked)" : ""}`,
-      ));
-      info.appendChild(row);
+          setStatusLine(status, `${tool.tool_id}: ${cb.checked ? "enabled" : "disabled"}`, "success");
+        } catch {
+          cb.checked = !cb.checked;
+          setStatusLine(status, "Toggle failed.", "danger");
+        }
+      });
+      toggleCell.appendChild(cb);
+      toggleCell.appendChild(createBadge(cb.checked ? "on" : "off", cb.checked ? "success" : "warning"));
+      if (cb.disabled) {
+        toggleCell.appendChild(createBadge("locked", "warning"));
+      }
+      row.appendChild(toggleCell);
+
+      row.appendChild(createBadge(yesNo(tool.mcp_exposed), toneFromBoolean(tool.mcp_exposed)));
+      row.appendChild(createBadge(yesNo(tool.provider_native_compatible), toneFromBoolean(tool.provider_native_compatible)));
+      row.appendChild(createText("span", `${tool.safety_level === "readonly" ? "read-only cap" : "locked cap"} · ${toolSourceSummary(tool)}`, "tool-cell tool-subtitle"));
+      table.appendChild(row);
     }
-    info.appendChild(createText("p", "Write and mutating tools stay disabled in the browser."));
   }).catch(() => {
-    status.textContent = "Dynamic tools unavailable.";
+    setStatusLine(status, "Dynamic tools unavailable.", "danger");
   });
 }
 
 function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Partner Routing"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "partner-routing-info");
+  const controls = document.createElement("div");
+  controls.className = "routing-controls";
+  controls.setAttribute("data-testid", "partner-routing-info");
+
+  const useCaseLabel = document.createElement("label");
+  useCaseLabel.className = "control-field";
+  useCaseLabel.appendChild(createText("span", "Use case", "info-label"));
 
   const useCase = document.createElement("select");
   useCase.setAttribute("data-testid", "routing-use-case");
@@ -905,9 +1252,15 @@ function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
   ]) {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = value;
+    option.textContent = value.replace(/_/g, " ");
     useCase.appendChild(option);
   }
+  useCaseLabel.appendChild(useCase);
+  controls.appendChild(useCaseLabel);
+
+  const modeLabel = document.createElement("label");
+  modeLabel.className = "control-field";
+  modeLabel.appendChild(createText("span", "Mode", "info-label"));
 
   const mode = document.createElement("select");
   mode.setAttribute("data-testid", "routing-mode");
@@ -917,99 +1270,247 @@ function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
     option.textContent = value;
     mode.appendChild(option);
   }
+  modeLabel.appendChild(mode);
+  controls.appendChild(modeLabel);
 
   const btn = document.createElement("button");
+  btn.type = "button";
   btn.textContent = "Get Plan";
   btn.setAttribute("data-testid", "routing-refresh");
-  info.appendChild(useCase);
-  info.appendChild(mode);
-  info.appendChild(btn);
+  controls.appendChild(btn);
 
-  const status = document.createElement("p");
-  info.appendChild(status);
-  target.appendChild(info);
+  const status = createStatusLine();
+  const result = document.createElement("div");
+  result.className = "routing-shell";
+
+  clearAndAppend(
+    target,
+    createSectionHeader("Partner Routing", "Review the selected provider, model, tool set, and rationale for each use case without executing jobs."),
+    controls,
+    status,
+    result,
+  );
+
+  const renderPlan = (plan?: RoutingPlan): void => {
+    if (!plan) {
+      clearAndAppend(
+        result,
+        createText("p", "No plan available yet. Use the selector row to request an auto or hybrid routing plan.", "callout"),
+      );
+      return;
+    }
+
+    const metrics = document.createElement("div");
+    metrics.className = "metric-grid";
+    metrics.appendChild(createMetricCard("Selected provider", plan.selected_provider || "auto", plan.reason || "System-selected provider", "accent"));
+    metrics.appendChild(createMetricCard("Selected model", plan.selected_model || "auto", plan.strategy || "No explicit strategy", "success"));
+    metrics.appendChild(createMetricCard("Mode", plan.mode, plan.use_case.replace(/_/g, " "), plan.mode === "hybrid" ? "accent" : "neutral"));
+    metrics.appendChild(createMetricCard("Use case", plan.use_case.replace(/_/g, " "), plan.reduction || "No reduction hint", "neutral"));
+
+    const badges = createBadgeRow([
+      { label: `${plan.mode} mode`, tone: plan.mode === "hybrid" ? "accent" : "neutral" },
+      { label: plan.strategy || "strategy pending", tone: plan.strategy ? "success" : "warning" },
+      { label: plan.reduction || "reduction n/a", tone: plan.reduction ? "success" : "neutral" },
+    ]);
+
+    const toolsHeading = createText("h3", "Selected tools", "section-label");
+    const tools = (plan.selected_tools ?? []).length > 0
+      ? createChipRow((plan.selected_tools ?? []).map((tool) => ({ label: tool, tone: "neutral" })))
+      : createText("p", "No tools selected for this plan.", "panel-note");
+
+    const reason = document.createElement("div");
+    reason.className = "callout";
+    reason.appendChild(createText("strong", "Reason"));
+    reason.appendChild(createText("p", plan.reason || "No routing reason recorded."));
+
+    clearAndAppend(result, badges, metrics, toolsHeading, tools, reason);
+  };
 
   const fetchPlan = () => {
-    status.textContent = "Loading...";
+    setStatusLine(status, "Loading routing plan...", "neutral");
     const endpoint = mode.value === "hybrid"
       ? `hybrid-plan?use_case=${useCase.value}`
       : `auto-select?use_case=${useCase.value}`;
     api.getRoutingPlan(endpoint)
       .then((resp) => {
-        status.textContent = resp.plan
-          ? `${resp.plan.mode} | ${resp.plan.selected_provider || "auto"} | ${resp.plan.selected_model || "auto"}`
-          : "No plan available.";
+        if (resp.plan) {
+          setStatusLine(status, `Plan ready for ${resp.plan.use_case.replace(/_/g, " ")}.`, "success");
+          renderPlan(resp.plan);
+          return;
+        }
+        setStatusLine(status, "No plan available.", "warning");
+        renderPlan(undefined);
       })
       .catch(() => {
-        status.textContent = "Routing plan unavailable.";
+        setStatusLine(status, "Routing plan unavailable.", "danger");
+        renderPlan(undefined);
       });
   };
 
-  btn.onclick = fetchPlan;
+  btn.addEventListener("click", fetchPlan);
   fetchPlan();
 }
 
 function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Token Reduction"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "token-reduction-info");
+  const controls = document.createElement("div");
+  controls.className = "button-row";
+  controls.setAttribute("data-testid", "token-reduction-info");
+
   const btn = document.createElement("button");
+  btn.type = "button";
   btn.textContent = "Refresh Report";
   btn.setAttribute("data-testid", "token-refresh");
-  info.appendChild(btn);
+  controls.appendChild(btn);
 
-  const status = document.createElement("p");
-  info.appendChild(status);
-  target.appendChild(info);
+  const status = createStatusLine();
+  const result = document.createElement("div");
+  result.className = "routing-shell";
+
+  clearAndAppend(
+    target,
+    createSectionHeader("Token Reduction", "Display measured token savings from the current benchmark report without overstating missing schema fields."),
+    controls,
+    status,
+    result,
+  );
+
+  const renderReport = (report?: TokenReportData): void => {
+    const scenario = pickPrimaryScenario(report);
+    if (!scenario) {
+      clearAndAppend(
+        result,
+        createText("p", "No benchmarks yet. Run: cortex partner benchmark-tokens --use-tools --large", "callout"),
+      );
+      return;
+    }
+
+    const metrics = document.createElement("div");
+    metrics.className = "metric-grid";
+    metrics.appendChild(createMetricCard("Baseline total", String(scenario.baseline_total_tokens), "Before tool reduction", "neutral"));
+    metrics.appendChild(createMetricCard("Optimized total", String(scenario.optimized_total_tokens), "After tool reduction", "success"));
+    metrics.appendChild(createMetricCard("Input reduction", formatPercent(scenario.input_reduction_percent), `${scenario.baseline_input_tokens ?? "n/a"} → ${scenario.optimized_input_tokens ?? "n/a"}`, scenario.input_reduction_percent && scenario.input_reduction_percent >= 25 ? "success" : "warning"));
+    metrics.appendChild(createMetricCard("Total reduction", formatPercent(scenario.total_reduction_percent), `${scenario.baseline_total_tokens} → ${scenario.optimized_total_tokens}`, scenario.total_reduction_percent >= 10 ? "success" : "warning"));
+    metrics.appendChild(createMetricCard("Target met", scenario.target_met ? "yes" : "no", scenario.target_met ? "Release threshold hit" : "Needs more reduction", scenario.target_met ? "success" : "warning"));
+
+    const details = document.createElement("div");
+    details.className = "info-grid";
+    details.appendChild(createInfoPair("Scenario", scenario.scenario.replace(/_/g, " ")));
+    details.appendChild(createInfoPair("Source", scenario.benchmark_id ? "measured benchmark" : "token report cache"));
+    details.appendChild(createInfoPair("Confidence", tokenConfidenceLabel(scenario)));
+    details.appendChild(createInfoPair("Provider / model", `${scenario.provider_id ?? "unknown"} / ${scenario.model_id ?? "unknown"}`));
+    details.appendChild(createInfoPair("Tools used", String(scenario.tool_count)));
+    details.appendChild(createInfoPair("Saved tokens", String(report?.estimated_tokens_saved ?? Math.max(scenario.baseline_total_tokens - scenario.optimized_total_tokens, 0))));
+
+    const badges = createBadgeRow([
+      { label: report?.best_scenario ? `best ${report.best_scenario.replace(/_/g, " ")}` : `scenario ${scenario.scenario.replace(/_/g, " ")}`, tone: "accent" },
+      { label: `avg total ${formatPercent(report?.avg_total_reduction)}`, tone: "neutral" },
+      { label: `avg input ${formatPercent(report?.avg_input_reduction)}`, tone: "neutral" },
+    ]);
+
+    const recommendation = document.createElement("div");
+    recommendation.className = "callout";
+    recommendation.appendChild(createText("strong", "Recommendation"));
+    recommendation.appendChild(createText("p", report?.recommendation || "No recommendation recorded."));
+
+    clearAndAppend(result, badges, metrics, details, recommendation);
+  };
 
   const load = () => {
-    status.textContent = "Loading...";
+    setStatusLine(status, "Loading token report...", "neutral");
     api.getTokenReport()
       .then((resp) => {
-        const report = resp.report;
-        status.textContent = report?.scenarios && report.scenarios.length > 0
-          ? report.scenarios.map((scenario) =>
-            `${scenario.scenario}: ${scenario.baseline_total_tokens}->${scenario.optimized_total_tokens} (${scenario.total_reduction_percent}%)`
-          ).join(" | ")
-          : "No benchmarks yet. Run: cortex partner benchmark-tokens --use-tools --large";
+        if (resp.report?.scenarios && resp.report.scenarios.length > 0) {
+          setStatusLine(status, "Measured token report loaded.", "success");
+        } else {
+          setStatusLine(status, "No token report found yet.", "warning");
+        }
+        renderReport(resp.report);
       })
       .catch(() => {
-        status.textContent = "Token report unavailable.";
+        setStatusLine(status, "Token report unavailable.", "danger");
+        renderReport(undefined);
       });
   };
 
-  btn.onclick = load;
+  btn.addEventListener("click", load);
   load();
 }
 
 function renderProviderParity(target: HTMLElement, api: DashboardApi): void {
-  clearAndAppend(target, createText("h2", "Provider Tool Parity"));
-  const info = document.createElement("div");
-  info.setAttribute("data-testid", "provider-parity-info");
+  const controls = document.createElement("div");
+  controls.className = "button-row";
+  controls.setAttribute("data-testid", "provider-parity-info");
+
   const btn = document.createElement("button");
+  btn.type = "button";
   btn.textContent = "Refresh Parity";
   btn.setAttribute("data-testid", "parity-refresh");
-  info.appendChild(btn);
+  controls.appendChild(btn);
 
-  const status = document.createElement("p");
-  info.appendChild(status);
-  target.appendChild(info);
+  const status = createStatusLine();
+  const grid = document.createElement("div");
+  grid.className = "review-grid";
+
+  clearAndAppend(
+    target,
+    createSectionHeader("Provider Tool Parity", "Compare provider quality, schema export, loop support, and recommendation state in one review surface."),
+    controls,
+    status,
+    grid,
+  );
 
   const load = () => {
-    status.textContent = "Loading...";
+    setStatusLine(status, "Loading provider parity...", "neutral");
     api.getProviderParity()
       .then((resp) => {
+        grid.replaceChildren();
         const entries = resp.entries || [];
-        status.textContent = entries.length > 0
-          ? entries.map((entry) => `${entry.provider}:${entry.quality || "?"}`).join(" | ")
-          : "No parity data.";
+        if (entries.length === 0) {
+          setStatusLine(status, "No parity data.", "warning");
+          return;
+        }
+
+        setStatusLine(status, "Provider parity matrix loaded.", "success");
+        for (const entry of entries) {
+          const card = document.createElement("article");
+          card.className = "parity-card";
+
+          const header = document.createElement("div");
+          header.className = "card-header";
+          header.appendChild(createText("h3", entry.provider));
+          header.appendChild(
+            createBadgeRow([
+              { label: entry.quality || "unknown", tone: toneFromQuality(entry.quality) },
+              { label: entry.key_present ? "key present" : "key missing", tone: toneFromBoolean(entry.key_present) },
+            ]),
+          );
+          card.appendChild(header);
+
+          const infoGrid = document.createElement("div");
+          infoGrid.className = "info-grid";
+          infoGrid.appendChild(createInfoPair("Model", entry.model));
+          infoGrid.appendChild(createInfoPair("Quality", entry.quality || "unknown"));
+          infoGrid.appendChild(createInfoPair("Schema", entry.schema_export === undefined ? "unknown" : yesNo(entry.schema_export)));
+          infoGrid.appendChild(createInfoPair("Loop", formatLoopStatus(entry.live_loop)));
+          infoGrid.appendChild(createInfoPair("Recommendation", entry.recommendation || "none"));
+          card.appendChild(infoGrid);
+
+          const issues = parityIssueBadges(entry);
+          card.appendChild(
+            issues.length > 0
+              ? createChipRow(issues)
+              : createChipRow([{ label: "no blocking issues", tone: "success" }]),
+          );
+
+          grid.appendChild(card);
+        }
       })
       .catch(() => {
-        status.textContent = "Provider parity unavailable.";
+        setStatusLine(status, "Provider parity unavailable.", "danger");
       });
   };
 
-  btn.onclick = load;
+  btn.addEventListener("click", load);
   load();
 }
 
@@ -2026,7 +2527,7 @@ async function refreshDashboard(
     renderOverview(elements.overview, status);
     renderSafety(elements.safety);
     renderExecStatus(elements.execStatus, status);
-    renderLocalData(elements.localData, status);
+    renderLocalData(elements.localData, status, api);
     renderProviderModels(elements.providerModels, api);
     renderDynamicToolsPanel(elements.dynamicToolsPanel, api);
     renderPartnerRouting(elements.partnerRouting, api);
