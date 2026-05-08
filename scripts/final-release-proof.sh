@@ -42,8 +42,10 @@ run_script "Provider Parity Proof" "./scripts/provider-parity-proof.sh"
 run_script "Dynamic Tools Smoke" "./scripts/dynamic-tools-smoke.sh"
 
 # Optional: browser acceptance
-if [[ "${CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE:-}" == "true" ]]; then
+if [[ "${CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE:-}" == "true" ]] || [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
   run_script "Browser Acceptance" "./scripts/v0.1-browser-acceptance.sh"
+elif [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
+  echo ""; echo "===== Browser Acceptance: FAIL (required in strict mode) ====="; FAIL_SUITES=$((FAIL_SUITES+1)); FAILED="$FAILED browser_acceptance"
 else
   echo ""; echo "===== Browser Acceptance: SKIP ====="
 fi
