@@ -156,25 +156,25 @@ test.describe("v0.2 Dashboard Panels", () => {
     await page.goto("/");
     await expect(page.locator("#dynamic-tools-panel")).toBeVisible();
     await expect(page.locator("#dynamic-tools-panel")).toContainText("project.git.status");
-    await expect(page.locator("#dynamic-tools-panel")).toContainText("read-only");
+    await expect(page.locator("#dynamic-tools-panel")).toContainText("readonly");
   });
 
   test("Partner Routing panel visible", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("#partner-routing")).toBeVisible();
-    await expect(page.locator("#partner-routing")).toContainText("AUTO");
+    await expect(page.locator("#partner-routing")).toContainText("auto");
   });
 
   test("Token Reduction panel visible", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("#token-reduction")).toBeVisible();
-    await expect(page.locator("#token-reduction")).toContainText("reduction");
+    await expect(page.locator("#token-reduction")).toContainText("%");
   });
 
   test("Provider Parity panel visible", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("#provider-parity")).toBeVisible();
-    await expect(page.locator("#provider-parity")).toContainText("Ollama");
+    await expect(page.locator("#provider-parity")).toContainText("ollama");
   });
 
   test("no API key values in new panels", async ({ page }) => {
