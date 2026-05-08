@@ -1,0 +1,117 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { expect, test } from "@playwright/test";
+
+interface ScreenshotConfig {
+  name: string;
+  selector: string;
+  markerText: string;
+}
+
+interface ScreenshotManifestEntry {
+  name: string;
+  path: string;
+  size_bytes: number;
+  sha256: string;
+  section_selector: string;
+  marker_text: string;
+}
+
+const screenshotConfigs: ScreenshotConfig[] = [
+  { name: "01-home.png", selector: "#home-summary", markerText: "Dashboard mode" },
+  { name: "02-provider-models.png", selector: "#provider-models", markerText: "Provider Models" },
+  { name: "03-dynamic-tools.png", selector: "#dynamic-tools-panel", markerText: "project.git.status" },
+  { name: "04-partner-routing.png", selector: "#partner-routing", markerText: "Partner Routing" },
+  { name: "05-token-reduction.png", selector: "#token-reduction", markerText: "Token Reduction" },
+  { name: "06-provider-parity.png", selector: "#provider-parity", markerText: "Provider Tool Parity" },
+  { name: "07-local-data.png", selector: "#local-data", markerText: "Local Data" },
+];
+
+const apiKeyPattern = /(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})/;
+
+function getRepoRoot(): string {
+  return process.cwd().endsWith("apps/web") ? process.cwd().slice(0, -"apps/web".length) : process.cwd();
+}
+
+function getGitSha(repoRoot: string): string {
+  return execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+}
+
+test.describe("UI screenshot overview", () => {
+  test("captures section-specific screenshots with unique checksums", async ({ page }, testInfo) => {
+    const dashboardUrl = process.env.CORTEX_DASHBOARD_TEST_URL || "http://127.0.0.1:8792";
+    const repoRoot = getRepoRoot();
+    const artifactDir = join(repoRoot, "artifacts", "ui-overview");
+    const manifestPath = join(artifactDir, "screenshot-manifest.json");
+
+    await mkdir(artifactDir, { recursive: true });
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await expect(page.locator("#global-status")).toContainText("Dashboard data loaded.");
+
+    const bodyText = await page.locator("body").innerText();
+    expect(bodyText).not.toContain("SECRET_SHOULD_NOT_APPEAR");
+    expect(bodyText).not.toMatch(apiKeyPattern);
+
+    const entries: ScreenshotManifestEntry[] = [];
+    const seen = new Set<string>();
+
+    for (const config of screenshotConfigs) {
+      const locator = page.locator(config.selector);
+      await expect(locator).toBeVisible();
+      await expect(locator).toContainText(config.markerText, { timeout: 15000 });
+      await locator.scrollIntoViewIfNeeded();
+
+      const outputPath = join(artifactDir, config.name);
+      try {
+        await locator.screenshot({ path: outputPath });
+      } catch {
+        await page.locator(config.selector).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: outputPath, fullPage: false });
+      }
+
+      const fileBuffer = await readFile(outputPath);
+      const fileStat = await stat(outputPath);
+      if (fileStat.size <= 0) {
+        throw new Error(`empty screenshot: ${outputPath}`);
+      }
+
+      const sha256 = createHash("sha256").update(fileBuffer).digest("hex");
+      if (seen.has(sha256)) {
+        throw new Error(`duplicate screenshot sha256 detected for ${config.name}: ${sha256}`);
+      }
+      seen.add(sha256);
+
+      entries.push({
+        name: config.name,
+        path: relative(repoRoot, outputPath),
+        size_bytes: fileStat.size,
+        sha256,
+        section_selector: config.selector,
+        marker_text: config.markerText,
+      });
+    }
+
+    await writeFile(
+      manifestPath,
+      `${JSON.stringify(
+        {
+          generated_at: new Date().toISOString(),
+          git_sha: getGitSha(repoRoot),
+          dashboard_url: dashboardUrl,
+          screenshots: entries,
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    await testInfo.attach("screenshot-manifest", {
+      path: manifestPath,
+      contentType: "application/json",
+    });
+  });
+});

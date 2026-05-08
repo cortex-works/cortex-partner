@@ -400,6 +400,78 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
       message: "Mock execution complete. No provider calls were made.",
       status: "done",
     }),
+    getModels: async () => ({
+      ok: true,
+      providers: [
+        {
+          provider_id: "ollama",
+          display_name: "Ollama",
+          key_present: true,
+          auto_model_enabled: false,
+          recommended_model: "qwen3.5:4b",
+          recommendation_reason: "local default",
+          models: [
+            {
+              provider: "ollama",
+              model: "qwen3.5:4b",
+              status: "available",
+              quality: "good",
+              notes: "local mock",
+            },
+          ],
+        },
+      ],
+    }),
+    getDynamicTools: async () => ({
+      ok: true,
+      tools: [
+        {
+          tool_id: "project.git.status",
+          display_name: "Git Status",
+          safety_level: "readonly",
+          enabled: true,
+          mcp_exposed: true,
+          provider_native_compatible: true,
+        },
+      ],
+    }),
+    getRoutingPlan: async () => ({
+      ok: true,
+      plan: {
+        mode: "auto",
+        use_case: "repo_summary",
+        selected_provider: "ollama",
+        selected_model: "qwen3.5:4b",
+      },
+    }),
+    getTokenReport: async () => ({
+      ok: true,
+      report: {
+        scenarios: [
+          {
+            scenario: "repo_summary_large",
+            baseline_total_tokens: 773,
+            optimized_total_tokens: 138,
+            total_reduction_percent: 82,
+            tool_count: 2,
+            target_met: true,
+          },
+        ],
+        avg_total_reduction: 82,
+      },
+    }),
+    getProviderParity: async () => ({
+      ok: true,
+      entries: [
+        {
+          provider: "ollama",
+          model: "qwen3.5:4b",
+          quality: "good",
+          live_loop: "implemented",
+          key_present: true,
+        },
+      ],
+    }),
   };
 
   return {
