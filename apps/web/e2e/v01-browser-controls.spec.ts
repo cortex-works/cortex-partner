@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Browser Controls Behavior", () => {
-  test("Provider Models: mock API renders custom provider", async ({ page }) => {
+  test("Provider Models: selection POST and DELETE requests are correct", async ({ page }) => {
     await page.route("**/api/models", (route) =>
       route.fulfill({
         contentType: "application/json",
@@ -13,21 +13,85 @@ test.describe("Browser Controls Behavior", () => {
               display_name: "MockProviderZ",
               key_present: true,
               auto_model_enabled: false,
-              recommended_model: "mock-model",
+              recommended_model: "mock-model-a",
               recommendation_reason: "test only",
               models: [
-                { provider: "mock-provider", model: "mock-model", status: "available", quality: "good", notes: "test model" },
+                { provider: "mock-provider", model: "mock-model-a", status: "available", quality: "good", notes: "test model" },
+                { provider: "mock-provider", model: "mock-model-b", status: "available", quality: "good", notes: "test model" },
               ],
             },
           ],
         }),
       }),
     );
+
+    await page.route("**/api/models/mock-provider/selected", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      }),
+    );
+
     await page.goto("/");
     await expect(page.locator("#provider-models")).toContainText("MockProviderZ");
+
+    const selector = page.locator("[data-testid='model-select-mock-provider']");
+    const postRequest = page.waitForRequest((request) =>
+      request.method() === "POST" && request.url().includes("/api/models/mock-provider/selected"),
+    );
+    await selector.selectOption("mock-model-b");
+    const selectedRequest = await postRequest;
+    expect(selectedRequest.postDataJSON()).toEqual({ model_id: "mock-model-b" });
+
+    const deleteRequestPromise = page.waitForRequest((request) =>
+      request.method() === "DELETE" && request.url().includes("/api/models/mock-provider/selected"),
+    );
+    await selector.selectOption("");
+    const deleteRequest = await deleteRequestPromise;
+    expect(deleteRequest.postData()).toBeNull();
   });
 
-  test("Dynamic Tools: mock API renders custom tool", async ({ page }) => {
+  test("Provider Models: auto toggle POST body is correct", async ({ page }) => {
+    await page.route("**/api/models", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: true,
+          providers: [
+            {
+              provider_id: "mock-provider",
+              display_name: "MockProviderZ",
+              key_present: true,
+              auto_model_enabled: false,
+              recommended_model: "mock-model-a",
+              recommendation_reason: "test only",
+              models: [
+                { provider: "mock-provider", model: "mock-model-a", status: "available", quality: "good", notes: "test model" },
+              ],
+            },
+          ],
+        }),
+      }),
+    );
+
+    await page.route("**/api/models/mock-provider/auto", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      }),
+    );
+
+    await page.goto("/");
+    const toggle = page.locator("[data-testid='auto-toggle-mock-provider']");
+    const requestPromise = page.waitForRequest((request) =>
+      request.method() === "POST" && request.url().includes("/api/models/mock-provider/auto"),
+    );
+    await toggle.check();
+    const request = await requestPromise;
+    expect(request.postDataJSON()).toEqual({ enabled: true });
+  });
+
+  test("Dynamic Tools: toggle POST body is correct", async ({ page }) => {
     await page.route("**/api/tools/dynamic", (route) =>
       route.fulfill({
         contentType: "application/json",
@@ -40,25 +104,60 @@ test.describe("Browser Controls Behavior", () => {
         }),
       }),
     );
+
+    await page.route("**/api/tools/dynamic/mock.tool.read/enabled", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      }),
+    );
+
     await page.goto("/");
     await expect(page.locator("#dynamic-tools-panel")).toContainText("mock.tool.read");
+
+    const toggle = page.locator("[data-testid='tool-toggle-mock-tool-read']");
+    const requestPromise = page.waitForRequest((request) =>
+      request.method() === "POST" && request.url().includes("/api/tools/dynamic/mock.tool.read/enabled"),
+    );
+    await toggle.uncheck();
+    const request = await requestPromise;
+    expect(request.postDataJSON()).toEqual({ enabled: false });
   });
 
-  test("Partner Routing: mocked auto plan renders", async ({ page }) => {
+  test("Partner Routing: hybrid plan request is issued", async ({ page }) => {
     await page.route("**/api/partner/auto-select**", (route) =>
       route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
           ok: true,
-          plan: { mode: "auto", use_case: "repo_summary", selected_provider: "MockAutoProvider", selected_model: "mock-model", reason: "mock test" },
+          plan: { mode: "auto", use_case: "repo_summary", selected_provider: "AutoProvider", selected_model: "auto-model", reason: "auto mock" },
+        }),
+      }),
+    );
+
+    await page.route("**/api/partner/hybrid-plan**", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: true,
+          plan: { mode: "hybrid", use_case: "provider_report", selected_provider: "MockHybridProvider", selected_model: "mock-model", reason: "mock test" },
         }),
       }),
     );
     await page.goto("/");
-    await expect(page.locator("#partner-routing")).toContainText("MockAutoProvider");
+    await page.locator("[data-testid='routing-mode']").selectOption("hybrid");
+    await page.locator("[data-testid='routing-use-case']").selectOption("provider_report");
+
+    const requestPromise = page.waitForRequest((request) =>
+      request.method() === "GET" && request.url().includes("/api/partner/hybrid-plan"),
+    );
+    await page.locator("[data-testid='routing-refresh']").click();
+    const request = await requestPromise;
+    expect(request.url()).toContain("use_case=provider_report");
+    await expect(page.locator("#partner-routing")).toContainText("MockHybridProvider");
   });
 
-  test("Token Reduction: mocked 999→111 renders", async ({ page }) => {
+  test("Token Reduction: refresh issues report request", async ({ page }) => {
     await page.route("**/api/partner/token-report", (route) =>
       route.fulfill({
         contentType: "application/json",
@@ -72,12 +171,19 @@ test.describe("Browser Controls Behavior", () => {
       }),
     );
     await page.goto("/");
+
+    const requestPromise = page.waitForRequest((request) =>
+      request.method() === "GET" && request.url().includes("/api/partner/token-report"),
+    );
+    await page.locator("[data-testid='token-refresh']").click();
+    await requestPromise;
+
     await expect(page.locator("#token-reduction")).toContainText("999");
     await expect(page.locator("#token-reduction")).toContainText("111");
     await expect(page.locator("#token-reduction")).not.toContainText("773");
   });
 
-  test("Provider Parity: mocked provider renders", async ({ page }) => {
+  test("Provider Parity: refresh issues parity request", async ({ page }) => {
     await page.route("**/api/partner/provider-parity", (route) =>
       route.fulfill({
         contentType: "application/json",
@@ -88,6 +194,13 @@ test.describe("Browser Controls Behavior", () => {
       }),
     );
     await page.goto("/");
+
+    const requestPromise = page.waitForRequest((request) =>
+      request.method() === "GET" && request.url().includes("/api/partner/provider-parity"),
+    );
+    await page.locator("[data-testid='parity-refresh']").click();
+    await requestPromise;
+
     await expect(page.locator("#provider-parity")).toContainText("MockParityProvider");
   });
 

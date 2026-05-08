@@ -266,9 +266,9 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
   root.innerHTML = `
     <main class="shell">
       <header class="hero">
-        <h1>Cortex Partner Dashboard</h1>
-        <p class="subtitle">Phase 1.32 Prototype Completion Sprint</p>
-        <p class="hint">Local API at /api/*, browser UI at /, all alpha flows are mock-only</p>
+        <h1>Cortex Partner v0.1 Local Alpha</h1>
+        <p class="subtitle">Local-first LLM routing sidecar</p>
+        <p class="hint">Runs on your machine. API keys stay in env. No cloud account required. All alpha flows remain mock-only.</p>
       </header>
       <section id="global-status" class="notice">Loading dashboard data...</section>
       <section id="home-summary" class="card"></section>
@@ -730,7 +730,7 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
   info.appendChild(status);
   target.appendChild(info);
 
-  void api.getModels().then((resp) => {
+  api.getModels().then((resp) => {
     status.textContent = "";
     const providers = resp.providers || [];
     if (providers.length === 0) {
@@ -783,7 +783,18 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
             .catch(() => {
               status.textContent = "Selection failed.";
             });
+          return;
         }
+
+        void fetch(`/api/models/${provider.provider_id}/selected`, {
+          method: "DELETE",
+        })
+          .then(() => {
+            status.textContent = "Selection cleared.";
+          })
+          .catch(() => {
+            status.textContent = "Selection clear failed.";
+          });
       };
       card.appendChild(sel);
 
@@ -831,7 +842,7 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
   info.appendChild(status);
   target.appendChild(info);
 
-  void api.getDynamicTools().then((resp) => {
+  api.getDynamicTools().then((resp) => {
     status.textContent = "";
     const tools = resp.tools || [];
     if (tools.length === 0) {
@@ -923,7 +934,7 @@ function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
     const endpoint = mode.value === "hybrid"
       ? `hybrid-plan?use_case=${useCase.value}`
       : `auto-select?use_case=${useCase.value}`;
-    void api.getRoutingPlan(endpoint)
+    api.getRoutingPlan(endpoint)
       .then((resp) => {
         status.textContent = resp.plan
           ? `${resp.plan.mode} | ${resp.plan.selected_provider || "auto"} | ${resp.plan.selected_model || "auto"}`
@@ -953,7 +964,7 @@ function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
 
   const load = () => {
     status.textContent = "Loading...";
-    void api.getTokenReport()
+    api.getTokenReport()
       .then((resp) => {
         const report = resp.report;
         status.textContent = report?.scenarios && report.scenarios.length > 0
@@ -986,7 +997,7 @@ function renderProviderParity(target: HTMLElement, api: DashboardApi): void {
 
   const load = () => {
     status.textContent = "Loading...";
-    void api.getProviderParity()
+    api.getProviderParity()
       .then((resp) => {
         const entries = resp.entries || [];
         status.textContent = entries.length > 0
@@ -1064,7 +1075,7 @@ function renderProviders(
   }
 
   if (providers.providers.length === 0) {
-    grid.appendChild(createText("p", "No providers configured. Check your provider config file or set an API key env var (e.g. OPENROUTER_API_KEY) and restart the dashboard."));
+    grid.appendChild(createText("p", "No providers configured. Check your provider config file or set an API key env var (e.g. GROQ_API_KEY or OPENROUTER_API_KEY) and restart the dashboard."));
   }
 
   clearAndAppend(target, createText("h2", "Providers"), grid);
@@ -2079,7 +2090,7 @@ async function refreshDashboard(
       flowState.planCreated = true;
       persistProgress({ planCreated: true }, "mixed plan persisted");
       refreshGettingStarted();
-      void api.getMatchmakerPlans().then((updated) => {
+      api.getMatchmakerPlans().then((updated) => {
         renderMixedModePlansSection(elements.mixedModePlans, updated, api, () => { /* no-op nested refresh */ }, onMockExecuted);
       });
     };
