@@ -278,7 +278,7 @@ pub fn run_native_capabilities(
 }
 
 fn get_native_capabilities(provider: Option<&str>, model: Option<&str>) -> Vec<serde_json::Value> {
-    let all = vec![
+    let all = [
         ("ollama", "all", true, "pending", 6, ""),
         ("groq", "all", true, "pending", 6, ""),
         ("cerebras", "all", true, "pending", 6, ""),
@@ -440,7 +440,7 @@ fn provider_quality_report() -> Vec<serde_json::Value> {
 
 pub fn run_workflow(use_case: &str, mock: bool, all: bool, json: bool) -> anyhow::Result<()> {
     let cases: Vec<String> = if all {
-        vec![
+        [
             "repo_summary",
             "provider_report",
             "diff_triage",
