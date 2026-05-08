@@ -712,86 +712,142 @@ function renderLocalData(
 }
 
 function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
-  void api;
   clearAndAppend(target, createText("h2", "Provider Models"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "provider-models-info");
-  const providers = [
-    { id: "ollama", name: "Ollama (Local)", model: "qwen3.5:4b", note: "local, no quota, tool-capable" },
-    { id: "groq", name: "Groq", model: "llama-3.3-70b-versatile", note: "fast cloud, tool-capable, free" },
-    { id: "cerebras", name: "Cerebras", model: "gpt-oss-120b", note: "large model, free. llama3.1-8b deprecated May 2026" },
-    { id: "gemini", name: "Gemini", model: "gemini-2.5-flash-lite", note: "free tier, tool-capable. 2.0 unsupported" },
-    { id: "openrouter", name: "OpenRouter", model: "meta-llama/llama-3.2-3b-instruct:free", note: "named free model preferred. openrouter/free unstable" },
-  ];
-  for (const p of providers) {
-    const card = document.createElement("div");
-    card.className = "model-card";
-    card.setAttribute("data-testid", `model-card-${p.id}`);
-    card.appendChild(createText("strong", p.name));
-    card.appendChild(createText("p", `Model: ${p.model}`));
-    card.appendChild(createText("p", p.note));
-    info.appendChild(card);
-  }
-  const warn = document.createElement("p");
-  safeSetText(warn, "Real provider execution remains CLI/env-gated.");
-  info.appendChild(warn);
+  info.appendChild(createText("p", "Loading provider models..."));
   target.appendChild(info);
+
+  api.getModels().then((resp) => {
+    const providers = resp.providers || [];
+    info.innerHTML = "";
+    if (providers.length === 0) {
+      info.appendChild(createText("p", "No provider models available. Start dashboard to load provider data."));
+    }
+    for (const p of providers) {
+      const card = document.createElement("div");
+      card.className = "model-card";
+      card.setAttribute("data-testid", `model-card-${p.provider_id}`);
+      card.appendChild(createText("strong", p.display_name));
+      card.appendChild(createText("p", `Key: ${p.key_present ? "present" : "missing"} | Auto: ${p.auto_model_enabled ? "yes" : "no"}`));
+      for (const m of p.models) {
+        const badge = m.quality === "deprecated" ? " [DEPRECATED]" : m.quality === "unsupported_tools" ? " [NO TOOLS]" : m.quality === "empty_output" ? " [UNSTABLE]" : "";
+        card.appendChild(createText("p", `  ${m.model} (${m.quality})${badge}: ${m.notes}`));
+      }
+      if (p.recommended_model) {
+        card.appendChild(createText("p", `Recommended: ${p.recommended_model}${p.recommendation_reason ? " — " + p.recommendation_reason : ""}`));
+      }
+      info.appendChild(card);
+    }
+    if (info.children.length === 0) {
+      info.appendChild(createText("p", "Provider models unavailable."));
+    }
+  }).catch(() => {
+    info.innerHTML = "";
+    info.appendChild(createText("p", "Provider models unavailable."));
+    info.appendChild(createText("p", "Run: cortex dashboard serve"));
+  });
 }
 
-function renderDynamicToolsPanel(target: HTMLElement, _api: DashboardApi): void {
-  void _api;
+function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Dynamic Tools"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "dynamic-tools-info");
-  const tools = ["project.files.list", "project.files.read", "project.search_text", "project.git.status", "project.git.diff_summary", "cortex.provider.health"];
-  const list = renderList(tools.map(t => `${t} — read-only, enabled`), { emptyText: "No tools" });
-  info.appendChild(list);
+  info.appendChild(createText("p", "Loading tools..."));
+  target.appendChild(info);
+
+  api.getDynamicTools().then((resp) => {
+    const tools = resp.tools || [];
+    info.innerHTML = "";
+    if (tools.length === 0) {
+      info.appendChild(createText("p", "No dynamic tools loaded."));
+    }
+    const items = tools.map((t) => `${t.tool_id} — ${t.safety_level} — ${t.enabled ? "enabled" : "disabled"}${t.mcp_exposed ? " [MCP]" : ""}${t.provider_native_compatible ? " [native]" : ""}`);
+    info.appendChild(renderList(items, { emptyText: "No tools loaded" }));
+  }).catch(() => {
+    info.innerHTML = "";
+    info.appendChild(createText("p", "Dynamic tools unavailable."));
+  });
   const warn = document.createElement("p");
   safeSetText(warn, "Write/mutating tools disabled. No arbitrary shell from browser.");
   info.appendChild(warn);
-  target.appendChild(info);
 }
 
-function renderPartnerRouting(target: HTMLElement, _api: DashboardApi): void {
-  void _api;
+function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Partner Routing"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "partner-routing-info");
-  const items = [
-    "AUTO: selects best provider/model from registry and health",
-    "HYBRID: dynamic tools + compact model prompt for large tasks",
-    "8 use cases: repo, provider, diff, issue, data, acceptance, coding, selection",
-  ];
-  info.appendChild(renderList(items, { emptyText: "" }));
+  info.appendChild(createText("p", "Loading routing plan..."));
   target.appendChild(info);
+
+  api.getRoutingPlan("auto-select?use_case=repo_summary").then((resp) => {
+    info.innerHTML = "";
+    if (resp.plan) {
+      const p = resp.plan;
+      info.appendChild(createText("p", `Mode: ${p.mode} | Use case: ${p.use_case}`));
+      info.appendChild(createText("p", `Provider: ${p.selected_provider || "auto"} | Model: ${p.selected_model || "auto"}`));
+      if (p.selected_tools && p.selected_tools.length > 0) {
+        info.appendChild(createText("p", `Tools: ${p.selected_tools.join(", ")}`));
+      }
+      if (p.reason) { info.appendChild(createText("p", `Reason: ${p.reason}`)); }
+      if (p.reduction) { info.appendChild(createText("p", `Expected reduction: ${p.reduction}`)); }
+    } else {
+      info.appendChild(createText("p", "Routing plan unavailable."));
+    }
+  }).catch(() => {
+    info.innerHTML = "";
+    info.appendChild(createText("p", "Partner routing unavailable."));
+    info.appendChild(createText("p", "Run: cortex partner workflow --use-case repo_summary --mock-tools"));
+  });
 }
 
-function renderTokenReduction(target: HTMLElement, _api: DashboardApi): void {
-  void _api;
+function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Token Reduction"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "token-reduction-info");
-  info.appendChild(createText("p", "Large-context tasks benefit from dynamic tools and partner routing."));
-  info.appendChild(createText("p", "repo_summary_large: 773→138 tokens (82% total reduction, target met)"));
-  info.appendChild(createText("p", "Small tasks may see no benefit from tool overhead."));
+  info.appendChild(createText("p", "Loading token report..."));
   target.appendChild(info);
+
+  api.getTokenReport().then((resp) => {
+    info.innerHTML = "";
+    const report = resp.report;
+    if (report && report.scenarios && report.scenarios.length > 0) {
+      for (const s of report.scenarios) {
+        info.appendChild(createText("p", `${s.scenario}: ${s.baseline_total_tokens}→${s.optimized_total_tokens} tokens (${s.total_reduction_percent}% reduction, ${s.target_met ? "target met" : "below target"})`));
+      }
+      if (report.avg_total_reduction !== undefined) {
+        info.appendChild(createText("p", `Avg total reduction: ${report.avg_total_reduction}%`));
+      }
+      if (report.recommendation) { info.appendChild(createText("p", report.recommendation)); }
+    } else {
+      info.appendChild(createText("p", "No token benchmark data yet."));
+      info.appendChild(createText("p", "Run: cortex partner benchmark-tokens --scenario repo_summary_large --use-tools --large"));
+    }
+  }).catch(() => {
+    info.innerHTML = "";
+    info.appendChild(createText("p", "Token report unavailable."));
+  });
 }
 
-function renderProviderParity(target: HTMLElement, _api: DashboardApi): void {
-  void _api;
+function renderProviderParity(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(target, createText("h2", "Provider Tool Parity"));
   const info = document.createElement("div");
   info.setAttribute("data-testid", "provider-parity-info");
-  const items = [
-    "Ollama: good — native tool loop implemented",
-    "Groq: usable — schema supported, loop pending",
-    "Cerebras: usable — schema supported, loop pending",
-    "Gemini 2.5: usable — schema supported, loop pending",
-    "Gemini 2.0: unsupported — no function calling",
-    "OpenRouter: empty_output — free model unstable",
-  ];
-  info.appendChild(renderList(items, { emptyText: "" }));
+  info.appendChild(createText("p", "Loading provider parity..."));
   target.appendChild(info);
+
+  api.getProviderParity().then((resp) => {
+    info.innerHTML = "";
+    const entries = resp.entries || [];
+    if (entries.length === 0) {
+      info.appendChild(createText("p", "No provider parity data."));
+    }
+    const items = entries.map((e) => `${e.provider} | ${e.model} | loop: ${e.live_loop || "?"} | quality: ${e.quality || "?"} | key: ${e.key_present ? "yes" : "no"}`);
+    info.appendChild(renderList(items, { emptyText: "No parity data" }));
+  }).catch(() => {
+    info.innerHTML = "";
+    info.appendChild(createText("p", "Provider parity unavailable."));
+  });
 }
 
 function renderSafety(target: HTMLElement): void {
