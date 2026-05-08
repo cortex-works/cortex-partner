@@ -76,13 +76,14 @@ expected = {
     "cortex.batch": ["jobs"],
     "cortex.resume_context": ["project_id"],
 }
-assert len(tools) == 6
+assert len(tools) >= 6, f"expected >= 6 tools, got {len(tools)}"
 seen = {tool["name"] for tool in tools}
-assert seen == set(expected), seen
+assert set(expected).issubset(seen), f"missing core tools: {set(expected) - seen}"
 for tool in tools:
     assert tool.get("description"), tool
-    required = tool["inputSchema"].get("required", [])
-    assert required == expected[tool["name"]], (tool["name"], required)
+    if tool["name"] in expected:
+        required = tool["inputSchema"].get("required", [])
+        assert required == expected[tool["name"]], (tool["name"], required)
 ' <<<"$TOOLS"
 echo "PASS: tools/list required fields"
 

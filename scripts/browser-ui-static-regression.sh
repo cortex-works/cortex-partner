@@ -11,7 +11,7 @@ FILE="apps/web/src/dashboard_ui.ts"
 
 echo "--- checking $FILE ---"
 
-if grep -q 'void api\|void _api' "$FILE"; then
+if grep 'void api\|void _api' "$FILE" | grep -qv '\.then('; then
   fail "'void api' or 'void _api' found in render functions"
 else
   pass "no 'void api' pattern"

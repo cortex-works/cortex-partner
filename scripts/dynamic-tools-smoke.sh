@@ -14,7 +14,7 @@ echo "[temp dir: $CORTEX_DATA_DIR]"
 
 # Init DB
 cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 9880 >/dev/null 2>&1 &
-P=$!; sleep 2; kill $P 2>/dev/null; wait $P 2>/dev/null; true
+P=$!; sleep 2; kill $P 2>/dev/null || true; wait $P 2>/dev/null || true
 
 # 1. Catalog
 echo "--- tools catalog ---"
@@ -26,17 +26,17 @@ if $BIN tools dynamic-policy >/dev/null 2>&1; then pass "dynamic policy"; else f
 
 # 3. Execute git status
 echo "--- git.status ---"
-R=$($BIN tools dynamic-run project.git.status --json-args '{}' 2>&1)
+R=$($BIN tools dynamic-run project.git.status --json-args '{}' 2>/dev/null)
 if echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['status']=='ok'" 2>/dev/null; then pass "git.status"; else fail "git.status"; fi
 
 # 4. Read README
 echo "--- read README ---"
-R=$($BIN tools dynamic-run project.files.read --json-args '{"path":"README.md"}' 2>&1)
+R=$($BIN tools dynamic-run project.files.read --json-args '{"path":"README.md"}' 2>/dev/null)
 if echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['status']=='ok'" 2>/dev/null; then pass "read README"; else fail "read README"; fi
 
 # 5. Deny .env
 echo "--- deny .env ---"
-R=$($BIN tools dynamic-run project.files.read --json-args '{"path":".env"}' 2>&1)
+R=$($BIN tools dynamic-run project.files.read --json-args '{"path":".env"}' 2>/dev/null)
 if echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['status']=='denied'" 2>/dev/null; then pass "deny .env"; else fail "deny .env"; fi
 
 # 6. Audit
@@ -45,7 +45,7 @@ if $BIN tools dynamic-audit >/dev/null 2>&1; then pass "dynamic audit"; else fai
 
 # 7. Native schema
 echo "--- native schema ---"
-if $BIN tools native-schema --provider groq 2>&1 | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null; then pass "native schema"; else fail "native schema"; fi
+if $BIN tools native-schema --provider groq 2>/dev/null | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null; then pass "native schema"; else fail "native schema"; fi
 
 # 8. Token benchmark with tools
 echo "--- benchmark --use-tools ---"
@@ -53,11 +53,11 @@ if $BIN partner benchmark-tokens --scenario repo_summary --use-tools >/dev/null 
 
 # 9. Token report
 echo "--- token report ---"
-if $BIN partner token-report --json 2>&1 | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null; then pass "token report --json"; else fail "token report --json"; fi
+if $BIN partner token-report --json 2>/dev/null | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null; then pass "token report --json"; else fail "token report --json"; fi
 
 # 10. Security
 echo "--- security ---"
-ALL=$($BIN tools dynamic-audit --json 2>&1)
+ALL=$($BIN tools dynamic-audit --json 2>/dev/null)
 if echo "$ALL" | grep -qiE "SECRET|sk-[a-zA-Z0-9]{20,}"; then fail "secret in audit"; else pass "no secrets"; fi
 
 echo ""
