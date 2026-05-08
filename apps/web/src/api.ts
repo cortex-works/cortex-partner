@@ -298,7 +298,7 @@ export function postAlphaDemoFlowExecuteMock(input?: {
 }): Promise<AlphaDemoFlowExecuteMockResponse> {
   return requestJson<AlphaDemoFlowExecuteMockResponse>(
     "/api/alpha/demo-flow/execute-mock",
-    { method: "POST", body: input },
+    { method: "POST", body: JSON.stringify(input) },
   );
 }
 

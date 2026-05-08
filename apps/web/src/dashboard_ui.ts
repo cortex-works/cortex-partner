@@ -875,7 +875,7 @@ function renderProviderParity(target: HTMLElement, api: DashboardApi): void {
     status.textContent = "Loading...";
     api.getProviderParity().then((resp) => {
       const e = resp.entries || [];
-      status.textContent = e.length > 0 ? e.map((x: {provider:string, quality:string}) => `${x.provider}:${x.quality}`).join(" | ") : "No parity data.";
+      status.textContent = e.length > 0 ? e.map((x) => `${x.provider}:${x.quality || "?"}`).join(" | ") : "No parity data.";
     }).catch(() => { status.textContent = "Provider parity unavailable."; });
   };
   btn.onclick = load; load();

@@ -534,6 +534,7 @@ export interface AlphaDemoFlowCreatePlanResponse {
 export interface AlphaDemoFlowExecuteMockResponse {
   ok: boolean;
   plan_id: string;
+  status?: string;
   previous_status?: string;
   execution_mode: "mock_only";
   prompt_execution: false;
