@@ -1,0 +1,17 @@
+artifacts export-ignore
+target export-ignore
+node_modules export-ignore
+apps/web/dist export-ignore
+apps/web/test-results export-ignore
+apps/web/playwright-report export-ignore
+playwright-report export-ignore
+test-results export-ignore
+tmp export-ignore
+coverage export-ignore
+logs export-ignore
+*.zip export-ignore
+.env export-ignore
+.env.* export-ignore
+.env.example -export-ignore
+.DS_Store export-ignore
+__MACOSX export-ignore
