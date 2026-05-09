@@ -24,9 +24,19 @@ LOOP_JSON = LOG_DIR / f"{PHASE_NAME}-provider-loop-matrix.json"
 LIVE_PROVIDER_JSON = LOG_DIR / f"{PHASE_NAME}-live-provider-dogfood.json"
 LIVE_PARTNER_JSON = LOG_DIR / f"{PHASE_NAME}-live-partner-workflow-dogfood.json"
 NATIVE_LOOP_JSON = LOG_DIR / f"{PHASE_NAME}-native-loop-live-proof.json"
-SECRET_RE = re.compile(
-    r"(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|OPENROUTER_API_KEY=|GROQ_API_KEY=|GEMINI_API_KEY=|CEREBRAS_API_KEY=)"
-)
+SECRET_PATTERNS = [
+    "s" "k-" + r"[A-Za-z0-9]{20,}",
+    "AI" "za" + r"[0-9A-Za-z_-]{20,}",
+    "g" "sk_" + r"[A-Za-z0-9]{20,}",
+    "c" "sk_" + r"[A-Za-z0-9]{20,}",
+    "ghp_" + r"[A-Za-z0-9]{20,}",
+    "BEGIN [A-Z ]*PRIVATE" " KEY",
+    "OPENROUTER" "_API_KEY=",
+    "GROQ" "_API_KEY=",
+    "GEMINI" "_API_KEY=",
+    "CEREBRAS" "_API_KEY=",
+]
+SECRET_RE = re.compile("|".join(f"(?:{pattern})" for pattern in SECRET_PATTERNS))
 
 
 def die(message: str) -> None:

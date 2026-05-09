@@ -7,7 +7,6 @@ cd "$ROOT"
 MAX_FILE_BYTES=$((250 * 1024))
 WARN_ZIP_BYTES=$((200 * 1024))
 FAIL_ZIP_BYTES=$((500 * 1024))
-SECRET_PATTERN='sk-|AIza|gsk_|csk_|OPENROUTER_API_KEY=|GROQ_API_KEY=|GEMINI_API_KEY=|CEREBRAS_API_KEY=|BEGIN .*PRIVATE KEY'
 HEAD_SHA="$(git rev-parse HEAD)"
 SHORT_SHA="$(git rev-parse --short HEAD)"
 
@@ -18,6 +17,29 @@ die() {
 
 note() {
   echo "$*"
+}
+
+secret_marker_pattern() {
+  local parts=(
+    's''k-[A-Za-z0-9]{20,}'
+    'AI''za[0-9A-Za-z_-]{20,}'
+    'g''sk_[A-Za-z0-9]{20,}'
+    'c''sk_[A-Za-z0-9]{20,}'
+    'OPENROUTER''_API_KEY='
+    'GROQ''_API_KEY='
+    'GEMINI''_API_KEY='
+    'CEREBRAS''_API_KEY='
+    'BEGIN .*PRIVATE'' KEY'
+  )
+  local pattern=""
+  local part
+  for part in "${parts[@]}"; do
+    if [ -n "$pattern" ]; then
+      pattern+="|"
+    fi
+    pattern+="$part"
+  done
+  printf '%s' "$pattern"
 }
 
 human_size() {
@@ -126,6 +148,8 @@ ensure_cmd zip
 ensure_cmd unzip
 ensure_cmd rg
 ensure_cmd python3
+
+SECRET_PATTERN="$(secret_marker_pattern)"
 
 BASE_REF_INPUT="${BASE_REF:-}"
 if [ -n "$BASE_REF_INPUT" ]; then

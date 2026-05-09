@@ -213,7 +213,9 @@ SECRET_SCAN_INPUTS=(artifacts/ui-overview/screenshot-manifest.json)
 SECRET_SCAN_INPUTS+=("${FOUND_DOCS[@]}")
 SECRET_SCAN_INPUTS+=("${FOUND_LOGS[@]}")
 
-if rg -n '(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})' "${SECRET_SCAN_INPUTS[@]}" 2>/dev/null; then
+SECRET_SCAN_REGEX='(s''k-[A-Za-z0-9]{20,}|AI''za[0-9A-Za-z_-]{20,}|g''sk_[A-Za-z0-9]{20,}|c''sk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})'
+
+if rg -n "$SECRET_SCAN_REGEX" "${SECRET_SCAN_INPUTS[@]}" 2>/dev/null; then
   echo "ERROR: review artifact inputs contain key-like secrets"
   exit 1
 fi

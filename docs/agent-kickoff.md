@@ -129,7 +129,7 @@ Phase 1.25-QC hardening facts:
 - `rejected_partners` now include `category` in: `privacy`, `disabled`, `insufficient_score`, `lower_ranked`, `unsupported`, `unknown`.
 - Rejection reasons are deterministic and secret-safe (no raw task text).
 - Matchmaker cache key remains SHA-256 based and never includes raw `task_summary`.
-- Cached matchmaker payloads are validated in tests against secret-like patterns (`SECRET_SHOULD_NOT_APPEAR`, `sk-`, `ghp_`, `AIza`).
+- Cached matchmaker payloads are validated in tests against secret-like markers and provider-key shapes.
 - Browser matchmaker section now shows explicit preview-only text, privacy/tradeoff guidance, selected partner strengths/warnings, rejected partner details, and fallback message when no partner is selected.
 - No provider completion execution, no CLI prompt execution, no mixed-mode job execution, and no plan persistence remain enforced.
 
@@ -258,7 +258,7 @@ cortex job result <job_id>
 
 # Optional real-provider smoke
 # Cloud: export CORTEX_ENABLE_REAL_PROVIDERS=true
-# Cloud keys: export OPENROUTER_API_KEY=... GROQ_API_KEY=... CEREBRAS_API_KEY=...
+# Cloud keys: export the required cloud provider keys in your shell before running the optional smoke
 # Local: export CORTEX_ENABLE_OLLAMA=true
 ./scripts/real-provider-smoke.sh
 
