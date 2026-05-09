@@ -63,6 +63,22 @@ else:
 PY
 }
 
+redact_secret_markers_in_file() {
+  local path="$1"
+  local pattern="$2"
+  python3 - "$path" "$pattern" <<'PY'
+import pathlib
+import re
+import sys
+
+path = pathlib.Path(sys.argv[1])
+pattern = re.compile(sys.argv[2])
+text = path.read_text(encoding="utf-8")
+text = pattern.sub("[REDACTED_SECRET_PATTERN]", text)
+path.write_text(text, encoding="utf-8")
+PY
+}
+
 ensure_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
 }
@@ -213,6 +229,7 @@ write_list_file "$STAGE_DIR/git_truth/changed_files.txt" "${INCLUDED_FILES[@]}"
 git log --oneline "$BASE_REF_RESOLVED..HEAD" > "$STAGE_DIR/git_truth/commit_log.txt"
 git diff --stat "$BASE_REF_RESOLVED..HEAD" -- "${INCLUDED_FILES[@]}" > "$STAGE_DIR/git_truth/diffstat.txt"
 git diff --no-ext-diff "$BASE_REF_RESOLVED..HEAD" -- "${INCLUDED_FILES[@]}" > "$STAGE_DIR/git_truth/diff.patch"
+redact_secret_markers_in_file "$STAGE_DIR/git_truth/diff.patch" "$SECRET_PATTERN"
 
 SECRET_SCAN_INPUTS=("$STAGE_DIR/git_truth/diff.patch")
 for path in "${INCLUDED_FILES[@]}"; do
@@ -252,6 +269,7 @@ fi
   echo ""
   echo "## Bundle Rules"
   echo "- Excludes artifacts, screenshots, logs, zips, build outputs, env files, secrets, and files larger than 250KB unless explicitly allowlisted."
+  echo "- git_truth/diff.patch redacts secret-like marker shapes before packaging."
   echo "- Default output is a code-review-only zip for normal development work."
 } > "$STAGE_DIR/REVIEW_MANIFEST.md"
 
