@@ -2351,13 +2351,26 @@ pub mod cortex_handlers {
             .get("summary")
             .and_then(|value| value.as_str())
             .unwrap_or("compact tool result");
-        let content = serde_json::json!([{
+        let mut content = vec![serde_json::json!({
             "type": "text",
             "text": summary,
-        }, {
+        })];
+        if let Some(uri) = result.get("resource_uri").and_then(|value| value.as_str()) {
+            content.push(serde_json::json!({
+                "type": "resource_link",
+                "uri": uri,
+                "name": result
+                    .get("resource_ref")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or(name),
+                "description": summary,
+                "mimeType": "application/json",
+            }));
+        }
+        content.push(serde_json::json!({
             "type": "text",
             "text": compact_json,
-        }]);
+        }));
         let resource_links = result
             .get("resource_uri")
             .and_then(|value| value.as_str())
@@ -2951,12 +2964,26 @@ pub mod cortex_handlers {
                 );
 
                 let response = handlers.handle(&request);
-                let compact = &response.result.unwrap()["compact_result"];
+                let result = response.result.unwrap();
+                let compact = &result["compact_result"];
                 let preview_lines = compact["preview_lines"].as_array().unwrap();
+                let content = result["content"].as_array().unwrap();
 
                 assert_eq!(compact["kind"], "file_preview");
                 assert!(preview_lines.len() <= 32);
                 assert_eq!(compact["safety"]["raw_output_stored"], false);
+                assert_eq!(result["structuredContent"], result["compact_result"]);
+                assert!(content.iter().any(|item| {
+                    item["type"] == "text"
+                        && item["text"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("Previewed"))
+                }));
+                assert!(content.iter().any(|item| {
+                    item["type"] == "resource_link"
+                        && item["uri"] == compact["resource_uri"]
+                        && item["mimeType"] == "application/json"
+                }));
             });
         }
 
@@ -2992,12 +3019,23 @@ pub mod cortex_handlers {
                 let response = handlers.handle(&request);
                 let result = response.result.unwrap();
                 let compact = &result["compact_result"];
-                let json_text = result["content"][1]["text"].as_str().unwrap();
+                let content = result["content"].as_array().unwrap();
+                let json_text = content
+                    .iter()
+                    .filter(|item| item["type"] == "text")
+                    .filter_map(|item| item["text"].as_str())
+                    .find(|text| text.contains("\"kind\""))
+                    .unwrap();
 
                 assert_eq!(compact["kind"], "search_hits");
                 assert!(compact["summary"].as_str().unwrap().contains("Found"));
                 assert!(json_text.len() < 20_000);
                 assert!(!json_text.contains(SECRET_LITERAL));
+                assert!(content.iter().any(|item| {
+                    item["type"] == "resource_link"
+                        && item["uri"] == compact["resource_uri"]
+                        && item["mimeType"] == "application/json"
+                }));
             });
         }
 
