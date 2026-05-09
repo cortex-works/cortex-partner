@@ -16,6 +16,7 @@ Normal development should produce a small changed-files review bundle, while ful
 - Do not run live provider dogfood unless explicitly requested.
 - In normal mode, blockers should remain warnings unless they risk secret exposure, data loss, broken builds, or failing targeted validation.
 - Large partner workflows should use compact dynamic tool result envelopes; small tasks may skip tools in hybrid mode.
+- Coding-sidecar work should start with `cortex partner plan`, use `cortex partner budget` for compact context packs, and use `cortex partner route` for budget-aware provider selection.
 
 ### Release Mode
 
@@ -37,12 +38,16 @@ Key constraints for remaining work:
 
 Compact partner workflow facts:
 - `cortex tools dynamic-run <tool_id> --json-args '{}' --compact --json` returns a compact envelope.
+- `cortex partner plan --workflow diff_triage --json` returns deterministic workflow id, task classification, mode, selected/skipped tools, provider/model recommendation, budget, safety notes, reason, and next actions.
+- `cortex partner budget --workflow repo_summary --json` returns `ContextBudget`, `ContextBudgetDecision`, and `ContextPack` data with selected/omitted item ids and no raw full output.
+- `cortex partner route --workflow repo_summary --json` returns selected provider/model/mode, `tools_first`, reason, fallback chain, rejected candidates, and the budget decision.
 - `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` includes `compact_tools_used`, `compact_tool_results`, `estimated_context_tokens`, `raw_tool_tokens_avoided`, `final_summary`, and `safety_status`.
+- `cortex partner workflow --all --mock-tools --json` covers 10 workflows: `repo_summary`, `diff_triage`, `bug_investigation_readonly`, `failing_test_triage`, `code_search_and_explain`, `provider_health_report`, `release_readiness_check`, `docs_consistency_check`, `dependency_surface_review`, `mcp_tool_audit`.
 - Compact envelopes are summary-first and include capped previews, counts, omitted counts, byte counts, token estimates, resource refs, compact machine data, and safety flags.
 - Safety flags should remain `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`.
-- MCP dynamic `tools/call` returns concise text content plus compact JSON by default.
+- MCP dynamic `tools/call` returns concise text content, `structuredContent`, `compact_result`, and optional `resource_links` by default. Dynamic tools in `tools/list` advertise compact `outputSchema` metadata.
 - Token reduction proof is estimated unless provider-reported usage exists.
-- Current proof names: `compact_partner_workflow_proof` and `tool_backed_large_proof`.
+- Current normal-mode proof names: `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
 
 Phase 1.70 closure facts for release mode:
 - `./scripts/live-provider-dogfood.sh` now emits classified JSON instead of binary pass/fail live output.

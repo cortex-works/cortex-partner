@@ -11,6 +11,8 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cargo check --workspace`
 - Run `cd apps/web && npm run typecheck`
 - Run targeted tests for the touched area only
+- Run `./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact behavior changes
+- Run `./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
 - Use compact dynamic tool results for partner workflow checks; do not paste raw full file/search output into review context
 - Treat full review artifacts, source archives, screenshots, and phase logs as release-mode only unless explicitly requested
@@ -32,9 +34,10 @@ Release mode only:
 - [ ] Confirm Provider Models shows env var names only, never key values.
 - [ ] Confirm Dynamic Tools remain read-only and browser toggles never expose shell access.
 - [ ] Confirm Partner Routing, Token Reduction, Provider Tool Parity, and Local Data all render.
-- [ ] Run `./scripts/token-optimization-proof.sh` and confirm it reports `compact_partner_workflow_proof` plus `tool_backed_large_proof`.
+- [ ] Run `./scripts/partner-context-budget-proof.sh` and confirm all 10 planner workflows, budget packs, routes, and the MCP compact call pass.
+- [ ] Run `./scripts/token-optimization-proof.sh` and confirm it reports `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
 - [ ] Run `./scripts/live-provider-dogfood.sh` and confirm it exits safe-by-default without cloud calls.
-- [ ] Run `./scripts/live-partner-workflow-dogfood.sh` and confirm all 8 use cases plus AUTO/HYBRID/provider recommendation checks pass.
+- [ ] Run `./scripts/live-partner-workflow-dogfood.sh` and confirm current workflow aliases plus AUTO/HYBRID/provider recommendation checks pass.
 - [ ] Run `./scripts/native-loop-live-proof.sh` and confirm it records `not_run` in safe mode when live gates are absent.
 - [ ] Run `./scripts/provider-loop-matrix-proof.sh` and confirm Gemini 2.0 is unsupported and `openrouter/free` is not recommended.
 - [ ] Run `PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh`.

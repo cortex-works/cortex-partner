@@ -6,12 +6,14 @@ PASS=0
 FAIL=0
 WARN=0
 BIN=(cargo run --quiet --bin cortex --)
-PARTNER_WORKFLOW_STATUS="FAIL"
-TOOL_BACKED_LARGE_STATUS="FAIL"
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
+
+valid_json() {
+  python3 -c "import sys,json; json.load(sys.stdin)" >/dev/null 2>&1
+}
 
 json_field() {
   local text="$1" field="$2"
@@ -42,107 +44,166 @@ raise SystemExit(0 if value >= threshold else 1)
 PY
 }
 
-valid_json() {
-  python3 -c "import sys,json; json.load(sys.stdin)" >/dev/null 2>&1
+json_assert() {
+  local text="$1" script="$2"
+  TOKEN_JSON="$text" python3 - "$script" <<'PY'
+import json
+import os
+import sys
+
+payload = json.loads(os.environ["TOKEN_JSON"])
+script = sys.argv[1]
+exec(script, {}, {"payload": payload})
+PY
 }
+
+SECRET_RE='SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}'
+COMPACT_WORKFLOW_STATUS="FAIL"
+CONTEXT_BUDGET_STATUS="FAIL"
+MCP_COMPACT_STATUS="FAIL"
+REPO_LARGE_STATUS="FAIL"
+DIFF_LARGE_STATUS="FAIL"
+
+check_partner_benchmark() {
+  local scenario="$1" status_var="$2"
+  local out status input_reduction total_reduction compact_results
+
+  echo "--- compact partner workflow benchmark: $scenario ---"
+  out=""
+  if out=$("${BIN[@]}" partner benchmark-tokens --scenario "$scenario" --use-tools --large --partner-workflow --json 2>&1); then
+    printf '%s\n' "$out"
+    if printf '%s\n' "$out" | valid_json; then
+      pass "$scenario benchmark JSON parses"
+    else
+      fail "$scenario benchmark JSON parses"
+    fi
+  else
+    printf '%s\n' "$out"
+    fail "$scenario benchmark command"
+  fi
+
+  status="$(json_field "$out" compact_partner_workflow_proof 2>/dev/null || echo FAIL)"
+  input_reduction="$(json_field "$out" input_reduction_percent 2>/dev/null || echo 0)"
+  total_reduction="$(json_field "$out" total_reduction_percent 2>/dev/null || echo 0)"
+  compact_results="$(json_field "$out" compact_tool_results_used 2>/dev/null || echo 0)"
+
+  if json_number_ge "$out" compact_tool_results_used 1; then
+    pass "$scenario used compact tool results ($compact_results)"
+  else
+    fail "$scenario did not use compact tool results"
+  fi
+
+  if json_number_ge "$out" input_reduction_percent 25; then
+    pass "$scenario input reduction >=25% (${input_reduction}%)"
+  else
+    fail "$scenario input reduction below 25% (${input_reduction}%)"
+  fi
+
+  case "$status" in
+    PASS)
+      pass "$scenario compact proof PASS (${input_reduction}% input, ${total_reduction}% total)"
+      ;;
+    PARTIAL)
+      warn "$scenario compact proof PARTIAL (${input_reduction}% input, ${total_reduction}% total)"
+      ;;
+    *)
+      fail "$scenario compact proof failed ($status)"
+      ;;
+  esac
+
+  printf -v "$status_var" '%s' "$status"
+  BENCH_JOINED+=$'\n'
+  BENCH_JOINED+="$out"
+}
+
+BENCH_JOINED=""
+
 
 echo "=== Token Optimization Proof ==="
 
-echo "--- compact partner workflow benchmark ---"
-PARTNER_OUT=""
-if PARTNER_OUT=$("${BIN[@]}" partner benchmark-tokens --scenario repo_summary_large --use-tools --large --partner-workflow --json 2>&1); then
-  printf '%s\n' "$PARTNER_OUT"
-  if printf '%s\n' "$PARTNER_OUT" | valid_json; then
-    pass "compact partner workflow benchmark JSON parses"
+echo "--- compact workflow output ---"
+WORKFLOW_OUT=""
+if WORKFLOW_OUT=$("${BIN[@]}" partner workflow --all --mock-tools --json 2>&1); then
+  if printf '%s\n' "$WORKFLOW_OUT" | valid_json; then
+    pass "workflow --all JSON parses"
   else
-    fail "compact partner workflow benchmark JSON parses"
+    fail "workflow --all JSON parses"
+  fi
+  if json_assert "$WORKFLOW_OUT" "assert len(payload) == 10; assert all(x.get('compact_context_pack') for x in payload); assert all(x.get('compact_context_tokens', 0) >= 0 for x in payload); assert all(x.get('raw_context_avoided_tokens', 0) >= 0 for x in payload)"; then
+    pass "workflow --all exposes 10 compact budgeted packs"
+    COMPACT_WORKFLOW_STATUS=PASS
+  else
+    fail "workflow --all compact budgeted packs"
   fi
 else
-  printf '%s\n' "$PARTNER_OUT"
-  fail "compact partner workflow benchmark failed"
+  printf '%s\n' "$WORKFLOW_OUT"
+  fail "workflow --all command"
 fi
 
-PARTNER_WORKFLOW_STATUS="$(json_field "$PARTNER_OUT" compact_partner_workflow_proof 2>/dev/null || echo FAIL)"
-PARTNER_INPUT_REDUCTION="$(json_field "$PARTNER_OUT" input_reduction_percent 2>/dev/null || echo 0)"
-PARTNER_TOTAL_REDUCTION="$(json_field "$PARTNER_OUT" total_reduction_percent 2>/dev/null || echo 0)"
-PARTNER_COMPACT_RESULTS="$(json_field "$PARTNER_OUT" compact_tool_results_used 2>/dev/null || echo 0)"
-
-if json_number_ge "$PARTNER_OUT" compact_tool_results_used 1; then
-  pass "compact partner workflow used tool results (${PARTNER_COMPACT_RESULTS})"
-else
-  fail "compact partner workflow did not use compact tool results"
-fi
-
-if json_number_ge "$PARTNER_OUT" input_reduction_percent 25; then
-  pass "compact partner workflow input reduction >=25% (${PARTNER_INPUT_REDUCTION}%)"
-else
-  fail "compact partner workflow input reduction below 25% (${PARTNER_INPUT_REDUCTION}%)"
-fi
-
-case "$PARTNER_WORKFLOW_STATUS" in
-  PASS)
-    pass "compact partner workflow proof PASS (${PARTNER_INPUT_REDUCTION}% input, ${PARTNER_TOTAL_REDUCTION}% total)"
-    ;;
-  PARTIAL)
-    warn "compact partner workflow proof PARTIAL (${PARTNER_INPUT_REDUCTION}% input, ${PARTNER_TOTAL_REDUCTION}% total)"
-    ;;
-  *)
-    fail "compact partner workflow proof failed (${PARTNER_WORKFLOW_STATUS})"
-    ;;
-esac
-
-echo "compact_partner_workflow_proof: $PARTNER_WORKFLOW_STATUS"
-
-echo "--- tool-backed large benchmark ---"
-TOOL_OUT=""
-if TOOL_OUT=$("${BIN[@]}" partner benchmark-tokens --scenario repo_summary_large --use-tools --large --json 2>&1); then
-  printf '%s\n' "$TOOL_OUT"
-  if printf '%s\n' "$TOOL_OUT" | valid_json; then
-    pass "tool-backed large benchmark JSON parses"
+echo "--- context budget checks ---"
+BUDGET_REPO=""
+BUDGET_DIFF=""
+if BUDGET_REPO=$("${BIN[@]}" partner budget --workflow repo_summary --json 2>&1) && \
+   BUDGET_DIFF=$("${BIN[@]}" partner budget --workflow diff_triage --max-input-tokens 2000 --json 2>&1); then
+  if json_assert "$BUDGET_REPO" "d = payload['budget_decision']; assert d['used_tokens'] <= d['tool_context_budget']; assert payload['compact_context_pack']['workflow_ready_for_model'] is True" && \
+     json_assert "$BUDGET_DIFF" "d = payload['budget_decision']; assert d['used_tokens'] <= d['tool_context_budget']; assert d['max_input_tokens'] <= 2000; assert payload['compact_context_pack']['workflow_ready_for_model'] is True"; then
+    pass "context budgets stay within caps"
+    CONTEXT_BUDGET_STATUS=PASS
   else
-    fail "tool-backed large benchmark JSON parses"
+    fail "context budgets stay within caps"
   fi
 else
-  printf '%s\n' "$TOOL_OUT"
-  fail "tool-backed large benchmark failed"
+  printf '%s\n%s\n' "$BUDGET_REPO" "$BUDGET_DIFF"
+  fail "context budget commands"
 fi
 
-TOOL_BACKED_LARGE_STATUS="$(json_field "$TOOL_OUT" tool_backed_large_proof 2>/dev/null || echo FAIL)"
-TOOL_INPUT_REDUCTION="$(json_field "$TOOL_OUT" input_reduction_percent 2>/dev/null || echo 0)"
-TOOL_TOTAL_REDUCTION="$(json_field "$TOOL_OUT" total_reduction_percent 2>/dev/null || echo 0)"
+check_partner_benchmark repo_summary_large REPO_LARGE_STATUS
+check_partner_benchmark diff_triage_large DIFF_LARGE_STATUS
 
-if json_number_ge "$TOOL_OUT" input_reduction_percent 25 && json_number_ge "$TOOL_OUT" total_reduction_percent 10; then
-  pass "tool-backed large benchmark meets thresholds (${TOOL_INPUT_REDUCTION}% input, ${TOOL_TOTAL_REDUCTION}% total)"
-else
-  fail "tool-backed large benchmark below thresholds (${TOOL_INPUT_REDUCTION}% input, ${TOOL_TOTAL_REDUCTION}% total)"
-fi
-
-if [[ "$TOOL_BACKED_LARGE_STATUS" == "PASS" ]]; then
-  pass "tool-backed large proof PASS"
-else
-  fail "tool-backed large proof failed (${TOOL_BACKED_LARGE_STATUS})"
-fi
-
-echo "tool_backed_large_proof: $TOOL_BACKED_LARGE_STATUS"
-
-echo "--- token report JSON ---"
-RPT=""
-if RPT=$("${BIN[@]}" partner token-report --json 2>/dev/null); then
-  if printf '%s\n' "$RPT" | valid_json; then
-    pass "token report JSON parses"
+echo "--- route checks ---"
+ROUTE_OUT=""
+if ROUTE_OUT=$("${BIN[@]}" partner route --workflow repo_summary --json 2>&1); then
+  if json_assert "$ROUTE_OUT" "assert payload['selected_provider']; assert payload['selected_model']; assert payload['tools_first'] is True; assert payload['budget_decision']['used_tokens'] <= payload['budget_decision']['tool_context_budget']"; then
+    pass "budget-aware route JSON has compact budget decision"
   else
-    fail "token report JSON parses"
+    fail "budget-aware route JSON has compact budget decision"
   fi
 else
-  fail "token report JSON command"
+  printf '%s\n' "$ROUTE_OUT"
+  fail "route command"
 fi
 
-SECRET_RE="SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}"
-if printf '%s\n%s\n%s\n' "$PARTNER_OUT" "$TOOL_OUT" "$RPT" | grep -qiE "$SECRET_RE"; then
+echo "--- MCP compact structured result ---"
+MCP_OUT=""
+if MCP_OUT=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project.git.status","arguments":{}}}' | cargo run --quiet --bin cortex-mcp 2>/dev/null); then
+  if printf '%s\n' "$MCP_OUT" | valid_json; then
+    pass "MCP compact call JSON parses"
+  else
+    fail "MCP compact call JSON parses"
+  fi
+  if json_assert "$MCP_OUT" "result = payload['result']; assert result['structuredContent'] == result['compact_result']; assert result['compact_result']['token_estimate'] > 0"; then
+    pass "MCP compact structuredContent matches compact_result"
+    MCP_COMPACT_STATUS=PASS
+  else
+    fail "MCP compact structuredContent matches compact_result"
+  fi
+else
+  printf '%s\n' "$MCP_OUT"
+  fail "MCP compact call command"
+fi
+
+if printf '%s\n%s\n%s\n%s\n%s\n' "$WORKFLOW_OUT" "$BUDGET_REPO" "$BUDGET_DIFF" "$BENCH_JOINED" "$MCP_OUT" | grep -qiE "$SECRET_RE"; then
   fail "no secrets"
 else
   pass "no secrets"
 fi
+
+echo "compact_workflow_proof: $COMPACT_WORKFLOW_STATUS"
+echo "context_budget_proof: $CONTEXT_BUDGET_STATUS"
+echo "mcp_compact_result_proof: $MCP_COMPACT_STATUS"
+echo "repo_summary_large_proof: $REPO_LARGE_STATUS"
+echo "diff_triage_large_proof: $DIFF_LARGE_STATUS"
+echo "token_estimate_note: estimates are heuristic and validate relative compactness, not tokenizer-exact billing"
 
 echo ""
 echo "=== Token Optimization Proof: $PASS passed, $FAIL failed, $WARN warned ==="

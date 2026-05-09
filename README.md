@@ -93,11 +93,34 @@ Dynamic tools now return compact result envelopes for normal partner workflows a
 - Large-context workflows should use compact tools; small tasks may skip tools in hybrid mode when extra context would cost more than it saves.
 - File reads, search hits, git status/diff summaries, and provider health reports are capped and secret-scanned by default. Write tools remain disabled.
 
+## Coding Sidecar Workflows
+
+Cortex Partner now exposes a deterministic coding-sidecar layer for IDEs and agents that need to reduce context before model calls. It classifies tasks into ten read-only workflows, chooses safe dynamic tools, builds a budgeted context pack, and routes the final prompt through AUTO/HYBRID provider selection.
+
+```bash
+cargo run --bin cortex -- partner plan --text "summarize this repo and current git status" --json
+cargo run --bin cortex -- partner plan --workflow diff_triage --json
+cargo run --bin cortex -- partner budget --workflow repo_summary --json
+cargo run --bin cortex -- partner budget --workflow diff_triage --max-input-tokens 2000 --json
+cargo run --bin cortex -- partner route --workflow repo_summary --json
+cargo run --bin cortex -- partner workflow --all --mock-tools --json
+```
+
+Supported workflows: `repo_summary`, `diff_triage`, `bug_investigation_readonly`, `failing_test_triage`, `code_search_and_explain`, `provider_health_report`, `release_readiness_check`, `docs_consistency_check`, `dependency_surface_review`, and `mcp_tool_audit`.
+
+Planner JSON includes `workflow_id`, `task_classification`, `mode`, selected/skipped tools, provider/model recommendation, context budget, estimated input tokens, expected savings, safety notes, reason, and next actions. Budget JSON includes a `compact_context_pack` and `budget_decision`; workflow JSON includes context item counts, omitted item counts, raw context avoided tokens, compact context tokens, final prompt estimate, savings estimate percent, and `workflow_ready_for_model`.
+
+MCP dynamic tools now advertise compact `outputSchema` metadata and return `structuredContent` equal to `compact_result`, while preserving the existing summary-first text `content` and `resource_links` compatibility fields.
+
 ## Proof and Artifacts
 
 ```bash
 # default review artifact for normal work
 ./scripts/package-code-review-bundle.sh
+
+# normal-mode compact workflow and token proofs
+./scripts/partner-context-budget-proof.sh
+./scripts/token-optimization-proof.sh
 
 # strict proof runs clippy, safe workflow dogfood, provider loop matrix checks,
 # fresh log generation, fresh screenshots, and review artifact packaging
@@ -151,7 +174,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - Release readiness: RC-ready for a local alpha pre-release, not a production claim
 - Safe dogfood: `live-provider-dogfood=SKIP/PASS`, `live-partner-workflow-dogfood=PASS`, `native-loop-live-proof=not_run`, `provider-loop-matrix-proof=PASS`
 - Live dogfood: current Phase 1.70 evidence is classified, not binary; unavailable and rate-limited models are downgraded instead of hidden
-- Partner workflow token proof: `compact_partner_workflow_proof: PASS` with supporting `tool_backed_large_proof: PASS` using local token estimates
+- Partner workflow token proof: `compact_workflow_proof: PASS`, `context_budget_proof: PASS`, `mcp_compact_result_proof: PASS`, `repo_summary_large_proof: PASS`, and `diff_triage_large_proof: PASS` using local token estimates
 
 ## v0.1 Roadmap (≤4 sessions remaining)
 

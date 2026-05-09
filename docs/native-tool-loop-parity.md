@@ -9,8 +9,9 @@ Native loop parity is derived from runtime helpers instead of static tables:
 - `cortex tools native-capabilities --json`
 - `cortex partner provider-parity --json`
 - `cortex partner provider-quality --json`
+- `cortex partner route --workflow repo_summary --json`
 
-These reports confirm whether a provider/model pair can export tool schema, whether the live loop is implemented, and whether the model should be recommended for read-only workflow use.
+These reports confirm whether a provider/model pair can export tool schema, whether the live loop is implemented, whether the model should be recommended for read-only workflow use, and whether the workflow's compact context budget fits the selected AUTO/HYBRID path.
 
 ## Expected Parity
 
@@ -28,6 +29,8 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 - Safe mode verifies parity from runtime reports only
 - Live mode is env-gated and reuses the live workflow dogfood classification path
 - Secret patterns and key-like material are treated as proof failures
+
+Normal development can use `./scripts/partner-context-budget-proof.sh` for the coding-sidecar surface. It validates all ten deterministic workflow plans, compact budget packs, budget-aware routes, and one MCP compact `tools/call` without live provider calls.
 
 ## Current Phase 1.70 Matrix
 

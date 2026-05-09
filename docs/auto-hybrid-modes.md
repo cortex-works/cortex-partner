@@ -26,10 +26,32 @@ cargo run --bin cortex -- partner hybrid-plan --use-case diff_triage --json
 
 Common tool plans:
 
-- `repo_summary`: `project.files.list`, `project.git.status`
+- `repo_summary`: `project.git.status`, `project.files.list`, `project.search_text`
 - `diff_triage`: `project.git.status`, `project.git.diff_summary`
-- `provider_report`: `cortex.provider.health`
-- `coding_help_readonly`: `project.search_text`, `project.files.read`
+- `bug_investigation_readonly`: `project.search_text`, `project.files.read`
+- `failing_test_triage`: `project.search_text`, `project.files.read`
+- `code_search_and_explain`: `project.search_text`, `project.files.read`
+- `provider_health_report`: `cortex.provider.health`
+- `release_readiness_check`: `project.git.status`, `project.files.read`, `project.search_text`
+- `docs_consistency_check`: `project.search_text`, `project.files.read`
+- `dependency_surface_review`: `project.files.read`, `project.search_text`
+- `mcp_tool_audit`: `project.files.read`, `project.search_text`
+
+## Budget-Aware Route
+
+The newer `route` command combines workflow classification, compact context budgeting, and provider selection into one AUTO/HYBRID result:
+
+```bash
+cargo run --bin cortex -- partner route --workflow repo_summary --json
+```
+
+Route output includes `selected_provider`, `selected_model`, `selected_mode`, `tools_first`, `reason`, `fallback_chain`, `rejected_candidates`, and `budget_decision`. Repository-heavy workflows prefer local Ollama when usable, then Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence reports `rate_limited`, `model_not_found`, `unsupported_tools`, missing API keys, or unstable `openrouter/free`.
+
+Use `partner budget` to inspect the compact context pack independently:
+
+```bash
+cargo run --bin cortex -- partner budget --workflow diff_triage --max-input-tokens 2000 --json
+```
 
 ## Native Tool Loops
 

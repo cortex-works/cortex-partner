@@ -18,10 +18,11 @@ Raw full file contents are not included by default. File reads cap previews, sea
 
 ## Workflow Behavior
 
-Large workflows use compact tools first:
+Large workflows use compact tools first, then build a budgeted context pack:
 
 ```bash
 cargo run --bin cortex -- partner workflow --use-case repo_summary --mock-tools --compact --json
+cargo run --bin cortex -- partner budget --workflow diff_triage --max-input-tokens 2000 --json
 ```
 
 The JSON includes:
@@ -30,10 +31,53 @@ The JSON includes:
 - `compact_tool_results`
 - `estimated_context_tokens`
 - `raw_tool_tokens_avoided`
+- `compact_context_pack`
+- `budget_decision`
+- `context_items_count`
+- `omitted_items_count`
+- `raw_context_avoided_tokens`
+- `compact_context_tokens`
+- `final_prompt_estimate_tokens`
+- `savings_estimate_percent`
+- `workflow_ready_for_model`
 - `final_summary`
 - `safety_status`
 
 Small tasks may skip tools in hybrid mode when the tool path would add more context than it saves.
+
+## Coding Workflow Planner
+
+The partner planner turns a free-text task or explicit workflow id into a deterministic sidecar plan:
+
+```bash
+cargo run --bin cortex -- partner plan --text "summarize this repo and current git status" --json
+cargo run --bin cortex -- partner plan --workflow diff_triage --json
+```
+
+Planner output includes `workflow_id`, `task_classification`, `mode`, `selected_tools`, `skipped_tools`, provider/model recommendation, `context_budget_tokens`, `estimated_input_tokens`, `expected_savings_tokens`, `safety_notes`, `reason`, and `next_actions`.
+
+Supported workflows are `repo_summary`, `diff_triage`, `bug_investigation_readonly`, `failing_test_triage`, `code_search_and_explain`, `provider_health_report`, `release_readiness_check`, `docs_consistency_check`, `dependency_surface_review`, and `mcp_tool_audit`.
+
+## Context Budget Manager
+
+Context budgets prefer summaries, counts, hit metadata, and resource references over preview text. Lower-priority preview lines are omitted before whole items are dropped, and raw file/search output is never placed into the pack.
+
+```bash
+cargo run --bin cortex -- partner budget --workflow repo_summary --json
+cargo run --bin cortex -- partner budget --workflow diff_triage --max-input-tokens 2000 --json
+```
+
+Budget output contains `ContextBudget`, `ContextBudgetDecision`, and `ContextPack` data. The decision records used tokens, omitted tokens, selected item ids, omitted item ids, omitted count, compression ratio, and reason.
+
+## Budget-Aware Routing
+
+AUTO/HYBRID routing now considers the compact context budget before recommending a provider:
+
+```bash
+cargo run --bin cortex -- partner route --workflow repo_summary --json
+```
+
+Repository-heavy workflows prefer `ollama/qwen3.5:4b` when usable, with Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence says `rate_limited`, `model_not_found`, `unsupported_tools`, missing key, or unstable `openrouter/free`.
 
 ## Benchmark Truth
 
@@ -69,12 +113,15 @@ Token values are estimates based on local character-count heuristics and compact
 
 `./scripts/token-optimization-proof.sh` now expects:
 
-- `compact_partner_workflow_proof: PASS` or `PARTIAL` with a clear reason
-- `tool_backed_large_proof: PASS`
+- `compact_workflow_proof: PASS`
+- `context_budget_proof: PASS`
+- `mcp_compact_result_proof: PASS`
+- `repo_summary_large_proof: PASS`
+- `diff_triage_large_proof: PASS`
 - input reduction >= 25% for large compact workflow context
 - total reduction >= 10% when the output estimate is included
 
-Current normal-mode proof for `repo_summary_large` reports both compact workflow and tool-backed large proofs as `PASS` on local estimates.
+Current normal-mode proof checks both `repo_summary_large` and `diff_triage_large` on local estimates. `./scripts/partner-context-budget-proof.sh` also validates all ten planner workflows, budgeted context packs, budget-aware routes, and one cheap MCP compact call.
 
 ## MCP Behavior
 
@@ -82,7 +129,10 @@ MCP dynamic `tools/call` responses return compact outputs by default:
 
 - first content item: concise summary text
 - second content item: compact JSON envelope
+- `structuredContent`: compact machine-readable envelope
 - `compact_result`: machine-readable envelope
 - optional `resource_links` for referenced larger context
+
+Dynamic tools in `tools/list` also advertise compact `outputSchema` metadata so clients can consume the bounded result shape directly.
 
 MCP dynamic tools remain read-only and capped. Write tools, shell execution, raw full file dumps, dashboard Execute Real, and API key exposure remain disabled.
