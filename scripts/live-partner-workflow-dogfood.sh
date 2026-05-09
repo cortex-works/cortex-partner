@@ -250,7 +250,13 @@ def classify_live_status(output: str, has_tool_call: bool) -> str:
         return "rate_limited"
     if "auth" in lowered or "401" in lowered or "403" in lowered or "not set" in lowered:
         return "auth_error"
-    if "model not found" in lowered or "unknown model" in lowered or "not installed" in lowered:
+    if (
+        "model not found" in lowered
+        or "unknown model" in lowered
+        or "not installed" in lowered
+        or "does not exist" in lowered
+        or "no endpoints found that support" in lowered
+    ):
         return "model_not_found"
     if "timeout" in lowered:
         return "timeout"
