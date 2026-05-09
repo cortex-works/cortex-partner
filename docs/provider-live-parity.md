@@ -30,16 +30,16 @@ When any gate is false, live parity remains `env-gated` rather than silently pas
 
 | Provider | Safe Status | Live Status | Notes |
 |---|---|---|---|
-| Ollama / `qwen3.5:4b` | local workflow path covered by safe proof | rerun in Phase 1.70 after tool-history bugfix | explicit live workflow dogfood target |
-| Groq / `llama-3.3-70b-versatile` | schema export + loop implemented | env-gated | OpenAI-compatible path |
-| Cerebras / `gpt-oss-120b` | schema export + loop implemented | env-gated | deprecated `llama3.1-8b` excluded from recommendation |
-| Gemini / `gemini-2.5-flash-lite` | function-calling path implemented | env-gated | preferred Gemini tool path |
+| Ollama / `qwen3.5:4b` | local workflow path covered by safe proof | `success` | rerun after the Phase 1.70 tool-history bugfix |
+| Groq / `llama-3.3-70b-versatile` | schema export + loop implemented | `success` | current healthy OpenAI-compatible path |
+| Cerebras / `gpt-oss-120b` | schema export + loop implemented | `model_not_found` | configured model unavailable in the latest live proof |
+| Gemini / `gemini-2.5-flash-lite` | function-calling path implemented | `rate_limited` | preferred Gemini tool path when quota is available |
 | Gemini / `gemini-2.0-flash-lite` | unsupported_tools | not attempted in live workflow path | function calling not supported |
-| OpenRouter / `meta-llama/llama-3.2-3b-instruct:free` | schema export + loop implemented | env-gated | named free model |
-| OpenRouter / `openrouter/free` | empty_output, not recommended | not required | excluded from tool recommendation |
+| OpenRouter / `meta-llama/llama-3.2-3b-instruct:free` | schema export + loop implemented | `model_not_found` | named free model still requires manual selection |
+| OpenRouter / `openrouter/free` | empty_output, not recommended | `success` | generic free route can answer but remains demoted for tool workflows |
 
-## Current Phase 1.68 Status
+## Current Phase 1.70 Status
 
 - safe provider loop evidence: complete
-- live provider evidence: not required for strict proof, env-gated when not explicitly enabled
+- live provider evidence: classified and stored per provider when explicitly enabled
 - no API key values in logs, screenshots, or packaged review artifacts

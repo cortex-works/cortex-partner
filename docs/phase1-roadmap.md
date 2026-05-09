@@ -1,22 +1,23 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.68 — Live Partner Workflow Dogfood + Provider Loop Matrix + Token Optimization Closure ✓
+## Status: Phase 1.70 — Live Provider Bugfix Closure + Final Release Candidate ✓
 
 Target: **Cortex Partner v0.1 Local Alpha** — a hobby open-source local-first LLM routing sidecar.
 
-Phase 1.68 closes the remaining safe proof gaps around provider-aware native loops and partner workflow dogfood:
+Phase 1.70 closes the remaining release-candidate gaps around truthful live evidence and current-phase artifact packaging:
 
-- safe `live-partner-workflow-dogfood.sh` validates all 8 partner use cases plus AUTO/HYBRID/provider recommendations
-- `provider-loop-matrix-proof.sh` verifies runtime-derived native loop parity and recommendation truthfulness
-- strict proof regenerates the Phase 1.68 safe log bundle during the same run before packaging the review artifact
-- review packaging requires fresh Phase 1.68 safe dogfood metadata from current `HEAD`
+- Ollama `qwen3.5:4b` live native loop is fixed and rerun successfully
+- live provider scripts now classify unavailable and rate-limited outcomes instead of reporting generic failures
+- `native-loop-live-proof.sh` records explicit native-loop live evidence
+- strict proof regenerates the Phase 1.70 safe log bundle during the same run before packaging the review artifact
+- review packaging requires the explicit Phase 1.70 log set from current `HEAD`
 - token proof still separates `partner_workflow_proof: PARTIAL` from `tool_backed_large_proof: PASS`
-- live provider parity remains optional and env-gated rather than silently passing
+- live provider parity remains env-gated by default rather than silently consuming quota
 
-Release readiness: **98%**
+Release readiness: Final RC in progress
 
 Remaining limitations:
-- optional live provider evidence was not required for the safe proof and remains env-gated
+- optional live provider evidence remains outside the safe proof path and is classified when enabled
 - dashboard Execute Real unavailable
 - dashboard dogfood log visibility deferred to a future UI enhancement
 - write tools disabled

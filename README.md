@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.68 - Live Partner Workflow Dogfood + Provider Loop Matrix + Token Optimization Closure. Local Alpha release-candidate path. Safe dogfood and strict proof are green from current HEAD; optional live provider evidence remains env-gated. See `docs/phase1.68-live-workflow-dogfood.md`, `docs/release-candidate-report.md`, `docs/partner-token-optimization.md`, and `docs/release-readiness-report.md`.
+Status: Phase 1.70 - Live Provider Bugfix Closure + Final Release Candidate. Safe proof remains local-first, and live provider evidence is now captured as classified phase logs when the env gates are enabled. See `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
@@ -48,39 +48,41 @@ apps/web/         — Browser dashboard (Vite + TypeScript)
 ```bash
 # strict proof runs clippy, safe workflow dogfood, provider loop matrix checks,
 # fresh log generation, fresh screenshots, and review artifact packaging
-PHASE_NAME=phase1.68 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh
+PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh
 
 # regenerate the phase dogfood log bundle from current HEAD
-PHASE_NAME=phase1.68 ./scripts/generate-phase-dogfood-logs.sh
+PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh
 
 # safe/default dogfood commands (no cloud calls)
 ./scripts/live-provider-dogfood.sh
 ./scripts/live-partner-workflow-dogfood.sh
+./scripts/native-loop-live-proof.sh
 ./scripts/provider-loop-matrix-proof.sh
 
 # regenerate fresh manifest-backed screenshots
 CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh
 
-# package the phase1.68 review artifact
-PHASE_NAME=phase1.68 ./scripts/package-review-artifacts.sh
+# package the phase1.70 review artifact
+PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh
 
 # create the clean source archive from HEAD
-git archive --format=zip --output cortex-partner-phase1.68-live-workflow-dogfood.zip HEAD
+git archive --format=zip --output cortex-partner-phase1.70-live-provider-bugfix-rc.zip HEAD
 
 # optional live dogfood (env-gated)
 CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
 CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true \
+CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
 CORTEX_ENABLE_REAL_PROVIDERS=true \
 CORTEX_ENABLE_REAL_EXECUTION=true \
-./scripts/live-partner-workflow-dogfood.sh --json
+./scripts/live-provider-dogfood.sh --json
 ```
 
 - Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json`
-- Review artifact: `cortex-partner-phase1.68-review-artifacts.zip`
-- Source archive: `cortex-partner-phase1.68-live-workflow-dogfood.zip`
-- Release readiness: **98%**
-- Safe dogfood: `live-provider-dogfood=SKIP/PASS`, `live-partner-workflow-dogfood=PASS`, `provider-loop-matrix-proof=PASS`
-- Live dogfood: env-gated for proof gating; latest live evidence is used to downgrade unavailable or rate-limited models
+- Review artifact: `cortex-partner-phase1.70-review-artifacts.zip`
+- Source archive: `cortex-partner-phase1.70-live-provider-bugfix-rc.zip`
+- Release readiness: see `docs/release-readiness-report.md`
+- Safe dogfood: `live-provider-dogfood=SKIP/PASS`, `live-partner-workflow-dogfood=PASS`, `native-loop-live-proof=not_run`, `provider-loop-matrix-proof=PASS`
+- Live dogfood: current Phase 1.70 evidence is classified, not binary; unavailable and rate-limited models are downgraded instead of hidden
 - Partner workflow token proof: `PARTIAL` with supporting `tool_backed_large_proof: PASS`
 
 ## v0.1 Roadmap (≤4 sessions remaining)
@@ -114,7 +116,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 
 ## Current Limitations
 
-- Live provider calls remain env-gated for proof gating, but current runtime recommendations now reflect the latest live evidence when present
+- Live provider calls remain env-gated, but runtime recommendations now reflect the latest classified live evidence when present
 - Dashboard Execute Real remains unavailable
 - Dashboard does not yet surface phase dogfood log summaries; parity remains visible through existing runtime panels
 - Dynamic write tools remain disabled

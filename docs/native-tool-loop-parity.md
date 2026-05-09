@@ -29,17 +29,17 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 - Live mode is env-gated and reuses the live workflow dogfood classification path
 - Secret patterns and key-like material are treated as proof failures
 
-## Current Safe Matrix
+## Current Phase 1.70 Matrix
 
-| Provider | Model | Loop | Recommendation |
-|---|---|---|---|
-| Ollama | `qwen3.5:4b` | implemented | best for local native tools |
-| Groq | `llama-3.3-70b-versatile` | implemented | requires key for live use |
-| Cerebras | `gpt-oss-120b` | implemented | requires key for live use |
-| Gemini 2.5 | `gemini-2.5-flash-lite` | implemented | requires key for live use |
-| Gemini 2.0 | `gemini-2.0-flash-lite` | unsupported | not recommended for tool workflows |
-| OpenRouter named free | `meta-llama/llama-3.2-3b-instruct:free` | implemented | model-dependent, requires key |
-| OpenRouter unstable free | `openrouter/free` | implemented | use a named model instead |
+| Provider | Model | Loop | Live Status | Recommendation |
+|---|---|---|---|---|
+| Ollama | `qwen3.5:4b` | implemented | `success` | best for local native tools |
+| Groq | `llama-3.3-70b-versatile` | implemented | `success` | healthy cloud fallback |
+| Cerebras | `gpt-oss-120b` | implemented | `model_not_found` | configured model unavailable; requires model update |
+| Gemini 2.5 | `gemini-2.5-flash-lite` | implemented | `rate_limited` | use when quota is available |
+| Gemini 2.0 | `gemini-2.0-flash-lite` | unsupported | `unsupported_tools` | not recommended for tool workflows |
+| OpenRouter named free | `meta-llama/llama-3.2-3b-instruct:free` | implemented | `model_not_found` | manual model selection required |
+| OpenRouter unstable free | `openrouter/free` | implemented | `success` | use a named model instead |
 
 Dashboard dogfood status visibility is intentionally deferred; the UI already shows runtime parity, AUTO, and HYBRID data, but the phase log summaries remain artifact-driven for now.
 
