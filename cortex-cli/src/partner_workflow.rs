@@ -286,6 +286,40 @@ fn openai_assistant_message(response_text: &str, tool_calls: &[PartnerToolCall])
     })
 }
 
+fn ollama_assistant_message(response_text: &str, tool_calls: &[PartnerToolCall]) -> Value {
+    json!({
+        "role": "assistant",
+        "content": response_text,
+        "tool_calls": tool_calls
+            .iter()
+            .map(|call| {
+                json!({
+                    "function": {
+                        "name": call.native_name,
+                        "arguments": call.arguments_json,
+                    }
+                })
+            })
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn tool_result_message_content(result: &crate::dynamic_tools::ToolResult) -> String {
+    if result.capped_text.trim().is_empty() {
+        serde_json::to_string(&result.output_json).unwrap_or_else(|_| "{}".to_string())
+    } else {
+        result.capped_text.clone()
+    }
+}
+
+fn ollama_tool_message(executed: &ExecutedPartnerToolCall) -> Value {
+    json!({
+        "role": "tool",
+        "tool_name": executed.call.native_name,
+        "content": tool_result_message_content(&executed.result),
+    })
+}
+
 fn run_openai_native_tool_loop(
     adapter: RegisteredAdapter,
     tool_schema: Value,
@@ -338,6 +372,65 @@ fn run_openai_native_tool_loop(
                 "name": executed.call.native_name,
                 "content": serde_json::to_string(&executed.result.output_json)?,
             }));
+        }
+    }
+
+    anyhow::bail!(
+        "native tool loop exceeded {} turns without a final answer",
+        MAX_NATIVE_TOOL_TURNS
+    )
+}
+
+fn run_ollama_native_tool_loop(
+    adapter: RegisteredAdapter,
+    tool_schema: Value,
+    prompt: &str,
+) -> anyhow::Result<()> {
+    let start = Instant::now();
+    let mut messages = vec![json!({"role": "user", "content": prompt})];
+    let mut total_tool_tokens = 0u64;
+
+    for turn in 0..MAX_NATIVE_TOOL_TURNS {
+        let response = complete_with_adapter(
+            adapter.clone(),
+            ModelRequest {
+                user: prompt.to_string(),
+                max_output_tokens: Some(256),
+                tool_schemas: Some(tool_schema.clone()),
+                metadata: Some(json!({"messages": messages.clone()})),
+                ..Default::default()
+            },
+        )?;
+        let tool_calls = response
+            .tool_calls
+            .as_ref()
+            .map(parse_partner_tool_calls)
+            .unwrap_or_default();
+
+        if tool_calls.is_empty() {
+            println!("  final_answer: {}", cap_text(&response.text, 300));
+            println!("  turns: {}", turn + 1);
+            println!("  total_duration: {}ms", start.elapsed().as_millis());
+            println!("  tool_result_tokens: {}", total_tool_tokens);
+            return Ok(());
+        }
+
+        println!(
+            "  turn {} requested {} tool calls",
+            turn + 1,
+            tool_calls.len()
+        );
+        let executed_calls = execute_partner_tool_calls(&tool_calls);
+        messages.push(ollama_assistant_message(&response.text, &tool_calls));
+
+        for executed in &executed_calls {
+            total_tool_tokens += executed.result.estimated_tokens;
+            println!("  tool_call: {}", executed.call.tool_id);
+            println!(
+                "  result: {}",
+                cap_text(&tool_result_message_content(&executed.result), 140)
+            );
+            messages.push(ollama_tool_message(executed));
         }
     }
 
@@ -463,9 +556,10 @@ fn run_provider_native_tools(text: &str, provider: &str, model: &str) -> anyhow:
     let prompt = partner_prompt(text);
     match provider_config.kind {
         ProviderKind::Gemini => run_gemini_native_tool_loop(adapter, tool_schema, &prompt),
-        ProviderKind::OpenAiCompatible | ProviderKind::LocalOllama => {
+        ProviderKind::OpenAiCompatible => {
             run_openai_native_tool_loop(adapter, tool_schema, &prompt)
         }
+        ProviderKind::LocalOllama => run_ollama_native_tool_loop(adapter, tool_schema, &prompt),
         _ => anyhow::bail!(
             "provider kind {:?} is not supported for native tools",
             provider_config.kind
@@ -1498,7 +1592,11 @@ pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::model_recommendation;
+    use super::{
+        ExecutedPartnerToolCall, PartnerToolCall, model_recommendation, ollama_assistant_message,
+        ollama_tool_message,
+    };
+    use serde_json::json;
 
     #[test]
     fn empty_output_recommendation_beats_missing_key_prompt() {
@@ -1514,5 +1612,56 @@ mod tests {
             model_recommendation("cerebras", false, None, "deprecated", None),
             "avoid deprecated model for tool workflows"
         );
+    }
+
+    #[test]
+    fn ollama_assistant_message_keeps_arguments_as_object() {
+        let message = ollama_assistant_message(
+            "",
+            &[PartnerToolCall {
+                call_id: "call-1".into(),
+                native_name: "project.git.status".into(),
+                tool_id: "project.git.status".into(),
+                arguments_json: json!({"path": "README.md"}),
+            }],
+        );
+
+        assert_eq!(message["role"], json!("assistant"));
+        assert_eq!(message["tool_calls"][0]["function"]["name"], json!("project.git.status"));
+        assert_eq!(
+            message["tool_calls"][0]["function"]["arguments"],
+            json!({"path": "README.md"})
+        );
+        assert!(message["tool_calls"][0].get("id").is_none());
+    }
+
+    #[test]
+    fn ollama_tool_message_uses_tool_name_and_string_content() {
+        let message = ollama_tool_message(&ExecutedPartnerToolCall {
+            call: PartnerToolCall {
+                call_id: "call-1".into(),
+                native_name: "project.git.status".into(),
+                tool_id: "project.git.status".into(),
+                arguments_json: json!({}),
+            },
+            result: crate::dynamic_tools::ToolResult {
+                tool_id: "project.git.status".into(),
+                status: "ok".into(),
+                output_json: json!({"status": "M README.md"}),
+                capped_text: String::new(),
+                output_hash: "hash".into(),
+                truncated: false,
+                estimated_tokens: 1,
+                duration_ms: 1,
+                safety_level: "readonly".into(),
+                error_kind: None,
+            },
+        });
+
+        assert_eq!(message["role"], json!("tool"));
+        assert_eq!(message["tool_name"], json!("project.git.status"));
+        assert_eq!(message["content"], json!("{\"status\":\"M README.md\"}"));
+        assert!(message.get("tool_call_id").is_none());
+        assert!(message.get("name").is_none());
     }
 }

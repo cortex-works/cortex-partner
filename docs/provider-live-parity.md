@@ -1,6 +1,6 @@
 # Provider Live Parity
 
-Phase 1.68 tracks provider-by-provider native tool loop evidence separately from static parity.
+Phase 1.70 tracks provider-by-provider native tool loop evidence separately from static parity and fixes the Ollama qwen native-loop replay bug found in live dogfood.
 
 ## Safe Status
 
@@ -30,7 +30,7 @@ When any gate is false, live parity remains `env-gated` rather than silently pas
 
 | Provider | Safe Status | Live Status | Notes |
 |---|---|---|---|
-| Ollama / `qwen3.5:4b` | local workflow path covered by safe proof | local-only, requires installed model | explicit live workflow dogfood target |
+| Ollama / `qwen3.5:4b` | local workflow path covered by safe proof | rerun in Phase 1.70 after tool-history bugfix | explicit live workflow dogfood target |
 | Groq / `llama-3.3-70b-versatile` | schema export + loop implemented | env-gated | OpenAI-compatible path |
 | Cerebras / `gpt-oss-120b` | schema export + loop implemented | env-gated | deprecated `llama3.1-8b` excluded from recommendation |
 | Gemini / `gemini-2.5-flash-lite` | function-calling path implemented | env-gated | preferred Gemini tool path |

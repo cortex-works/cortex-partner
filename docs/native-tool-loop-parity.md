@@ -1,6 +1,6 @@
 # Native Tool Loop Parity
 
-Phase 1.68 closes the gap between source-level provider loop support and proof-level evidence.
+Phase 1.70 keeps the source-level provider loop support aligned with the live proof path, including the Ollama-specific tool history format required by `/api/chat`.
 
 ## Runtime Signals
 
@@ -33,7 +33,7 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 
 | Provider | Model | Loop | Recommendation |
 |---|---|---|---|
-| Ollama | `llama3.2` | implemented | best for local native tools |
+| Ollama | `qwen3.5:4b` | implemented | best for local native tools |
 | Groq | `llama-3.3-70b-versatile` | implemented | requires key for live use |
 | Cerebras | `gpt-oss-120b` | implemented | requires key for live use |
 | Gemini 2.5 | `gemini-2.5-flash-lite` | implemented | requires key for live use |
@@ -42,3 +42,5 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 | OpenRouter unstable free | `openrouter/free` | implemented | use a named model instead |
 
 Dashboard dogfood status visibility is intentionally deferred; the UI already shows runtime parity, AUTO, and HYBRID data, but the phase log summaries remain artifact-driven for now.
+
+Phase 1.70 bugfix note: the Ollama native loop now replays assistant/tool history using Ollama's own `tool_calls[].function.arguments` object shape plus `role=tool` and `tool_name`, instead of the OpenAI-style replay that caused the live `HTTP 400` failure after the first tool call.
