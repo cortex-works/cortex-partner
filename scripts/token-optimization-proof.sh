@@ -5,124 +5,122 @@ set -euo pipefail
 PASS=0
 FAIL=0
 WARN=0
-BIN=(cargo run --bin cortex --)
-DOC_PATH="docs/partner-token-optimization.md"
-DOC_LIMITATION_MARKER="end-to-end orchestration overhead rather than isolated tool-only token savings"
+BIN=(cargo run --quiet --bin cortex --)
 PARTNER_WORKFLOW_STATUS="FAIL"
 TOOL_BACKED_LARGE_STATUS="FAIL"
 
-pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
-fail() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
-warn() { echo "  WARN: $1"; WARN=$((WARN+1)); }
+pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
 
-extract_metric() {
-	local text="$1" label="$2"
-	TOKEN_TEXT="$text" python3 - "$label" <<'PY'
+json_field() {
+  local text="$1" field="$2"
+  TOKEN_JSON="$text" python3 - "$field" <<'PY'
+import json
 import os
-import re
 import sys
 
-label = sys.argv[1]
-text = os.environ.get("TOKEN_TEXT", "")
-match = re.search(rf"{re.escape(label)}:\s*([0-9]+(?:\.[0-9]+)?)", text, re.IGNORECASE)
-print(match.group(1) if match else "")
+field = sys.argv[1]
+payload = json.loads(os.environ.get("TOKEN_JSON", "{}"))
+value = payload.get(field, "")
+print(value if not isinstance(value, bool) else str(value).lower())
 PY
 }
 
-extract_supporting_reason() {
-	local text="$1"
-	TOKEN_TEXT="$text" python3 - <<'PY'
+json_number_ge() {
+  local text="$1" field="$2" threshold="$3"
+  TOKEN_JSON="$text" python3 - "$field" "$threshold" <<'PY'
+import json
 import os
-import re
-
-text = os.environ.get("TOKEN_TEXT", "")
-patterns = [
-		(r"tools used:\s*([0-9]+)", "tools used"),
-		(r"tool_count:\s*([0-9]+)", "tool_count"),
-		(r"fallback used:\s*([^\n]+)", "fallback used"),
-		(r"fallback reason:\s*([^\n]+)", "fallback reason"),
-]
-for pattern, label in patterns:
-		match = re.search(pattern, text, re.IGNORECASE)
-		if match:
-				print(f"{label}: {match.group(1).strip()}")
-				raise SystemExit(0)
-print("")
-PY
-}
-
-metric_meets_threshold() {
-	local value="$1" threshold="$2"
-	python3 - "$value" "$threshold" <<'PY'
 import sys
 
-value = float(sys.argv[1])
+field = sys.argv[1]
 threshold = float(sys.argv[2])
+payload = json.loads(os.environ.get("TOKEN_JSON", "{}"))
+value = float(payload.get(field, 0))
 raise SystemExit(0 if value >= threshold else 1)
 PY
 }
 
-documented_partner_limitation() {
-	[[ -f "$DOC_PATH" ]] && grep -q "$DOC_LIMITATION_MARKER" "$DOC_PATH"
+valid_json() {
+  python3 -c "import sys,json; json.load(sys.stdin)" >/dev/null 2>&1
 }
 
 echo "=== Token Optimization Proof ==="
 
-echo "--- partner workflow benchmark ---"
+echo "--- compact partner workflow benchmark ---"
 PARTNER_OUT=""
-if PARTNER_OUT=$("${BIN[@]}" partner benchmark-tokens --scenario repo_summary_large --use-tools --large --partner-workflow 2>&1); then
-	printf '%s\n' "$PARTNER_OUT"
-	pass "partner workflow benchmark ran"
+if PARTNER_OUT=$("${BIN[@]}" partner benchmark-tokens --scenario repo_summary_large --use-tools --large --partner-workflow --json 2>&1); then
+  printf '%s\n' "$PARTNER_OUT"
+  if printf '%s\n' "$PARTNER_OUT" | valid_json; then
+    pass "compact partner workflow benchmark JSON parses"
+  else
+    fail "compact partner workflow benchmark JSON parses"
+  fi
 else
-	printf '%s\n' "$PARTNER_OUT"
-	fail "partner workflow benchmark failed"
+  printf '%s\n' "$PARTNER_OUT"
+  fail "compact partner workflow benchmark failed"
 fi
 
-PARTNER_INPUT_REDUCTION="$(extract_metric "$PARTNER_OUT" "input reduction")"
-PARTNER_TOTAL_REDUCTION="$(extract_metric "$PARTNER_OUT" "total reduction")"
-PARTNER_REASON="$(extract_supporting_reason "$PARTNER_OUT")"
+PARTNER_WORKFLOW_STATUS="$(json_field "$PARTNER_OUT" compact_partner_workflow_proof 2>/dev/null || echo FAIL)"
+PARTNER_INPUT_REDUCTION="$(json_field "$PARTNER_OUT" input_reduction_percent 2>/dev/null || echo 0)"
+PARTNER_TOTAL_REDUCTION="$(json_field "$PARTNER_OUT" total_reduction_percent 2>/dev/null || echo 0)"
+PARTNER_COMPACT_RESULTS="$(json_field "$PARTNER_OUT" compact_tool_results_used 2>/dev/null || echo 0)"
 
-if [[ -n "$PARTNER_REASON" ]]; then
-	pass "partner workflow evidence available (${PARTNER_REASON})"
+if json_number_ge "$PARTNER_OUT" compact_tool_results_used 1; then
+  pass "compact partner workflow used tool results (${PARTNER_COMPACT_RESULTS})"
 else
-	fail "partner workflow evidence missing (need tools used or fallback reason)"
+  fail "compact partner workflow did not use compact tool results"
 fi
 
-if [[ -n "$PARTNER_INPUT_REDUCTION" ]] && metric_meets_threshold "$PARTNER_INPUT_REDUCTION" "25"; then
-	PARTNER_WORKFLOW_STATUS="PASS"
-	pass "partner workflow input reduction >=25% (${PARTNER_INPUT_REDUCTION}%)"
-elif [[ -n "$PARTNER_REASON" ]] && documented_partner_limitation; then
-	PARTNER_WORKFLOW_STATUS="PARTIAL"
-	warn "partner workflow reduction below threshold (${PARTNER_INPUT_REDUCTION:-n/a}% input, ${PARTNER_TOTAL_REDUCTION:-n/a}% total); documented orchestration-overhead limitation applies and future work remains provider-reported token accounting plus compact multi-step orchestration"
+if json_number_ge "$PARTNER_OUT" input_reduction_percent 25; then
+  pass "compact partner workflow input reduction >=25% (${PARTNER_INPUT_REDUCTION}%)"
 else
-	PARTNER_WORKFLOW_STATUS="FAIL"
-	fail "partner workflow proof below threshold without documented limitation"
+  fail "compact partner workflow input reduction below 25% (${PARTNER_INPUT_REDUCTION}%)"
 fi
 
-echo "partner_workflow_proof: $PARTNER_WORKFLOW_STATUS"
+case "$PARTNER_WORKFLOW_STATUS" in
+  PASS)
+    pass "compact partner workflow proof PASS (${PARTNER_INPUT_REDUCTION}% input, ${PARTNER_TOTAL_REDUCTION}% total)"
+    ;;
+  PARTIAL)
+    warn "compact partner workflow proof PARTIAL (${PARTNER_INPUT_REDUCTION}% input, ${PARTNER_TOTAL_REDUCTION}% total)"
+    ;;
+  *)
+    fail "compact partner workflow proof failed (${PARTNER_WORKFLOW_STATUS})"
+    ;;
+esac
+
+echo "compact_partner_workflow_proof: $PARTNER_WORKFLOW_STATUS"
 
 echo "--- tool-backed large benchmark ---"
 TOOL_OUT=""
-if TOOL_OUT=$("${BIN[@]}" partner benchmark-tokens --scenario repo_summary_large --use-tools --large 2>&1); then
-	printf '%s\n' "$TOOL_OUT"
-	pass "tool-backed large benchmark ran"
+if TOOL_OUT=$("${BIN[@]}" partner benchmark-tokens --scenario repo_summary_large --use-tools --large --json 2>&1); then
+  printf '%s\n' "$TOOL_OUT"
+  if printf '%s\n' "$TOOL_OUT" | valid_json; then
+    pass "tool-backed large benchmark JSON parses"
+  else
+    fail "tool-backed large benchmark JSON parses"
+  fi
 else
-	printf '%s\n' "$TOOL_OUT"
-	fail "tool-backed large benchmark failed"
+  printf '%s\n' "$TOOL_OUT"
+  fail "tool-backed large benchmark failed"
 fi
 
-TOOL_INPUT_REDUCTION="$(extract_metric "$TOOL_OUT" "input reduction")"
-TOOL_TOTAL_REDUCTION="$(extract_metric "$TOOL_OUT" "total reduction")"
+TOOL_BACKED_LARGE_STATUS="$(json_field "$TOOL_OUT" tool_backed_large_proof 2>/dev/null || echo FAIL)"
+TOOL_INPUT_REDUCTION="$(json_field "$TOOL_OUT" input_reduction_percent 2>/dev/null || echo 0)"
+TOOL_TOTAL_REDUCTION="$(json_field "$TOOL_OUT" total_reduction_percent 2>/dev/null || echo 0)"
 
-if [[ -n "$TOOL_INPUT_REDUCTION" ]] \
-	&& [[ -n "$TOOL_TOTAL_REDUCTION" ]] \
-	&& metric_meets_threshold "$TOOL_INPUT_REDUCTION" "25" \
-	&& metric_meets_threshold "$TOOL_TOTAL_REDUCTION" "10"; then
-	TOOL_BACKED_LARGE_STATUS="PASS"
-	pass "tool-backed large benchmark meets thresholds (${TOOL_INPUT_REDUCTION}% input, ${TOOL_TOTAL_REDUCTION}% total)"
+if json_number_ge "$TOOL_OUT" input_reduction_percent 25 && json_number_ge "$TOOL_OUT" total_reduction_percent 10; then
+  pass "tool-backed large benchmark meets thresholds (${TOOL_INPUT_REDUCTION}% input, ${TOOL_TOTAL_REDUCTION}% total)"
 else
-	TOOL_BACKED_LARGE_STATUS="FAIL"
-	fail "tool-backed large benchmark below thresholds (${TOOL_INPUT_REDUCTION:-n/a}% input, ${TOOL_TOTAL_REDUCTION:-n/a}% total)"
+  fail "tool-backed large benchmark below thresholds (${TOOL_INPUT_REDUCTION}% input, ${TOOL_TOTAL_REDUCTION}% total)"
+fi
+
+if [[ "$TOOL_BACKED_LARGE_STATUS" == "PASS" ]]; then
+  pass "tool-backed large proof PASS"
+else
+  fail "tool-backed large proof failed (${TOOL_BACKED_LARGE_STATUS})"
 fi
 
 echo "tool_backed_large_proof: $TOOL_BACKED_LARGE_STATUS"
@@ -130,19 +128,20 @@ echo "tool_backed_large_proof: $TOOL_BACKED_LARGE_STATUS"
 echo "--- token report JSON ---"
 RPT=""
 if RPT=$("${BIN[@]}" partner token-report --json 2>/dev/null); then
-	if echo "$RPT" | python3 -c "import sys,json; json.load(sys.stdin)" >/dev/null 2>&1; then
-		pass "token report JSON parses"
-	else
-		fail "token report JSON"
-	fi
+  if printf '%s\n' "$RPT" | valid_json; then
+    pass "token report JSON parses"
+  else
+    fail "token report JSON parses"
+  fi
 else
-	fail "token report JSON"
+  fail "token report JSON command"
 fi
 
-if echo "$PARTNER_OUT $TOOL_OUT $RPT" | grep -qiE "SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}"; then
-	fail "secrets"
+SECRET_RE="SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}"
+if printf '%s\n%s\n%s\n' "$PARTNER_OUT" "$TOOL_OUT" "$RPT" | grep -qiE "$SECRET_RE"; then
+  fail "no secrets"
 else
-	pass "no secrets"
+  pass "no secrets"
 fi
 
 echo ""

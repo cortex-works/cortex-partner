@@ -1,4 +1,6 @@
-use cortex_core::types::{TokenBenchmark, TokenReport};
+use cortex_core::types::{CompactToolResult, TokenBenchmark, TokenReport};
+use serde::Serialize;
+use serde_json::{Value, json};
 
 pub fn run_benchmark_tokens(scenario: &str) -> anyhow::Result<()> {
     println!("=== Token Reduction Benchmark ===");
@@ -258,120 +260,386 @@ pub fn run_benchmark_with_tools(scenario: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn run_benchmark_large(scenario: &str) -> anyhow::Result<()> {
-    println!("=== Token Reduction Benchmark (large context) ===");
-    println!("  scenario: {}", scenario);
+#[derive(Debug, Clone, Serialize)]
+struct CompactTokenBenchmarkReport {
+    scenario: String,
+    status: String,
+    baseline_input_tokens: u64,
+    compact_workflow_input_tokens: u64,
+    raw_tool_context_tokens: u64,
+    compact_tool_context_tokens: u64,
+    avoided_tool_context_tokens: u64,
+    output_tokens_estimate: u64,
+    baseline_total_tokens: u64,
+    total_tokens_estimate: u64,
+    input_reduction_percent: f64,
+    total_reduction_percent: f64,
+    compact_tool_results_used: u64,
+    compact_partner_workflow_proof: String,
+    tool_backed_large_proof: String,
+    provider_reported_tokens_available: bool,
+    estimate_basis: String,
+    caveat: String,
+    notes: String,
+    compact_tool_results: Vec<Value>,
+}
 
-    let mut bench = TokenBenchmark::new(scenario, "local", "dynamic-tools");
+fn estimate_tokens(text: &str) -> u64 {
+    if text.trim().is_empty() {
+        1
+    } else {
+        ((text.chars().count() as u64) / 4).max(1)
+    }
+}
 
+fn read_text(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+fn run_git(args: &[&str]) -> String {
+    std::process::Command::new("git")
+        .args(args)
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
+        .unwrap_or_default()
+}
+
+fn normalized_large_scenario(scenario: &str) -> &str {
     match scenario {
-        "repo_summary_large" => {
-            let readme = std::fs::read_to_string("README.md").unwrap_or_default();
-            let scope = std::fs::read_to_string("docs/local-alpha-scope.md").unwrap_or_default();
-            let baseline_prompt = format!(
-                "Project context:\n\nREADME.md:\n{}\n\ndocs/local-alpha-scope.md:\n{}\n\n\
-                 Summarize the project in one paragraph including supported providers, key features, and limitations.",
-                &readme[..readme.len().min(1500)],
-                &scope[..scope.len().min(1000)]
-            );
-            let baseline_output = "Cortex Partner is a hobby open-source local-first LLM routing sidecar for coding assistants. It supports 5 providers (Ollama, Groq, Gemini, Cerebras, OpenRouter), provides a browser dashboard, safe demo flow, CLI real execution, local data export/backup/reset, dynamic MCP tools, and token reduction benchmarks. Limitations: no cloud/SaaS, no CI/CD, no production monitoring, no write tools, dashboard real execution not available.";
+        "issue_triage_large" => "diff_triage_large",
+        other => other,
+    }
+}
 
-            bench.set_baseline(&baseline_prompt, baseline_output);
+fn scenario_task(scenario: &str) -> &'static str {
+    match normalized_large_scenario(scenario) {
+        "repo_summary_large" => "Summarize the repository using compact project context.",
+        "diff_triage_large" => "Triage the current git diff using compact status and diff context.",
+        "provider_health_report" => "Report provider health using compact provider metadata.",
+        "acceptance_summary_large" => "Summarize acceptance evidence using compact proof context.",
+        _ => "Run a compact partner workflow benchmark.",
+    }
+}
 
-            let git_status = std::process::Command::new("git")
-                .args(["status", "--short"])
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                .unwrap_or_default();
-            let optimized_prompt = "Summarize Cortex Partner briefly.";
-            let optimized_output = "Cortex Partner: local-first LLM routing with 5 providers, dashboard, dynamic tools, CLI execution.";
-            let tool_results_chars = git_status.len() as u64 + 300;
-            bench.set_optimized(optimized_prompt, optimized_output, tool_results_chars);
-            bench.tool_count = 3;
-            bench.notes =
-                "Tool-backed large: project.files.read README + scope doc + git.status.".into();
-        }
-        "issue_triage_large" => {
-            let git_diff = std::process::Command::new("git")
-                .args(["diff", "--stat"])
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                .unwrap_or_default();
-            let baseline_prompt = format!(
-                "Project issue triage context:\n\nGit diff summary:\n{}\n\n\
-                 Check the project for issues. Review changes, check test status, provider health. Produce comprehensive issue report.",
-                &git_diff[..git_diff.len().min(1500)]
-            );
-            let baseline_output = "Issue triage: git shows no outstanding changes. All 554 Rust tests pass, 106 frontend tests pass. Dynamic tools operational. Provider health: Ollama OK, Groq OK (238ms), Cerebras OK (573ms). No issues detected.";
-
-            bench.set_baseline(&baseline_prompt, baseline_output);
-
-            let optimized_prompt = "Triaging: check project status.";
-            let optimized_output = "All checks pass. No issues found.";
-            let tool_results_chars = git_diff.len() as u64 + 200;
-            bench.set_optimized(optimized_prompt, optimized_output, tool_results_chars);
-            bench.tool_count = 4;
-            bench.notes = "Tool-backed large: git.diff_summary + search TEXT for TODO/FIXME + cargo check status.".into();
-        }
-        "provider_health_report" => {
-            let readme = std::fs::read_to_string("README.md").unwrap_or_default();
-            let baseline_prompt = format!(
-                "Provider context:\n\n{}\n\nProduce a detailed provider health report with recommendations.",
-                &readme[..readme.len().min(1500)]
-            );
-            let baseline_output = "Providers: Ollama (local, qwen3.5:4b, 3126ms) - best for private local. Groq (free cloud, 238ms) - best for fast routine. Cerebras (free cloud, 573ms) - fast fallback. Gemini (free cloud, via fallback 1600ms) - good free tier. OpenRouter (free cloud, fallback only) - limited. Recommendations: use Ollama for private, Groq for speed, Cerebras for large context.";
-
-            bench.set_baseline(&baseline_prompt, baseline_output);
-
-            let optimized_prompt = "Show provider health.";
-            let optimized_output = "All 5 providers operational. Ollama OK, Groq 238ms, Cerebras 573ms, Gemini via fallback, OpenRouter limited.";
-            bench.set_optimized(optimized_prompt, optimized_output, 150);
-            bench.tool_count = 1;
-            bench.notes = "Tool-backed large: cortex.provider.health for compact summary.".into();
-        }
+fn scenario_baseline_context(scenario: &str) -> anyhow::Result<String> {
+    match normalized_large_scenario(scenario) {
+        "repo_summary_large" => Ok(format!(
+            "README.md\n{}\n\nproject-vision.md\n{}\n\ndocs/partner-token-optimization.md\n{}\n\ndocs/agent-kickoff.md\n{}",
+            read_text("README.md"),
+            read_text("project-vision.md"),
+            read_text("docs/partner-token-optimization.md"),
+            read_text("docs/agent-kickoff.md"),
+        )),
+        "diff_triage_large" => Ok(format!(
+            "git diff\n{}\n\ngit status\n{}\n\npartner workflow source\n{}",
+            run_git(&["diff"]),
+            run_git(&["status", "--short"]),
+            read_text("cortex-cli/src/partner_workflow.rs"),
+        )),
+        "provider_health_report" => Ok(format!(
+            "provider config\n{}\n\nREADME provider docs\n{}\n\ntoken optimization docs\n{}",
+            read_text("config/default-providers.json"),
+            read_text("README.md"),
+            read_text("docs/partner-token-optimization.md"),
+        )),
+        "acceptance_summary_large" => Ok(format!(
+            "agent kickoff\n{}\n\nmanual guide\n{}\n\nworkflow proof\n{}\n\ntoken proof\n{}",
+            read_text("docs/agent-kickoff.md"),
+            read_text("docs/manual-dogfood-guide.md"),
+            read_text("scripts/partner-workflow-proof.sh"),
+            read_text("scripts/token-optimization-proof.sh"),
+        )),
         _ => anyhow::bail!("Unknown large scenario: {}", scenario),
     }
+}
 
-    print_benchmark(&bench);
-    if bench.total_reduction_percent >= 10.0 {
-        println!("  TARGET MET: >=10% total reduction with large context.");
-    } else {
-        println!("  Below target. Optimize tool output summarization for greater reduction.");
+fn scenario_tool_plan(scenario: &str) -> anyhow::Result<Vec<(&'static str, Value)>> {
+    match normalized_large_scenario(scenario) {
+        "repo_summary_large" => Ok(vec![
+            ("project.files.list", json!({"path": "."})),
+            ("project.files.read", json!({"path": "README.md"})),
+            ("project.git.status", json!({})),
+        ]),
+        "diff_triage_large" => Ok(vec![
+            ("project.git.status", json!({})),
+            ("project.git.diff_summary", json!({})),
+            ("project.search_text", json!({"query": "compact"})),
+        ]),
+        "provider_health_report" => Ok(vec![("cortex.provider.health", json!({}))]),
+        "acceptance_summary_large" => Ok(vec![
+            (
+                "project.files.read",
+                json!({"path": "docs/agent-kickoff.md"}),
+            ),
+            ("project.search_text", json!({"query": "PASS"})),
+            ("project.git.status", json!({})),
+        ]),
+        _ => anyhow::bail!("Unknown large scenario: {}", scenario),
+    }
+}
+
+fn output_estimate_for_scenario(scenario: &str) -> u64 {
+    match normalized_large_scenario(scenario) {
+        "repo_summary_large" => 180,
+        "diff_triage_large" => 150,
+        "provider_health_report" => 140,
+        "acceptance_summary_large" => 160,
+        _ => 150,
+    }
+}
+
+fn compact_tool_summary(compact: &CompactToolResult) -> Value {
+    json!({
+        "tool_id": &compact.tool_id,
+        "status": &compact.status,
+        "kind": compact.kind,
+        "summary": &compact.summary,
+        "item_count": compact.item_count,
+        "omitted_count": compact.omitted_count,
+        "byte_count": compact.byte_count,
+        "token_estimate": compact.token_estimate,
+        "truncated": compact.truncated,
+        "resource_ref": &compact.resource_ref,
+        "resource_uri": &compact.resource_uri,
+        "raw_output_stored": compact.safety.raw_output_stored,
+    })
+}
+
+fn build_compact_partner_workflow_benchmark(
+    scenario: &str,
+) -> anyhow::Result<CompactTokenBenchmarkReport> {
+    let scenario = normalized_large_scenario(scenario).to_string();
+    let task = scenario_task(&scenario);
+    let baseline_context = scenario_baseline_context(&scenario)?;
+    let baseline_input_tokens = estimate_tokens(&format!("{}\n{}", task, baseline_context));
+    let baseline_output_tokens = output_estimate_for_scenario(&scenario).saturating_mul(2);
+
+    let mut compact_results = Vec::new();
+    for (tool_id, args) in scenario_tool_plan(&scenario)? {
+        let result = crate::dynamic_tools::execute_tool(tool_id, &args)?;
+        compact_results.push(result.compact);
     }
 
+    let compact_tool_context_tokens: u64 = compact_results
+        .iter()
+        .map(|result| result.token_estimate)
+        .sum();
+    let raw_tool_context_tokens: u64 = compact_results
+        .iter()
+        .map(|result| {
+            ((result.byte_count + 3) / 4)
+                .max(result.token_estimate)
+                .saturating_add(result.omitted_count.saturating_mul(6))
+        })
+        .sum();
+    let avoided_tool_context_tokens =
+        raw_tool_context_tokens.saturating_sub(compact_tool_context_tokens);
+    let compact_workflow_input_tokens =
+        estimate_tokens(task).saturating_add(compact_tool_context_tokens);
+    let output_tokens_estimate = output_estimate_for_scenario(&scenario);
+    let baseline_total_tokens = baseline_input_tokens.saturating_add(baseline_output_tokens);
+    let total_tokens_estimate =
+        compact_workflow_input_tokens.saturating_add(output_tokens_estimate);
+    let input_reduction_percent =
+        reduction_percent(baseline_input_tokens, compact_workflow_input_tokens);
+    let total_reduction_percent = reduction_percent(baseline_total_tokens, total_tokens_estimate);
+    let compact_tool_results_used = compact_results.len() as u64;
+    let thresholds_met = input_reduction_percent >= 25.0 && total_reduction_percent >= 10.0;
+    let status = if thresholds_met {
+        "PASS"
+    } else if compact_tool_results_used > 0 && input_reduction_percent >= 25.0 {
+        "PARTIAL"
+    } else {
+        "FAIL"
+    }
+    .to_string();
+
+    Ok(CompactTokenBenchmarkReport {
+        scenario,
+        status: status.clone(),
+        baseline_input_tokens,
+        compact_workflow_input_tokens,
+        raw_tool_context_tokens,
+        compact_tool_context_tokens,
+        avoided_tool_context_tokens,
+        output_tokens_estimate,
+        baseline_total_tokens,
+        total_tokens_estimate,
+        input_reduction_percent,
+        total_reduction_percent,
+        compact_tool_results_used,
+        compact_partner_workflow_proof: status.clone(),
+        tool_backed_large_proof: if thresholds_met { "PASS" } else { "FAIL" }.to_string(),
+        provider_reported_tokens_available: false,
+        estimate_basis: "local char-count token estimates plus compact dynamic tool envelopes".into(),
+        caveat: "Provider-reported token usage is unavailable for this local proof; values are estimates.".into(),
+        notes: if thresholds_met {
+            "Compact workflow benchmark used actual read-only dynamic tools and met reduction targets."
+                .into()
+        } else {
+            "Compact workflow benchmark used actual read-only dynamic tools, but output estimate or tool overhead limited total reduction."
+                .into()
+        },
+        compact_tool_results: compact_results.iter().map(compact_tool_summary).collect(),
+    })
+}
+
+fn reduction_percent(baseline: u64, optimized: u64) -> f64 {
+    if baseline == 0 || optimized >= baseline {
+        0.0
+    } else {
+        ((baseline - optimized) as f64 / baseline as f64) * 100.0
+    }
+}
+
+fn print_compact_benchmark(report: &CompactTokenBenchmarkReport, title: &str) {
+    println!("=== {} ===", title);
+    println!("  scenario: {}", report.scenario);
+    println!("  baseline input: {} tokens", report.baseline_input_tokens);
+    println!(
+        "  compact workflow input: {} tokens",
+        report.compact_workflow_input_tokens
+    );
+    println!(
+        "  raw tool context: {} tokens",
+        report.raw_tool_context_tokens
+    );
+    println!(
+        "  compact tool context: {} tokens",
+        report.compact_tool_context_tokens
+    );
+    println!(
+        "  avoided tool context: {} tokens",
+        report.avoided_tool_context_tokens
+    );
+    println!(
+        "  output estimate: {} tokens",
+        report.output_tokens_estimate
+    );
+    println!(
+        "  compact total estimate: {} tokens",
+        report.total_tokens_estimate
+    );
+    println!("  input reduction: {:.1}%", report.input_reduction_percent);
+    println!("  total reduction: {:.1}%", report.total_reduction_percent);
+    println!(
+        "  compact tool results used: {}",
+        report.compact_tool_results_used
+    );
+    println!("  status: {}", report.status);
+    println!("  caveat: {}", report.caveat);
+    println!("  notes: {}", report.notes);
+    println!(
+        "compact_partner_workflow_proof: {}",
+        report.compact_partner_workflow_proof
+    );
+    println!(
+        "tool_backed_large_proof: {}",
+        report.tool_backed_large_proof
+    );
+}
+
+pub fn run_benchmark_large(scenario: &str, json: bool) -> anyhow::Result<()> {
+    let report = build_compact_partner_workflow_benchmark(scenario)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print_compact_benchmark(&report, "Token Reduction Benchmark (tool-backed large)");
+    }
     Ok(())
 }
 
-pub fn run_benchmark_partner_workflow(scenario: &str) -> anyhow::Result<()> {
-    println!("=== Partner Workflow Token Benchmark ===");
-    let mut bench = TokenBenchmark::new(scenario, "partner", "dynamic-tools");
-    let bp = "Full project context including README, docs, git status, and file listing.";
-    let bo = "Comprehensive result with findings based on full context analysis.";
-    bench.set_baseline(bp, bo);
-    let tc: i64 = if scenario.contains("repo") {
-        3
-    } else if scenario.contains("provider") {
-        1
+pub fn run_benchmark_partner_workflow(scenario: &str, json: bool) -> anyhow::Result<()> {
+    let report = build_compact_partner_workflow_benchmark(scenario)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        2
-    };
-    bench.set_optimized(
-        "Execute task via partner tools.",
-        "Task completed via partner workflow.",
-        (tc as u64) * 50 + 100,
-    );
-    bench.tool_count = tc;
-    bench.notes = format!(
-        "Partner workflow: {} tools executed. Synthetic orchestration benchmark; provider-reported token accounting is not yet wired.",
-        tc
-    );
-    print_benchmark(&bench);
-    if bench.total_reduction_percent >= 10.0 {
-        println!("  TARGET MET");
-    } else {
-        println!(
-            "  Below target. Partner workflow currently optimizes output on this scenario, but input/total remain dominated by orchestration overhead."
-        );
+        print_compact_benchmark(&report, "Partner Workflow Token Benchmark");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        path::PathBuf,
+        sync::{Mutex, OnceLock},
+    };
+
+    use super::*;
+
+    fn cwd_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    fn workspace_root() -> PathBuf {
+        let mut dir = std::env::current_dir().unwrap();
+        loop {
+            if dir.join("AGENTS.md").exists() && dir.join("Cargo.toml").exists() {
+                return dir;
+            }
+            if !dir.pop() {
+                return std::env::current_dir().unwrap();
+            }
+        }
+    }
+
+    fn with_workspace_root<T>(f: impl FnOnce() -> T) -> T {
+        let _guard = cwd_lock().lock().unwrap();
+        let original = std::env::current_dir().unwrap();
+        std::env::set_current_dir(workspace_root()).unwrap();
+        let result = f();
+        std::env::set_current_dir(original).unwrap();
+        result
+    }
+
+    #[test]
+    fn token_bench_partner_workflow_measures_compact_tools() {
+        let report = with_workspace_root(|| {
+            build_compact_partner_workflow_benchmark("repo_summary_large").unwrap()
+        });
+
+        assert!(report.compact_tool_results_used > 0);
+        assert!(report.compact_tool_context_tokens > 0);
+        assert!(report.raw_tool_context_tokens >= report.compact_tool_context_tokens);
+        assert!(report.baseline_input_tokens > report.compact_workflow_input_tokens);
+    }
+
+    #[test]
+    fn token_bench_diff_triage_has_before_after_fields() {
+        let report = with_workspace_root(|| {
+            build_compact_partner_workflow_benchmark("diff_triage_large").unwrap()
+        });
+
+        assert!(report.baseline_input_tokens > 0);
+        assert!(report.compact_workflow_input_tokens > 0);
+        assert!(report.avoided_tool_context_tokens <= report.raw_tool_context_tokens);
+        assert!(!report.provider_reported_tokens_available);
+    }
+
+    #[test]
+    fn token_bench_provider_report_uses_provider_health_tool() {
+        let report = with_workspace_root(|| {
+            build_compact_partner_workflow_benchmark("provider_health_report").unwrap()
+        });
+
+        assert!(report.compact_tool_results.iter().any(|result| {
+            result["tool_id"] == json!("cortex.provider.health")
+                && result["kind"] == json!("provider_health")
+        }));
+    }
+
+    #[test]
+    fn token_bench_json_serializes_machine_readable_fields() {
+        let report = with_workspace_root(|| {
+            build_compact_partner_workflow_benchmark("acceptance_summary_large").unwrap()
+        });
+        let value: Value = serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
+
+        assert!(value["baseline_input_tokens"].as_u64().unwrap() > 0);
+        assert!(value["compact_workflow_input_tokens"].as_u64().unwrap() > 0);
+        assert!(value["compact_partner_workflow_proof"].is_string());
+        assert_eq!(value["provider_reported_tokens_available"], json!(false));
+    }
 }

@@ -1804,6 +1804,8 @@ enum PartnerAction {
         large: bool,
         #[arg(long, default_value_t = false)]
         partner_workflow: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
     #[command(about = "Show token reduction report")]
     TokenReport {
@@ -3101,11 +3103,12 @@ fn run() -> anyhow::Result<()> {
                 use_tools,
                 large,
                 partner_workflow,
+                json,
             } => {
                 if partner_workflow {
-                    token_bench::run_benchmark_partner_workflow(&scenario)?;
+                    token_bench::run_benchmark_partner_workflow(&scenario, json)?;
                 } else if large {
-                    token_bench::run_benchmark_large(&scenario)?;
+                    token_bench::run_benchmark_large(&scenario, json)?;
                 } else if use_tools {
                     token_bench::run_benchmark_with_tools(&scenario)?;
                 } else {
