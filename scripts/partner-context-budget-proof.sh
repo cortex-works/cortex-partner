@@ -5,6 +5,7 @@ set -euo pipefail
 PASS=0
 FAIL=0
 WARN=0
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 BIN=(cargo run --quiet --bin cortex --)
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
@@ -46,8 +47,24 @@ WORKFLOWS=(
 COMPACT_WORKFLOW_STATUS=FAIL
 CONTEXT_BUDGET_STATUS=FAIL
 MCP_COMPACT_STATUS=FAIL
+COMMAND_SURFACE_STATUS=FAIL
 
 echo "=== Partner Context Budget Proof ==="
+
+echo "--- command surface baseline ---"
+COMMAND_SURFACE_OUT=""
+if COMMAND_SURFACE_OUT=$("$SCRIPT_DIR/partner-command-surface-proof.sh" 2>&1); then
+  if printf '%s\n' "$COMMAND_SURFACE_OUT" | grep -q 'partner_command_surface_proof: PASS'; then
+    pass "partner command surface proof passes"
+    COMMAND_SURFACE_STATUS=PASS
+  else
+    printf '%s\n' "$COMMAND_SURFACE_OUT"
+    fail "partner command surface proof passes"
+  fi
+else
+  printf '%s\n' "$COMMAND_SURFACE_OUT"
+  fail "partner command surface proof command"
+fi
 
 echo "--- planner coverage ---"
 PLAN_JOINED=""
@@ -110,6 +127,13 @@ for args in "repo_summary" "diff_triage --max-input-tokens 2000"; do
     else
       fail "budget stays within cap: $args"
     fi
+    if [[ "${PARTS[0]}" == "diff_triage" ]]; then
+      if json_assert "$OUT" "decision = payload['budget_decision']; assert decision['max_input_tokens'] == 2000; assert decision['tool_context_budget'] <= decision['max_input_tokens']"; then
+        pass "budget override respected: $args"
+      else
+        fail "budget override respected: $args"
+      fi
+    fi
   else
     printf '%s\n' "$OUT"
     fail "budget command: $args"
@@ -124,7 +148,12 @@ for workflow in repo_summary diff_triage provider_health_report; do
   if OUT=$("${BIN[@]}" partner route --workflow "$workflow" --json 2>&1); then
     ROUTE_JOINED+=$'\n'
     ROUTE_JOINED+="$OUT"
-    if json_assert "$OUT" "assert payload['selected_provider']; assert payload['selected_model']; assert payload['selected_mode']; assert isinstance(payload['tools_first'], bool); assert payload['budget_decision']['used_tokens'] <= payload['budget_decision']['tool_context_budget']"; then
+    if printf '%s\n' "$OUT" | valid_json; then
+      pass "route JSON parses: $workflow"
+    else
+      fail "route JSON parses: $workflow"
+    fi
+    if json_assert "$OUT" "assert payload['selected_provider']; assert payload['selected_model']; assert payload['selected_mode']; assert isinstance(payload['tools_first'], bool); assert isinstance(payload['fallback_chain'], list); assert isinstance(payload['rejected_candidates'], list); assert payload['budget_decision']['used_tokens'] <= payload['budget_decision']['tool_context_budget']"; then
       pass "route fields: $workflow"
     else
       fail "route fields: $workflow"
@@ -143,7 +172,7 @@ if MCP_OUT=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","param
   else
     fail "MCP tools/call JSON parses"
   fi
-  if json_assert "$MCP_OUT" "result = payload['result']; assert result['compact_result']['kind'] == 'git_status'; assert result['structuredContent'] == result['compact_result']; assert result['content'][0]['text']"; then
+  if json_assert "$MCP_OUT" "result = payload['result']; assert result['compact_result']['kind'] == 'git_status'; assert result['structuredContent'] == result['compact_result']; assert result['content'][0]['text']; assert any(item.get('type') == 'resource_link' for item in result['content'])"; then
     pass "MCP compact structuredContent present"
     MCP_COMPACT_STATUS=PASS
   else
@@ -154,12 +183,13 @@ else
   fail "MCP tools/call command"
 fi
 
-if printf '%s\n%s\n%s\n%s\n' "$PLAN_JOINED" "$WORKFLOW_OUT" "$BUDGET_JOINED" "$ROUTE_JOINED" | grep -qiE "$SECRET_RE"; then
+if printf '%s\n%s\n%s\n%s\n%s\n' "$COMMAND_SURFACE_OUT" "$PLAN_JOINED" "$WORKFLOW_OUT" "$BUDGET_JOINED" "$ROUTE_JOINED" | grep -qiE "$SECRET_RE"; then
   fail "no secrets"
 else
   pass "no secrets"
 fi
 
+echo "command_surface_proof: $COMMAND_SURFACE_STATUS"
 echo "compact_workflow_proof: $COMPACT_WORKFLOW_STATUS"
 echo "context_budget_proof: $CONTEXT_BUDGET_STATUS"
 echo "mcp_compact_result_proof: $MCP_COMPACT_STATUS"

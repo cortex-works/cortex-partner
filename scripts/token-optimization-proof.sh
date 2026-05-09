@@ -5,6 +5,7 @@ set -euo pipefail
 PASS=0
 FAIL=0
 WARN=0
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 BIN=(cargo run --quiet --bin cortex --)
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
@@ -63,6 +64,7 @@ CONTEXT_BUDGET_STATUS="FAIL"
 MCP_COMPACT_STATUS="FAIL"
 REPO_LARGE_STATUS="FAIL"
 DIFF_LARGE_STATUS="FAIL"
+COMMAND_SURFACE_REFERENCE_STATUS="FAIL"
 
 check_partner_benchmark() {
   local scenario="$1" status_var="$2"
@@ -121,6 +123,14 @@ BENCH_JOINED=""
 
 echo "=== Token Optimization Proof ==="
 
+echo "--- command surface reference ---"
+if [[ -x "$SCRIPT_DIR/partner-command-surface-proof.sh" ]]; then
+  pass "partner command surface proof is available"
+  COMMAND_SURFACE_REFERENCE_STATUS="PASS"
+else
+  fail "partner command surface proof is available"
+fi
+
 echo "--- compact workflow output ---"
 WORKFLOW_OUT=""
 if WORKFLOW_OUT=$("${BIN[@]}" partner workflow --all --mock-tools --json 2>&1); then
@@ -145,8 +155,13 @@ BUDGET_REPO=""
 BUDGET_DIFF=""
 if BUDGET_REPO=$("${BIN[@]}" partner budget --workflow repo_summary --json 2>&1) && \
    BUDGET_DIFF=$("${BIN[@]}" partner budget --workflow diff_triage --max-input-tokens 2000 --json 2>&1); then
+  if printf '%s\n' "$BUDGET_REPO" | valid_json && printf '%s\n' "$BUDGET_DIFF" | valid_json; then
+    pass "context budget JSON parses"
+  else
+    fail "context budget JSON parses"
+  fi
   if json_assert "$BUDGET_REPO" "d = payload['budget_decision']; assert d['used_tokens'] <= d['tool_context_budget']; assert payload['compact_context_pack']['workflow_ready_for_model'] is True" && \
-     json_assert "$BUDGET_DIFF" "d = payload['budget_decision']; assert d['used_tokens'] <= d['tool_context_budget']; assert d['max_input_tokens'] <= 2000; assert payload['compact_context_pack']['workflow_ready_for_model'] is True"; then
+     json_assert "$BUDGET_DIFF" "d = payload['budget_decision']; assert d['used_tokens'] <= d['tool_context_budget']; assert d['max_input_tokens'] == 2000; assert d['tool_context_budget'] <= d['max_input_tokens']; assert payload['compact_context_pack']['workflow_ready_for_model'] is True"; then
     pass "context budgets stay within caps"
     CONTEXT_BUDGET_STATUS=PASS
   else
@@ -161,17 +176,27 @@ check_partner_benchmark repo_summary_large REPO_LARGE_STATUS
 check_partner_benchmark diff_triage_large DIFF_LARGE_STATUS
 
 echo "--- route checks ---"
-ROUTE_OUT=""
-if ROUTE_OUT=$("${BIN[@]}" partner route --workflow repo_summary --json 2>&1); then
-  if json_assert "$ROUTE_OUT" "assert payload['selected_provider']; assert payload['selected_model']; assert payload['tools_first'] is True; assert payload['budget_decision']['used_tokens'] <= payload['budget_decision']['tool_context_budget']"; then
-    pass "budget-aware route JSON has compact budget decision"
+ROUTE_JOINED=""
+for workflow in repo_summary diff_triage provider_health_report; do
+  ROUTE_OUT=""
+  if ROUTE_OUT=$("${BIN[@]}" partner route --workflow "$workflow" --json 2>&1); then
+    ROUTE_JOINED+=$'\n'
+    ROUTE_JOINED+="$ROUTE_OUT"
+    if printf '%s\n' "$ROUTE_OUT" | valid_json; then
+      pass "route JSON parses: $workflow"
+    else
+      fail "route JSON parses: $workflow"
+    fi
+    if json_assert "$ROUTE_OUT" "assert payload['selected_provider']; assert payload['selected_model']; assert payload['selected_mode']; assert isinstance(payload['tools_first'], bool); assert isinstance(payload['fallback_chain'], list); assert isinstance(payload['rejected_candidates'], list); assert payload['budget_decision']['used_tokens'] <= payload['budget_decision']['tool_context_budget']"; then
+      pass "budget-aware route JSON has compact budget decision: $workflow"
+    else
+      fail "budget-aware route JSON has compact budget decision: $workflow"
+    fi
   else
-    fail "budget-aware route JSON has compact budget decision"
+    printf '%s\n' "$ROUTE_OUT"
+    fail "route command: $workflow"
   fi
-else
-  printf '%s\n' "$ROUTE_OUT"
-  fail "route command"
-fi
+done
 
 echo "--- MCP compact structured result ---"
 MCP_OUT=""
@@ -181,7 +206,7 @@ if MCP_OUT=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","param
   else
     fail "MCP compact call JSON parses"
   fi
-  if json_assert "$MCP_OUT" "result = payload['result']; assert result['structuredContent'] == result['compact_result']; assert result['compact_result']['token_estimate'] > 0"; then
+  if json_assert "$MCP_OUT" "result = payload['result']; assert result['structuredContent'] == result['compact_result']; assert result['compact_result']['token_estimate'] > 0; assert any(item.get('type') == 'resource_link' for item in result['content'])"; then
     pass "MCP compact structuredContent matches compact_result"
     MCP_COMPACT_STATUS=PASS
   else
@@ -192,12 +217,13 @@ else
   fail "MCP compact call command"
 fi
 
-if printf '%s\n%s\n%s\n%s\n%s\n' "$WORKFLOW_OUT" "$BUDGET_REPO" "$BUDGET_DIFF" "$BENCH_JOINED" "$MCP_OUT" | grep -qiE "$SECRET_RE"; then
+if printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$WORKFLOW_OUT" "$BUDGET_REPO" "$BUDGET_DIFF" "$BENCH_JOINED" "$ROUTE_JOINED" "$MCP_OUT" | grep -qiE "$SECRET_RE"; then
   fail "no secrets"
 else
   pass "no secrets"
 fi
 
+echo "command_surface_reference: $COMMAND_SURFACE_REFERENCE_STATUS"
 echo "compact_workflow_proof: $COMPACT_WORKFLOW_STATUS"
 echo "context_budget_proof: $CONTEXT_BUDGET_STATUS"
 echo "mcp_compact_result_proof: $MCP_COMPACT_STATUS"
