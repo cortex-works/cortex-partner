@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Cortex Partner `v0.1.0-alpha.1` Local Alpha release candidate. Phase 1.70 proof is green on current `HEAD`, the dashboard stays safe and mock-first, CLI real-provider execution stays env-gated, and the release docs follow the current live provider truth table. See `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
+Status: Cortex Partner `v0.1.0-alpha.2` Local Alpha release candidate. Phase 1.70 proof is green on current `HEAD`, the dashboard stays safe and mock-first, CLI real-provider execution stays env-gated, and the release docs follow the current live provider truth table. `v0.1.0-alpha.1` remains on its original tag; `v0.1.0-alpha.2` is the refreshed packaging tag from current `HEAD`. See `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
@@ -67,10 +67,10 @@ CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh
 
 # package the phase1.70 review artifact and copy the release-named archive
 PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh
-cp cortex-partner-phase1.70-review-artifacts.zip cortex-partner-v0.1.0-alpha.1-review-artifacts.zip
+cp cortex-partner-phase1.70-review-artifacts.zip cortex-partner-v0.1.0-alpha.2-review-artifacts.zip
 
 # create the clean source archive from HEAD
-git archive --format=zip --output cortex-partner-v0.1.0-alpha.1-source.zip HEAD
+git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD
 
 # optional live dogfood (env-gated)
 CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
@@ -96,8 +96,8 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 ```
 
 - Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json`
-- Review artifact: `cortex-partner-v0.1.0-alpha.1-review-artifacts.zip`
-- Source archive: `cortex-partner-v0.1.0-alpha.1-source.zip`
+- Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip`
+- Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip`
 - Rust tests: `563`
 - Frontend tests: `100`
 - Playwright tests: `32`

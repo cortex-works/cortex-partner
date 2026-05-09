@@ -1,6 +1,6 @@
 # Provider Live Parity
 
-Phase 1.70 provides the live provider truth table for the `v0.1.0-alpha.1` local alpha release and fixes the Ollama qwen native-loop replay bug found in live dogfood.
+Phase 1.70 provides the live provider truth table for the `v0.1.0-alpha.2` local alpha release and fixes the Ollama qwen native-loop replay bug found in live dogfood.
 
 ## Safe Status
 

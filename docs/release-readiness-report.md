@@ -3,12 +3,13 @@
 ## Status
 
 - Release readiness: RC-ready for local alpha packaging
-- Release target: `v0.1.0-alpha.1`
+- Release target: `v0.1.0-alpha.2`
 - Release mode: Local Alpha
 - Artifact integrity: ready
 - UI review polish: ready
 - Safe workflow dogfood: ready
 - Live provider evidence: classified and env-gated by default
+- `v0.1.0-alpha.1` remains on its original tag; alpha.2 is the refreshed packaging tag from current `HEAD`
 - Rust verification: `563` tests passed
 - Frontend verification: `100` tests passed
 - Playwright verification: `32` tests passed
@@ -42,7 +43,7 @@
 - Review artifact command:
   `PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh`
 - Source archive command:
-  `git archive --format=zip --output cortex-partner-v0.1.0-alpha.1-source.zip HEAD`
+  `git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD`
 
 ## Token Proof Summary
 

@@ -2,7 +2,7 @@
 
 ## Source Archive
 
-`cortex-partner-v0.1.0-alpha.1-source.zip` contains the full source code for building locally.
+`cortex-partner-v0.1.0-alpha.2-source.zip` contains the full source code for building locally.
 
 ### Included
 
@@ -40,7 +40,7 @@
 ## Build From Archive
 
 ```bash
-unzip cortex-partner-v0.1.0-alpha.1-source.zip
+unzip cortex-partner-v0.1.0-alpha.2-source.zip
 cd cortex-partner
 cargo build --release
 cd apps/web && npm install && npm run build && cd ../..

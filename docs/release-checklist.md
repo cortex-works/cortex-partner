@@ -21,24 +21,24 @@ If API keys were ever accidentally shared in screenshots, chat logs, or git hist
 
 ```bash
 # Tag the release
-git tag v0.1.0-alpha.1
+git tag -a v0.1.0-alpha.2 -m "Cortex Partner v0.1.0-alpha.2 local alpha"
 
 # Push tag
-git push origin v0.1.0-alpha.1
+git push origin v0.1.0-alpha.2
 
 # Create source archive
-git archive --format=zip --output cortex-partner-v0.1.0-alpha.1-source.zip HEAD
+git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD
 ```
 
 ## GitHub Release (Manual, Optional)
 
 1. Go to https://github.com/cortex-works/cortex-partner/releases
 2. Click "Draft a new release"
-3. Tag: `v0.1.0-alpha.1`
+3. Tag: `v0.1.0-alpha.2`
 4. Check "Set as pre-release"
-5. Title: "v0.1.0-alpha.1 — Initial Local Alpha"
+5. Title: "v0.1.0-alpha.2 — Local Alpha Packaging Refresh"
 6. Paste `RELEASE_NOTES.md` content
-7. Attach `cortex-partner-v0.1.0-alpha.1-source.zip`
+7. Attach `cortex-partner-v0.1.0-alpha.2-source.zip`
 8. Do NOT attach `.env`
 
 ## Post-Release

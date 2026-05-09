@@ -1,8 +1,10 @@
-# Cortex Partner v0.1.0-alpha.1 Release Notes
+# Cortex Partner v0.1.0-alpha.2 Release Notes
 
 ## Summary
 
-Cortex Partner `v0.1.0-alpha.1` is a local-first OSS alpha for running a safe local dashboard, a mock-first demo flow, and read-only LLM tool workflows without storing secrets or exposing write-capable execution.
+Cortex Partner `v0.1.0-alpha.2` is a local-first OSS alpha for running a safe local dashboard, a mock-first demo flow, and read-only LLM tool workflows without storing secrets or exposing write-capable execution.
+
+`v0.1.0-alpha.1` remains untouched on its original commit. `v0.1.0-alpha.2` is the refreshed packaging tag built from current `HEAD` with the same Phase 1.70 live-provider truth table.
 
 This is a local alpha pre-release, not a production claim.
 
@@ -95,8 +97,8 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 
 ## Release Artifacts
 
-- Source archive: `cortex-partner-v0.1.0-alpha.1-source.zip`
-- Review artifact: `cortex-partner-v0.1.0-alpha.1-review-artifacts.zip`
+- Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip`
+- Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip`
 
 ## Report Issues
 

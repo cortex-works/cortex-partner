@@ -1,6 +1,6 @@
 # Native Tool Loop Parity
 
-Phase 1.70 keeps the source-level provider loop support aligned with the live proof path for the `v0.1.0-alpha.1` local alpha release, including the Ollama-specific tool history format required by `/api/chat`.
+Phase 1.70 keeps the source-level provider loop support aligned with the live proof path for the `v0.1.0-alpha.2` local alpha release, including the Ollama-specific tool history format required by `/api/chat`.
 
 ## Runtime Signals
 

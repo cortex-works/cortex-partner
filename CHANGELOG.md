@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.0-alpha.2 (packaging refresh)
+
+Refresh the local alpha release packaging from current `HEAD` without moving the existing `v0.1.0-alpha.1` tag.
+
+### Verified
+- Release proof passed with `563` Rust tests, `100` frontend tests, `32` Playwright tests, and `21` strict proof checks
+- Source archive and review artifact were regenerated from current `HEAD` for alpha.2 packaging
+- `v0.1.0-alpha.1` remains untouched while `v0.1.0-alpha.2` carries the refreshed release draft and artifact names
+
 ## v0.1.0-alpha.1 (initial local alpha)
 
 First source release of Cortex Partner as a hobby OSS local alpha.

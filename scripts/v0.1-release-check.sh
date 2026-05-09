@@ -76,7 +76,7 @@ fi
 
 # 8. Archive cleanliness check
 echo "--- archive check ---"
-ARCHIVE="cortex-partner-v0.1.0-alpha.1-check.zip"
+ARCHIVE="cortex-partner-v0.1.0-alpha.2-check.zip"
 git archive --format=zip --output "$ARCHIVE" HEAD >/dev/null 2>&1
 if unzip -l "$ARCHIVE" 2>/dev/null | grep -qE "__MACOSX|\.DS_Store|target/|node_modules/|dist/|Archive\.zip|test-results|\.env$|id_rsa|\.pem"; then
   fail "archive contains excluded files"

@@ -1,6 +1,6 @@
 # Model Parity
 
-Phase 1.70 keeps partner model reporting runtime-derived and ties the `v0.1.0-alpha.1` release truth table to both the safe proofs and the latest live provider evidence.
+Phase 1.70 keeps partner model reporting runtime-derived and ties the `v0.1.0-alpha.2` release truth table to both the safe proofs and the latest live provider evidence.
 
 The partner CLI and dashboard now derive model parity from three runtime inputs:
 

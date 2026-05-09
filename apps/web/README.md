@@ -1,4 +1,4 @@
-# Browser Dashboard (v0.1.0-alpha.1)
+# Browser Dashboard (v0.1.0-alpha.2)
 
 Lightweight browser dashboard for the local Cortex server. Part of the Cortex Partner v0.1 Local Alpha hobby OSS release.
 
@@ -23,11 +23,12 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - `npm run check` currently covers `100` frontend tests before the production build step.
 - `npm run e2e:v01` currently covers `32` Playwright checks across the dashboard flows.
 
-## v0.1.0-alpha.1 Notes
+## v0.1.0-alpha.2 Notes
 
 - Provider parity, AUTO, and HYBRID views remain runtime-derived from the Rust backend.
 - The browser still does not expose any `Execute Real` control.
 - Phase dogfood log summaries are currently packaged as review artifacts rather than shown in a dedicated dashboard panel.
+- `v0.1.0-alpha.1` remains on its original tag; this README tracks the refreshed alpha.2 packaging from current `HEAD`.
 - Surfacing those dogfood summaries in the UI is deferred as a future enhancement, not a blocker for the safe RC proof.
 
 ## Screenshot Integrity

@@ -1,6 +1,6 @@
 # Provider Model Selection
 
-Phase 1.70 keeps provider/model selection runtime-derived and aligns the `v0.1.0-alpha.1` release recommendation text with the latest live provider evidence when that evidence exists.
+Phase 1.70 keeps provider/model selection runtime-derived and aligns the `v0.1.0-alpha.2` release recommendation text with the latest live provider evidence when that evidence exists.
 
 The partner CLI ranks providers and models using:
 

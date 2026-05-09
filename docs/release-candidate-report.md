@@ -2,7 +2,7 @@
 
 ## Phase 1.70 Summary
 
-- Release target: `v0.1.0-alpha.1` Local Alpha
+- Release target: `v0.1.0-alpha.2` Local Alpha
 - Release mode: Final release candidate
 - Rust verification: `563` tests passed
 - Frontend verification: `100` tests passed in `npm run check`
@@ -17,6 +17,7 @@
 - Dashboard execution remains safe and mock-first
 - CLI real-provider execution remains env-gated
 - Dynamic tools remain read-only
+- `v0.1.0-alpha.1` remains on its original tag; alpha.2 is the refreshed packaging tag from current `HEAD`
 
 ## Safe Dogfood Status
 
@@ -64,6 +65,6 @@ Without those gates, the release candidate remains safe, local-first, and quota-
 - run `PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh`
 - run `PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh`
 - run `CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh`
-- create `cortex-partner-v0.1.0-alpha.1-source.zip` from `HEAD`
-- create `cortex-partner-v0.1.0-alpha.1-review-artifacts.zip`
+- create `cortex-partner-v0.1.0-alpha.2-source.zip` from `HEAD`
+- create `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip`
 - confirm both archives exclude `.env`, key material, `target/`, `node_modules/`, `dist/`, and generated test junk
