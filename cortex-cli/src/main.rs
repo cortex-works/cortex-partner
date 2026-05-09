@@ -6244,6 +6244,85 @@ mod tests {
     }
 
     #[test]
+    fn test_partner_plan_command_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "partner",
+            "plan",
+            "--workflow",
+            "repo_summary",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Partner {
+                action: PartnerAction::Plan {
+                    workflow: Some(_),
+                    json: true,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_partner_budget_command_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "partner",
+            "budget",
+            "--workflow",
+            "diff_triage",
+            "--max-input-tokens",
+            "2000",
+            "--json",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Partner {
+                action:
+                    PartnerAction::Budget {
+                        workflow,
+                        max_input_tokens,
+                        json,
+                    },
+            } => {
+                assert_eq!(workflow, "diff_triage");
+                assert_eq!(max_input_tokens, Some(2000));
+                assert!(json);
+            }
+            _ => panic!("expected partner budget command"),
+        }
+    }
+
+    #[test]
+    fn test_partner_route_command_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "partner",
+            "route",
+            "--workflow",
+            "provider_health_report",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Partner {
+                action: PartnerAction::Route {
+                    workflow,
+                    json: true,
+                    ..
+                }
+            } if workflow == "provider_health_report"
+        ));
+    }
+
+    #[test]
     fn test_tools_audit_parses_with_project_filter() {
         let cli = Cli::try_parse_from([
             "cortex",

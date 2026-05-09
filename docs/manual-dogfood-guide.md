@@ -12,6 +12,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cd apps/web && npm run typecheck`
 - Run targeted tests for the touched area only
 - Run `./scripts/package-code-review-bundle.sh --self-test` when review-bundle completeness changes
+- Run `./scripts/partner-command-surface-proof.sh` when partner CLI command wiring or JSON output changes
 - Run `./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact behavior changes
 - Run `./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`

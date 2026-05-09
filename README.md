@@ -121,6 +121,9 @@ MCP dynamic tools now advertise compact `outputSchema` metadata and return `stru
 # cheap completeness check for bundle coverage
 ./scripts/package-code-review-bundle.sh --self-test
 
+# normal-mode command surface proof
+./scripts/partner-command-surface-proof.sh
+
 # normal-mode compact workflow and token proofs
 ./scripts/partner-context-budget-proof.sh
 ./scripts/token-optimization-proof.sh
