@@ -1,6 +1,6 @@
 # Provider Model Selection
 
-Phase 1.68 keeps provider/model selection runtime-derived and aligns the recommendation text with the safe parity proofs.
+Phase 1.70 keeps provider/model selection runtime-derived and aligns the recommendation text with the latest live provider evidence when that evidence exists.
 
 The partner CLI ranks providers and models using:
 
@@ -20,18 +20,23 @@ cargo run --bin cortex -- provider probe-history
 
 ## Selection Rules
 
-- Local repository-oriented tasks prefer Ollama when the model is installed
+- Local repository-oriented tasks prefer Ollama `qwen3.5:4b` when it is installed
 - Cloud-oriented reporting tasks prefer the healthiest free provider with native tool support
 - Probe success raises a model above an unproven but merely configured peer
 - Missing API keys do not leak into output; they only lower recommendation strength
 - Gemini 2.0 tool calling stays blocked even if the API key is present
-- `openrouter/free` is intentionally deprioritized behind named free models
+- `openrouter/free` is intentionally deprioritized even when a named free model is unavailable
 - deprecated models are explicitly marked as poor tool-workflow choices instead of receiving generic key prompts
+- latest live evidence can downgrade a configured model to `model_not_found` or `rate_limited`
 
-## Phase 1.68 Status
+## Current RC Status
 
 - safe AUTO/HYBRID/provider recommendation dogfood is green
-- optional live provider/model dogfood remains env-gated
+- `ollama/qwen3.5:4b` is the current primary local selection
+- `groq/llama-3.3-70b-versatile` is the current healthy cloud fallback
+- `cerebras/gpt-oss-120b` is currently classified as configured but unavailable
+- `gemini/gemini-2.5-flash-lite` is currently classified as rate-limited from the latest live proof
+- `openrouter/meta-llama/llama-3.2-3b-instruct:free` is currently classified as unavailable and requires manual model selection
 - dashboard parity views still use the same runtime helpers, but phase dogfood log summaries are not yet shown in the UI
 
 ## Dashboard

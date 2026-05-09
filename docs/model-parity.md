@@ -1,6 +1,6 @@
 # Model Parity
 
-Phase 1.68 keeps partner model reporting runtime-derived and ties it to the safe dogfood and provider loop matrix proofs.
+Phase 1.70 keeps partner model reporting runtime-derived and ties it to both the safe proofs and the latest live provider evidence.
 
 The partner CLI and dashboard now derive model parity from three runtime inputs:
 
@@ -23,6 +23,8 @@ cargo run --bin cortex -- tools native-capabilities --json
 
 - `good`: tool-capable model with either a healthy probe or a trusted local path
 - `usable`: tool-capable model that is configured but not yet proven healthy in the latest probe history
+- `model_not_found`: latest live provider evidence says the configured model is unavailable
+- `rate_limited`: latest live provider evidence hit a provider rate limit
 - `deprecated`: model still available but should be migrated away from
 - `unsupported_tools`: model cannot participate in the native read-only tool loop
 - `empty_output`: model is known to be unstable for useful partner responses
@@ -30,12 +32,14 @@ cargo run --bin cortex -- tools native-capabilities --json
 ## Current Expectations
 
 - safe proof passes without cloud calls; optional live provider proof remains env-gated
-- runtime model inventory can still recommend configured Ollama cards such as `llama3.2`
+- runtime model inventory now prefers `ollama/qwen3.5:4b` as the primary local alpha model
 - explicit live workflow dogfood uses `ollama/qwen3.5:4b` when that local model is installed
 - Groq and Cerebras run through the shared OpenAI-compatible tool loop
 - Gemini 2.5 models expose native function calling
 - `gemini-2.0-flash-lite` remains explicitly unsupported for native tools
 - `openrouter/free` remains classified as `empty_output`; use a named model instead
+- `cerebras/gpt-oss-120b` is currently classified as unavailable from live evidence
+- `openrouter/meta-llama/llama-3.2-3b-instruct:free` is currently classified as unavailable from live evidence
 - deprecated models such as `cerebras/llama3.1-8b` are no longer recommended for tool workflows
 
 ## Safety

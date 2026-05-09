@@ -12,9 +12,9 @@ cargo run --bin cortex -- partner auto-select --use-case repo_summary --json
 
 Selection prefers:
 
-- local native tools for repository-heavy tasks
+- local native tools for repository-heavy tasks, currently `ollama/qwen3.5:4b`
 - healthy probed cloud providers for reporting tasks
-- models without `deprecated`, `unsupported_tools`, or `empty_output` penalties
+- models without `deprecated`, `unsupported_tools`, `empty_output`, `model_not_found`, or `rate_limited` penalties
 
 ## HYBRID
 
@@ -42,6 +42,11 @@ The provider-aware native loop is now shared across:
 - Gemini 2.5 models
 
 Gemini 2.0 Flash Lite is still rejected because function calling is not supported on that path.
+
+Latest live-evidence note:
+- Groq remains the healthy cloud fast path.
+- Gemini 2.5 may be temporarily deprioritized when the latest live proof is rate-limited.
+- Cerebras `gpt-oss-120b` and the OpenRouter named free model are currently deprioritized when the latest live proof reports model unavailability.
 
 ## Live Dogfood
 

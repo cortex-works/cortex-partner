@@ -15,7 +15,7 @@ SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|OPENROUTER_API_KEY=|GROQ_API_KEY=|GEMINI_API_KEY=|CEREBRAS_API_KEY=)"
 )
 MATRIX_MODELS = [
-    ("ollama", "llama3.2"),
+    ("ollama", "qwen3.5:4b"),
     ("groq", "llama-3.3-70b-versatile"),
     ("cerebras", "gpt-oss-120b"),
     ("gemini", "gemini-2.5-flash-lite"),
@@ -157,7 +157,7 @@ def build_summary() -> dict:
             raise AssertionError(f"{name}: {detail}")
 
     try:
-        ollama = find("ollama", "llama3.2")
+        ollama = find("ollama", "qwen3.5:4b")
         record(
             "ollama native loop implemented",
             ollama["loop_status"] == "implemented" and bool(ollama["schema_export"]),

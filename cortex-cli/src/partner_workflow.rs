@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Instant};
+use std::{fs, path::Path, sync::Arc, time::Instant};
 
 use cortex_adapters::{
     gemini::GeminiAdapter, ollama::OllamaAdapter, openai_compat::OpenAICompatibleAdapter,
@@ -832,6 +832,13 @@ struct PartnerModelReport {
     local: bool,
 }
 
+#[derive(Debug, Clone)]
+struct LiveProviderEvidence {
+    provider_id: String,
+    model_id: String,
+    status: String,
+}
+
 fn provider_configs_in_order(registry: &ProviderRegistry) -> Vec<ProviderConfig> {
     let mut providers = Vec::new();
 
@@ -858,6 +865,70 @@ fn open_partner_db() -> Option<Database> {
     crate::open_db().ok()
 }
 
+fn latest_live_provider_evidence() -> Vec<LiveProviderEvidence> {
+    let log_dir = Path::new("artifacts").join("logs");
+    let mut candidates: Vec<_> = fs::read_dir(&log_dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .map(|name| {
+                    name.starts_with("phase") && name.ends_with("-live-provider-dogfood.json")
+                })
+                .unwrap_or(false)
+        })
+        .collect();
+
+    candidates.sort_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok());
+    candidates.reverse();
+
+    for entry in candidates {
+        let payload = fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let Some(payload) = payload else {
+            continue;
+        };
+        if payload.get("status").and_then(|value| value.as_str()) != Some("classified") {
+            continue;
+        }
+        let Some(results) = payload.get("results").and_then(|value| value.as_array()) else {
+            continue;
+        };
+
+        let evidence: Vec<_> = results
+            .iter()
+            .filter_map(|entry| {
+                Some(LiveProviderEvidence {
+                    provider_id: entry.get("provider")?.as_str()?.to_string(),
+                    model_id: entry.get("model")?.as_str()?.to_string(),
+                    status: entry.get("status")?.as_str()?.to_string(),
+                })
+            })
+            .collect();
+        if !evidence.is_empty() {
+            return evidence;
+        }
+    }
+
+    Vec::new()
+}
+
+fn latest_live_status<'a>(
+    evidence: &'a [LiveProviderEvidence],
+    provider_id: &str,
+    model_id: &str,
+) -> Option<&'a str> {
+    evidence
+        .iter()
+        .find(|entry| entry.provider_id == provider_id && entry.model_id == model_id)
+        .map(|entry| entry.status.as_str())
+}
+
 fn latest_probe_for_model(
     db: Option<&Database>,
     provider_id: &str,
@@ -880,6 +951,7 @@ fn model_deprecation_note(provider_id: &str, model_id: &str) -> Option<&'static 
 fn model_note(provider_id: &str, model: &ModelConfig) -> String {
     match (provider_id, model.model_id.0.as_str()) {
         ("ollama", "qwen3.5:4b") => "local native tools, no quota".into(),
+        ("ollama", "llama3.2") => "local fallback model".into(),
         ("groq", "llama-3.3-70b-versatile") => "current fast cloud, tool-capable".into(),
         ("groq", "llama-3.1-8b-instant") => "fast legacy, still free".into(),
         ("cerebras", "gpt-oss-120b") => "current large model, free".into(),
@@ -958,6 +1030,7 @@ fn model_quality(
     schema_export_supported: bool,
     model_id: &str,
     deprecation_note: Option<&str>,
+    live_status: Option<&str>,
 ) -> String {
     if model_id == "openrouter/free" {
         return "empty_output".into();
@@ -967,6 +1040,20 @@ fn model_quality(
     }
     if !schema_export_supported {
         return "unsupported_tools".into();
+    }
+    if let Some(status) = live_status {
+        return match status {
+            "success" => "good".into(),
+            "no_tool_call" if local => "usable_local_no_native_tool".into(),
+            "no_tool_call" => "no_tool_call".into(),
+            "rate_limited" => "rate_limited".into(),
+            "auth_error" => "auth_error".into(),
+            "model_not_found" => "model_not_found".into(),
+            "denied_tool" => "denied_tool".into(),
+            "provider_error" => "provider_error".into(),
+            "timeout" => "timeout".into(),
+            _ => "usable".into(),
+        };
     }
     if local || probe.is_some_and(|row| row.status == "success") {
         return "good".into();
@@ -989,6 +1076,34 @@ fn model_recommendation(
     }
     if quality == "deprecated" {
         return "avoid deprecated model for tool workflows".into();
+    }
+    if quality == "model_not_found" {
+        return match provider_id {
+            "cerebras" => "configured model unavailable; requires model update".into(),
+            "openrouter" => "manual model selection required".into(),
+            _ => "configured model unavailable".into(),
+        };
+    }
+    if quality == "rate_limited" {
+        return "rate limited in latest live proof".into();
+    }
+    if quality == "auth_error" {
+        return "provider auth error in latest live proof".into();
+    }
+    if quality == "provider_error" {
+        return "latest live proof hit provider error".into();
+    }
+    if quality == "timeout" {
+        return "latest live proof timed out".into();
+    }
+    if quality == "denied_tool" {
+        return "provider denied native tool call".into();
+    }
+    if quality == "no_tool_call" {
+        return "latest live proof returned no tool call".into();
+    }
+    if quality == "usable_local_no_native_tool" {
+        return "usable locally, but native tool loop did not trigger".into();
     }
     if quality == "empty_output" {
         return "use a named model instead".into();
@@ -1041,6 +1156,7 @@ fn build_partner_model_reports(
 ) -> anyhow::Result<Vec<PartnerModelReport>> {
     let registry = crate::load_registry()?;
     let db = open_partner_db();
+    let live_evidence = latest_live_provider_evidence();
     let provider_filter = provider_filter.map(canonical_partner_provider_id);
     let mut reports = Vec::new();
 
@@ -1073,12 +1189,18 @@ fn build_partner_model_reports(
             let deprecation_note =
                 model_deprecation_note(display_provider_id, model.model_id.0.as_str())
                     .map(str::to_string);
+            let live_status = if local {
+                None
+            } else {
+                latest_live_status(&live_evidence, display_provider_id, model.model_id.0.as_str())
+            };
             let quality = model_quality(
                 local,
                 probe.as_ref(),
                 schema_export_supported,
                 model.model_id.0.as_str(),
                 deprecation_note.as_deref(),
+                live_status,
             );
             let recommendation = model_recommendation(
                 display_provider_id,
@@ -1113,8 +1235,16 @@ fn build_partner_model_reports(
 fn preferred_model_score(report: &PartnerModelReport) -> i32 {
     let mut score = match report.quality.as_str() {
         "good" => 60,
+        "usable_local_no_native_tool" => 35,
         "usable" => 40,
+        "rate_limited" => 12,
+        "no_tool_call" => 8,
         "deprecated" => 15,
+        "timeout" => 0,
+        "auth_error" => -25,
+        "provider_error" => -30,
+        "denied_tool" => -35,
+        "model_not_found" => -45,
         "empty_output" => -30,
         "unsupported_tools" => -60,
         _ => 0,
@@ -1611,6 +1741,26 @@ mod tests {
         assert_eq!(
             model_recommendation("cerebras", false, None, "deprecated", None),
             "avoid deprecated model for tool workflows"
+        );
+    }
+
+    #[test]
+    fn model_not_found_recommendation_is_provider_specific() {
+        assert_eq!(
+            model_recommendation("cerebras", true, None, "model_not_found", None),
+            "configured model unavailable; requires model update"
+        );
+        assert_eq!(
+            model_recommendation("openrouter", true, None, "model_not_found", None),
+            "manual model selection required"
+        );
+    }
+
+    #[test]
+    fn rate_limited_recommendation_beats_healthy_fallback_text() {
+        assert_eq!(
+            model_recommendation("gemini", true, None, "rate_limited", None),
+            "rate limited in latest live proof"
         );
     }
 
