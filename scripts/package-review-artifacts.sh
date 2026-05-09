@@ -7,19 +7,30 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
 MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
 LOG_DIR="$DIR/artifacts/logs"
-PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.67}}"
+PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.68}}"
 ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
 CURRENT_SHA="$(git -C "$DIR" rev-parse HEAD)"
-PHASE_DOC="docs/${PHASE_NAME}-artifact-correction.md"
+
+case "$PHASE_NAME" in
+    phase1.67) PHASE_DOC="docs/phase1.67-artifact-correction.md" ;;
+    phase1.68) PHASE_DOC="docs/phase1.68-live-workflow-dogfood.md" ;;
+    *) PHASE_DOC="" ;;
+esac
+
 ARTIFACT_DOCS=(
-    "$PHASE_DOC"
     docs/model-parity.md
     docs/provider-model-selection.md
     docs/auto-hybrid-modes.md
+        docs/provider-live-parity.md
+        docs/native-tool-loop-parity.md
     docs/release-readiness-report.md
     docs/manual-dogfood-guide.md
     docs/partner-token-optimization.md
 )
+
+if [ -n "$PHASE_DOC" ]; then
+    ARTIFACT_DOCS=("$PHASE_DOC" "${ARTIFACT_DOCS[@]}")
+fi
 
 if [ ! -d "$SCREENSHOT_DIR" ]; then
   echo "ERROR: No screenshots found at $SCREENSHOT_DIR"
@@ -32,9 +43,38 @@ if [ ! -f "$MANIFEST_PATH" ]; then
   exit 1
 fi
 
-if [[ "$PHASE_NAME" == "phase1.67" ]] && [ ! -f "$DIR/$PHASE_DOC" ]; then
+if [ -n "$PHASE_DOC" ] && [ ! -f "$DIR/$PHASE_DOC" ]; then
     echo "ERROR: Missing phase artifact note at $DIR/$PHASE_DOC"
     exit 1
+fi
+
+SAFE_JSON_PATH="$DIR/artifacts/logs/${PHASE_NAME}-safe-dogfood.json"
+if [[ "$PHASE_NAME" == "phase1.68" ]]; then
+    if [ ! -f "$SAFE_JSON_PATH" ]; then
+        echo "ERROR: Missing phase safe dogfood summary at $SAFE_JSON_PATH"
+        exit 1
+    fi
+    python3 - "$SAFE_JSON_PATH" "$CURRENT_SHA" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+current_sha = sys.argv[2]
+payload = json.loads(path.read_text())
+if payload.get("head_sha") != current_sha:
+        raise SystemExit(f"safe dogfood summary head_sha mismatch: {payload.get('head_sha')} != {current_sha}")
+required = [
+        "live_provider_dogfood",
+        "live_partner_workflow_dogfood",
+        "provider_loop_matrix_proof",
+        "token_optimization_proof",
+]
+missing = [key for key in required if key not in payload]
+if missing:
+        raise SystemExit(f"safe dogfood summary missing fields: {', '.join(missing)}")
+print("safe dogfood summary validation passed")
+PY
 fi
 
 echo "Validating screenshot manifest: $MANIFEST_PATH"

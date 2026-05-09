@@ -77,7 +77,7 @@ echo "========================================="
 
 PROOF_RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export CORTEX_PROOF_RUN_STARTED_AT="$PROOF_RUN_STARTED_AT"
-PHASE_NAME="${PHASE_NAME:-phase1.67}"
+PHASE_NAME="${PHASE_NAME:-phase1.68}"
 
 run_check "Rust Format"   "cargo fmt --all -- --check"
 run_check "Clippy" "cargo clippy --all-targets --all-features -- -D warnings"
@@ -93,6 +93,8 @@ run_script "Provider Parity Proof" "./scripts/provider-parity-proof.sh"
 run_script "Provider Tool Parity" "./scripts/provider-tool-parity-smoke.sh"
 run_script "Model Parity Smoke" "./scripts/model-parity-smoke.sh"
 run_script "Live Provider Dogfood" "./scripts/live-provider-dogfood.sh"
+run_script "Live Partner Workflow Dogfood" "./scripts/live-partner-workflow-dogfood.sh"
+run_script "Provider Loop Matrix" "./scripts/provider-loop-matrix-proof.sh"
 run_script "Dynamic Tools Smoke" "./scripts/dynamic-tools-smoke.sh"
 
 # Optional: browser acceptance
@@ -104,9 +106,11 @@ fi
 
 # Strict mode: screenshots must be regenerated for this run
 if [[ "${CORTEX_FINAL_RELEASE_STRICT:-}" == "true" ]]; then
+  run_check "Safe Dogfood Logs" "PHASE_NAME=$PHASE_NAME ./scripts/generate-phase-dogfood-logs.sh"
   run_check "UI Screenshots" "CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh"
   run_check "Review Artifact" "PHASE_NAME=$PHASE_NAME ./scripts/package-review-artifacts.sh"
 elif [[ "${CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW:-}" == "true" ]]; then
+  run_check "Safe Dogfood Logs" "PHASE_NAME=$PHASE_NAME ./scripts/generate-phase-dogfood-logs.sh"
   run_check "UI Screenshots" "CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh"
   run_check "Review Artifact" "PHASE_NAME=$PHASE_NAME ./scripts/package-review-artifacts.sh"
 else

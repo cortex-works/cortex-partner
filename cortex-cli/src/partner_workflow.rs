@@ -922,27 +922,6 @@ fn model_recommendation(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::model_recommendation;
-
-    #[test]
-    fn empty_output_recommendation_beats_missing_key_prompt() {
-        assert_eq!(
-            model_recommendation("openrouter", false, None, "empty_output", None),
-            "use a named model instead"
-        );
-    }
-
-    #[test]
-    fn deprecated_recommendation_beats_missing_key_prompt() {
-        assert_eq!(
-            model_recommendation("cerebras", false, None, "deprecated", None),
-            "avoid deprecated model for tool workflows"
-        );
-    }
-}
-
 fn ollama_model_installed(model_id: &str) -> bool {
     std::process::Command::new("ollama")
         .arg("list")
@@ -1515,4 +1494,25 @@ pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model_recommendation;
+
+    #[test]
+    fn empty_output_recommendation_beats_missing_key_prompt() {
+        assert_eq!(
+            model_recommendation("openrouter", false, None, "empty_output", None),
+            "use a named model instead"
+        );
+    }
+
+    #[test]
+    fn deprecated_recommendation_beats_missing_key_prompt() {
+        assert_eq!(
+            model_recommendation("cerebras", false, None, "deprecated", None),
+            "avoid deprecated model for tool workflows"
+        );
+    }
 }

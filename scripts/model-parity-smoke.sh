@@ -30,6 +30,12 @@ for uc in repo_summary provider_report; do
   if echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('selected_provider') or d.get('provider'); assert d.get('selected_model') or d.get('model'); assert 'strategy' in d" 2>/dev/null; then pass "hybrid $uc"; else fail "hybrid $uc"; fi
 done
 
+echo "--- recommended selections avoid bad models ---"
+for uc in repo_summary provider_report diff_triage; do
+  R=$($BIN partner auto-select --use-case "$uc" --json 2>/dev/null)
+  if echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); blocked={'openrouter/free','gemini-2.0-flash-lite','llama3.1-8b'}; assert d.get('selected_model') not in blocked" 2>/dev/null; then pass "auto avoids blocked models $uc"; else fail "auto blocked model $uc"; fi
+done
+
 echo "--- dashboard inventory parity ---"
 if $BIN partner provider-parity --json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); assert any(m.get('provider')=='ollama' for m in d); assert any(m.get('provider')=='gemini' for m in d)" 2>/dev/null; then pass "partner parity inventory"; else fail "partner parity inventory"; fi
 

@@ -20,6 +20,10 @@ echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); u=[x for x in d
 
 echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); e=[x for x in d if 'empty' in str(x.get('quality','')) or 'empty' in str(x.get('recommendation',''))]; assert len(e)>=1" 2>/dev/null && pass "empty_output flagged" || fail "empty_output"
 
+echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); x=next(item for item in d if item.get('provider')=='openrouter' and item.get('model')=='openrouter/free'); assert 'named model' in x.get('recommendation','')" 2>/dev/null && pass "empty_output model not recommended" || fail "empty_output recommendation"
+
+echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); x=next(item for item in d if item.get('provider')=='cerebras' and item.get('model')=='llama3.1-8b'); assert 'deprecated' in x.get('recommendation','')" 2>/dev/null && pass "deprecated model not recommended" || fail "deprecated recommendation"
+
 echo "$R" | python3 -c "import sys,json; d=json.load(sys.stdin); assert all('probe_status' in x for x in d)" 2>/dev/null && pass "probe status surfaced" || fail "probe status"
 
 Q=$($BIN partner quality-matrix --json 2>/dev/null)

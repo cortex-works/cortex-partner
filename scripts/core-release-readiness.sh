@@ -64,6 +64,16 @@ for s in dynamic-tools-smoke model-parity-smoke partner-optimization-smoke; do
   else skip "$s (missing)"; fi
 done
 
+echo "--- Native Loop Proofs ---"
+for s in provider-loop-matrix-proof live-partner-workflow-dogfood; do
+  f="scripts/${s}.sh"
+  if [ -f "$f" ]; then
+    if bash "$f" >/dev/null 2>&1; then pass "$s"; else fail "$s"; fi
+  else
+    fail "$s (missing)"
+  fi
+done
+
 echo "--- Partner Workflow ---"
 if cargo run --bin cortex -- partner workflow --all --mock-tools --json >/dev/null 2>&1; then
   pass "partner workflow --all"
@@ -84,6 +94,7 @@ fi
 
 echo "--- Provider Parity ---"
 if cargo run --bin cortex -- partner provider-parity --json >/dev/null 2>&1; then pass "provider parity"; else fail "provider parity"; fi
+if bash ./scripts/provider-loop-matrix-proof.sh >/dev/null 2>&1; then pass "provider loop matrix"; else fail "provider loop matrix"; fi
 
 echo "--- Security ---"
 if git ls-files --error-unmatch .env >/dev/null 2>&1; then fail ".env tracked by git"; else pass ".env not tracked"; fi
