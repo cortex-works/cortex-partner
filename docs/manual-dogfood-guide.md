@@ -22,24 +22,21 @@ Use this checklist before sharing a Local Alpha build or release artifact.
 - [ ] Run `./scripts/live-provider-dogfood.sh` and confirm it exits safe-by-default without cloud calls.
 - [ ] Run `./scripts/live-partner-workflow-dogfood.sh` and confirm all 8 use cases plus AUTO/HYBRID/provider recommendation checks pass.
 - [ ] Run `./scripts/provider-loop-matrix-proof.sh` and confirm Gemini 2.0 is unsupported and `openrouter/free` is not recommended.
-- [ ] Run `./scripts/native-loop-live-proof.sh` and confirm provider/model loop statuses are emitted.
-- [ ] Run `PHASE_NAME=phase1.69 ./scripts/generate-phase-dogfood-logs.sh`.
-- [ ] Run `PHASE_NAME=phase1.69 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh`.
+- [ ] Run `PHASE_NAME=phase1.68 ./scripts/generate-phase-dogfood-logs.sh`.
+- [ ] Run `PHASE_NAME=phase1.68 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh`.
 - [ ] Create the clean source archive from `HEAD`.
-- [ ] Create the fresh phase1.69 review artifact from the manifest-backed screenshots and Phase 1.69 dogfood logs.
+- [ ] Create the fresh phase1.68 review artifact from the manifest-backed screenshots and Phase 1.68 dogfood logs.
 - [ ] Verify both archives are free of `.env`, keys, `target/`, `node_modules/`, and `dist/`.
 
 ## Optional Live Checklist
 
 - [ ] Export `CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true`
 - [ ] Export `CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true`
-- [ ] Export `CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true`
 - [ ] Export `CORTEX_ENABLE_REAL_PROVIDERS=true`
 - [ ] Export `CORTEX_ENABLE_REAL_EXECUTION=true`
 - [ ] Export only the needed provider API keys and verify no values appear in logs
 - [ ] Run `./scripts/live-provider-dogfood.sh --json` when live provider evidence is required
 - [ ] Run `./scripts/live-partner-workflow-dogfood.sh --json` when live workflow evidence is required
-- [ ] Run `./scripts/native-loop-live-proof.sh --json` when native loop live evidence is required
 
 ## Expected Safety State
 

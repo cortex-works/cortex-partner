@@ -1,6 +1,6 @@
 # Provider Model Selection
 
-Phase 1.69 keeps provider/model selection runtime-derived and aligns recommendation text with safe and live parity proofs.
+Phase 1.68 keeps provider/model selection runtime-derived and aligns the recommendation text with the safe parity proofs.
 
 The partner CLI ranks providers and models using:
 
@@ -28,12 +28,11 @@ cargo run --bin cortex -- provider probe-history
 - `openrouter/free` is intentionally deprioritized behind named free models
 - deprecated models are explicitly marked as poor tool-workflow choices instead of receiving generic key prompts
 
-## Phase 1.69 Status
+## Phase 1.68 Status
 
-- Ollama recommendation/default local model is normalized to `qwen3.5:4b`
-- `llama3.2` remains supported but demoted behind `qwen3.5:4b`
-- live provider/model evidence is now captured with classified outcomes when env gates are enabled
-- dashboard parity views still use runtime helpers, while phase dogfood summaries remain artifact-driven
+- safe AUTO/HYBRID/provider recommendation dogfood is green
+- optional live provider/model dogfood remains env-gated
+- dashboard parity views still use the same runtime helpers, but phase dogfood log summaries are not yet shown in the UI
 
 ## Dashboard
 

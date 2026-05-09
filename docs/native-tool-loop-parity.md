@@ -1,6 +1,6 @@
 # Native Tool Loop Parity
 
-Phase 1.69 closes the gap between source-level provider loop support and proof-level evidence by adding dedicated native-loop live proof logging.
+Phase 1.68 closes the gap between source-level provider loop support and proof-level evidence.
 
 ## Runtime Signals
 
@@ -23,26 +23,17 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 
 ## Proof Surface
 
-`scripts/provider-loop-matrix-proof.sh` and `scripts/native-loop-live-proof.sh` are the phase proof scripts for this matrix.
+`scripts/provider-loop-matrix-proof.sh` is the phase proof script for this matrix.
 
 - Safe mode verifies parity from runtime reports only
 - Live mode is env-gated and reuses the live workflow dogfood classification path
 - Secret patterns and key-like material are treated as proof failures
 
-`scripts/native-loop-live-proof.sh` outputs provider-by-provider rows with:
-
-- `provider`
-- `model`
-- `schema_export`
-- `loop_status`
-- `live_status`
-- `recommendation`
-
 ## Current Safe Matrix
 
 | Provider | Model | Loop | Recommendation |
 |---|---|---|---|
-| Ollama | `qwen3.5:4b` | implemented | best for local native tools |
+| Ollama | `llama3.2` | implemented | best for local native tools |
 | Groq | `llama-3.3-70b-versatile` | implemented | requires key for live use |
 | Cerebras | `gpt-oss-120b` | implemented | requires key for live use |
 | Gemini 2.5 | `gemini-2.5-flash-lite` | implemented | requires key for live use |

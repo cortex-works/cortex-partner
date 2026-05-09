@@ -331,26 +331,6 @@
     "api_key_env": null,
     "models": [
       {
-        "model_id": "qwen3.5:4b",
-        "kind": "local_ollama",
-        "class": "local",
-        "supports_tools": false,
-        "tags": ["local", "qwen", "privacy", "alpha_default"],
-        "limits": {
-          "context_window": 131072,
-          "max_output_tokens": 8192,
-          "max_parallel": 1
-        },
-        "metadata": {
-          "source": "ollama_model_info",
-          "verified_at": null,
-          "user_override_recommended": false,
-          "must_verify_model_exists": true,
-          "supports_tools_per_model": true,
-          "note": "Preferred Local Alpha baseline model for partner routing and dogfood."
-        }
-      },
-      {
         "model_id": "llama3.2",
         "kind": "local_ollama",
         "class": "local",
