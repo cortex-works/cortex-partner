@@ -1,4 +1,4 @@
-# Browser Dashboard (v0.1-alpha)
+# Browser Dashboard (v0.1.0-alpha.1)
 
 Lightweight browser dashboard for the local Cortex server. Part of the Cortex Partner v0.1 Local Alpha hobby OSS release.
 
@@ -20,9 +20,10 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 
 - Home, Provider Models, Dynamic Tools, Partner Routing, Token Reduction, Provider Tool Parity, and Local Data now render as review-friendly cards for Local Alpha screenshots.
 - Dashboard controls keep the same API behavior while exposing clearer state for screenshots and manual review.
-- `npm run e2e:v01` continues to cover the interactive POST/DELETE/GET traffic behind those panels.
+- `npm run check` currently covers `100` frontend tests before the production build step.
+- `npm run e2e:v01` currently covers `32` Playwright checks across the dashboard flows.
 
-## Phase 1.68 Notes
+## v0.1.0-alpha.1 Notes
 
 - Provider parity, AUTO, and HYBRID views remain runtime-derived from the Rust backend.
 - The browser still does not expose any `Execute Real` control.
@@ -52,7 +53,7 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 
 - Dynamic values render through safe DOM text paths (no innerHTML injection)
 - Secret-like strings redacted, long text capped
-- No Execute Real from dashboard by default
-- No real provider calls from dashboard without explicit triple env gate
+- No Execute Real control in the browser
+- No dashboard real-provider execution path; live provider calls remain CLI/script-only and env-gated
 - No API key storage or display
 - Dynamic tools remain read-only in browser flows

@@ -1,83 +1,106 @@
-# v0.1.0-alpha.1 Release Notes
+# Cortex Partner v0.1.0-alpha.1 Release Notes
 
-## What is Cortex Partner
+## Summary
 
-Cortex Partner is a hobby open-source local-first LLM routing sidecar. It sits between a coding assistant (like Claude Code) and a pool of free or local LLM models, handling routing, rate limits, and compact result handling.
+Cortex Partner `v0.1.0-alpha.1` is a local-first OSS alpha for running a safe local dashboard, a mock-first demo flow, and read-only LLM tool workflows without storing secrets or exposing write-capable execution.
 
-## Who This Alpha Is For
+This is a local alpha pre-release, not a production claim.
 
-Hobby developers who want to experiment with multi-provider LLM routing on their local machine. This is **not** production software.
+## Proof Snapshot
+
+- Rust verification: `563` tests passed
+- Frontend verification: `100` tests passed in `npm run check`
+- Playwright verification: `32` tests passed in `npm run e2e:v01`
+- Strict proof: `21` passed, `0` failed, `0` skipped
+- Token proof: `partner_workflow_proof = PARTIAL`, `tool_backed_large_proof = PASS`
 
 ## What Works
 
-| Feature | Status |
+- Local dashboard with a safe demo flow and no browser `Execute Real` control
+- Dynamic read-only tools in the CLI, dashboard views, and MCP sidecar
+- MCP sidecar exposure for 6 read-only tools
+- Local data export, backup, reset, and status commands
+- Provider parity and recommendation reporting from runtime helpers
+- Ollama `qwen3.5:4b` live native-tool success
+- Groq `llama-3.3-70b-versatile` live native-tool success
+- CLI real-provider execution when the explicit env gates are enabled
+
+## Current Provider Status
+
+| Provider | Current Release Status |
 |---|---|
-| Browser local dashboard | `cortex dashboard serve` |
-| Safe demo flow (mock execution) | One-click Run Safe Demo |
-| Provider setup (Ollama, Groq, Gemini, Cerebras, OpenRouter) | Free-doctor, probe, health, recommend |
-| CLI real execution (gated) | `cortex exec real` with env gates |
-| Local data management | Export, backup, reset via `cortex data` |
-| SQLite local storage | `~/.cortex/cortex.db` |
-| Provider probe history | Persisted, viewable |
-| Execution history | Persisted, viewable |
-| API keys from env | `.env.example` template, never stored |
-| MCP sidecar | 6 read-only tools for coding assistants |
-
-## What Does NOT Work / Out of Scope
-
-- Production stability or uptime guarantees
-- Dashboard real execution (CLI only)
-- Multi-user auth
-- Cloud hosting / SaaS
-- CI/CD / GitHub Actions
-- Desktop/Tauri app (frozen)
-- LanceDB semantic memory
-- Write tools / autonomous execution
-- LLM-as-judge
-- Additional provider integrations
-- Paid-first providers
-
-## Security
-
-- API keys from environment variables only
-- No keys stored in SQLite
-- `.env` is gitignored and never exported
-- Export bundles exclude `.env` and raw prompts/outputs
-- Dashboard real execution requires triple env gate + typed confirmation
+| Ollama / `qwen3.5:4b` | primary local provider, live success |
+| Groq / `llama-3.3-70b-versatile` | healthy cloud fallback, live success |
+| Cerebras / `gpt-oss-120b` | `model_not_found` in current live evidence |
+| Gemini / `gemini-2.5-flash-lite` | `rate_limited` in current live evidence |
+| OpenRouter / `meta-llama/llama-3.2-3b-instruct:free` | `model_not_found` in current live evidence |
+| Gemini / `gemini-2.0-flash-lite` | `unsupported_tools` |
+| OpenRouter / `openrouter/free` | unstable and demoted for tool workflows |
 
 ## Quick Start
 
 ```bash
 git clone https://github.com/cortex-works/cortex-partner.git
 cd cortex-partner
-cp .env.example .env  # edit with your keys
-source .env
+cp .env.example .env
 cargo build --release
 ./target/release/cortex dashboard serve
 ```
 
-Open `http://127.0.0.1:8787`
+Open `http://127.0.0.1:8787`.
+
+## Optional Live Dogfood
+
+```bash
+CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
+CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true \
+CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/live-provider-dogfood.sh --json
+
+CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
+CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true \
+CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/live-partner-workflow-dogfood.sh --json
+
+CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
+CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true \
+CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/native-loop-live-proof.sh --json
+```
+
+## Safety Warnings
+
+- Dashboard execution remains safe and mock-first; browser `Execute Real` is unavailable
+- CLI real-provider execution is env-gated and outside the browser flow
+- Dynamic tools remain read-only
+- API keys stay in env vars only and are never stored in SQLite
+- Exported archives exclude `.env`, raw prompts, and full raw outputs
 
 ## Known Limitations
 
-- Free provider quotas may rate-limit usage
-- OpenRouter free model may return empty content
-- Gemini free tier has low rate limits
-- Dashboard web bundle must be built separately: `cd apps/web && npm install && npm run build`
-- Real execution requires explicit env gates
-- No automatic fallback to multiple providers
+- `cerebras/gpt-oss-120b` is unavailable in the current live evidence
+- `gemini/gemini-2.5-flash-lite` is rate-limited in the current live evidence
+- `openrouter/meta-llama/llama-3.2-3b-instruct:free` is unavailable in the current live evidence
+- `openrouter/free` can answer in some runs but remains unstable and demoted
+- `gemini/gemini-2.0-flash-lite` does not support the native read-only tool loop
+- `partner_workflow_proof` remains `PARTIAL`
+- Browser real execution remains unavailable
+- Write tools remain disabled
 
-## Upgrade / Reset
+## Release Artifacts
 
-```bash
-cortex data backup              # backup first
-cortex data reset-all --dry-run # preview
-cortex data status              # check data
-```
+- Source archive: `cortex-partner-v0.1.0-alpha.1-source.zip`
+- Review artifact: `cortex-partner-v0.1.0-alpha.1-review-artifacts.zip`
 
 ## Report Issues
 
 - Do not include `.env`, API keys, or raw outputs in bug reports
 - Include `cortex data status` output
 - Include `cortex provider health` output
-- Describe what you expected vs what happened
+- Describe what you expected versus what happened

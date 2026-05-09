@@ -1,6 +1,6 @@
 # Provider Model Selection
 
-Phase 1.70 keeps provider/model selection runtime-derived and aligns the recommendation text with the latest live provider evidence when that evidence exists.
+Phase 1.70 keeps provider/model selection runtime-derived and aligns the `v0.1.0-alpha.1` release recommendation text with the latest live provider evidence when that evidence exists.
 
 The partner CLI ranks providers and models using:
 
@@ -34,9 +34,12 @@ cargo run --bin cortex -- provider probe-history
 - safe AUTO/HYBRID/provider recommendation dogfood is green
 - `ollama/qwen3.5:4b` is the current primary local selection
 - `groq/llama-3.3-70b-versatile` is the current healthy cloud fallback
-- `cerebras/gpt-oss-120b` is currently classified as configured but unavailable
+- `ollama/qwen3.5:4b` has live native-tool success in the current proof set
+- `groq/llama-3.3-70b-versatile` has live native-tool success in the current proof set
+- `cerebras/gpt-oss-120b` is currently classified as `model_not_found`
 - `gemini/gemini-2.5-flash-lite` is currently classified as rate-limited from the latest live proof
 - `openrouter/meta-llama/llama-3.2-3b-instruct:free` is currently classified as unavailable and requires manual model selection
+- `openrouter/free` remains unstable and demoted even when it returns a final answer in a live run
 - dashboard parity views still use the same runtime helpers, but phase dogfood log summaries are not yet shown in the UI
 
 ## Dashboard

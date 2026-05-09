@@ -2,12 +2,17 @@
 
 ## Status
 
-- Release readiness: Final RC in progress
+- Release readiness: RC-ready for local alpha packaging
+- Release target: `v0.1.0-alpha.1`
 - Release mode: Local Alpha
 - Artifact integrity: ready
 - UI review polish: ready
 - Safe workflow dogfood: ready
 - Live provider evidence: classified and env-gated by default
+- Rust verification: `563` tests passed
+- Frontend verification: `100` tests passed
+- Playwright verification: `32` tests passed
+- Strict proof verification: `21` checks passed
 
 ## Verified Checks
 
@@ -37,7 +42,7 @@
 - Review artifact command:
   `PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh`
 - Source archive command:
-  `git archive --format=zip --output cortex-partner-phase1.70-live-provider-bugfix-rc.zip HEAD`
+  `git archive --format=zip --output cortex-partner-v0.1.0-alpha.1-source.zip HEAD`
 
 ## Token Proof Summary
 

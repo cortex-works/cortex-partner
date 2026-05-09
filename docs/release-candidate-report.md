@@ -2,13 +2,21 @@
 
 ## Phase 1.70 Summary
 
+- Release target: `v0.1.0-alpha.1` Local Alpha
 - Release mode: Final release candidate
+- Rust verification: `563` tests passed
+- Frontend verification: `100` tests passed in `npm run check`
+- Playwright verification: `32` tests passed in `npm run e2e:v01`
+- Strict proof: `21` passed, `0` failed, `0` skipped
 - Strict safe proof: phase-aware and safe-env scoped
 - Safe provider dogfood: passing / skip-safe by default
 - Safe partner workflow dogfood: passing
 - Safe native loop proof: explicit `not_run` in safe mode
 - Safe provider loop matrix: passing
 - Live provider evidence: classified when env gates are explicitly enabled
+- Dashboard execution remains safe and mock-first
+- CLI real-provider execution remains env-gated
+- Dynamic tools remain read-only
 
 ## Safe Dogfood Status
 
@@ -49,12 +57,13 @@ Without those gates, the release candidate remains safe, local-first, and quota-
 - dashboard dogfood log visibility is deferred to a future UI enhancement
 - browser real execution remains unavailable
 - write tools remain disabled
+- `partner_workflow_proof` remains `PARTIAL`
 
 ## Manual RC Checklist
 
 - run `PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh`
 - run `PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh`
 - run `CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh`
-- create `cortex-partner-phase1.70-live-provider-bugfix-rc.zip` from `HEAD`
-- create `cortex-partner-phase1.70-review-artifacts.zip`
+- create `cortex-partner-v0.1.0-alpha.1-source.zip` from `HEAD`
+- create `cortex-partner-v0.1.0-alpha.1-review-artifacts.zip`
 - confirm both archives exclude `.env`, key material, `target/`, `node_modules/`, `dist/`, and generated test junk

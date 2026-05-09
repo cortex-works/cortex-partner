@@ -8,6 +8,7 @@ Use this checklist before sharing a Local Alpha build or release artifact.
 
 - [ ] Run `cargo check --workspace`
 - [ ] Run `cargo clippy --all-targets --all-features -- -D warnings`
+- [ ] Run `RUST_TEST_THREADS=1 cargo test --all`
 - [ ] Run `cd apps/web && npm run check`
 - [ ] Run `cd apps/web && npm run e2e:v01`
 - [ ] Run `CORTEX_ENABLE_V01_BROWSER_ACCEPTANCE=true ./scripts/v0.1-browser-acceptance.sh`
@@ -24,9 +25,9 @@ Use this checklist before sharing a Local Alpha build or release artifact.
 - [ ] Run `./scripts/native-loop-live-proof.sh` and confirm it records `not_run` in safe mode when live gates are absent.
 - [ ] Run `./scripts/provider-loop-matrix-proof.sh` and confirm Gemini 2.0 is unsupported and `openrouter/free` is not recommended.
 - [ ] Run `PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh`.
-- [ ] Run `PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh`.
-- [ ] Create the clean source archive from `HEAD`.
-- [ ] Create the fresh phase1.70 review artifact from the manifest-backed screenshots and Phase 1.70 dogfood logs.
+- [ ] Run `PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true RUST_TEST_THREADS=1 ./scripts/final-release-proof.sh`.
+- [ ] Create `cortex-partner-v0.1.0-alpha.1-source.zip` from `HEAD`.
+- [ ] Create `cortex-partner-v0.1.0-alpha.1-review-artifacts.zip` from the manifest-backed screenshots and Phase 1.70 dogfood logs.
 - [ ] Verify both archives are free of `.env`, keys, `target/`, `node_modules/`, and `dist/`.
 
 ## Optional Live Checklist

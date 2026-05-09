@@ -1,6 +1,6 @@
 # Native Tool Loop Parity
 
-Phase 1.70 keeps the source-level provider loop support aligned with the live proof path, including the Ollama-specific tool history format required by `/api/chat`.
+Phase 1.70 keeps the source-level provider loop support aligned with the live proof path for the `v0.1.0-alpha.1` local alpha release, including the Ollama-specific tool history format required by `/api/chat`.
 
 ## Runtime Signals
 
@@ -39,7 +39,7 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 | Gemini 2.5 | `gemini-2.5-flash-lite` | implemented | `rate_limited` | use when quota is available |
 | Gemini 2.0 | `gemini-2.0-flash-lite` | unsupported | `unsupported_tools` | not recommended for tool workflows |
 | OpenRouter named free | `meta-llama/llama-3.2-3b-instruct:free` | implemented | `model_not_found` | manual model selection required |
-| OpenRouter unstable free | `openrouter/free` | implemented | `success` | use a named model instead |
+| OpenRouter unstable free | `openrouter/free` | implemented | `success` | use a named model instead; still unstable and demoted |
 
 Dashboard dogfood status visibility is intentionally deferred; the UI already shows runtime parity, AUTO, and HYBRID data, but the phase log summaries remain artifact-driven for now.
 

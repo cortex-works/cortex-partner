@@ -1,6 +1,6 @@
 # Provider Live Parity
 
-Phase 1.70 tracks provider-by-provider native tool loop evidence separately from static parity and fixes the Ollama qwen native-loop replay bug found in live dogfood.
+Phase 1.70 provides the live provider truth table for the `v0.1.0-alpha.1` local alpha release and fixes the Ollama qwen native-loop replay bug found in live dogfood.
 
 ## Safe Status
 
@@ -36,7 +36,7 @@ When any gate is false, live parity remains `env-gated` rather than silently pas
 | Gemini / `gemini-2.5-flash-lite` | function-calling path implemented | `rate_limited` | preferred Gemini tool path when quota is available |
 | Gemini / `gemini-2.0-flash-lite` | unsupported_tools | not attempted in live workflow path | function calling not supported |
 | OpenRouter / `meta-llama/llama-3.2-3b-instruct:free` | schema export + loop implemented | `model_not_found` | named free model still requires manual selection |
-| OpenRouter / `openrouter/free` | empty_output, not recommended | `success` | generic free route can answer but remains demoted for tool workflows |
+| OpenRouter / `openrouter/free` | empty_output, not recommended | `success` | generic free route can answer but remains unstable and demoted for tool workflows |
 
 ## Current Phase 1.70 Status
 

@@ -16,6 +16,21 @@ First source release of Cortex Partner as a hobby OSS local alpha.
 - SQLite local persistence for all data
 - Configuration via environment variables
 
+### Verified
+- Release proof passed with `563` Rust tests, `100` frontend tests, `32` Playwright tests, and `21` strict proof checks
+- Dashboard execution remains safe and mock-first; browser `Execute Real` is unavailable
+- CLI real-provider execution remains env-gated
+- Dynamic tools remain read-only
+- Ollama `qwen3.5:4b` and Groq `llama-3.3-70b-versatile` both passed the current live native-loop proof
+
+### Current limitations
+- `cerebras/gpt-oss-120b` is `model_not_found` in the latest live evidence
+- `gemini/gemini-2.5-flash-lite` is `rate_limited` in the latest live evidence
+- `openrouter/meta-llama/llama-3.2-3b-instruct:free` is `model_not_found` in the latest live evidence
+- `openrouter/free` remains unstable and demoted for tool workflows
+- `gemini-2.0-flash-lite` remains `unsupported_tools`
+- `partner_workflow_proof` remains `PARTIAL`
+
 ### Deferred
 - LanceDB semantic memory (future)
 - Desktop/Tauri app (frozen)

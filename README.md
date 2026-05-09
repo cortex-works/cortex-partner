@@ -2,21 +2,24 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Phase 1.70 - Live Provider Bugfix Closure + Final Release Candidate. Safe proof remains local-first, and live provider evidence is now captured as classified phase logs when the env gates are enabled. See `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
+Status: Cortex Partner `v0.1.0-alpha.1` Local Alpha release candidate. Phase 1.70 proof is green on current `HEAD`, the dashboard stays safe and mock-first, CLI real-provider execution stays env-gated, and the release docs follow the current live provider truth table. See `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
 | Provider | Kind | Status |
 |---|---|---|
-| Ollama (Local) | Local | `qwen3.5:4b` is the current primary local model |
-| Groq | Free Cloud | OpenAI-compatible loop implemented, current healthy cloud fallback |
-| Google Gemini | Free Cloud | Gemini 2.5 implemented, Gemini 2.0 unsupported, latest live proof may rate limit |
-| Cerebras | Free Cloud | OpenAI-compatible loop implemented, `gpt-oss-120b` currently unavailable in live proof |
-| OpenRouter | Free Cloud | `openrouter/free` demoted; named free model currently requires manual selection |
+| Ollama (Local) | Local | `qwen3.5:4b` is the primary local model and passed the live native-tool proof |
+| Groq | Free Cloud | `llama-3.3-70b-versatile` is the healthy cloud fallback and passed the live native-tool proof |
+| Google Gemini | Free Cloud | `gemini-2.5-flash-lite` is currently rate-limited in live proof; `gemini-2.0-flash-lite` is `unsupported_tools` |
+| Cerebras | Free Cloud | `gpt-oss-120b` is currently `model_not_found` in live proof |
+| OpenRouter | Free Cloud | named free model is currently `model_not_found`; `openrouter/free` remains unstable and demoted |
 
 ## Quick Start
 
 ```bash
+# Configure local env
+cp .env.example .env
+
 # Build
 cargo build --release
 
@@ -48,7 +51,7 @@ apps/web/         — Browser dashboard (Vite + TypeScript)
 ```bash
 # strict proof runs clippy, safe workflow dogfood, provider loop matrix checks,
 # fresh log generation, fresh screenshots, and review artifact packaging
-PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh
+PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true RUST_TEST_THREADS=1 ./scripts/final-release-proof.sh
 
 # regenerate the phase dogfood log bundle from current HEAD
 PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh
@@ -62,11 +65,12 @@ PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh
 # regenerate fresh manifest-backed screenshots
 CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh
 
-# package the phase1.70 review artifact
+# package the phase1.70 review artifact and copy the release-named archive
 PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh
+cp cortex-partner-phase1.70-review-artifacts.zip cortex-partner-v0.1.0-alpha.1-review-artifacts.zip
 
 # create the clean source archive from HEAD
-git archive --format=zip --output cortex-partner-phase1.70-live-provider-bugfix-rc.zip HEAD
+git archive --format=zip --output cortex-partner-v0.1.0-alpha.1-source.zip HEAD
 
 # optional live dogfood (env-gated)
 CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
@@ -75,12 +79,30 @@ CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
 CORTEX_ENABLE_REAL_PROVIDERS=true \
 CORTEX_ENABLE_REAL_EXECUTION=true \
 ./scripts/live-provider-dogfood.sh --json
+
+CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
+CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true \
+CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/live-partner-workflow-dogfood.sh --json
+
+CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
+CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true \
+CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/native-loop-live-proof.sh --json
 ```
 
 - Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json`
-- Review artifact: `cortex-partner-phase1.70-review-artifacts.zip`
-- Source archive: `cortex-partner-phase1.70-live-provider-bugfix-rc.zip`
-- Release readiness: see `docs/release-readiness-report.md`
+- Review artifact: `cortex-partner-v0.1.0-alpha.1-review-artifacts.zip`
+- Source archive: `cortex-partner-v0.1.0-alpha.1-source.zip`
+- Rust tests: `563`
+- Frontend tests: `100`
+- Playwright tests: `32`
+- Strict proof checks: `21`
+- Release readiness: RC-ready for a local alpha pre-release, not a production claim
 - Safe dogfood: `live-provider-dogfood=SKIP/PASS`, `live-partner-workflow-dogfood=PASS`, `native-loop-live-proof=not_run`, `provider-loop-matrix-proof=PASS`
 - Live dogfood: current Phase 1.70 evidence is classified, not binary; unavailable and rate-limited models are downgraded instead of hidden
 - Partner workflow token proof: `PARTIAL` with supporting `tool_backed_large_proof: PASS`
@@ -110,13 +132,19 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 
 - API keys from env vars only, never stored
 - No raw prompts/outputs in database (hashes and capped previews)
-- Dashboard real execution behind triple env gate + typed confirmation
+- Dashboard execution remains safe and mock-first; `Execute Real` is unavailable in the browser
+- CLI real-provider execution remains env-gated behind `CORTEX_ENABLE_REAL_PROVIDERS=true` and `CORTEX_ENABLE_REAL_EXECUTION=true`
 - Local binding enforced by default
 - MCP tools are read-only (6 tools)
 
 ## Current Limitations
 
 - Live provider calls remain env-gated, but runtime recommendations now reflect the latest classified live evidence when present
+- `cerebras/gpt-oss-120b` is `model_not_found` in the current live evidence
+- `gemini/gemini-2.5-flash-lite` is `rate_limited` in the current live evidence
+- `openrouter/meta-llama/llama-3.2-3b-instruct:free` is `model_not_found` in the current live evidence
+- `openrouter/free` remains unstable and demoted for tool workflows even when it returns a final answer
+- `partner_workflow_proof` remains `PARTIAL`
 - Dashboard Execute Real remains unavailable
 - Dashboard does not yet surface phase dogfood log summaries; parity remains visible through existing runtime panels
 - Dynamic write tools remain disabled
