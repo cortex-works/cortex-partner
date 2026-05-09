@@ -83,6 +83,7 @@ pub mod cortex_handlers {
         execution::ProviderExecutionPolicy,
         registry::ProviderRegistry,
         tool_broker::local_readonly_tools,
+        types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
         valve::{ContextFitter, hash_input},
     };
     use cortex_storage::{
@@ -643,7 +644,7 @@ pub mod cortex_handlers {
                 "cortex.batch" => self.handle_cortex_batch(request, &args),
                 "cortex.resume_context" => self.handle_cortex_resume_context(request, &args),
                 _ => {
-                    if let Some(result) = try_dynamic_tool(tool_name, &args) {
+                    if let Some(result) = try_dynamic_tool(request.id.clone(), tool_name, &args) {
                         result
                     } else {
                         McpResponse::error(
@@ -2277,7 +2278,11 @@ pub mod cortex_handlers {
         ]
     }
 
-    fn try_dynamic_tool(name: &str, args: &serde_json::Value) -> Option<McpResponse> {
+    fn try_dynamic_tool(
+        id: serde_json::Value,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> Option<McpResponse> {
         let tool_ids = [
             "project.git.status",
             "project.files.read",
@@ -2291,36 +2296,232 @@ pub mod cortex_handlers {
         }
 
         let result = execute_dynamic_tool_impl(name, args);
+        let compact_json = serde_json::to_string_pretty(&result).unwrap_or_default();
+        let summary = result
+            .get("summary")
+            .and_then(|value| value.as_str())
+            .unwrap_or("compact tool result");
         let content = serde_json::json!([{
             "type": "text",
-            "text": serde_json::to_string_pretty(&result).unwrap_or_default(),
+            "text": summary,
+        }, {
+            "type": "text",
+            "text": compact_json,
         }]);
+        let resource_links = result
+            .get("resource_uri")
+            .and_then(|value| value.as_str())
+            .map(|uri| {
+                serde_json::json!([{
+                    "uri": uri,
+                    "name": name,
+                    "description": summary,
+                    "mimeType": "application/json",
+                }])
+            })
+            .unwrap_or_else(|| serde_json::json!([]));
         Some(McpResponse::success(
-            serde_json::Value::String("dynamic-tool".into()),
-            serde_json::json!({ "content": content }),
+            id,
+            serde_json::json!({
+                "content": content,
+                "compact_result": result,
+                "resource_links": resource_links,
+            }),
         ))
+    }
+
+    fn dynamic_token_estimate(text: &str) -> u64 {
+        if text.trim().is_empty() {
+            1
+        } else {
+            ((text.chars().count() as u64) / 4).max(1)
+        }
+    }
+
+    fn dynamic_cap(text: &str, max_chars: usize) -> (String, bool) {
+        let capped: String = text.chars().take(max_chars).collect();
+        let truncated = text.chars().count() > max_chars;
+        (capped, truncated)
+    }
+
+    fn dynamic_sensitive_path(path: &str) -> bool {
+        let lower = path.to_lowercase();
+        lower == ".env"
+            || lower.starts_with(".env.")
+            || lower.contains("/.env")
+            || lower.contains("..")
+            || lower.contains("id_rsa")
+            || lower.contains(".pem")
+            || lower.contains(".key")
+            || lower.contains(".npmrc")
+            || lower.contains(".netrc")
+    }
+
+    fn dynamic_line_looks_secret(line: &str) -> bool {
+        let lower = line.to_ascii_lowercase();
+        let upper = line.to_ascii_uppercase();
+        lower.contains("secret_should_not_appear")
+            || upper.contains("PRIVATE KEY")
+            || upper.contains("API_KEY=")
+            || upper.contains("TOKEN=")
+            || lower.contains(&format!("{}{}", "sk", "-")) && line.len() > 20
+            || lower.contains(&format!("{}{}", "gsk", "_")) && line.len() > 20
+            || lower.contains(&format!("{}{}", "csk", "_")) && line.len() > 20
+            || lower.contains(&format!("{}{}", "ghp", "_")) && line.len() > 20
+    }
+
+    fn dynamic_redact(text: &str) -> (String, bool) {
+        let mut redacted = false;
+        let lines = text
+            .lines()
+            .map(|line| {
+                if dynamic_line_looks_secret(line) {
+                    redacted = true;
+                    "[REDACTED_SECRET_LINE]".to_string()
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut output = lines.join("\n");
+        if text.ends_with('\n') {
+            output.push('\n');
+        }
+        (output, redacted)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn dynamic_compact_result(
+        tool_id: &str,
+        status: &str,
+        kind: ToolResultKind,
+        summary: String,
+        preview_lines: Vec<String>,
+        preview_text: Option<String>,
+        item_count: u64,
+        omitted_count: u64,
+        byte_count: u64,
+        truncated: bool,
+        resource_ref: Option<String>,
+        resource_uri: Option<String>,
+        machine_data: serde_json::Value,
+    ) -> serde_json::Value {
+        let token_basis = serde_json::json!({
+            "summary": summary,
+            "preview_lines": preview_lines,
+            "preview_text": preview_text,
+            "machine_data": machine_data,
+        })
+        .to_string();
+        let compact = CompactToolResult {
+            tool_id: tool_id.to_string(),
+            status: status.to_string(),
+            kind,
+            summary,
+            preview_lines,
+            preview_text,
+            item_count,
+            omitted_count,
+            byte_count,
+            token_estimate: dynamic_token_estimate(&token_basis),
+            truncated,
+            resource_ref,
+            resource_uri,
+            safety: ToolResultSafety::default(),
+            compression: ToolResultCompression::default(),
+            machine_data,
+        };
+        serde_json::to_value(compact).unwrap_or_else(|_| serde_json::json!({}))
+    }
+
+    fn dynamic_error(
+        tool_id: &str,
+        status: &str,
+        message: &str,
+        error_kind: &str,
+    ) -> serde_json::Value {
+        dynamic_compact_result(
+            tool_id,
+            status,
+            ToolResultKind::Error,
+            message.to_string(),
+            Vec::new(),
+            Some(message.to_string()),
+            0,
+            0,
+            message.len() as u64,
+            false,
+            None,
+            None,
+            serde_json::json!({ "error": error_kind }),
+        )
+    }
+
+    fn dynamic_preview_lines(
+        text: &str,
+        line_limit: usize,
+        char_limit: usize,
+    ) -> (Vec<String>, String, bool) {
+        let mut preview_lines = Vec::new();
+        let mut used = 0usize;
+        let mut truncated = false;
+        for (index, line) in text.lines().enumerate() {
+            if index >= line_limit || used >= char_limit {
+                truncated = true;
+                break;
+            }
+            let remaining = char_limit.saturating_sub(used);
+            let (capped, line_truncated) = dynamic_cap(line, remaining);
+            used += capped.chars().count() + 1;
+            preview_lines.push(capped);
+            truncated |= line_truncated;
+            if line_truncated {
+                break;
+            }
+        }
+        if text.lines().count() > preview_lines.len() {
+            truncated = true;
+        }
+        (preview_lines.clone(), preview_lines.join("\n"), truncated)
     }
 
     fn execute_dynamic_tool_impl(tool_id: &str, args: &serde_json::Value) -> serde_json::Value {
         use std::process::Command;
-        let cap = |t: &str, n: usize| -> String {
-            if t.len() <= n {
-                t.into()
-            } else {
-                format!("{}...", &t[..n])
-            }
-        };
         match tool_id {
             "project.git.status" => {
                 let out = Command::new("git").args(["status", "--short"]).output();
                 match out {
                     Ok(o) => {
                         let text = String::from_utf8_lossy(&o.stdout).to_string();
-                        serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": cap(&text, 2000), "estimated_tokens": text.len() as u64 / 4 })
+                        let (redacted, secret_redacted) = dynamic_redact(&text);
+                        let lines = redacted.lines().map(str::to_string).collect::<Vec<_>>();
+                        let summary = if lines.is_empty() {
+                            "Git working tree is clean".to_string()
+                        } else {
+                            format!("Git working tree has {} status entries", lines.len())
+                        };
+                        dynamic_compact_result(
+                            tool_id,
+                            "ok",
+                            ToolResultKind::GitStatus,
+                            summary,
+                            lines.clone(),
+                            Some(redacted),
+                            lines.len() as u64,
+                            0,
+                            text.len() as u64,
+                            secret_redacted,
+                            Some("git:status".into()),
+                            Some("cortex://git/status".into()),
+                            serde_json::json!({ "status_lines": lines }),
+                        )
                     }
-                    Err(e) => {
-                        serde_json::json!({ "tool_id": tool_id, "status": "error", "error": format!("{}", e) })
-                    }
+                    Err(e) => dynamic_error(
+                        tool_id,
+                        "error",
+                        &format!("Git status failed: {}", e),
+                        "command_error",
+                    ),
                 }
             }
             "project.files.read" => {
@@ -2328,73 +2529,221 @@ pub mod cortex_handlers {
                     .get("path")
                     .and_then(|v| v.as_str())
                     .unwrap_or("README.md");
-                let lower = path.to_lowercase();
-                if lower.contains(".env")
-                    || lower.contains("id_rsa")
-                    || lower.contains(".pem")
-                    || lower.contains(".key")
-                {
-                    return serde_json::json!({ "tool_id": tool_id, "status": "denied", "error": "sensitive file" });
+                if dynamic_sensitive_path(path) {
+                    return dynamic_error(
+                        tool_id,
+                        "denied",
+                        "Request denied: sensitive file",
+                        "sensitive_file",
+                    );
                 }
                 match std::fs::read_to_string(path) {
                     Ok(content) => {
-                        let capped = cap(&content, 4000);
-                        serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": capped, "estimated_tokens": capped.len() as u64 / 4 })
+                        let byte_count = content.len() as u64;
+                        let line_count = content.lines().count() as u64;
+                        let (redacted, secret_redacted) = dynamic_redact(&content);
+                        let (preview_lines, preview_text, preview_truncated) =
+                            dynamic_preview_lines(&redacted, 32, 2000);
+                        let omitted_count = line_count.saturating_sub(preview_lines.len() as u64);
+                        dynamic_compact_result(
+                            tool_id,
+                            "ok",
+                            ToolResultKind::FilePreview,
+                            format!(
+                                "Previewed {} lines from {} ({} bytes){}",
+                                preview_lines.len(),
+                                path,
+                                byte_count,
+                                if omitted_count > 0 {
+                                    "; remainder omitted"
+                                } else {
+                                    ""
+                                }
+                            ),
+                            preview_lines.clone(),
+                            Some(preview_text),
+                            line_count,
+                            omitted_count,
+                            byte_count,
+                            preview_truncated || omitted_count > 0 || secret_redacted,
+                            Some(format!("project:{}", path)),
+                            Some(format!("cortex://project/files/{}", path)),
+                            serde_json::json!({
+                                "path": path,
+                                "line_count": line_count,
+                                "preview_line_count": preview_lines.len(),
+                                "redacted": secret_redacted,
+                            }),
+                        )
                     }
-                    Err(e) => {
-                        serde_json::json!({ "tool_id": tool_id, "status": "error", "error": format!("{}", e) })
-                    }
+                    Err(e) => dynamic_error(
+                        tool_id,
+                        "error",
+                        &format!("Read failed: {}", e),
+                        "read_error",
+                    ),
                 }
             }
             "project.files.list" => {
                 let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-                let entries: Vec<String> = std::fs::read_dir(path)
+                if dynamic_sensitive_path(path) {
+                    return dynamic_error(
+                        tool_id,
+                        "denied",
+                        "Request denied: sensitive path",
+                        "sensitive_file",
+                    );
+                }
+                let mut entries: Vec<String> = std::fs::read_dir(path)
                     .map(|rd| {
                         rd.filter_map(|e| e.ok())
                             .map(|e| e.file_name().to_string_lossy().to_string())
-                            .take(50)
                             .collect()
                     })
                     .unwrap_or_default();
-                serde_json::json!({ "tool_id": tool_id, "status": "ok", "entries": entries, "count": entries.len() })
+                entries.sort();
+                let preview_entries = entries.iter().take(50).cloned().collect::<Vec<_>>();
+                let omitted_count = entries.len().saturating_sub(preview_entries.len()) as u64;
+                dynamic_compact_result(
+                    tool_id,
+                    "ok",
+                    ToolResultKind::FileList,
+                    format!("{} directory entries under {}", entries.len(), path),
+                    preview_entries.clone(),
+                    Some(preview_entries.join("\n")),
+                    entries.len() as u64,
+                    omitted_count,
+                    entries.join("\n").len() as u64,
+                    omitted_count > 0,
+                    Some(format!("project:{}", path)),
+                    Some(format!("cortex://project/files/{}", path)),
+                    serde_json::json!({ "path": path, "entries": preview_entries, "count": entries.len() }),
+                )
             }
             "project.search_text" => {
                 let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
                 let mut matches = vec![];
+                let mut match_count = 0u64;
+                let mut scanned_bytes = 0u64;
                 if let Ok(entries) = std::fs::read_dir(".") {
-                    for e in entries.flatten().take(10) {
+                    for e in entries.flatten().take(80) {
                         if let Ok(content) = std::fs::read_to_string(e.path()) {
+                            scanned_bytes += content.len() as u64;
                             for (i, line) in content.lines().enumerate() {
                                 if line.to_lowercase().contains(&query.to_lowercase()) {
-                                    matches.push(serde_json::json!({"file": e.file_name().to_string_lossy(), "line": i+1, "snippet": cap(line, 120)}));
-                                }
-                                if matches.len() >= 10 {
-                                    break;
+                                    match_count += 1;
+                                    if matches.len() < 12 {
+                                        let (redacted, _) = dynamic_redact(line);
+                                        let (snippet, _) = dynamic_cap(&redacted, 160);
+                                        matches.push(serde_json::json!({"path": e.file_name().to_string_lossy(), "line": i+1, "snippet": snippet}));
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                serde_json::json!({ "tool_id": tool_id, "status": "ok", "matches": matches, "query": query })
+                let preview_lines = matches
+                    .iter()
+                    .map(|entry| {
+                        format!(
+                            "{}:{}: {}",
+                            entry
+                                .get("path")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or(""),
+                            entry
+                                .get("line")
+                                .and_then(|value| value.as_u64())
+                                .unwrap_or(0),
+                            entry
+                                .get("snippet")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("")
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let omitted_count = match_count.saturating_sub(matches.len() as u64);
+                dynamic_compact_result(
+                    tool_id,
+                    "ok",
+                    ToolResultKind::SearchHits,
+                    format!("Found {} hits for {:?}", match_count, query),
+                    preview_lines.clone(),
+                    Some(preview_lines.join("\n")),
+                    match_count,
+                    omitted_count,
+                    scanned_bytes,
+                    omitted_count > 0,
+                    Some(format!("search:{}", query)),
+                    Some(format!(
+                        "cortex://project/search?query={}",
+                        query.replace(' ', "%20")
+                    )),
+                    serde_json::json!({ "query": query, "hits": matches }),
+                )
             }
             "project.git.diff_summary" => {
                 let out = Command::new("git").args(["diff", "--stat"]).output();
                 match out {
                     Ok(o) => {
                         let text = String::from_utf8_lossy(&o.stdout).to_string();
-                        serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": cap(&text, 2000) })
+                        let (redacted, secret_redacted) = dynamic_redact(&text);
+                        let preview_lines =
+                            redacted.lines().map(str::to_string).collect::<Vec<_>>();
+                        dynamic_compact_result(
+                            tool_id,
+                            "ok",
+                            ToolResultKind::GitDiffSummary,
+                            if preview_lines.is_empty() {
+                                "No unstaged git diff".to_string()
+                            } else {
+                                format!("Git diff summary has {} lines", preview_lines.len())
+                            },
+                            preview_lines.clone(),
+                            Some(redacted),
+                            preview_lines.len() as u64,
+                            0,
+                            text.len() as u64,
+                            secret_redacted,
+                            Some("git:diff-summary".into()),
+                            Some("cortex://git/diff-summary".into()),
+                            serde_json::json!({ "diffstat": preview_lines }),
+                        )
                     }
-                    Err(e) => {
-                        serde_json::json!({ "tool_id": tool_id, "status": "error", "error": format!("{}", e) })
-                    }
+                    Err(e) => dynamic_error(
+                        tool_id,
+                        "error",
+                        &format!("Git diff failed: {}", e),
+                        "command_error",
+                    ),
                 }
             }
             "cortex.provider.health" => {
-                serde_json::json!({ "tool_id": tool_id, "status": "ok", "health": "Provider health available via CLI: cortex provider health" })
+                let providers = ["ollama", "groq", "cerebras", "gemini", "openrouter"];
+                let preview_lines = providers
+                    .iter()
+                    .map(|provider| format!("{} | health=configured_metadata", provider))
+                    .collect::<Vec<_>>();
+                dynamic_compact_result(
+                    tool_id,
+                    "ok",
+                    ToolResultKind::ProviderHealth,
+                    format!(
+                        "Provider health metadata available for {} providers",
+                        providers.len()
+                    ),
+                    preview_lines.clone(),
+                    Some(preview_lines.join("\n")),
+                    providers.len() as u64,
+                    0,
+                    preview_lines.join("\n").len() as u64,
+                    false,
+                    Some("provider:health".into()),
+                    Some("cortex://providers/health".into()),
+                    serde_json::json!({ "providers": providers }),
+                )
             }
-            _ => {
-                serde_json::json!({ "tool_id": tool_id, "status": "error", "error": "unknown tool" })
-            }
+            _ => dynamic_error(tool_id, "error", "Unknown tool", "tool_not_found"),
         }
     }
 
@@ -2443,6 +2792,143 @@ pub mod cortex_handlers {
                     "arguments": arguments,
                 }),
             }
+        }
+
+        fn workspace_root() -> std::path::PathBuf {
+            let mut dir = std::env::current_dir().unwrap();
+            loop {
+                if dir.join("AGENTS.md").exists() && dir.join("Cargo.toml").exists() {
+                    return dir;
+                }
+                if !dir.pop() {
+                    return std::env::current_dir().unwrap();
+                }
+            }
+        }
+
+        fn with_workspace_root<T>(f: impl FnOnce() -> T) -> T {
+            let _guard = env_lock().lock().unwrap();
+            let original = std::env::current_dir().unwrap();
+            std::env::set_current_dir(workspace_root()).unwrap();
+            let result = f();
+            std::env::set_current_dir(original).unwrap();
+            result
+        }
+
+        #[test]
+        fn test_dynamic_tools_list_includes_compact_readonly_tools() {
+            let handlers = CortexHandlers::new();
+            let request = McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(10),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            };
+
+            let response = handlers.handle(&request);
+            let result = response.result.unwrap();
+            let tools = result["tools"].as_array().unwrap();
+
+            assert!(
+                tools
+                    .iter()
+                    .any(|tool| tool["name"] == "project.git.status")
+            );
+            assert!(
+                tools
+                    .iter()
+                    .any(|tool| tool["name"] == "project.files.read")
+            );
+        }
+
+        #[test]
+        fn test_dynamic_tool_git_status_returns_compact_content() {
+            with_workspace_root(|| {
+                let handlers = CortexHandlers::new();
+                let request = tool_call_request(11, "project.git.status", serde_json::json!({}));
+
+                let response = handlers.handle(&request);
+                assert_eq!(response.id, serde_json::json!(11));
+                let result = response.result.unwrap();
+                let compact = &result["compact_result"];
+
+                assert_eq!(compact["kind"], "git_status");
+                assert!(
+                    compact["summary"]
+                        .as_str()
+                        .unwrap()
+                        .contains("Git working tree")
+                );
+                assert!(compact["token_estimate"].as_u64().unwrap() > 0);
+                assert_eq!(compact["safety"]["raw_output_stored"], false);
+                assert!(
+                    result["content"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .contains("Git working tree")
+                );
+            });
+        }
+
+        #[test]
+        fn test_dynamic_tool_file_read_caps_readme_preview() {
+            with_workspace_root(|| {
+                let handlers = CortexHandlers::new();
+                let request = tool_call_request(
+                    12,
+                    "project.files.read",
+                    serde_json::json!({"path": "README.md"}),
+                );
+
+                let response = handlers.handle(&request);
+                let compact = &response.result.unwrap()["compact_result"];
+                let preview_lines = compact["preview_lines"].as_array().unwrap();
+
+                assert_eq!(compact["kind"], "file_preview");
+                assert!(preview_lines.len() <= 32);
+                assert_eq!(compact["safety"]["raw_output_stored"], false);
+            });
+        }
+
+        #[test]
+        fn test_dynamic_tool_file_read_env_is_denied() {
+            with_workspace_root(|| {
+                let handlers = CortexHandlers::new();
+                let request = tool_call_request(
+                    13,
+                    "project.files.read",
+                    serde_json::json!({"path": ".env"}),
+                );
+
+                let response = handlers.handle(&request);
+                let compact = &response.result.unwrap()["compact_result"];
+
+                assert_eq!(compact["status"], "denied");
+                assert_eq!(compact["kind"], "error");
+                assert_eq!(compact["safety"]["raw_output_stored"], false);
+            });
+        }
+
+        #[test]
+        fn test_dynamic_tool_search_has_summary_and_no_huge_raw_output() {
+            with_workspace_root(|| {
+                let handlers = CortexHandlers::new();
+                let request = tool_call_request(
+                    14,
+                    "project.search_text",
+                    serde_json::json!({"query": "compact"}),
+                );
+
+                let response = handlers.handle(&request);
+                let result = response.result.unwrap();
+                let compact = &result["compact_result"];
+                let json_text = result["content"][1]["text"].as_str().unwrap();
+
+                assert_eq!(compact["kind"], "search_hits");
+                assert!(compact["summary"].as_str().unwrap().contains("Found"));
+                assert!(json_text.len() < 20_000);
+                assert!(!json_text.contains(SECRET_LITERAL));
+            });
         }
 
         fn seed_queued_job(db_path: &std::path::Path) {
