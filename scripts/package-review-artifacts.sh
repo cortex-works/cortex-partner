@@ -6,11 +6,16 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
 MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
-PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.65}}"
+LOG_DIR="$DIR/artifacts/logs"
+PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.67}}"
 ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
 CURRENT_SHA="$(git -C "$DIR" rev-parse HEAD)"
+PHASE_DOC="docs/${PHASE_NAME}-artifact-correction.md"
 ARTIFACT_DOCS=(
-    docs/phase1.65-release-polish.md
+    "$PHASE_DOC"
+    docs/model-parity.md
+    docs/provider-model-selection.md
+    docs/auto-hybrid-modes.md
     docs/release-readiness-report.md
     docs/manual-dogfood-guide.md
     docs/partner-token-optimization.md
@@ -25,6 +30,11 @@ fi
 if [ ! -f "$MANIFEST_PATH" ]; then
   echo "ERROR: Missing screenshot manifest at $MANIFEST_PATH"
   exit 1
+fi
+
+if [[ "$PHASE_NAME" == "phase1.67" ]] && [ ! -f "$DIR/$PHASE_DOC" ]; then
+    echo "ERROR: Missing phase artifact note at $DIR/$PHASE_DOC"
+    exit 1
 fi
 
 echo "Validating screenshot manifest: $MANIFEST_PATH"
@@ -101,8 +111,25 @@ for doc in "${ARTIFACT_DOCS[@]}"; do
   fi
 done
 
+shopt -s nullglob
+FOUND_LOGS=()
+for log in artifacts/logs/${PHASE_NAME}-*; do
+    if [ -f "$log" ]; then
+        zip -q "$ZIPNAME" "$log"
+        FOUND_LOGS+=("$log")
+        echo "  added $log"
+    fi
+done
+shopt -u nullglob
+
+if [ ${#FOUND_LOGS[@]} -eq 0 ]; then
+    echo "ERROR: No phase-specific logs found for $PHASE_NAME under $LOG_DIR"
+    exit 1
+fi
+
 SECRET_SCAN_INPUTS=(artifacts/ui-overview/screenshot-manifest.json)
 SECRET_SCAN_INPUTS+=("${FOUND_DOCS[@]}")
+SECRET_SCAN_INPUTS+=("${FOUND_LOGS[@]}")
 
 if rg -n '(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})' "${SECRET_SCAN_INPUTS[@]}" 2>/dev/null; then
   echo "ERROR: review artifact inputs contain key-like secrets"

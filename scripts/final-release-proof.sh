@@ -77,7 +77,7 @@ echo "========================================="
 
 PROOF_RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export CORTEX_PROOF_RUN_STARTED_AT="$PROOF_RUN_STARTED_AT"
-PHASE_NAME="${PHASE_NAME:-phase1.66}"
+PHASE_NAME="${PHASE_NAME:-phase1.67}"
 
 run_check "Rust Format"   "cargo fmt --all -- --check"
 run_check "Clippy" "cargo clippy --all-targets --all-features -- -D warnings"
