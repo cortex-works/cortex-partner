@@ -1192,7 +1192,11 @@ fn build_partner_model_reports(
             let live_status = if local {
                 None
             } else {
-                latest_live_status(&live_evidence, display_provider_id, model.model_id.0.as_str())
+                latest_live_status(
+                    &live_evidence,
+                    display_provider_id,
+                    model.model_id.0.as_str(),
+                )
             };
             let quality = model_quality(
                 local,
@@ -1777,7 +1781,10 @@ mod tests {
         );
 
         assert_eq!(message["role"], json!("assistant"));
-        assert_eq!(message["tool_calls"][0]["function"]["name"], json!("project.git.status"));
+        assert_eq!(
+            message["tool_calls"][0]["function"]["name"],
+            json!("project.git.status")
+        );
         assert_eq!(
             message["tool_calls"][0]["function"]["arguments"],
             json!({"path": "README.md"})
