@@ -1,53 +1,88 @@
 # Partner Token Optimization Proof
 
-Phase 1.68 keeps two token claims separate because only one of them currently meets the release thresholds:
+Partner workflows now use compact dynamic tool result envelopes for large-context tasks instead of passing raw file, search, git, or provider-health output into model context.
 
-- `partner_workflow_proof` checks the full `--partner-workflow` benchmark path.
-- `tool_backed_large_proof` checks the tool-backed large-context benchmark that still enforces the release thresholds.
+## Compact Result Envelope
 
-## Current Phase 1.68 Limitation
+Each compact tool result includes:
 
-The `repo_summary_large --partner-workflow` benchmark currently measures end-to-end orchestration overhead rather than isolated tool-only token savings.
+- `tool_id`, `status`, and `kind`
+- summary-first text
+- capped `preview_lines` or `preview_text`
+- `item_count`, `omitted_count`, `byte_count`, and `token_estimate`
+- `resource_ref` / `resource_uri` when a larger source can be referenced instead of pasted
+- compact `machine_data` for top hits/counts/status rows
+- safety flags: `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`
 
-That means the command can succeed, report `tools used`, and still show low or zero input reduction because it includes workflow scaffolding, routing context, and summarization overhead in the optimized request.
+Raw full file contents are not included by default. File reads cap previews, search returns top hits with capped snippets, git status/diff are summarized, and provider health is represented as compact metadata. `.env`, key material, and outside-project paths remain denied.
 
-Current observed output for the partner-workflow benchmark:
+## Workflow Behavior
 
-- input reduction: `0%`
-- output reduction: `47%`
-- total reduction: `0%`
-- tools used: `3`
+Large workflows use compact tools first:
 
-Current observed output for the tool-backed large benchmark stays above the release thresholds, but the exact percentages vary with local repository context because the benchmark includes current docs and git status data.
+```bash
+cargo run --bin cortex -- partner workflow --use-case repo_summary --mock-tools --compact --json
+```
 
-- tools used: `3`
-- input reduction: consistently above the `25%` gate in proof runs
-- total reduction: consistently above the `10%` gate in proof runs
+The JSON includes:
 
-For this phase, that result is reported as:
+- `compact_tools_used`
+- `compact_tool_results`
+- `estimated_context_tokens`
+- `raw_tool_tokens_avoided`
+- `final_summary`
+- `safety_status`
 
-- `PASS` when partner workflow evidence is present and input reduction is at least 25%.
-- `PARTIAL` when the benchmark succeeds, evidence is present, and the documented orchestration-overhead limitation explains why the workflow metric is not directly comparable to the tool-backed threshold.
-- `FAIL` when the partner-workflow command fails or does not expose `tools used` / fallback evidence.
+Small tasks may skip tools in hybrid mode when the tool path would add more context than it saves.
 
-## Release Gate
+## Benchmark Truth
 
-The release still requires `tool_backed_large_proof: PASS`, which means:
+The benchmark now measures actual compact partner workflow behavior:
 
-- input reduction >= 25%
-- total reduction >= 10%
+```bash
+cargo run --bin cortex -- partner benchmark-tokens \
+  --scenario repo_summary_large \
+  --use-tools \
+  --large \
+  --partner-workflow \
+  --json
+```
 
-`partner_workflow_proof: PARTIAL` is acceptable for Phase 1.65 only when the documented limitation above remains true and the supporting tool-backed large proof passes.
+Reported fields include:
 
-## Current Truth
+- `baseline_input_tokens`
+- `compact_workflow_input_tokens`
+- `raw_tool_context_tokens`
+- `compact_tool_context_tokens`
+- `avoided_tool_context_tokens`
+- `output_tokens_estimate`
+- `total_tokens_estimate`
+- `input_reduction_percent`
+- `total_reduction_percent`
+- `compact_tool_results_used`
+- `compact_partner_workflow_proof`
+- `tool_backed_large_proof`
 
-- `partner_workflow_proof: PARTIAL`
+Token values are estimates based on local character-count heuristics and compact envelope sizes unless a provider reports usage. The benchmark does not fake provider-measured tokens.
+
+## Current Proof Status
+
+`./scripts/token-optimization-proof.sh` now expects:
+
+- `compact_partner_workflow_proof: PASS` or `PARTIAL` with a clear reason
 - `tool_backed_large_proof: PASS`
+- input reduction >= 25% for large compact workflow context
+- total reduction >= 10% when the output estimate is included
 
-The partner-workflow path currently optimizes output length on this measured scenario, but not total/input tokens.
+Current normal-mode proof for `repo_summary_large` reports both compact workflow and tool-backed large proofs as `PASS` on local estimates.
 
-## Future Work
+## MCP Behavior
 
-- provider-reported token accounting for live partner workflows
-- compact multi-step orchestration envelopes instead of synthetic fixed overhead
-- small-task workflow routing that skips tools when the tool path would cost more than it saves
+MCP dynamic `tools/call` responses return compact outputs by default:
+
+- first content item: concise summary text
+- second content item: compact JSON envelope
+- `compact_result`: machine-readable envelope
+- optional `resource_links` for referenced larger context
+
+MCP dynamic tools remain read-only and capped. Write tools, shell execution, raw full file dumps, dashboard Execute Real, and API key exposure remain disabled.

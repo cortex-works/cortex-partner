@@ -1,10 +1,10 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.73 — Lightweight Review Bundle + Long-Term Agent Friction Fix
+## Current Phase: Normal Development — Compact Partner Workflow Mode
 
 Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
 
-Phase 1.73 changes the default workflow, not product behavior: normal development should produce a small changed-files review bundle, while full source/review artifacts remain release-mode work only. See `docs/release-candidate-report.md` and `docs/release-readiness-report.md` when an explicit release task asks for the heavier path.
+Normal development should produce a small changed-files review bundle, while full source/review artifacts remain release-mode work only. The current product focus is compact, read-only tool context for partner workflows and MCP dynamic tools. See `docs/release-candidate-report.md` and `docs/release-readiness-report.md` when an explicit release task asks for the heavier path.
 
 ## Operating Modes
 
@@ -15,6 +15,7 @@ Phase 1.73 changes the default workflow, not product behavior: normal developmen
 - Do not generate full source archives, screenshot bundles, review artifacts, or release proofs unless explicitly requested.
 - Do not run live provider dogfood unless explicitly requested.
 - In normal mode, blockers should remain warnings unless they risk secret exposure, data loss, broken builds, or failing targeted validation.
+- Large partner workflows should use compact dynamic tool result envelopes; small tasks may skip tools in hybrid mode.
 
 ### Release Mode
 
@@ -29,9 +30,19 @@ Key constraints for remaining work:
 - Do not add CI/CD
 - Do not add new providers
 - Do not add LanceDB or LLM-as-judge
+- Do not add write tools or arbitrary shell execution
 - Browser dashboard is local only
 - CLI real execution is gated behind env vars
 - API keys from env vars only
+
+Compact partner workflow facts:
+- `cortex tools dynamic-run <tool_id> --json-args '{}' --compact --json` returns a compact envelope.
+- `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` includes `compact_tools_used`, `compact_tool_results`, `estimated_context_tokens`, `raw_tool_tokens_avoided`, `final_summary`, and `safety_status`.
+- Compact envelopes are summary-first and include capped previews, counts, omitted counts, byte counts, token estimates, resource refs, compact machine data, and safety flags.
+- Safety flags should remain `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`.
+- MCP dynamic `tools/call` returns concise text content plus compact JSON by default.
+- Token reduction proof is estimated unless provider-reported usage exists.
+- Current proof names: `compact_partner_workflow_proof` and `tool_backed_large_proof`.
 
 Phase 1.70 closure facts for release mode:
 - `./scripts/live-provider-dogfood.sh` now emits classified JSON instead of binary pass/fail live output.
@@ -39,7 +50,7 @@ Phase 1.70 closure facts for release mode:
 - `./scripts/live-partner-workflow-dogfood.sh` classifies 404-style unavailable-model failures as `model_not_found`.
 - `PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh` removes stale same-phase logs before regenerating the current bundle from `HEAD`.
 - `PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh` packages only the explicit Phase 1.70 log set.
-- `partner_workflow_proof` remains explicit `PARTIAL`; `tool_backed_large_proof` remains the threshold-passing token benchmark.
+- Legacy `partner_workflow_proof` has been replaced by `compact_partner_workflow_proof`; `tool_backed_large_proof` remains the threshold-passing large-context benchmark.
 - Live provider calls remain optional and env-gated via `CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD`, `CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD`, `CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF`, `CORTEX_ENABLE_REAL_PROVIDERS`, and `CORTEX_ENABLE_REAL_EXECUTION`.
 
 Phase 1.65 release polish facts:
@@ -47,7 +58,7 @@ Phase 1.65 release polish facts:
 - `artifacts/ui-overview/screenshot-manifest.json` is the source of truth for screenshot freshness and uniqueness.
 - `PHASE_NAME=phase1.65 ./scripts/package-review-artifacts.sh` validates manifest-backed screenshot checksums before packaging.
 - `scripts/core-release-readiness.sh` fails required checks instead of reporting false passes.
-- `scripts/token-optimization-proof.sh` now reports `partner_workflow_proof` separately from `tool_backed_large_proof`.
+- `scripts/token-optimization-proof.sh` now reports `compact_partner_workflow_proof` separately from `tool_backed_large_proof`.
 - `cd apps/web && npm run e2e:v01` now starts a local dashboard automatically through Playwright webServer config.
 - `apps/web/e2e/v01-browser-controls.spec.ts` asserts POST/DELETE/GET traffic for provider, tool, routing, token, and parity browser controls.
 

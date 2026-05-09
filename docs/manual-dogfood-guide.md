@@ -12,6 +12,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cd apps/web && npm run typecheck`
 - Run targeted tests for the touched area only
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
+- Use compact dynamic tool results for partner workflow checks; do not paste raw full file/search output into review context
 - Treat full review artifacts, source archives, screenshots, and phase logs as release-mode only unless explicitly requested
 
 ## Checklist
@@ -31,7 +32,7 @@ Release mode only:
 - [ ] Confirm Provider Models shows env var names only, never key values.
 - [ ] Confirm Dynamic Tools remain read-only and browser toggles never expose shell access.
 - [ ] Confirm Partner Routing, Token Reduction, Provider Tool Parity, and Local Data all render.
-- [ ] Run `./scripts/token-optimization-proof.sh` and confirm it reports `partner_workflow_proof` plus `tool_backed_large_proof`.
+- [ ] Run `./scripts/token-optimization-proof.sh` and confirm it reports `compact_partner_workflow_proof` plus `tool_backed_large_proof`.
 - [ ] Run `./scripts/live-provider-dogfood.sh` and confirm it exits safe-by-default without cloud calls.
 - [ ] Run `./scripts/live-partner-workflow-dogfood.sh` and confirm all 8 use cases plus AUTO/HYBRID/provider recommendation checks pass.
 - [ ] Run `./scripts/native-loop-live-proof.sh` and confirm it records `not_run` in safe mode when live gates are absent.
@@ -58,6 +59,8 @@ Release mode only:
 
 - API keys stay in env vars only.
 - No raw prompt or full output dumps in release artifacts.
+- Dynamic and MCP tool results stay summary-first, capped, secret-scanned, and read-only.
+- Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
 - Write tools remain disabled.
 - Real provider runs stay env-gated.

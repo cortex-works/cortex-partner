@@ -83,6 +83,16 @@ git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD
 - Only produce full source archives and screenshot/log-backed review artifacts when release mode is explicitly requested.
 - Release mode may include strict proof, screenshots, phase logs, tag checks, and optional env-gated live dogfood when a release task asks for them.
 
+## Compact Tool Results
+
+Dynamic tools now return compact result envelopes for normal partner workflows and MCP calls. The envelope is summary-first and includes capped previews, counts, omitted counts, byte counts, token estimates, resource references, compact machine data, and safety flags (`read_only=true`, `secret_scanned=true`, `raw_output_stored=false`).
+
+- `cortex tools dynamic-run <tool_id> --json-args '{}' --compact --json` prints the compact envelope.
+- `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` passes compact envelopes into the workflow planner instead of raw file/search output.
+- MCP dynamic `tools/call` responses return concise text content first, then the machine-readable compact envelope.
+- Large-context workflows should use compact tools; small tasks may skip tools in hybrid mode when extra context would cost more than it saves.
+- File reads, search hits, git status/diff summaries, and provider health reports are capped and secret-scanned by default. Write tools remain disabled.
+
 ## Proof and Artifacts
 
 ```bash
@@ -141,7 +151,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - Release readiness: RC-ready for a local alpha pre-release, not a production claim
 - Safe dogfood: `live-provider-dogfood=SKIP/PASS`, `live-partner-workflow-dogfood=PASS`, `native-loop-live-proof=not_run`, `provider-loop-matrix-proof=PASS`
 - Live dogfood: current Phase 1.70 evidence is classified, not binary; unavailable and rate-limited models are downgraded instead of hidden
-- Partner workflow token proof: `PARTIAL` with supporting `tool_backed_large_proof: PASS`
+- Partner workflow token proof: `compact_partner_workflow_proof: PASS` with supporting `tool_backed_large_proof: PASS` using local token estimates
 
 ## v0.1 Roadmap (≤4 sessions remaining)
 
@@ -167,11 +177,11 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 ## Security
 
 - API keys from env vars only, never stored
-- No raw prompts/outputs in database (hashes and capped previews)
+- No raw prompts/outputs in database (hashes, capped previews, and compact metadata)
 - Dashboard execution remains safe and mock-first; `Execute Real` is unavailable in the browser
 - CLI real-provider execution remains env-gated behind `CORTEX_ENABLE_REAL_PROVIDERS=true` and `CORTEX_ENABLE_REAL_EXECUTION=true`
 - Local binding enforced by default
-- MCP tools are read-only (6 tools)
+- MCP tools are read-only (6 tools) and dynamic results are compact/capped by default
 
 ## Current Limitations
 
@@ -180,7 +190,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - `gemini/gemini-2.5-flash-lite` is `rate_limited` in the current live evidence
 - `openrouter/meta-llama/llama-3.2-3b-instruct:free` is `model_not_found` in the current live evidence
 - `openrouter/free` remains unstable and demoted for tool workflows even when it returns a final answer
-- `partner_workflow_proof` remains `PARTIAL`
+- Provider-reported token usage is not wired into the compact workflow benchmark yet; token reduction proof values are local estimates unless a provider reports usage.
 - Dashboard Execute Real remains unavailable
 - Dashboard does not yet surface phase dogfood log summaries; parity remains visible through existing runtime panels
 - Dynamic write tools remain disabled
