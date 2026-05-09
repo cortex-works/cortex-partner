@@ -11,9 +11,11 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cargo check --workspace`
 - Run `cd apps/web && npm run typecheck`
 - Run targeted tests for the touched area only
+- Run `./scripts/package-code-review-bundle.sh --self-test` when review-bundle completeness changes
 - Run `./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact behavior changes
 - Run `./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
+- Large changed text files over `250KB` should be patch-only in `git_truth/large_file_patches/`; they should not disappear from review coverage.
 - Use compact dynamic tool results for partner workflow checks; do not paste raw full file/search output into review context
 - Treat full review artifacts, source archives, screenshots, and phase logs as release-mode only unless explicitly requested
 

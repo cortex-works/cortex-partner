@@ -9,6 +9,12 @@ WARN_ZIP_BYTES=$((200 * 1024))
 FAIL_ZIP_BYTES=$((500 * 1024))
 HEAD_SHA="$(git rev-parse HEAD)"
 SHORT_SHA="$(git rev-parse --short HEAD)"
+SELF_TEST=false
+
+if [ "${1:-}" = "--self-test" ]; then
+  SELF_TEST=true
+  shift
+fi
 
 die() {
   echo "ERROR: $*" >&2
@@ -159,6 +165,116 @@ write_list_file() {
   done
 }
 
+tracked_in_treeish() {
+  local treeish="$1"
+  local path="$2"
+  git cat-file -e "$treeish:$path" >/dev/null 2>&1
+}
+
+is_tracked_changed_path() {
+  local path="$1"
+  tracked_in_treeish HEAD "$path" || tracked_in_treeish "$BASE_REF_RESOLVED" "$path"
+}
+
+write_redacted_patch_for_path() {
+  local path="$1"
+  local output="$2"
+  mkdir -p "$(dirname "$output")"
+  git diff --no-ext-diff "$BASE_REF_RESOLVED..HEAD" -- "$path" > "$output"
+  redact_secret_markers_in_file "$output" "$SECRET_PATTERN"
+}
+
+patch_has_diff_content() {
+  local path="$1"
+  [ -s "$path" ] && grep -q '^diff --git ' "$path"
+}
+
+patch_is_binary_only() {
+  local path="$1"
+  grep -qE '^(GIT binary patch|Binary files )' "$path"
+}
+
+manifest_entry() {
+  local path="$1"
+  local included_full_file="$2"
+  local omitted_full_file="$3"
+  local patch_included="$4"
+  local reason="$5"
+  local size_bytes="$6"
+  local patch_path="$7"
+  local line="$path | included_full_file=$included_full_file | omitted_full_file=$omitted_full_file | patch_included=$patch_included | reason=$reason"
+  if [ -n "$size_bytes" ]; then
+    line+=" | size_bytes=$size_bytes"
+  fi
+  if [ -n "$patch_path" ]; then
+    line+=" | patch_path=$patch_path"
+  fi
+  printf '%s' "$line"
+}
+
+zip_list_entries() {
+  local path="$1"
+  python3 - "$path" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    for name in archive.namelist():
+        print(name)
+PY
+}
+
+zip_has_entry() {
+  local path="$1"
+  local entry="$2"
+  python3 - "$path" "$entry" <<'PY'
+import sys
+import zipfile
+
+zip_path, entry = sys.argv[1:3]
+with zipfile.ZipFile(zip_path) as archive:
+    raise SystemExit(0 if entry in archive.namelist() else 1)
+PY
+}
+
+run_self_test() {
+  local self_zip large_paths diff_listing
+  self_zip="$(mktemp "${TMPDIR:-/tmp}/cortex-review-self-test.XXXXXX")"
+  self_zip="${self_zip}.zip"
+  trap 'rm -f "$self_zip"' RETURN
+
+  OUT="$self_zip" REVIEW_BUNDLE_SELF_TEST_RUNNING=true BASE_REF="$BASE_REF_RESOLVED" "$0"
+
+  unzip -l "$self_zip" >/dev/null
+  unzip -p "$self_zip" REVIEW_MANIFEST.md | rg -q 'included_full_file=|patch_included=' \
+    || die "self-test: manifest does not include coverage metadata"
+
+  large_paths=()
+  while IFS= read -r -d '' path; do
+    if is_excluded_path "$path" || ! is_tracked_changed_path "$path" || [ ! -f "$path" ]; then
+      continue
+    fi
+    if ! is_text_file "$path"; then
+      continue
+    fi
+    size_bytes="$(file_size_bytes "$path")"
+    if [ "$size_bytes" -gt "$MAX_FILE_BYTES" ] && ! is_allowlisted_large_file "$path"; then
+      large_paths+=("$path")
+    fi
+  done < <(git diff --name-only -z "$BASE_REF_RESOLVED..HEAD")
+
+  diff_listing="$(zip_list_entries "$self_zip")"
+  local path
+  for path in "${large_paths[@]}"; do
+    printf '%s\n' "$diff_listing" | rg -F "git_truth/large_file_patches/$path.patch" >/dev/null \
+      || die "self-test: missing patch-only entry for large file $path"
+    unzip -p "$self_zip" REVIEW_MANIFEST.md | rg -F "$path | included_full_file=false | omitted_full_file=true | patch_included=true | reason=file_exceeds_250KB" >/dev/null \
+      || die "self-test: manifest missing patch coverage note for $path"
+  done
+
+  note "Self-test passed"
+}
+
 ensure_cmd git
 ensure_cmd zip
 ensure_cmd unzip
@@ -176,6 +292,11 @@ else
   BASE_REF_LABEL="$BASE_REF_RESOLVED"
 fi
 
+if [ "$SELF_TEST" = true ] && [ "${REVIEW_BUNDLE_SELF_TEST_RUNNING:-false}" != "true" ]; then
+  run_self_test
+  exit 0
+fi
+
 OUT_PATH="${OUT:-$ROOT/cortex-partner-code-review-${SHORT_SHA}.zip}"
 case "$OUT_PATH" in
   /*) ;;
@@ -185,7 +306,7 @@ esac
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 STAGE_DIR="$TMP_DIR/review-bundle"
-mkdir -p "$STAGE_DIR/git_truth" "$STAGE_DIR/changed_files"
+mkdir -p "$STAGE_DIR/git_truth" "$STAGE_DIR/git_truth/large_file_patches" "$STAGE_DIR/changed_files"
 
 CHANGED_ALL=()
 while IFS= read -r -d '' path; do
@@ -193,32 +314,60 @@ while IFS= read -r -d '' path; do
 done < <(git diff --name-only -z "$BASE_REF_RESOLVED..HEAD")
 
 INCLUDED_FILES=()
-OMITTED_NOTES=()
+PATCH_ONLY_FILES=()
+METADATA_ONLY_FILES=()
+REVIEW_DIFF_FILES=()
+PATCH_SCAN_FILES=()
+COVERAGE_LINES=()
+COVERAGE_ERRORS=()
 for path in "${CHANGED_ALL[@]}"; do
   if is_excluded_path "$path"; then
-    OMITTED_NOTES+=("$path | excluded by path rule")
+    METADATA_ONLY_FILES+=("$path")
+    COVERAGE_LINES+=("$(manifest_entry "$path" false true false excluded_by_path_rule "" "")")
     continue
   fi
-  if ! git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
-    OMITTED_NOTES+=("$path | not tracked in HEAD")
+  if ! is_tracked_changed_path "$path"; then
+    METADATA_ONLY_FILES+=("$path")
+    COVERAGE_LINES+=("$(manifest_entry "$path" false true false not_tracked_in_diff_range "" "")")
     continue
   fi
+  REVIEW_DIFF_FILES+=("$path")
+
+  size_bytes=""
+  if [ -f "$path" ]; then
+    size_bytes="$(file_size_bytes "$path")"
+  fi
+
   if [ ! -f "$path" ]; then
-    OMITTED_NOTES+=("$path | deleted or non-regular file")
+    METADATA_ONLY_FILES+=("$path")
+    COVERAGE_LINES+=("$(manifest_entry "$path" false true true deleted_or_non_regular_file "" "git_truth/diff.patch")")
     continue
   fi
 
-  size_bytes="$(file_size_bytes "$path")"
   if [ "$size_bytes" -gt "$MAX_FILE_BYTES" ] && ! is_allowlisted_large_file "$path"; then
-    OMITTED_NOTES+=("$path | exceeds 250KB")
+    patch_rel="git_truth/large_file_patches/$path.patch"
+    patch_abs="$STAGE_DIR/$patch_rel"
+    write_redacted_patch_for_path "$path" "$patch_abs"
+    if patch_has_diff_content "$patch_abs" && ! patch_is_binary_only "$patch_abs"; then
+      PATCH_ONLY_FILES+=("$path")
+      PATCH_SCAN_FILES+=("$patch_abs")
+      COVERAGE_LINES+=("$(manifest_entry "$path" false true true file_exceeds_250KB "$size_bytes" "$patch_rel")")
+    else
+      rm -f "$patch_abs"
+      METADATA_ONLY_FILES+=("$path")
+      COVERAGE_LINES+=("$(manifest_entry "$path" false true false file_exceeds_250KB "$size_bytes" "")")
+      COVERAGE_ERRORS+=("$path | changed text file exceeds 250KB but no patch representation was packaged")
+    fi
     continue
   fi
   if ! is_text_file "$path"; then
-    OMITTED_NOTES+=("$path | binary or non-text file")
+    METADATA_ONLY_FILES+=("$path")
+    COVERAGE_LINES+=("$(manifest_entry "$path" false true false binary_or_non_text_file "$size_bytes" "")")
     continue
   fi
 
   INCLUDED_FILES+=("$path")
+  COVERAGE_LINES+=("$(manifest_entry "$path" true false true full_file_included "$size_bytes" "git_truth/diff.patch")")
   mkdir -p "$STAGE_DIR/changed_files/$(dirname "$path")"
   cp "$path" "$STAGE_DIR/changed_files/$path"
 done
@@ -226,12 +375,29 @@ done
 printf '%s\n' "$HEAD_SHA" > "$STAGE_DIR/git_truth/head.txt"
 printf '%s\n' "$BASE_REF_LABEL" > "$STAGE_DIR/git_truth/base_ref.txt"
 write_list_file "$STAGE_DIR/git_truth/changed_files.txt" "${INCLUDED_FILES[@]}"
+write_list_file "$STAGE_DIR/git_truth/patch_only_files.txt" "${PATCH_ONLY_FILES[@]}"
+write_list_file "$STAGE_DIR/git_truth/metadata_only_files.txt" "${METADATA_ONLY_FILES[@]}"
+write_list_file "$STAGE_DIR/git_truth/review_diff_files.txt" "${REVIEW_DIFF_FILES[@]}"
 git log --oneline "$BASE_REF_RESOLVED..HEAD" > "$STAGE_DIR/git_truth/commit_log.txt"
-git diff --stat "$BASE_REF_RESOLVED..HEAD" -- "${INCLUDED_FILES[@]}" > "$STAGE_DIR/git_truth/diffstat.txt"
-git diff --no-ext-diff "$BASE_REF_RESOLVED..HEAD" -- "${INCLUDED_FILES[@]}" > "$STAGE_DIR/git_truth/diff.patch"
-redact_secret_markers_in_file "$STAGE_DIR/git_truth/diff.patch" "$SECRET_PATTERN"
+if [ "${#REVIEW_DIFF_FILES[@]}" -gt 0 ]; then
+  git diff --stat "$BASE_REF_RESOLVED..HEAD" -- "${REVIEW_DIFF_FILES[@]}" > "$STAGE_DIR/git_truth/diffstat.txt"
+  git diff --no-ext-diff "$BASE_REF_RESOLVED..HEAD" -- "${REVIEW_DIFF_FILES[@]}" > "$STAGE_DIR/git_truth/diff.patch"
+  redact_secret_markers_in_file "$STAGE_DIR/git_truth/diff.patch" "$SECRET_PATTERN"
+else
+  : > "$STAGE_DIR/git_truth/diffstat.txt"
+  : > "$STAGE_DIR/git_truth/diff.patch"
+fi
+
+for coverage_error in "${COVERAGE_ERRORS[@]}"; do
+  if [ -n "$coverage_error" ]; then
+    die "$coverage_error"
+  fi
+done
 
 SECRET_SCAN_INPUTS=("$STAGE_DIR/git_truth/diff.patch")
+for patch_path in "${PATCH_SCAN_FILES[@]}"; do
+  SECRET_SCAN_INPUTS+=("$patch_path")
+done
 for path in "${INCLUDED_FILES[@]}"; do
   SECRET_SCAN_INPUTS+=("$path")
 done
@@ -245,11 +411,14 @@ fi
   echo "- Head: $HEAD_SHA"
   echo "- Base ref: $BASE_REF_LABEL"
   echo "- Diff range: $BASE_REF_RESOLVED..HEAD"
-  echo "- Included changed files: ${#INCLUDED_FILES[@]}"
+  echo "- Review-covered changed paths: ${#REVIEW_DIFF_FILES[@]}"
+  echo "- Full files copied: ${#INCLUDED_FILES[@]}"
+  echo "- Patch-only files: ${#PATCH_ONLY_FILES[@]}"
+  echo "- Metadata-only files: ${#METADATA_ONLY_FILES[@]}"
   echo "- Total changed paths in git diff: ${#CHANGED_ALL[@]}"
   echo "- Output zip: $(basename "$OUT_PATH")"
   echo ""
-  echo "## Included Files"
+  echo "## Included Full Files"
   if [ "${#INCLUDED_FILES[@]}" -eq 0 ]; then
     echo "- none"
   else
@@ -258,18 +427,37 @@ fi
     done
   fi
   echo ""
-  echo "## Omitted Paths"
-  if [ "${#OMITTED_NOTES[@]}" -eq 0 ]; then
+  echo "## Patch-Only Files"
+  if [ "${#PATCH_ONLY_FILES[@]}" -eq 0 ]; then
     echo "- none"
   else
-    for note_line in "${OMITTED_NOTES[@]}"; do
+    for path in "${PATCH_ONLY_FILES[@]}"; do
+      echo "- $path"
+    done
+  fi
+  echo ""
+  echo "## Metadata-Only Files"
+  if [ "${#METADATA_ONLY_FILES[@]}" -eq 0 ]; then
+    echo "- none"
+  else
+    for path in "${METADATA_ONLY_FILES[@]}"; do
+      echo "- $path"
+    done
+  fi
+  echo ""
+  echo "## Coverage Details"
+  if [ "${#COVERAGE_LINES[@]}" -eq 0 ]; then
+    echo "- none"
+  else
+    for note_line in "${COVERAGE_LINES[@]}"; do
       echo "- $note_line"
     done
   fi
   echo ""
   echo "## Bundle Rules"
-  echo "- Excludes artifacts, screenshots, logs, zips, build outputs, env files, secrets, and files larger than 250KB unless explicitly allowlisted."
-  echo "- git_truth/diff.patch redacts secret-like marker shapes before packaging."
+  echo "- Excludes artifacts, screenshots, logs, zips, build outputs, env files, and key material; changed large text files over 250KB are packaged as patch-only entries unless explicitly allowlisted."
+  echo "- git_truth/diff.patch keeps the full safe review diff for tracked non-excluded changes and redacts only secret-like marker shapes before packaging."
+  echo "- Any changed text file omitted from changed_files must still have patch representation in the bundle, or packaging fails."
   echo "- Default output is a code-review-only zip for normal development work."
 } > "$STAGE_DIR/REVIEW_MANIFEST.md"
 
@@ -288,15 +476,23 @@ fi
 
 unzip -l "$OUT_PATH" >/dev/null
 
-if unzip -l "$OUT_PATH" 2>/dev/null | grep -qE '(^|[[:space:]])(artifacts/|target/|node_modules/|dist/|test-results/|playwright-report/)|\.env$|\.png$|\.log$|\.zip$|id_rsa|\.pem$|\.key$'; then
+ZIP_ENTRIES="$(zip_list_entries "$OUT_PATH")"
+
+if printf '%s\n' "$ZIP_ENTRIES" | grep -qE '^(artifacts/|target/|node_modules/|dist/|test-results/|playwright-report/)|\.env$|\.png$|\.log$|\.zip$|id_rsa|\.pem$|\.key$'; then
   die "bundle contains excluded paths"
 fi
 
 manifest_count="$(wc -l < "$STAGE_DIR/git_truth/changed_files.txt" | tr -d '[:space:]')"
-zip_count="$(unzip -l "$OUT_PATH" | awk '/ changed_files\// && $4 !~ /\/$/ {count++} END {print count+0}')"
+zip_count="$(printf '%s\n' "$ZIP_ENTRIES" | awk '/^changed_files\// && $0 !~ /\/$/ {count++} END {print count+0}')"
 if [ "$manifest_count" != "$zip_count" ]; then
   die "bundle changed_files count mismatch: manifest=$manifest_count zip=$zip_count"
 fi
+
+for path in "${PATCH_ONLY_FILES[@]}"; do
+  if ! zip_has_entry "$OUT_PATH" "git_truth/large_file_patches/$path.patch"; then
+    die "bundle missing patch-only entry for large changed file: $path"
+  fi
+done
 
 case "$OUT_PATH" in
   "$ROOT"/*)
@@ -308,5 +504,8 @@ case "$OUT_PATH" in
 esac
 
 note "Code review bundle: $OUT_PATH"
-note "Changed files included: $manifest_count"
+note "Review-covered changed paths: ${#REVIEW_DIFF_FILES[@]}"
+note "Full files copied: $manifest_count"
+note "Patch-only files: ${#PATCH_ONLY_FILES[@]}"
+note "Metadata-only files: ${#METADATA_ONLY_FILES[@]}"
 note "Bundle size: $ZIP_SIZE"

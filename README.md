@@ -118,6 +118,9 @@ MCP dynamic tools now advertise compact `outputSchema` metadata and return `stru
 # default review artifact for normal work
 ./scripts/package-code-review-bundle.sh
 
+# cheap completeness check for bundle coverage
+./scripts/package-code-review-bundle.sh --self-test
+
 # normal-mode compact workflow and token proofs
 ./scripts/partner-context-budget-proof.sh
 ./scripts/token-optimization-proof.sh
@@ -164,6 +167,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 ```
 
 - Default code-review artifact: `cortex-partner-code-review-<sha>.zip`
+- Large changed text files over `250KB` are not copied into `changed_files/`, but their redacted patch hunks are still included under `git_truth/large_file_patches/` so review coverage stays complete.
 - Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json` (release mode only)
 - Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip` (release mode only)
 - Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip` (release mode only)
