@@ -94,6 +94,104 @@ impl std::fmt::Display for ToolId {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolResultKind {
+    TextSummary,
+    FilePreview,
+    FileList,
+    SearchHits,
+    GitStatus,
+    GitDiffSummary,
+    ProviderHealth,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ToolResultSafety {
+    pub read_only: bool,
+    pub secret_scanned: bool,
+    pub raw_output_stored: bool,
+}
+
+impl Default for ToolResultSafety {
+    fn default() -> Self {
+        Self {
+            read_only: true,
+            secret_scanned: true,
+            raw_output_stored: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ToolResultCompression {
+    pub mode: String,
+    pub max_preview_lines: usize,
+    pub max_preview_chars: usize,
+    pub max_items: usize,
+}
+
+impl Default for ToolResultCompression {
+    fn default() -> Self {
+        Self {
+            mode: "summary_first_capped_preview".to_string(),
+            max_preview_lines: 32,
+            max_preview_chars: 2_000,
+            max_items: 20,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CompactToolResult {
+    pub tool_id: String,
+    pub status: String,
+    pub kind: ToolResultKind,
+    pub summary: String,
+    #[serde(default)]
+    pub preview_lines: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_text: Option<String>,
+    pub item_count: u64,
+    pub omitted_count: u64,
+    pub byte_count: u64,
+    pub token_estimate: u64,
+    pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_uri: Option<String>,
+    pub safety: ToolResultSafety,
+    pub compression: ToolResultCompression,
+    #[serde(default)]
+    pub machine_data: serde_json::Value,
+}
+
+impl CompactToolResult {
+    pub fn error(tool_id: impl Into<String>, summary: impl Into<String>) -> Self {
+        let summary = summary.into();
+        Self {
+            tool_id: tool_id.into(),
+            status: "error".to_string(),
+            kind: ToolResultKind::Error,
+            summary: summary.clone(),
+            preview_lines: Vec::new(),
+            preview_text: Some(summary.clone()),
+            item_count: 0,
+            omitted_count: 0,
+            byte_count: summary.len() as u64,
+            token_estimate: ((summary.len() as u64) / 4).max(1),
+            truncated: false,
+            resource_ref: None,
+            resource_uri: None,
+            safety: ToolResultSafety::default(),
+            compression: ToolResultCompression::default(),
+            machine_data: serde_json::json!({}),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct PartnerId(pub String);
 

@@ -216,17 +216,19 @@ fn parse_partner_tool_calls(tool_calls: &Value) -> Vec<PartnerToolCall> {
 }
 
 fn tool_execution_error(call: &PartnerToolCall, message: &str) -> crate::dynamic_tools::ToolResult {
+    let compact = cortex_core::types::CompactToolResult::error(call.tool_id.clone(), message);
     crate::dynamic_tools::ToolResult {
         tool_id: call.tool_id.clone(),
         status: "error".into(),
-        output_json: json!({"error": message}),
+        output_json: serde_json::to_value(&compact).unwrap_or_else(|_| json!({"error": message})),
         capped_text: message.into(),
         output_hash: hash_input(message),
         truncated: false,
-        estimated_tokens: (message.len() as u64) / 4,
+        estimated_tokens: compact.token_estimate,
         duration_ms: 0,
         safety_level: "readonly".into(),
         error_kind: Some("tool_error".into()),
+        compact,
     }
 }
 
@@ -1812,6 +1814,10 @@ mod tests {
                 duration_ms: 1,
                 safety_level: "readonly".into(),
                 error_kind: None,
+                compact: cortex_core::types::CompactToolResult::error(
+                    "project.git.status",
+                    "M README.md",
+                ),
             },
         });
 
