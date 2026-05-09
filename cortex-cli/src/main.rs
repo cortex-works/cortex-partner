@@ -2282,6 +2282,12 @@ enum ToolAction {
         tool_id: String,
         #[arg(long, default_value = "{}")]
         json_args: String,
+        #[arg(long, default_value_t = false)]
+        compact: bool,
+        #[arg(long, default_value_t = false)]
+        raw: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
@@ -4525,28 +4531,53 @@ fn run() -> anyhow::Result<()> {
                     );
                 }
             }
-            ToolAction::DynamicRun { tool_id, json_args } => {
+            ToolAction::DynamicRun {
+                tool_id,
+                json_args,
+                compact,
+                raw,
+                json,
+            } => {
                 let db = open_db()?;
                 let args: serde_json::Value =
                     serde_json::from_str(&json_args).unwrap_or(serde_json::json!({}));
                 let result = dynamic_tools::execute_tool(&tool_id, &args)?;
+                let compact_json = serde_json::to_string(&result.compact)?;
+                let audit_preview = serde_json::json!({
+                    "summary": &result.compact.summary,
+                    "kind": result.compact.kind,
+                    "status": &result.compact.status,
+                    "item_count": result.compact.item_count,
+                    "omitted_count": result.compact.omitted_count,
+                    "token_estimate": result.compact.token_estimate,
+                    "truncated": result.compact.truncated,
+                    "resource_ref": &result.compact.resource_ref,
+                    "raw_output_stored": result.compact.safety.raw_output_stored,
+                })
+                .to_string();
                 let _ = db.insert_dynamic_tool_invocation(
                     &uuid::Uuid::new_v4().to_string(),
                     &tool_id,
                     &result.status,
                     "cli",
-                    Some(&result.output_hash),
-                    Some(&result.capped_text),
-                    Some(&result.output_hash),
-                    Some(&result.capped_text),
-                    Some(result.estimated_tokens as i64),
-                    Some(0),
+                    Some(&hash_input(&json_args)),
+                    Some(&json_args.chars().take(240).collect::<String>()),
+                    Some(&hash_input(&compact_json)),
+                    Some(&audit_preview),
+                    Some((json_args.len() as i64 / 4).max(1)),
+                    Some(result.compact.token_estimate as i64),
                     Some(result.duration_ms as i64),
                     result.truncated,
                     result.error_kind.as_deref(),
                     &chrono::Utc::now().to_rfc3339(),
                 );
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                if compact {
+                    println!("{}", serde_json::to_string_pretty(&result.compact)?);
+                } else if raw && !json {
+                    println!("{}", result.capped_text);
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                }
             }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
@@ -5249,6 +5280,41 @@ mod tests {
             .with_safe_defaults(),
         ];
         fs::write(path, serde_json::to_string(&config).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn dynamic_tools_cli_accepts_compact_json_flags() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "dynamic-run",
+            "project.git.status",
+            "--json-args",
+            "{}",
+            "--compact",
+            "--json",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Tools {
+                action:
+                    ToolAction::DynamicRun {
+                        tool_id,
+                        json_args,
+                        compact,
+                        raw,
+                        json,
+                    },
+            } => {
+                assert_eq!(tool_id, "project.git.status");
+                assert_eq!(json_args, "{}");
+                assert!(compact);
+                assert!(json);
+                assert!(!raw);
+            }
+            _ => panic!("expected dynamic-run command"),
+        }
     }
 
     fn test_model(model_id: &str) -> ModelConfig {
