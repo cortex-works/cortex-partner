@@ -1,6 +1,6 @@
 # Provider Model Selection
 
-Phase 1.66 selection logic is now runtime-derived instead of table-driven.
+Phase 1.68 keeps provider/model selection runtime-derived and aligns the recommendation text with the safe parity proofs.
 
 The partner CLI ranks providers and models using:
 
@@ -26,6 +26,13 @@ cargo run --bin cortex -- provider probe-history
 - Missing API keys do not leak into output; they only lower recommendation strength
 - Gemini 2.0 tool calling stays blocked even if the API key is present
 - `openrouter/free` is intentionally deprioritized behind named free models
+- deprecated models are explicitly marked as poor tool-workflow choices instead of receiving generic key prompts
+
+## Phase 1.68 Status
+
+- safe AUTO/HYBRID/provider recommendation dogfood is green
+- optional live provider/model dogfood remains env-gated
+- dashboard parity views still use the same runtime helpers, but phase dogfood log summaries are not yet shown in the UI
 
 ## Dashboard
 

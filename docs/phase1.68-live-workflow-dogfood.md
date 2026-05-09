@@ -20,6 +20,25 @@ The Phase 1.68 review package must be built from fresh outputs at current `HEAD`
 - `artifacts/logs/phase1.68-provider-loop-matrix.json`
 - `artifacts/logs/phase1.68-live-dogfood.json`
 
+## Current Safe Status
+
+- `live-provider-dogfood`: safe skip/pass path only, no cloud call required
+- `live-partner-workflow-dogfood`: pass in safe mode
+- `provider-loop-matrix-proof`: pass in safe mode
+- `partner_workflow_proof`: PARTIAL
+- `tool_backed_large_proof`: PASS
+
+## Provider-by-Provider Summary
+
+| Provider | Model | Safe Status | Live Status |
+|---|---|---|---|
+| Ollama | `qwen3.5:4b` | local workflow target | env-gated unless explicitly enabled |
+| Groq | `llama-3.3-70b-versatile` | schema/loop implemented | env-gated |
+| Cerebras | `gpt-oss-120b` | schema/loop implemented | env-gated |
+| Gemini 2.5 | `gemini-2.5-flash-lite` | function-calling path implemented | env-gated |
+| OpenRouter named free | `meta-llama/llama-3.2-3b-instruct:free` | model-dependent but supported | env-gated |
+| Gemini 2.0 | `gemini-2.0-flash-lite` | unsupported_tools | not attempted |
+
 ## Live Gates
 
 Live provider calls remain optional and only run when all gates are enabled:

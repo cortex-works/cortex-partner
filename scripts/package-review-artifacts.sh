@@ -23,6 +23,7 @@ ARTIFACT_DOCS=(
     docs/auto-hybrid-modes.md
         docs/provider-live-parity.md
         docs/native-tool-loop-parity.md
+    docs/release-candidate-report.md
     docs/release-readiness-report.md
     docs/manual-dogfood-guide.md
     docs/partner-token-optimization.md

@@ -28,3 +28,17 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 - Safe mode verifies parity from runtime reports only
 - Live mode is env-gated and reuses the live workflow dogfood classification path
 - Secret patterns and key-like material are treated as proof failures
+
+## Current Safe Matrix
+
+| Provider | Model | Loop | Recommendation |
+|---|---|---|---|
+| Ollama | `llama3.2` | implemented | best for local native tools |
+| Groq | `llama-3.3-70b-versatile` | implemented | requires key for live use |
+| Cerebras | `gpt-oss-120b` | implemented | requires key for live use |
+| Gemini 2.5 | `gemini-2.5-flash-lite` | implemented | requires key for live use |
+| Gemini 2.0 | `gemini-2.0-flash-lite` | unsupported | not recommended for tool workflows |
+| OpenRouter named free | `meta-llama/llama-3.2-3b-instruct:free` | implemented | model-dependent, requires key |
+| OpenRouter unstable free | `openrouter/free` | implemented | use a named model instead |
+
+Dashboard dogfood status visibility is intentionally deferred; the UI already shows runtime parity, AUTO, and HYBRID data, but the phase log summaries remain artifact-driven for now.

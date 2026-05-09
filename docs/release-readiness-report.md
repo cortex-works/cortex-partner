@@ -2,10 +2,12 @@
 
 ## Status
 
-- Release readiness: **97%**
+- Release readiness: **98%**
 - Release mode: Local Alpha
 - Artifact integrity: ready
 - UI review polish: ready
+- Safe workflow dogfood: ready
+- Optional live provider evidence: env-gated
 
 ## Verified Checks
 
@@ -20,18 +22,22 @@
 - Review artifact packaging rejects excluded files and stale screenshot state.
 - Core release readiness fails required checks instead of false-passing them.
 - Token proof reports `partner_workflow_proof` and `tool_backed_large_proof` separately.
+- Safe partner workflow dogfood passes from current HEAD.
+- Provider loop matrix proof passes from current HEAD.
+- Strict proof regenerates the Phase 1.68 safe dogfood log bundle before packaging.
 
 ## Proof Summary
 
 - Strict proof command: `CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh`
+- Safe dogfood log command: `PHASE_NAME=phase1.68 ./scripts/generate-phase-dogfood-logs.sh`
 - Clippy command inside strict proof:
   `cargo clippy --all-targets --all-features -- -D warnings`
 - Screenshot regeneration command:
   `CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh`
 - Review artifact command:
-  `PHASE_NAME=phase1.65 ./scripts/package-review-artifacts.sh`
+  `PHASE_NAME=phase1.68 ./scripts/package-review-artifacts.sh`
 - Source archive command:
-  `git archive --format=zip --output cortex-partner-phase1.65-release-polish.zip HEAD`
+  `git archive --format=zip --output cortex-partner-phase1.68-live-workflow-dogfood.zip HEAD`
 
 ## Token Proof Summary
 
@@ -49,10 +55,11 @@ Future token work remains provider-reported token accounting plus compact multi-
 
 ## Remaining Limitations
 
-- Non-Ollama native loops are still pending.
+- Optional live provider evidence remains env-gated and was not required for the safe proof.
 - Dashboard Execute Real remains unavailable.
+- Dashboard dogfood status summaries are not yet surfaced in the browser UI.
 - Dynamic write tools remain disabled.
-- Live provider parity remains env-gated and was not part of this release proof.
+- Browser real execution remains unavailable.
 
 ## Ship Decision
 

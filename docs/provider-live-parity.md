@@ -28,10 +28,18 @@ When any gate is false, live parity remains `env-gated` rather than silently pas
 
 ## Provider Matrix
 
-- Ollama: local native loop expected to work with installed local models
-- Groq: OpenAI-compatible tool loop, live status depends on key and provider availability
-- Cerebras: OpenAI-compatible tool loop, deprecated `llama3.1-8b` excluded from recommendation
-- Gemini 2.5: function-calling path implemented
-- Gemini 2.0: unsupported for tool workflows
-- OpenRouter named free model: model-dependent but valid for parity checks
-- OpenRouter `openrouter/free`: excluded from recommendation because of empty-output risk
+| Provider | Safe Status | Live Status | Notes |
+|---|---|---|---|
+| Ollama / `qwen3.5:4b` | local workflow path covered by safe proof | local-only, requires installed model | explicit live workflow dogfood target |
+| Groq / `llama-3.3-70b-versatile` | schema export + loop implemented | env-gated | OpenAI-compatible path |
+| Cerebras / `gpt-oss-120b` | schema export + loop implemented | env-gated | deprecated `llama3.1-8b` excluded from recommendation |
+| Gemini / `gemini-2.5-flash-lite` | function-calling path implemented | env-gated | preferred Gemini tool path |
+| Gemini / `gemini-2.0-flash-lite` | unsupported_tools | not attempted in live workflow path | function calling not supported |
+| OpenRouter / `meta-llama/llama-3.2-3b-instruct:free` | schema export + loop implemented | env-gated | named free model |
+| OpenRouter / `openrouter/free` | empty_output, not recommended | not required | excluded from tool recommendation |
+
+## Current Phase 1.68 Status
+
+- safe provider loop evidence: complete
+- live provider evidence: not required for strict proof, env-gated when not explicitly enabled
+- no API key values in logs, screenshots, or packaged review artifacts

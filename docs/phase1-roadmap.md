@@ -1,26 +1,26 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.65 — Release UX Polish + Proof Gate Hardening ✓
+## Status: Phase 1.68 — Live Partner Workflow Dogfood + Provider Loop Matrix + Token Optimization Closure ✓
 
 Target: **Cortex Partner v0.1 Local Alpha** — a hobby open-source local-first LLM routing sidecar.
 
-Phase 1.65 closes release polish and proof hardening:
+Phase 1.68 closes the remaining safe proof gaps around provider-aware native loops and partner workflow dogfood:
 
-- screenshot-facing dashboard panels are reviewable and selector-scoped for artifact capture
-- strict proof includes clippy and regenerates screenshots during the current run
-- core release readiness no longer false-passes required checks
-- token proof reports `partner_workflow_proof` and `tool_backed_large_proof` separately
-- screenshot manifest records timestamp, git SHA, selector marker, size, and SHA-256
-- review artifact packaging rejects stale or duplicate screenshot state
-- browser interaction proof validates real request traffic for dashboard controls
+- safe `live-partner-workflow-dogfood.sh` validates all 8 partner use cases plus AUTO/HYBRID/provider recommendations
+- `provider-loop-matrix-proof.sh` verifies runtime-derived native loop parity and recommendation truthfulness
+- strict proof regenerates the Phase 1.68 safe log bundle during the same run before packaging the review artifact
+- review packaging requires fresh Phase 1.68 safe dogfood metadata from current `HEAD`
+- token proof still separates `partner_workflow_proof: PARTIAL` from `tool_backed_large_proof: PASS`
+- live provider parity remains optional and env-gated rather than silently passing
 
-Release readiness: **97%**
+Release readiness: **98%**
 
 Remaining limitations:
-- non-Ollama native loops pending
+- optional live provider evidence was not required for the safe proof and remains env-gated
 - dashboard Execute Real unavailable
+- dashboard dogfood log visibility deferred to a future UI enhancement
 - write tools disabled
-- live provider parity env-gated
+- browser real execution unavailable
 
 ### Completed (prototype)
 
@@ -33,6 +33,7 @@ Phase 1.38-1.39C: Production Safety, Budget, Reliability, Dashboard Panel
 Phase 1.63: No-Push-Until-Proof Release Closure<br>
 Phase 1.64: Screenshot Integrity Closure<br>
 Phase 1.65: Release UX Polish + Proof Gate Hardening
+Phase 1.66-1.68: Live provider parity validation, artifact correction, workflow dogfood closure
 
 ### Deferred / Out of Scope
 

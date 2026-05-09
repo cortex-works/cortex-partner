@@ -45,7 +45,7 @@ Gemini 2.0 Flash Lite is still rejected because function calling is not supporte
 
 ## Live Dogfood
 
-The live dogfood script is safe by default and only runs when all three gates are enabled:
+The live provider dogfood script is safe by default and only runs when all three provider gates are enabled:
 
 ```bash
 CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true \
@@ -54,4 +54,13 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 ./scripts/live-provider-dogfood.sh
 ```
 
-Without those gates, the script exits as a skip instead of consuming quota.
+The live partner workflow dogfood script adds its own workflow gate:
+
+```bash
+CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD=true \
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/live-partner-workflow-dogfood.sh --json
+```
+
+Without those gates, safe proof stays local-only and records live dogfood as `env-gated` or `not_run` instead of consuming quota.

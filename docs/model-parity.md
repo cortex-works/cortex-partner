@@ -1,6 +1,6 @@
 # Model Parity
 
-Phase 1.66 moves partner model reporting away from hardcoded tables.
+Phase 1.68 keeps partner model reporting runtime-derived and ties it to the safe dogfood and provider loop matrix proofs.
 
 The partner CLI and dashboard now derive model parity from three runtime inputs:
 
@@ -29,11 +29,14 @@ cargo run --bin cortex -- tools native-capabilities --json
 
 ## Current Expectations
 
-- `ollama/qwen3.5:4b` is the local baseline for native tool loops
+- safe proof passes without cloud calls; optional live provider proof remains env-gated
+- runtime model inventory can still recommend configured Ollama cards such as `llama3.2`
+- explicit live workflow dogfood uses `ollama/qwen3.5:4b` when that local model is installed
 - Groq and Cerebras run through the shared OpenAI-compatible tool loop
 - Gemini 2.5 models expose native function calling
 - `gemini-2.0-flash-lite` remains explicitly unsupported for native tools
 - `openrouter/free` remains classified as `empty_output`; use a named model instead
+- deprecated models such as `cerebras/llama3.1-8b` are no longer recommended for tool workflows
 
 ## Safety
 
