@@ -307,11 +307,7 @@ fn ollama_assistant_message(response_text: &str, tool_calls: &[PartnerToolCall])
 }
 
 fn tool_result_message_content(result: &crate::dynamic_tools::ToolResult) -> String {
-    if result.capped_text.trim().is_empty() {
-        serde_json::to_string(&result.output_json).unwrap_or_else(|_| "{}".to_string())
-    } else {
-        result.capped_text.clone()
-    }
+    serde_json::to_string(&result.compact).unwrap_or_else(|_| "{}".to_string())
 }
 
 fn ollama_tool_message(executed: &ExecutedPartnerToolCall) -> Value {
@@ -365,14 +361,17 @@ fn run_openai_native_tool_loop(
         messages.push(openai_assistant_message(&response.text, &tool_calls));
 
         for executed in &executed_calls {
-            total_tool_tokens += executed.result.estimated_tokens;
+            total_tool_tokens += executed.result.compact.token_estimate;
             println!("  tool_call: {}", executed.call.tool_id);
-            println!("  result: {}", cap_text(&executed.result.capped_text, 140));
+            println!(
+                "  result: {}",
+                cap_text(&executed.result.compact.summary, 140)
+            );
             messages.push(json!({
                 "role": "tool",
                 "tool_call_id": executed.call.call_id,
                 "name": executed.call.native_name,
-                "content": serde_json::to_string(&executed.result.output_json)?,
+                "content": serde_json::to_string(&executed.result.compact)?,
             }));
         }
     }
@@ -426,11 +425,11 @@ fn run_ollama_native_tool_loop(
         messages.push(ollama_assistant_message(&response.text, &tool_calls));
 
         for executed in &executed_calls {
-            total_tool_tokens += executed.result.estimated_tokens;
+            total_tool_tokens += executed.result.compact.token_estimate;
             println!("  tool_call: {}", executed.call.tool_id);
             println!(
                 "  result: {}",
-                cap_text(&tool_result_message_content(&executed.result), 140)
+                cap_text(&executed.result.compact.summary, 140)
             );
             messages.push(ollama_tool_message(executed));
         }
@@ -501,9 +500,12 @@ fn run_gemini_native_tool_loop(
         }));
 
         for executed in &executed_calls {
-            total_tool_tokens += executed.result.estimated_tokens;
+            total_tool_tokens += executed.result.compact.token_estimate;
             println!("  tool_call: {}", executed.call.tool_id);
-            println!("  result: {}", cap_text(&executed.result.capped_text, 140));
+            println!(
+                "  result: {}",
+                cap_text(&executed.result.compact.summary, 140)
+            );
         }
 
         contents.push(json!({
@@ -515,7 +517,7 @@ fn run_gemini_native_tool_loop(
                         "functionResponse": {
                             "name": executed.call.native_name,
                             "response": {
-                                "result": executed.result.output_json,
+                                "result": executed.result.compact.clone(),
                             }
                         }
                     })
@@ -600,6 +602,203 @@ fn select_tools_for_task(text: &str) -> Vec<String> {
     tools
 }
 
+fn estimate_text_tokens(text: &str) -> u64 {
+    if text.trim().is_empty() {
+        1
+    } else {
+        ((text.chars().count() as u64) / 4).max(1)
+    }
+}
+
+fn task_text_for_use_case(use_case: &str) -> &'static str {
+    match use_case {
+        "repo_summary" => "Summarize the current repository status",
+        "provider_report" => "Show provider health and recommendations",
+        "diff_triage" => "Review recent git changes and summarize",
+        "issue_report" => "Check for project issues and report",
+        "local_data" => "Show local data status and export guidance",
+        "acceptance_summary" => "Summarize acceptance test results",
+        "coding_help_readonly" => "Help with read-only code review of the project",
+        "provider_selection" => "Recommend the best provider for a local task",
+        "small_task" => "Answer a small task without extra project context",
+        _ => "Summarize project status",
+    }
+}
+
+fn should_skip_tools_for_use_case(use_case: &str) -> bool {
+    matches!(use_case, "small_task" | "quick_answer" | "simple_answer")
+}
+
+fn args_for_compact_tool(tool_id: &str, use_case: Option<&str>, text: &str) -> Value {
+    match tool_id {
+        "project.files.read" => {
+            let path = match use_case.unwrap_or("") {
+                "local_data" => "docs/manual-dogfood-guide.md",
+                "acceptance_summary" => "docs/agent-kickoff.md",
+                "coding_help_readonly" => "cortex-cli/src/partner_workflow.rs",
+                _ => "README.md",
+            };
+            json!({ "path": path })
+        }
+        "project.search_text" => {
+            let query = match use_case.unwrap_or("") {
+                "issue_report" => "TODO",
+                "coding_help_readonly" => "compact",
+                "acceptance_summary" => "PASS",
+                _ if text.to_lowercase().contains("provider") => "provider",
+                _ => "cortex",
+            };
+            json!({ "query": query })
+        }
+        "project.files.list" => json!({ "path": "." }),
+        _ => json!({}),
+    }
+}
+
+fn execute_compact_tool(tool_id: &str, args: &Value) -> crate::dynamic_tools::ToolResult {
+    crate::dynamic_tools::execute_tool(tool_id, args).unwrap_or_else(|error| {
+        let call = PartnerToolCall {
+            call_id: format!("compact-{}", tool_id.replace('.', "-")),
+            native_name: crate::dynamic_tools::native_tool_name(tool_id),
+            tool_id: tool_id.to_string(),
+            arguments_json: args.clone(),
+        };
+        tool_execution_error(&call, &error.to_string())
+    })
+}
+
+fn execute_compact_tools(
+    tools: &[String],
+    text: &str,
+    use_case: Option<&str>,
+) -> Vec<crate::dynamic_tools::ToolResult> {
+    tools
+        .iter()
+        .take(5)
+        .map(|tool_id| {
+            let args = args_for_compact_tool(tool_id, use_case, text);
+            execute_compact_tool(tool_id, &args)
+        })
+        .collect()
+}
+
+fn compact_context_tokens(results: &[crate::dynamic_tools::ToolResult]) -> u64 {
+    results
+        .iter()
+        .map(|result| result.compact.token_estimate)
+        .sum()
+}
+
+fn raw_tool_tokens_avoided(results: &[crate::dynamic_tools::ToolResult]) -> u64 {
+    results
+        .iter()
+        .map(|result| {
+            let raw_estimate = ((result.compact.byte_count + 3) / 4)
+                .max(result.compact.token_estimate)
+                .saturating_add(result.compact.omitted_count.saturating_mul(6));
+            raw_estimate.saturating_sub(result.compact.token_estimate)
+        })
+        .sum()
+}
+
+fn compact_tool_summary_value(result: &crate::dynamic_tools::ToolResult, verbose: bool) -> Value {
+    let preview_limit = if verbose { 8 } else { 4 };
+    let compact = &result.compact;
+    json!({
+        "tool_id": &compact.tool_id,
+        "status": &compact.status,
+        "kind": compact.kind,
+        "summary": &compact.summary,
+        "preview_lines": compact.preview_lines.iter().take(preview_limit).cloned().collect::<Vec<_>>(),
+        "item_count": compact.item_count,
+        "omitted_count": compact.omitted_count,
+        "byte_count": compact.byte_count,
+        "token_estimate": compact.token_estimate,
+        "truncated": compact.truncated,
+        "resource_ref": &compact.resource_ref,
+        "resource_uri": &compact.resource_uri,
+        "safety": &compact.safety,
+    })
+}
+
+fn workflow_safety_status(results: &[crate::dynamic_tools::ToolResult]) -> &'static str {
+    if results.iter().any(|result| {
+        !result.compact.safety.read_only
+            || !result.compact.safety.secret_scanned
+            || result.compact.safety.raw_output_stored
+    }) {
+        "unsafe"
+    } else if results.iter().any(|result| result.status == "denied") {
+        "safe_readonly_with_denials"
+    } else {
+        "safe_readonly"
+    }
+}
+
+fn final_summary_for_workflow(
+    use_case: &str,
+    results: &[crate::dynamic_tools::ToolResult],
+) -> String {
+    if results.is_empty() {
+        return format!(
+            "{} completed without tool context; small task path used",
+            use_case
+        );
+    }
+    let summaries = results
+        .iter()
+        .map(|result| result.compact.summary.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    format!(
+        "{} used {} compact read-only tool results: {}",
+        use_case,
+        results.len(),
+        cap_text(&summaries, 360)
+    )
+}
+
+pub(crate) fn workflow_result_for_use_case(
+    use_case: &str,
+    mock_tools: bool,
+    compact: bool,
+    verbose_tools: bool,
+) -> Value {
+    let text = task_text_for_use_case(use_case);
+    let skip_tools = should_skip_tools_for_use_case(use_case) || (!mock_tools && !compact);
+    let selected_tools: Vec<String> = if skip_tools {
+        Vec::new()
+    } else {
+        selected_tools_for_use_case(use_case)
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    };
+    let results = execute_compact_tools(&selected_tools, text, Some(use_case));
+    let compact_tokens = compact_context_tokens(&results);
+    let estimated_context_tokens = estimate_text_tokens(text).saturating_add(compact_tokens);
+    let avoided = raw_tool_tokens_avoided(&results);
+    let compact_tool_summaries: Vec<Value> = results
+        .iter()
+        .map(|result| compact_tool_summary_value(result, verbose_tools))
+        .collect();
+
+    json!({
+        "use_case": use_case,
+        "status": if skip_tools { "skipped_tools" } else { "mock_executed" },
+        "tools_selected": selected_tools,
+        "tools_executed": results.len(),
+        "compact_tools_used": !results.is_empty(),
+        "compact_tool_results": results.len(),
+        "compact_tool_summaries": compact_tool_summaries,
+        "estimated_context_tokens": estimated_context_tokens,
+        "raw_tool_tokens_avoided": avoided,
+        "final_summary": final_summary_for_workflow(use_case, &results),
+        "safety_status": workflow_safety_status(&results),
+        "fallback_used": skip_tools,
+    })
+}
+
 pub fn run_partner_mock_tools(text: &str) -> anyhow::Result<()> {
     println!("=== Partner Dynamic Tool Workflow (mock) ===");
     println!("  task: {}", cap_text(text, 120));
@@ -607,78 +806,42 @@ pub fn run_partner_mock_tools(text: &str) -> anyhow::Result<()> {
     let tools = select_tools_for_task(text);
     println!("  selected_tools: {:?}", tools);
 
-    let mut tool_results: Vec<serde_json::Value> = Vec::new();
     let mut audit_ids: Vec<String> = Vec::new();
-    let mut total_tool_tokens: u64 = 0;
     let start = Instant::now();
+    let results = execute_compact_tools(&tools, text, None);
 
-    for (i, tool_id) in tools.iter().enumerate() {
-        if i >= 5 {
-            break;
-        }
+    for (i, result) in results.iter().enumerate() {
         println!();
-        println!("  --- tool {}/{}: {} ---", i + 1, tools.len(), tool_id);
-        let ts = Instant::now();
-
-        let args = match tool_id.as_str() {
-            "project.files.read" => serde_json::json!({ "path": "README.md" }),
-            "project.search_text" => serde_json::json!({ "query": "alpha" }),
-            _ => serde_json::json!({}),
-        };
-
-        let result = match tool_id.as_str() {
-            "project.git.status" => {
-                std::process::Command::new("git").args(["status", "--short"]).output().map(|o| {
-                    let t = String::from_utf8_lossy(&o.stdout).to_string();
-                    serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": cap_text(&t, 500) })
-                }).unwrap_or(serde_json::json!({ "tool_id": tool_id, "status": "error" }))
-            }
-            "project.files.read" => {
-                let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("README.md");
-                std::fs::read_to_string(path).map(|c| {
-                    let c = cap_text(&c, 800);
-                    serde_json::json!({ "tool_id": tool_id, "status": "ok", "capped_text": c })
-                }).unwrap_or(serde_json::json!({ "tool_id": tool_id, "status": "error" }))
-            }
-            "project.search_text" => {
-                serde_json::json!({ "tool_id": tool_id, "status": "ok", "matches": [], "note": "mock search" })
-            }
-            "cortex.provider.health" => {
-                serde_json::json!({ "tool_id": tool_id, "status": "ok", "health": "Providers: Ollama OK, Groq OK (238ms), Cerebras OK (573ms)" })
-            }
-            _ => serde_json::json!({ "tool_id": tool_id, "status": "ok", "note": "mock result" }),
-        };
-
-        let dur = ts.elapsed().as_millis() as u64;
+        println!(
+            "  --- tool {}/{}: {} ---",
+            i + 1,
+            results.len(),
+            result.tool_id
+        );
         let audit_id = uuid::Uuid::new_v4().to_string();
         audit_ids.push(audit_id.clone());
 
-        let text = result["capped_text"].as_str().unwrap_or("ok");
-        total_tool_tokens += (text.len() as u64) / 4;
-
-        println!("  status: {}", result["status"]);
-        println!("  preview: {}", cap_text(text, 100));
-        println!("  duration: {}ms", dur);
-
-        tool_results.push(result);
+        println!("  status: {}", result.status);
+        println!("  summary: {}", cap_text(&result.compact.summary, 160));
+        println!("  token_estimate: {}", result.compact.token_estimate);
+        println!("  duration: {}ms", result.duration_ms);
     }
 
     let total_dur = start.elapsed().as_millis() as u64;
-    let combined = tool_results
-        .iter()
-        .map(|r| r["capped_text"].as_str().unwrap_or(""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let summary = format!(
-        "Partner tool workflow complete. {} tools executed. Results: {}",
-        tool_results.len(),
-        cap_text(&combined, 300)
-    );
+    let summary = final_summary_for_workflow("ad_hoc", &results);
 
     println!();
     println!("=== Partner Tool Workflow Complete ===");
-    println!("  tools_executed: {}", tool_results.len());
-    println!("  tool_result_tokens: {}", total_tool_tokens);
+    println!("  tools_executed: {}", results.len());
+    println!("  compact_tools_used: {}", !results.is_empty());
+    println!(
+        "  estimated_context_tokens: {}",
+        compact_context_tokens(&results)
+    );
+    println!(
+        "  raw_tool_tokens_avoided: {}",
+        raw_tool_tokens_avoided(&results)
+    );
     println!("  total_duration: {}ms", total_dur);
     println!("  audit_ids: {:?}", audit_ids);
     println!("  final_summary: {}", summary);
@@ -1573,7 +1736,14 @@ fn provider_quality_report() -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
-pub fn run_workflow(use_case: &str, mock: bool, all: bool, json: bool) -> anyhow::Result<()> {
+pub fn run_workflow(
+    use_case: &str,
+    mock: bool,
+    all: bool,
+    json: bool,
+    compact: bool,
+    verbose_tools: bool,
+) -> anyhow::Result<()> {
     let cases: Vec<String> = if all {
         [
             "repo_summary",
@@ -1592,36 +1762,42 @@ pub fn run_workflow(use_case: &str, mock: bool, all: bool, json: bool) -> anyhow
         vec![use_case.to_string()]
     };
 
-    let mut results: Vec<serde_json::Value> = Vec::new();
+    let mut results: Vec<Value> = Vec::new();
     for case in &cases {
-        let text = match case.as_str() {
-            "repo_summary" => "Summarize the current repository status",
-            "provider_report" => "Show provider health and recommendations",
-            "diff_triage" => "Review recent git changes and summarize",
-            "issue_report" => "Check for project issues and report",
-            "local_data" => "Show local data status and export guidance",
-            "acceptance_summary" => "Summarize acceptance test results",
-            "coding_help_readonly" => "Help with read-only code review of the project",
-            "provider_selection" => "Recommend the best provider for a local task",
-            _ => "Summarize project status",
-        };
-        if mock {
-            if !json {
-                println!("  --- {} ---", case);
-                run_partner_mock_tools(text)?;
-                println!();
-            } else {
-                let tools_selected = vec!["project.files.list", "project.git.status"];
-                results.push(serde_json::json!({
-                    "use_case": case,
-                    "status": "mock_executed",
-                    "tools_selected": tools_selected,
-                    "tools_executed": tools_selected.len(),
-                    "final_summary": format!("Mock workflow for {} completed", case),
-                    "safety_status": "safe",
-                    "fallback_used": false,
-                }));
-            }
+        let result = workflow_result_for_use_case(case, mock, compact || mock, verbose_tools);
+        if json {
+            results.push(result);
+        } else {
+            println!("  --- {} ---", case);
+            println!(
+                "  status: {}",
+                result["status"].as_str().unwrap_or("unknown")
+            );
+            println!(
+                "  compact_tools_used: {}",
+                result["compact_tools_used"].as_bool().unwrap_or(false)
+            );
+            println!(
+                "  compact_tool_results: {}",
+                result["compact_tool_results"].as_u64().unwrap_or(0)
+            );
+            println!(
+                "  estimated_context_tokens: {}",
+                result["estimated_context_tokens"].as_u64().unwrap_or(0)
+            );
+            println!(
+                "  raw_tool_tokens_avoided: {}",
+                result["raw_tool_tokens_avoided"].as_u64().unwrap_or(0)
+            );
+            println!(
+                "  safety_status: {}",
+                result["safety_status"].as_str().unwrap_or("unknown")
+            );
+            println!(
+                "  final_summary: {}",
+                result["final_summary"].as_str().unwrap_or("")
+            );
+            println!();
         }
     }
     if json && !results.is_empty() {
@@ -1730,9 +1906,11 @@ pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
 mod tests {
     use super::{
         ExecutedPartnerToolCall, PartnerToolCall, model_recommendation, ollama_assistant_message,
-        ollama_tool_message,
+        ollama_tool_message, workflow_result_for_use_case,
     };
-    use serde_json::json;
+    use serde_json::{Value, json};
+
+    const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
 
     #[test]
     fn empty_output_recommendation_beats_missing_key_prompt() {
@@ -1823,8 +2001,77 @@ mod tests {
 
         assert_eq!(message["role"], json!("tool"));
         assert_eq!(message["tool_name"], json!("project.git.status"));
-        assert_eq!(message["content"], json!("{\"status\":\"M README.md\"}"));
+        let content: Value = serde_json::from_str(message["content"].as_str().unwrap()).unwrap();
+        assert_eq!(content["tool_id"], json!("project.git.status"));
+        assert_eq!(content["summary"], json!("M README.md"));
+        assert_eq!(content["safety"]["raw_output_stored"], json!(false));
         assert!(message.get("tool_call_id").is_none());
         assert!(message.get("name").is_none());
+    }
+
+    #[test]
+    fn partner_workflow_repo_summary_uses_compact_result() {
+        let result = workflow_result_for_use_case("repo_summary", true, true, false);
+
+        assert_eq!(result["compact_tools_used"], json!(true));
+        assert!(result["compact_tool_results"].as_u64().unwrap() > 0);
+        assert!(result["estimated_context_tokens"].as_u64().unwrap() > 0);
+        assert_eq!(result["safety_status"], json!("safe_readonly"));
+        assert!(
+            result["compact_tool_summaries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["tool_id"] == json!("project.files.list"))
+        );
+    }
+
+    #[test]
+    fn partner_workflow_provider_report_uses_compact_provider_health() {
+        let result = workflow_result_for_use_case("provider_report", true, true, false);
+
+        assert!(
+            result["compact_tool_summaries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["tool_id"] == json!("cortex.provider.health")
+                    && entry["kind"] == json!("provider_health"))
+        );
+        assert!(result["raw_tool_tokens_avoided"].as_u64().is_some());
+    }
+
+    #[test]
+    fn partner_workflow_diff_triage_uses_compact_diff_summary() {
+        let result = workflow_result_for_use_case("diff_triage", true, true, false);
+
+        assert!(
+            result["compact_tool_summaries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(
+                    |entry| entry["tool_id"] == json!("project.git.diff_summary")
+                        && entry["kind"] == json!("git_diff_summary")
+                )
+        );
+        assert_eq!(result["compact_tools_used"], json!(true));
+    }
+
+    #[test]
+    fn partner_workflow_small_task_can_skip_tools() {
+        let result = workflow_result_for_use_case("small_task", true, true, false);
+
+        assert_eq!(result["compact_tools_used"], json!(false));
+        assert_eq!(result["compact_tool_results"], json!(0));
+        assert_eq!(result["fallback_used"], json!(true));
+    }
+
+    #[test]
+    fn partner_workflow_json_has_no_secret_marker() {
+        let result = workflow_result_for_use_case("repo_summary", true, true, false);
+        let rendered = serde_json::to_string(&result).unwrap();
+
+        assert!(!rendered.contains(SECRET_LITERAL));
     }
 }

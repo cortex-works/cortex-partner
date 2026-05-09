@@ -1846,6 +1846,10 @@ enum PartnerAction {
         #[arg(long, default_value_t = false)]
         mock_tools: bool,
         #[arg(long, default_value_t = false)]
+        compact: bool,
+        #[arg(long, default_value_t = false)]
+        verbose_tools: bool,
+        #[arg(long, default_value_t = false)]
         json: bool,
     },
     #[command(about = "Show provider × use-case quality matrix")]
@@ -3145,6 +3149,8 @@ fn run() -> anyhow::Result<()> {
                 use_case,
                 all,
                 mock_tools,
+                compact,
+                verbose_tools,
                 json,
             } => {
                 partner_workflow::run_workflow(
@@ -3152,6 +3158,8 @@ fn run() -> anyhow::Result<()> {
                     mock_tools,
                     all,
                     json,
+                    compact,
+                    verbose_tools,
                 )?;
             }
             PartnerAction::QualityMatrix { json } => {
