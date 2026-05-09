@@ -7,13 +7,14 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
 MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
 LOG_DIR="$DIR/artifacts/logs"
-PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.68}}"
+PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.69}}"
 ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
 CURRENT_SHA="$(git -C "$DIR" rev-parse HEAD)"
 
 case "$PHASE_NAME" in
     phase1.67) PHASE_DOC="docs/phase1.67-artifact-correction.md" ;;
     phase1.68) PHASE_DOC="docs/phase1.68-live-workflow-dogfood.md" ;;
+    phase1.69) PHASE_DOC="docs/phase1.69-live-provider-rc.md" ;;
     *) PHASE_DOC="" ;;
 esac
 
@@ -50,7 +51,7 @@ if [ -n "$PHASE_DOC" ] && [ ! -f "$DIR/$PHASE_DOC" ]; then
 fi
 
 SAFE_JSON_PATH="$DIR/artifacts/logs/${PHASE_NAME}-safe-dogfood.json"
-if [[ "$PHASE_NAME" == "phase1.68" ]]; then
+if [[ "$PHASE_NAME" == "phase1.68" || "$PHASE_NAME" == "phase1.69" ]]; then
     if [ ! -f "$SAFE_JSON_PATH" ]; then
         echo "ERROR: Missing phase safe dogfood summary at $SAFE_JSON_PATH"
         exit 1
@@ -69,6 +70,7 @@ required = [
         "live_provider_dogfood",
         "live_partner_workflow_dogfood",
         "provider_loop_matrix_proof",
+    "native_loop_live_proof",
         "token_optimization_proof",
 ]
 missing = [key for key in required if key not in payload]
