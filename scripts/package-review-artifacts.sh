@@ -7,14 +7,31 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
 MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
 LOG_DIR="$DIR/artifacts/logs"
-PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.68}}"
+PHASE_NAME="${PHASE_NAME:-${CORTEX_REVIEW_ARTIFACT_NAME:-phase1.70}}"
 ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
 CURRENT_SHA="$(git -C "$DIR" rev-parse HEAD)"
 
 case "$PHASE_NAME" in
     phase1.67) PHASE_DOC="docs/phase1.67-artifact-correction.md" ;;
     phase1.68) PHASE_DOC="docs/phase1.68-live-workflow-dogfood.md" ;;
+    phase1.69) PHASE_DOC="docs/phase1.69-live-provider-rc.md" ;;
+    phase1.70) PHASE_DOC="docs/phase1.70-live-provider-bugfix-closure.md" ;;
     *) PHASE_DOC="" ;;
+esac
+
+EXPECTED_LOGS=()
+case "$PHASE_NAME" in
+    phase1.70)
+        EXPECTED_LOGS=(
+            "artifacts/logs/${PHASE_NAME}-safe-dogfood.log"
+            "artifacts/logs/${PHASE_NAME}-safe-dogfood.json"
+            "artifacts/logs/${PHASE_NAME}-partner-workflow-dogfood.json"
+            "artifacts/logs/${PHASE_NAME}-provider-loop-matrix.json"
+            "artifacts/logs/${PHASE_NAME}-live-provider-dogfood.json"
+            "artifacts/logs/${PHASE_NAME}-live-partner-workflow-dogfood.json"
+            "artifacts/logs/${PHASE_NAME}-native-loop-live-proof.json"
+        )
+        ;;
 esac
 
 ARTIFACT_DOCS=(
@@ -50,18 +67,18 @@ if [ -n "$PHASE_DOC" ] && [ ! -f "$DIR/$PHASE_DOC" ]; then
 fi
 
 SAFE_JSON_PATH="$DIR/artifacts/logs/${PHASE_NAME}-safe-dogfood.json"
-if [[ "$PHASE_NAME" == "phase1.68" ]]; then
-    if [ ! -f "$SAFE_JSON_PATH" ]; then
-        echo "ERROR: Missing phase safe dogfood summary at $SAFE_JSON_PATH"
-        exit 1
-    fi
-    python3 - "$SAFE_JSON_PATH" "$CURRENT_SHA" <<'PY'
+if [ ! -f "$SAFE_JSON_PATH" ]; then
+    echo "ERROR: Missing phase safe dogfood summary at $SAFE_JSON_PATH"
+    exit 1
+fi
+python3 - "$SAFE_JSON_PATH" "$CURRENT_SHA" "$PHASE_NAME" <<'PY'
 import json
 import pathlib
 import sys
 
 path = pathlib.Path(sys.argv[1])
 current_sha = sys.argv[2]
+phase_name = sys.argv[3]
 payload = json.loads(path.read_text())
 if payload.get("head_sha") != current_sha:
         raise SystemExit(f"safe dogfood summary head_sha mismatch: {payload.get('head_sha')} != {current_sha}")
@@ -69,14 +86,20 @@ required = [
         "live_provider_dogfood",
         "live_partner_workflow_dogfood",
         "provider_loop_matrix_proof",
+    "native_loop_live_proof",
         "token_optimization_proof",
 ]
+if phase_name == "phase1.70":
+    required.extend([
+        "live_provider_json",
+        "live_partner_workflow_json",
+        "native_loop_live_json",
+    ])
 missing = [key for key in required if key not in payload]
 if missing:
         raise SystemExit(f"safe dogfood summary missing fields: {', '.join(missing)}")
 print("safe dogfood summary validation passed")
 PY
-fi
 
 echo "Validating screenshot manifest: $MANIFEST_PATH"
 python3 - "$DIR" "$MANIFEST_PATH" "$CURRENT_SHA" "${CORTEX_PROOF_RUN_STARTED_AT:-}" <<'PY'
@@ -154,13 +177,25 @@ done
 
 shopt -s nullglob
 FOUND_LOGS=()
-for log in artifacts/logs/${PHASE_NAME}-*; do
-    if [ -f "$log" ]; then
+if [ ${#EXPECTED_LOGS[@]} -gt 0 ]; then
+    for log in "${EXPECTED_LOGS[@]}"; do
+        if [ ! -f "$log" ]; then
+            echo "ERROR: Missing expected phase log $log"
+            exit 1
+        fi
         zip -q "$ZIPNAME" "$log"
         FOUND_LOGS+=("$log")
         echo "  added $log"
-    fi
-done
+    done
+else
+    for log in artifacts/logs/${PHASE_NAME}-*; do
+        if [ -f "$log" ]; then
+            zip -q "$ZIPNAME" "$log"
+            FOUND_LOGS+=("$log")
+            echo "  added $log"
+        fi
+    done
+fi
 shopt -u nullglob
 
 if [ ${#FOUND_LOGS[@]} -eq 0 ]; then
