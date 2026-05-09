@@ -2216,7 +2216,51 @@ pub mod cortex_handlers {
             .unwrap_or(true)
     }
 
+    fn dynamic_compact_output_schema() -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "tool_id": { "type": "string" },
+                "status": { "type": "string" },
+                "kind": { "type": "string" },
+                "summary": { "type": "string" },
+                "preview_lines": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                },
+                "preview_text": { "type": ["string", "null"] },
+                "item_count": { "type": "integer" },
+                "omitted_count": { "type": "integer" },
+                "byte_count": { "type": "integer" },
+                "token_estimate": { "type": "integer" },
+                "truncated": { "type": "boolean" },
+                "resource_ref": { "type": ["string", "null"] },
+                "resource_uri": { "type": ["string", "null"] },
+                "safety": { "type": "object" },
+                "compression": { "type": "object" },
+                "machine_data": { "type": "object" }
+            },
+            "required": [
+                "tool_id",
+                "status",
+                "kind",
+                "summary",
+                "preview_lines",
+                "item_count",
+                "omitted_count",
+                "byte_count",
+                "token_estimate",
+                "truncated",
+                "safety",
+                "compression",
+                "machine_data"
+            ]
+        })
+    }
+
     fn dynamic_mcp_tools() -> Vec<serde_json::Value> {
+        let output_schema = dynamic_compact_output_schema();
         vec![
             serde_json::json!({
                 "name": "project.git.status",
@@ -2226,6 +2270,7 @@ pub mod cortex_handlers {
                     "properties": {},
                     "required": [],
                 },
+                "outputSchema": output_schema.clone(),
             }),
             serde_json::json!({
                 "name": "project.files.read",
@@ -2237,6 +2282,7 @@ pub mod cortex_handlers {
                     },
                     "required": ["path"],
                 },
+                "outputSchema": output_schema.clone(),
             }),
             serde_json::json!({
                 "name": "project.files.list",
@@ -2247,6 +2293,7 @@ pub mod cortex_handlers {
                         "path": { "type": "string", "description": "Directory path" },
                     },
                 },
+                "outputSchema": output_schema.clone(),
             }),
             serde_json::json!({
                 "name": "project.search_text",
@@ -2258,6 +2305,7 @@ pub mod cortex_handlers {
                     },
                     "required": ["query"],
                 },
+                "outputSchema": output_schema.clone(),
             }),
             serde_json::json!({
                 "name": "project.git.diff_summary",
@@ -2266,6 +2314,7 @@ pub mod cortex_handlers {
                     "type": "object",
                     "properties": {},
                 },
+                "outputSchema": output_schema.clone(),
             }),
             serde_json::json!({
                 "name": "cortex.provider.health",
@@ -2274,6 +2323,7 @@ pub mod cortex_handlers {
                     "type": "object",
                     "properties": {},
                 },
+                "outputSchema": output_schema,
             }),
         ]
     }
@@ -2324,7 +2374,8 @@ pub mod cortex_handlers {
             id,
             serde_json::json!({
                 "content": content,
-                "compact_result": result,
+                "structuredContent": &result,
+                "compact_result": &result,
                 "resource_links": resource_links,
             }),
         ))
@@ -2839,6 +2890,24 @@ pub mod cortex_handlers {
                     .iter()
                     .any(|tool| tool["name"] == "project.files.read")
             );
+            let dynamic_tools = tools
+                .iter()
+                .filter(|tool| {
+                    tool["name"].as_str().is_some_and(|name| {
+                        name.starts_with("project.") || name.starts_with("cortex.provider")
+                    })
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                dynamic_tools
+                    .iter()
+                    .all(|tool| tool["outputSchema"].is_object())
+            );
+            assert!(dynamic_tools.iter().all(|tool| {
+                tool["outputSchema"]["required"]
+                    .as_array()
+                    .is_some_and(|required| required.iter().any(|field| field == "summary"))
+            }));
         }
 
         #[test]
@@ -2853,6 +2922,7 @@ pub mod cortex_handlers {
                 let compact = &result["compact_result"];
 
                 assert_eq!(compact["kind"], "git_status");
+                assert_eq!(result["structuredContent"], result["compact_result"]);
                 assert!(
                     compact["summary"]
                         .as_str()

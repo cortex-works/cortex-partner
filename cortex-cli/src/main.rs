@@ -1854,6 +1854,33 @@ enum PartnerAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Plan a coding-sidecar partner workflow")]
+    Plan {
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        workflow: Option<String>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Build a compact context budget for a workflow")]
+    Budget {
+        #[arg(long)]
+        workflow: String,
+        #[arg(long)]
+        max_input_tokens: Option<u64>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Route a workflow through budget-aware AUTO/HYBRID provider selection")]
+    Route {
+        #[arg(long)]
+        workflow: String,
+        #[arg(long)]
+        max_input_tokens: Option<u64>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider × use-case quality matrix")]
     QualityMatrix {
         #[arg(long, default_value_t = false)]
@@ -3164,6 +3191,27 @@ fn run() -> anyhow::Result<()> {
                     compact,
                     verbose_tools,
                 )?;
+            }
+            PartnerAction::Plan {
+                text,
+                workflow,
+                json,
+            } => {
+                partner_workflow::run_plan(text.as_deref(), workflow.as_deref(), json)?;
+            }
+            PartnerAction::Budget {
+                workflow,
+                max_input_tokens,
+                json,
+            } => {
+                partner_workflow::run_budget(&workflow, max_input_tokens, json)?;
+            }
+            PartnerAction::Route {
+                workflow,
+                max_input_tokens,
+                json,
+            } => {
+                partner_workflow::run_route(&workflow, max_input_tokens, json)?;
             }
             PartnerAction::QualityMatrix { json } => {
                 partner_workflow::run_quality_matrix(json)?;

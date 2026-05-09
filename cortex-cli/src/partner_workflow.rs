@@ -7,7 +7,8 @@ use cortex_adapters::{
 use cortex_core::{
     registry::ProviderRegistry,
     types::{
-        ModelConfig, ModelId, ModelRequest, ModelResponse, ProviderConfig, ProviderId, ProviderKind,
+        ContextBudget, ContextBudgetDecision, ContextPack, ContextPackItem, ModelConfig, ModelId,
+        ModelRequest, ModelResponse, ProviderConfig, ProviderId, ProviderKind,
     },
     valve::hash_input,
 };
@@ -610,41 +611,96 @@ fn estimate_text_tokens(text: &str) -> u64 {
     }
 }
 
+fn canonical_workflow_id(workflow: &str) -> String {
+    match workflow {
+        "provider_report" | "provider_selection" => "provider_health_report".to_string(),
+        "issue_report" | "coding_help_readonly" => "bug_investigation_readonly".to_string(),
+        "acceptance_summary" | "local_data" => "release_readiness_check".to_string(),
+        "small_task" | "quick_answer" | "simple_answer" => "small_task".to_string(),
+        other if PARTNER_USE_CASES.contains(&other) => other.to_string(),
+        _ => "repo_summary".to_string(),
+    }
+}
+
+fn workflow_size(workflow: &str) -> &'static str {
+    match canonical_workflow_id(workflow).as_str() {
+        "repo_summary"
+        | "diff_triage"
+        | "release_readiness_check"
+        | "docs_consistency_check"
+        | "dependency_surface_review"
+        | "mcp_tool_audit" => "large",
+        "bug_investigation_readonly" | "failing_test_triage" | "code_search_and_explain" => {
+            "medium"
+        }
+        "provider_health_report" => "medium",
+        "small_task" => "small",
+        _ => "medium",
+    }
+}
+
+fn default_budget_for_workflow(workflow: &str, max_input_tokens: Option<u64>) -> ContextBudget {
+    let budget = match workflow_size(workflow) {
+        "small" => ContextBudget::small(),
+        "large" => ContextBudget::large(),
+        _ => ContextBudget::medium(),
+    };
+    max_input_tokens
+        .map(|tokens| budget.clone().with_max_input_tokens(tokens))
+        .unwrap_or(budget)
+}
+
 fn task_text_for_use_case(use_case: &str) -> &'static str {
-    match use_case {
+    match canonical_workflow_id(use_case).as_str() {
         "repo_summary" => "Summarize the current repository status",
-        "provider_report" => "Show provider health and recommendations",
         "diff_triage" => "Review recent git changes and summarize",
-        "issue_report" => "Check for project issues and report",
-        "local_data" => "Show local data status and export guidance",
-        "acceptance_summary" => "Summarize acceptance test results",
-        "coding_help_readonly" => "Help with read-only code review of the project",
-        "provider_selection" => "Recommend the best provider for a local task",
+        "bug_investigation_readonly" => {
+            "Investigate a suspected bug using read-only project context"
+        }
+        "failing_test_triage" => "Triage failing tests without running arbitrary commands",
+        "code_search_and_explain" => "Search code and explain relevant matches",
+        "provider_health_report" => "Show provider health and recommendations",
+        "release_readiness_check" => "Summarize release readiness evidence",
+        "docs_consistency_check" => "Check docs for consistency with current workflow behavior",
+        "dependency_surface_review" => "Review dependency and package surface",
+        "mcp_tool_audit" => "Audit exposed MCP dynamic tools and compact outputs",
         "small_task" => "Answer a small task without extra project context",
         _ => "Summarize project status",
     }
 }
 
 fn should_skip_tools_for_use_case(use_case: &str) -> bool {
-    matches!(use_case, "small_task" | "quick_answer" | "simple_answer")
+    canonical_workflow_id(use_case) == "small_task"
 }
 
 fn args_for_compact_tool(tool_id: &str, use_case: Option<&str>, text: &str) -> Value {
+    let workflow = use_case
+        .map(canonical_workflow_id)
+        .unwrap_or_else(|| "repo_summary".to_string());
     match tool_id {
         "project.files.read" => {
-            let path = match use_case.unwrap_or("") {
-                "local_data" => "docs/manual-dogfood-guide.md",
-                "acceptance_summary" => "docs/agent-kickoff.md",
-                "coding_help_readonly" => "cortex-cli/src/partner_workflow.rs",
+            let path = match workflow.as_str() {
+                "release_readiness_check" => "docs/manual-dogfood-guide.md",
+                "docs_consistency_check" => "docs/agent-kickoff.md",
+                "dependency_surface_review" => "Cargo.toml",
+                "mcp_tool_audit" => "cortex-mcp/src/handlers.rs",
+                "bug_investigation_readonly" | "code_search_and_explain" => {
+                    "cortex-cli/src/partner_workflow.rs"
+                }
+                "failing_test_triage" => "scripts/partner-workflow-proof.sh",
                 _ => "README.md",
             };
             json!({ "path": path })
         }
         "project.search_text" => {
-            let query = match use_case.unwrap_or("") {
-                "issue_report" => "TODO",
-                "coding_help_readonly" => "compact",
-                "acceptance_summary" => "PASS",
+            let query = match workflow.as_str() {
+                "bug_investigation_readonly" => "TODO",
+                "failing_test_triage" => "fail",
+                "code_search_and_explain" => "compact",
+                "release_readiness_check" => "PASS",
+                "docs_consistency_check" => "normal mode",
+                "dependency_surface_review" => "workspace",
+                "mcp_tool_audit" => "tools/call",
                 _ if text.to_lowercase().contains("provider") => "provider",
                 _ => "cortex",
             };
@@ -693,7 +749,10 @@ fn raw_tool_tokens_avoided(results: &[crate::dynamic_tools::ToolResult]) -> u64 
     results
         .iter()
         .map(|result| {
-            let raw_estimate = ((result.compact.byte_count + 3) / 4)
+            let raw_estimate = result
+                .compact
+                .byte_count
+                .div_ceil(4)
                 .max(result.compact.token_estimate)
                 .saturating_add(result.compact.omitted_count.saturating_mul(6));
             raw_estimate.saturating_sub(result.compact.token_estimate)
@@ -764,17 +823,18 @@ pub(crate) fn workflow_result_for_use_case(
     compact: bool,
     verbose_tools: bool,
 ) -> Value {
-    let text = task_text_for_use_case(use_case);
-    let skip_tools = should_skip_tools_for_use_case(use_case) || (!mock_tools && !compact);
+    let workflow_id = canonical_workflow_id(use_case);
+    let text = task_text_for_use_case(&workflow_id);
+    let skip_tools = should_skip_tools_for_use_case(&workflow_id) || (!mock_tools && !compact);
     let selected_tools: Vec<String> = if skip_tools {
         Vec::new()
     } else {
-        selected_tools_for_use_case(use_case)
+        selected_tools_for_use_case(&workflow_id)
             .into_iter()
             .map(str::to_string)
             .collect()
     };
-    let results = execute_compact_tools(&selected_tools, text, Some(use_case));
+    let results = execute_compact_tools(&selected_tools, text, Some(&workflow_id));
     let compact_tokens = compact_context_tokens(&results);
     let estimated_context_tokens = estimate_text_tokens(text).saturating_add(compact_tokens);
     let avoided = raw_tool_tokens_avoided(&results);
@@ -782,9 +842,11 @@ pub(crate) fn workflow_result_for_use_case(
         .iter()
         .map(|result| compact_tool_summary_value(result, verbose_tools))
         .collect();
+    let compact_context_pack = context_pack_for_workflow(&workflow_id, None);
+    let budget_decision = compact_context_pack.decision.clone();
 
     json!({
-        "use_case": use_case,
+        "use_case": workflow_id,
         "status": if skip_tools { "skipped_tools" } else { "mock_executed" },
         "tools_selected": selected_tools,
         "tools_executed": results.len(),
@@ -793,9 +855,270 @@ pub(crate) fn workflow_result_for_use_case(
         "compact_tool_summaries": compact_tool_summaries,
         "estimated_context_tokens": estimated_context_tokens,
         "raw_tool_tokens_avoided": avoided,
-        "final_summary": final_summary_for_workflow(use_case, &results),
+        "compact_context_pack": &compact_context_pack,
+        "budget_decision": &budget_decision,
+        "context_items_count": compact_context_pack.items.len(),
+        "omitted_items_count": compact_context_pack.decision.omitted_count,
+        "raw_context_avoided_tokens": compact_context_pack.raw_context_avoided_tokens,
+        "compact_context_tokens": compact_context_pack.compact_context_tokens,
+        "final_prompt_estimate_tokens": compact_context_pack.final_prompt_estimate_tokens,
+        "savings_estimate_percent": compact_context_pack.savings_estimate_percent,
+        "workflow_ready_for_model": compact_context_pack.workflow_ready_for_model,
+        "final_summary": final_summary_for_workflow(&workflow_id, &results),
         "safety_status": workflow_safety_status(&results),
         "fallback_used": skip_tools,
+    })
+}
+
+fn workflow_mode(workflow: &str) -> &'static str {
+    if should_skip_tools_for_use_case(workflow) || selected_tools_for_use_case(workflow).is_empty()
+    {
+        "no_tools"
+    } else if workflow_size(workflow) == "large" {
+        "hybrid"
+    } else {
+        "auto"
+    }
+}
+
+fn workflow_task_classification(workflow: &str) -> String {
+    match canonical_workflow_id(workflow).as_str() {
+        "repo_summary" => "repo_context".into(),
+        "diff_triage" => "change_review".into(),
+        "bug_investigation_readonly" => "bug_investigation_readonly".into(),
+        "failing_test_triage" => "test_failure_triage_readonly".into(),
+        "code_search_and_explain" => "code_search_explanation".into(),
+        "provider_health_report" => "provider_health".into(),
+        "release_readiness_check" => "release_readiness_readonly".into(),
+        "docs_consistency_check" => "documentation_consistency".into(),
+        "dependency_surface_review" => "dependency_surface".into(),
+        "mcp_tool_audit" => "mcp_tool_audit".into(),
+        _ => "safe_fallback".into(),
+    }
+}
+
+fn workflow_next_actions(workflow: &str) -> Vec<String> {
+    match canonical_workflow_id(workflow).as_str() {
+        "repo_summary" => vec![
+            "read compact git status".into(),
+            "list top-level files".into(),
+            "summarize repo shape without raw dumps".into(),
+        ],
+        "diff_triage" => vec![
+            "read compact git status".into(),
+            "read compact diff summary".into(),
+            "triage changed areas".into(),
+        ],
+        "failing_test_triage" => vec![
+            "search for failure markers".into(),
+            "read proof or test docs preview".into(),
+            "suggest targeted tests only".into(),
+        ],
+        "provider_health_report" => vec![
+            "read compact provider metadata".into(),
+            "reject unhealthy tool providers".into(),
+        ],
+        _ => vec![
+            "select read-only tools".into(),
+            "build compact context pack".into(),
+            "answer from summaries and resource refs".into(),
+        ],
+    }
+}
+
+pub(crate) fn workflow_plan_value(text: Option<&str>, workflow: Option<&str>) -> Value {
+    let workflow_id = workflow
+        .map(canonical_workflow_id)
+        .unwrap_or_else(|| canonical_workflow_id(classify_use_case(text.unwrap_or(""))));
+    let task_text = text.unwrap_or_else(|| task_text_for_use_case(&workflow_id));
+    let selected_tools: Vec<String> = selected_tools_for_use_case(&workflow_id)
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let all_tools: Vec<String> = crate::dynamic_tools::supported_tool_ids();
+    let skipped_tools: Vec<String> = all_tools
+        .into_iter()
+        .filter(|tool| !selected_tools.iter().any(|selected| selected == tool))
+        .collect();
+    let budget = default_budget_for_workflow(&workflow_id, None);
+    let route = route_value_for_workflow(&workflow_id, None);
+    let estimated_input_tokens = estimate_text_tokens(task_text)
+        .saturating_add(selected_tools.len() as u64 * 160)
+        .min(budget.max_input_tokens);
+    let expected_savings_tokens = match workflow_size(&workflow_id) {
+        "large" => 1_200 + selected_tools.len() as u64 * 250,
+        "medium" => 500 + selected_tools.len() as u64 * 160,
+        _ => selected_tools.len() as u64 * 120,
+    };
+
+    json!({
+        "workflow_id": workflow_id,
+        "task_classification": workflow_task_classification(&workflow_id),
+        "mode": workflow_mode(&workflow_id),
+        "selected_tools": selected_tools,
+        "skipped_tools": skipped_tools,
+        "provider_recommendation": route["selected_provider"].clone(),
+        "model_recommendation": route["selected_model"].clone(),
+        "context_budget_tokens": budget.tool_context_budget,
+        "estimated_input_tokens": estimated_input_tokens,
+        "expected_savings_tokens": expected_savings_tokens,
+        "safety_notes": [
+            "read-only tools only",
+            "no arbitrary shell",
+            ".env and key material denied",
+            "compact previews only",
+        ],
+        "reason": format!(
+            "{} mapped to {} with {} selected read-only tools",
+            workflow_task_classification(&workflow_id),
+            workflow_mode(&workflow_id),
+            selected_tools.len()
+        ),
+        "next_actions": workflow_next_actions(&workflow_id),
+    })
+}
+
+fn compact_raw_token_estimate(result: &cortex_core::types::CompactToolResult) -> u64 {
+    result
+        .byte_count
+        .div_ceil(4)
+        .max(result.token_estimate)
+        .saturating_add(result.omitted_count.saturating_mul(6))
+}
+
+fn context_item_from_result(
+    result: &crate::dynamic_tools::ToolResult,
+    priority: u8,
+    remaining_tokens: u64,
+) -> Option<ContextPackItem> {
+    let compact = &result.compact;
+    let mut preview_lines = Vec::new();
+    let mut token_estimate = estimate_text_tokens(&compact.summary).saturating_add(12);
+    if remaining_tokens < token_estimate {
+        return None;
+    }
+
+    for line in compact.preview_lines.iter().take(3) {
+        let line_tokens = estimate_text_tokens(line).saturating_add(2);
+        if token_estimate.saturating_add(line_tokens) > remaining_tokens
+            || token_estimate.saturating_add(line_tokens) > 320
+        {
+            break;
+        }
+        preview_lines.push(line.clone());
+        token_estimate = token_estimate.saturating_add(line_tokens);
+    }
+
+    let raw_estimate = compact_raw_token_estimate(compact);
+    Some(ContextPackItem {
+        item_id: format!("{}:{}", priority, compact.tool_id),
+        tool_id: compact.tool_id.clone(),
+        kind: compact.kind,
+        priority,
+        summary: compact.summary.clone(),
+        preview_lines,
+        token_estimate,
+        raw_tokens_avoided: raw_estimate.saturating_sub(token_estimate),
+        omitted_tokens: compact.token_estimate.saturating_sub(token_estimate),
+        resource_ref: compact.resource_ref.clone(),
+        resource_uri: compact.resource_uri.clone(),
+    })
+}
+
+pub(crate) fn context_pack_for_workflow(
+    workflow: &str,
+    max_input_tokens: Option<u64>,
+) -> ContextPack {
+    let workflow_id = canonical_workflow_id(workflow);
+    let budget = default_budget_for_workflow(&workflow_id, max_input_tokens);
+    let task_text = task_text_for_use_case(&workflow_id);
+    let selected_tools: Vec<String> = if should_skip_tools_for_use_case(&workflow_id) {
+        Vec::new()
+    } else {
+        selected_tools_for_use_case(&workflow_id)
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    };
+    let results = execute_compact_tools(&selected_tools, task_text, Some(&workflow_id));
+
+    let mut used_tokens = 0u64;
+    let mut omitted_tokens = 0u64;
+    let mut selected_items = Vec::new();
+    let mut omitted_items = Vec::new();
+    let mut items = Vec::new();
+    let mut raw_total = 0u64;
+
+    for (index, result) in results.iter().enumerate() {
+        let raw_estimate = compact_raw_token_estimate(&result.compact);
+        raw_total = raw_total.saturating_add(raw_estimate);
+        let remaining = budget.tool_context_budget.saturating_sub(used_tokens);
+        let item_id = format!("{}:{}", index + 1, result.compact.tool_id);
+        if let Some(item) = context_item_from_result(result, (index + 1) as u8, remaining) {
+            used_tokens = used_tokens.saturating_add(item.token_estimate);
+            omitted_tokens = omitted_tokens.saturating_add(item.omitted_tokens);
+            selected_items.push(item.item_id.clone());
+            items.push(item);
+        } else {
+            omitted_tokens = omitted_tokens.saturating_add(result.compact.token_estimate);
+            omitted_items.push(item_id);
+        }
+    }
+
+    let final_prompt_estimate_tokens = estimate_text_tokens(task_text)
+        .saturating_add(used_tokens)
+        .saturating_add(80);
+    let raw_context_avoided_tokens = raw_total.saturating_sub(used_tokens);
+    let savings_estimate_percent = if raw_total == 0 {
+        0.0
+    } else {
+        (raw_context_avoided_tokens as f64 / raw_total as f64) * 100.0
+    };
+    let compression_ratio = if raw_total == 0 {
+        1.0
+    } else {
+        used_tokens as f64 / raw_total as f64
+    };
+
+    let decision = ContextBudgetDecision {
+        max_input_tokens: budget.max_input_tokens,
+        reserved_output_tokens: budget.reserved_output_tokens,
+        tool_context_budget: budget.tool_context_budget,
+        used_tokens,
+        omitted_tokens,
+        selected_items,
+        omitted_items: omitted_items.clone(),
+        omitted_count: omitted_items.len() as u64,
+        compression_ratio,
+        reason: if omitted_items.is_empty() {
+            "selected summaries and capped previews within budget".into()
+        } else {
+            "omitted lower-priority tool context to stay within budget".into()
+        },
+    };
+    let workflow_ready_for_model = final_prompt_estimate_tokens <= budget.max_input_tokens;
+
+    ContextPack {
+        workflow_id,
+        budget,
+        decision,
+        items,
+        safety_status: workflow_safety_status(&results).to_string(),
+        raw_context_avoided_tokens,
+        compact_context_tokens: used_tokens,
+        final_prompt_estimate_tokens,
+        savings_estimate_percent,
+        workflow_ready_for_model,
+    }
+}
+
+pub(crate) fn context_budget_value(workflow: &str, max_input_tokens: Option<u64>) -> Value {
+    let pack = context_pack_for_workflow(workflow, max_input_tokens);
+    json!({
+        "workflow_id": &pack.workflow_id,
+        "context_budget": &pack.budget,
+        "budget_decision": &pack.decision,
+        "compact_context_pack": &pack,
     })
 }
 
@@ -924,43 +1247,36 @@ fn get_native_capabilities(provider: Option<&str>, model: Option<&str>) -> Vec<s
 #[allow(dead_code)]
 pub fn classify_use_case(text: &str) -> &str {
     let lower = text.to_lowercase();
-    if lower.contains("repo") || lower.contains("codebase") || lower.contains("project status") {
-        "repo_summary"
-    } else if lower.contains("provider") || lower.contains("health") || lower.contains("recommend")
+    if lower.contains("failing test")
+        || lower.contains("test failure")
+        || lower.contains("failed test")
     {
-        "provider_report"
+        "failing_test_triage"
     } else if lower.contains("diff")
         || lower.contains("change")
         || lower.contains("triage")
         || lower.contains("review")
     {
         "diff_triage"
-    } else if lower.contains("issue") || lower.contains("report") || lower.contains("bugs") {
-        "issue_report"
-    } else if lower.contains("data")
-        || lower.contains("export")
-        || lower.contains("backup")
-        || lower.contains("reset")
+    } else if lower.contains("bug") || lower.contains("investigate") || lower.contains("issue") {
+        "bug_investigation_readonly"
+    } else if lower.contains("search") || lower.contains("explain") || lower.contains("where is") {
+        "code_search_and_explain"
+    } else if lower.contains("provider") || lower.contains("health") || lower.contains("recommend")
     {
-        "local_data"
-    } else if lower.contains("acceptance")
-        || lower.contains("test")
-        || lower.contains("smoke")
-        || lower.contains("check")
+        "provider_health_report"
+    } else if lower.contains("release") || lower.contains("readiness") || lower.contains("proof") {
+        "release_readiness_check"
+    } else if lower.contains("docs") || lower.contains("documentation") {
+        "docs_consistency_check"
+    } else if lower.contains("dependency")
+        || lower.contains("dependencies")
+        || lower.contains("cargo")
     {
-        "acceptance_summary"
-    } else if lower.contains("code")
-        || lower.contains("fix")
-        || lower.contains("implement")
-        || lower.contains("help")
+        "dependency_surface_review"
+    } else if lower.contains("mcp") || lower.contains("tool audit") || lower.contains("tools/call")
     {
-        "coding_help_readonly"
-    } else if lower.contains("select")
-        || lower.contains("choose")
-        || lower.contains("pick")
-        || lower.contains("which provider")
-    {
-        "provider_selection"
+        "mcp_tool_audit"
     } else {
         "repo_summary"
     }
@@ -968,15 +1284,17 @@ pub fn classify_use_case(text: &str) -> &str {
 
 const PARTNER_PROVIDER_ORDER: [&str; 5] =
     ["ollama_local", "groq", "cerebras", "gemini", "openrouter"];
-const PARTNER_USE_CASES: [&str; 8] = [
+const PARTNER_USE_CASES: [&str; 10] = [
     "repo_summary",
-    "provider_report",
     "diff_triage",
-    "issue_report",
-    "local_data",
-    "acceptance_summary",
-    "coding_help_readonly",
-    "provider_selection",
+    "bug_investigation_readonly",
+    "failing_test_triage",
+    "code_search_and_explain",
+    "provider_health_report",
+    "release_readiness_check",
+    "docs_consistency_check",
+    "dependency_surface_review",
+    "mcp_tool_audit",
 ];
 
 #[derive(Debug, Clone)]
@@ -1441,21 +1759,40 @@ fn preferred_model_score(report: &PartnerModelReport) -> i32 {
 
 fn use_case_prefers_local(use_case: &str) -> bool {
     matches!(
-        use_case,
-        "repo_summary" | "diff_triage" | "local_data" | "coding_help_readonly"
+        canonical_workflow_id(use_case).as_str(),
+        "repo_summary"
+            | "diff_triage"
+            | "bug_investigation_readonly"
+            | "failing_test_triage"
+            | "code_search_and_explain"
+            | "release_readiness_check"
+            | "docs_consistency_check"
+            | "dependency_surface_review"
+            | "mcp_tool_audit"
     )
 }
 
 fn selected_tools_for_use_case(use_case: &str) -> Vec<&'static str> {
-    match use_case {
-        "repo_summary" => vec!["project.files.list", "project.git.status"],
-        "provider_report" => vec!["cortex.provider.health"],
+    match canonical_workflow_id(use_case).as_str() {
+        "repo_summary" => vec![
+            "project.git.status",
+            "project.files.list",
+            "project.search_text",
+        ],
         "diff_triage" => vec!["project.git.status", "project.git.diff_summary"],
-        "issue_report" => vec!["project.search_text", "project.files.read"],
-        "local_data" => vec!["project.files.list", "project.files.read"],
-        "acceptance_summary" => vec!["project.files.read", "project.git.status"],
-        "coding_help_readonly" => vec!["project.search_text", "project.files.read"],
-        "provider_selection" => vec!["cortex.provider.health"],
+        "bug_investigation_readonly" => vec!["project.search_text", "project.files.read"],
+        "failing_test_triage" => vec!["project.search_text", "project.files.read"],
+        "code_search_and_explain" => vec!["project.search_text", "project.files.read"],
+        "provider_health_report" => vec!["cortex.provider.health"],
+        "release_readiness_check" => vec![
+            "project.git.status",
+            "project.files.read",
+            "project.search_text",
+        ],
+        "docs_consistency_check" => vec!["project.search_text", "project.files.read"],
+        "dependency_surface_review" => vec!["project.files.read", "project.search_text"],
+        "mcp_tool_audit" => vec!["project.files.read", "project.search_text"],
+        "small_task" => Vec::new(),
         _ => vec!["project.git.status"],
     }
 }
@@ -1481,15 +1818,132 @@ fn rank_report_for_use_case(report: &PartnerModelReport, use_case: &str) -> i32 
     if !use_case_prefers_local(use_case) && !report.local {
         score += 5;
     }
-    if report.provider_id == "groq" && matches!(use_case, "provider_report" | "provider_selection")
-    {
+    let workflow = canonical_workflow_id(use_case);
+    if report.provider_id == "groq" && workflow == "provider_health_report" {
         score += 5;
     }
-    if report.provider_id == "gemini" && use_case == "issue_report" {
+    if report.provider_id == "gemini" && workflow == "docs_consistency_check" {
         score += 4;
     }
 
     score
+}
+
+fn route_rejection_reason(report: &PartnerModelReport) -> Option<String> {
+    if report.model_id == "openrouter/free" {
+        return Some("unstable free OpenRouter alias".into());
+    }
+    if !report.key_present && !report.local {
+        return Some("missing API key".into());
+    }
+    match report.quality.as_str() {
+        "unsupported_tools" => Some("unsupported tool calling".into()),
+        "model_not_found" => Some("model not found".into()),
+        "rate_limited" => Some("rate limited in latest evidence".into()),
+        "auth_error" => Some("authentication failed".into()),
+        "provider_error" => Some("provider error in latest evidence".into()),
+        "timeout" => Some("latest proof timed out".into()),
+        "denied_tool" => Some("provider denied native tool call".into()),
+        _ => None,
+    }
+}
+
+fn route_score(report: &PartnerModelReport, workflow: &str) -> i32 {
+    let mut score = rank_report_for_use_case(report, workflow);
+    if use_case_prefers_local(workflow) && report.local {
+        score += 80;
+    }
+    if report.provider_id == "groq" {
+        score += 20;
+    }
+    if report.model_id == "qwen3.5:4b" {
+        score += 20;
+    }
+    if report.model_id == "openrouter/free" {
+        score -= 100;
+    }
+    score
+}
+
+fn route_value_from_reports(
+    workflow: &str,
+    reports: &[PartnerModelReport],
+    max_input_tokens: Option<u64>,
+) -> Value {
+    let workflow_id = canonical_workflow_id(workflow);
+    let context_pack = context_pack_for_workflow(&workflow_id, max_input_tokens);
+    let budget_decision =
+        serde_json::to_value(&context_pack.decision).unwrap_or_else(|_| json!({}));
+    let mut accepted = reports
+        .iter()
+        .filter(|report| route_rejection_reason(report).is_none())
+        .cloned()
+        .collect::<Vec<_>>();
+    accepted.sort_by(|left, right| {
+        route_score(right, &workflow_id).cmp(&route_score(left, &workflow_id))
+    });
+    let rejected_candidates = reports
+        .iter()
+        .filter_map(|report| {
+            route_rejection_reason(report).map(|reason| {
+                json!({
+                    "provider": report.provider_id,
+                    "model": report.model_id,
+                    "quality": report.quality,
+                    "reason": reason,
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let selected = accepted.first();
+    let fallback_chain = accepted
+        .iter()
+        .skip(1)
+        .take(3)
+        .map(|report| {
+            json!({
+                "provider": report.provider_id,
+                "model": report.model_id,
+                "quality": report.quality,
+            })
+        })
+        .collect::<Vec<_>>();
+    let selected_mode = workflow_mode(&workflow_id);
+
+    json!({
+        "workflow_id": workflow_id,
+        "selected_provider": selected.map(|report| report.provider_id.clone()).unwrap_or_else(|| "none".into()),
+        "selected_model": selected.map(|report| report.model_id.clone()).unwrap_or_else(|| "none".into()),
+        "selected_mode": selected_mode,
+        "tools_first": selected_mode == "hybrid" || selected_mode == "auto",
+        "reason": selected
+            .map(|report| auto_select_reason(report, &workflow_id))
+            .unwrap_or_else(|| "no healthy provider candidate available".into()),
+        "fallback_chain": fallback_chain,
+        "rejected_candidates": rejected_candidates,
+        "budget_decision": budget_decision,
+    })
+}
+
+pub(crate) fn route_value_for_workflow(workflow: &str, max_input_tokens: Option<u64>) -> Value {
+    match build_partner_model_reports(None, None) {
+        Ok(reports) => route_value_from_reports(workflow, &reports, max_input_tokens),
+        Err(error) => {
+            let context_pack = context_pack_for_workflow(workflow, max_input_tokens);
+            json!({
+                "workflow_id": canonical_workflow_id(workflow),
+                "selected_provider": "none",
+                "selected_model": "none",
+                "selected_mode": workflow_mode(workflow),
+                "tools_first": !selected_tools_for_use_case(workflow).is_empty(),
+                "reason": format!("provider registry unavailable: {}", error),
+                "fallback_chain": [],
+                "rejected_candidates": [],
+                "budget_decision": context_pack.decision,
+            })
+        }
+    }
 }
 
 fn auto_select_reason(report: &PartnerModelReport, use_case: &str) -> String {
@@ -1736,6 +2190,65 @@ fn provider_quality_report() -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
+pub fn run_plan(text: Option<&str>, workflow: Option<&str>, json: bool) -> anyhow::Result<()> {
+    let out = workflow_plan_value(text, workflow);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!(
+            "  PLAN → {} | mode={} | tools={}",
+            out["workflow_id"].as_str().unwrap_or("repo_summary"),
+            out["mode"].as_str().unwrap_or("auto"),
+            out["selected_tools"].as_array().map(Vec::len).unwrap_or(0)
+        );
+        println!(
+            "  provider: {} / {}",
+            out["provider_recommendation"].as_str().unwrap_or("none"),
+            out["model_recommendation"].as_str().unwrap_or("none")
+        );
+        println!(
+            "  budget: {} tokens | estimate: {} tokens",
+            out["context_budget_tokens"].as_u64().unwrap_or(0),
+            out["estimated_input_tokens"].as_u64().unwrap_or(0)
+        );
+    }
+    Ok(())
+}
+
+pub fn run_budget(workflow: &str, max_input_tokens: Option<u64>, json: bool) -> anyhow::Result<()> {
+    let out = context_budget_value(workflow, max_input_tokens);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        let decision = &out["budget_decision"];
+        println!(
+            "  BUDGET → {} | used={}/{} | omitted={}",
+            out["workflow_id"].as_str().unwrap_or(workflow),
+            decision["used_tokens"].as_u64().unwrap_or(0),
+            decision["tool_context_budget"].as_u64().unwrap_or(0),
+            decision["omitted_count"].as_u64().unwrap_or(0)
+        );
+    }
+    Ok(())
+}
+
+pub fn run_route(workflow: &str, max_input_tokens: Option<u64>, json: bool) -> anyhow::Result<()> {
+    let out = route_value_for_workflow(workflow, max_input_tokens);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!(
+            "  ROUTE → {} / {} | mode={} | tools_first={}",
+            out["selected_provider"].as_str().unwrap_or("none"),
+            out["selected_model"].as_str().unwrap_or("none"),
+            out["selected_mode"].as_str().unwrap_or("auto"),
+            out["tools_first"].as_bool().unwrap_or(false)
+        );
+        println!("  reason: {}", out["reason"].as_str().unwrap_or("-"));
+    }
+    Ok(())
+}
+
 pub fn run_workflow(
     use_case: &str,
     mock: bool,
@@ -1745,21 +2258,9 @@ pub fn run_workflow(
     verbose_tools: bool,
 ) -> anyhow::Result<()> {
     let cases: Vec<String> = if all {
-        [
-            "repo_summary",
-            "provider_report",
-            "diff_triage",
-            "issue_report",
-            "local_data",
-            "acceptance_summary",
-            "coding_help_readonly",
-            "provider_selection",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
+        PARTNER_USE_CASES.iter().map(|s| s.to_string()).collect()
     } else {
-        vec![use_case.to_string()]
+        vec![canonical_workflow_id(use_case)]
     };
 
     let mut results: Vec<Value> = Vec::new();
@@ -1905,8 +2406,9 @@ pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ExecutedPartnerToolCall, PartnerToolCall, model_recommendation, ollama_assistant_message,
-        ollama_tool_message, workflow_result_for_use_case,
+        ExecutedPartnerToolCall, PartnerModelReport, PartnerToolCall, context_budget_value,
+        model_recommendation, ollama_assistant_message, ollama_tool_message,
+        route_value_from_reports, workflow_plan_value, workflow_result_for_use_case,
     };
     use serde_json::{Value, json};
 
@@ -2073,5 +2575,163 @@ mod tests {
         let rendered = serde_json::to_string(&result).unwrap();
 
         assert!(!rendered.contains(SECRET_LITERAL));
+    }
+
+    #[test]
+    fn workflow_planner_repo_summary_selects_status_and_files() {
+        let plan = workflow_plan_value(Some("summarize this repo and current git status"), None);
+        let tools = plan["selected_tools"].as_array().unwrap();
+
+        assert_eq!(plan["workflow_id"], json!("repo_summary"));
+        assert!(tools.iter().any(|tool| tool == "project.git.status"));
+        assert!(tools.iter().any(|tool| tool == "project.files.list"));
+        assert!(plan["context_budget_tokens"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn workflow_planner_diff_triage_selects_diff_tools() {
+        let plan = workflow_plan_value(None, Some("diff_triage"));
+        let tools = plan["selected_tools"].as_array().unwrap();
+
+        assert_eq!(plan["workflow_id"], json!("diff_triage"));
+        assert!(tools.iter().any(|tool| tool == "project.git.diff_summary"));
+        assert!(tools.iter().any(|tool| tool == "project.git.status"));
+    }
+
+    #[test]
+    fn workflow_planner_provider_health_selects_provider_tool() {
+        let plan = workflow_plan_value(None, Some("provider_health_report"));
+        let tools = plan["selected_tools"].as_array().unwrap();
+
+        assert_eq!(plan["workflow_id"], json!("provider_health_report"));
+        assert!(tools.iter().any(|tool| tool == "cortex.provider.health"));
+    }
+
+    #[test]
+    fn workflow_planner_failing_test_triage_has_no_shell_tool() {
+        let plan = workflow_plan_value(Some("triage a failing test"), None);
+        let rendered = serde_json::to_string(&plan).unwrap();
+
+        assert_eq!(plan["workflow_id"], json!("failing_test_triage"));
+        assert!(!rendered.contains("project.shell"));
+        assert!(rendered.contains("no arbitrary shell"));
+    }
+
+    #[test]
+    fn workflow_planner_unknown_text_uses_safe_fallback() {
+        let plan = workflow_plan_value(Some("please help with an unclear task"), None);
+
+        assert_eq!(plan["workflow_id"], json!("repo_summary"));
+        assert!(plan["safety_notes"].as_array().unwrap().iter().any(|note| {
+            note.as_str()
+                .is_some_and(|text| text.contains("read-only tools"))
+        }));
+    }
+
+    #[test]
+    fn context_budget_trims_to_requested_budget_without_raw_output() {
+        let budget = context_budget_value("repo_summary", Some(200));
+        let rendered = serde_json::to_string(&budget).unwrap();
+        let decision = &budget["budget_decision"];
+
+        assert!(decision["used_tokens"].as_u64().unwrap() <= 200);
+        assert!(decision["tool_context_budget"].as_u64().unwrap() <= 200);
+        assert!(
+            !budget["compact_context_pack"]["items"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!rendered.contains("output_json"));
+        assert!(!rendered.contains(SECRET_LITERAL));
+    }
+
+    #[test]
+    fn workflow_json_includes_budgeted_context_pack() {
+        let result = workflow_result_for_use_case("diff_triage", true, true, false);
+
+        assert!(result["compact_context_pack"]["items"].as_array().is_some());
+        assert!(result["budget_decision"]["used_tokens"].as_u64().unwrap() > 0);
+        assert!(result["workflow_ready_for_model"].as_bool().unwrap());
+    }
+
+    fn synthetic_report(
+        provider: &str,
+        model: &str,
+        quality: &str,
+        local: bool,
+    ) -> PartnerModelReport {
+        PartnerModelReport {
+            provider_id: provider.into(),
+            display_name: provider.into(),
+            model_id: model.into(),
+            status: "available".into(),
+            quality: quality.into(),
+            key_present: true,
+            schema_export_supported: true,
+            live_loop_status: "implemented".into(),
+            notes: "test".into(),
+            recommendation: "test".into(),
+            deprecation_note: None,
+            probe_status: Some("success".into()),
+            probe_latency_ms: Some(10),
+            local,
+        }
+    }
+
+    #[test]
+    fn route_prefers_local_for_repo_workflows() {
+        let reports = vec![
+            synthetic_report("groq", "llama-3.3-70b-versatile", "good", false),
+            synthetic_report("ollama", "qwen3.5:4b", "usable_local_no_native_tool", true),
+        ];
+        let route = route_value_from_reports("repo_summary", &reports, None);
+
+        assert_eq!(route["selected_provider"], json!("ollama"));
+        assert_eq!(route["tools_first"], json!(true));
+    }
+
+    #[test]
+    fn route_uses_groq_when_local_candidate_unavailable() {
+        let reports = vec![
+            synthetic_report("ollama", "qwen3.5:4b", "model_not_found", true),
+            synthetic_report("groq", "llama-3.3-70b-versatile", "good", false),
+        ];
+        let route = route_value_from_reports("repo_summary", &reports, None);
+
+        assert_eq!(route["selected_provider"], json!("groq"));
+        assert!(
+            route["rejected_candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| {
+                    entry["provider"] == json!("ollama")
+                        && entry["reason"] == json!("model not found")
+                })
+        );
+    }
+
+    #[test]
+    fn route_rejects_rate_limited_and_openrouter_free() {
+        let reports = vec![
+            synthetic_report("gemini", "gemini-2.5-flash-lite", "rate_limited", false),
+            synthetic_report("openrouter", "openrouter/free", "good", false),
+            synthetic_report("groq", "llama-3.3-70b-versatile", "good", false),
+        ];
+        let route = route_value_from_reports("provider_health_report", &reports, None);
+
+        assert_eq!(route["selected_provider"], json!("groq"));
+        let rejected = route["rejected_candidates"].as_array().unwrap();
+        assert!(
+            rejected
+                .iter()
+                .any(|entry| entry["provider"] == json!("gemini"))
+        );
+        assert!(
+            rejected
+                .iter()
+                .any(|entry| entry["model"] == json!("openrouter/free"))
+        );
     }
 }

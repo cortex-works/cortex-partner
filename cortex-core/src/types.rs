@@ -192,6 +192,107 @@ impl CompactToolResult {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ContextBudget {
+    pub max_input_tokens: u64,
+    pub reserved_output_tokens: u64,
+    pub tool_context_budget: u64,
+    pub hard_cap_tokens: u64,
+    pub task_size: String,
+}
+
+impl ContextBudget {
+    pub fn small() -> Self {
+        Self {
+            max_input_tokens: 1_200,
+            reserved_output_tokens: 300,
+            tool_context_budget: 500,
+            hard_cap_tokens: 2_000,
+            task_size: "small".to_string(),
+        }
+    }
+
+    pub fn medium() -> Self {
+        Self {
+            max_input_tokens: 3_000,
+            reserved_output_tokens: 600,
+            tool_context_budget: 1_200,
+            hard_cap_tokens: 4_000,
+            task_size: "medium".to_string(),
+        }
+    }
+
+    pub fn large() -> Self {
+        Self {
+            max_input_tokens: 6_000,
+            reserved_output_tokens: 900,
+            tool_context_budget: 2_500,
+            hard_cap_tokens: 8_000,
+            task_size: "large".to_string(),
+        }
+    }
+
+    pub fn with_max_input_tokens(mut self, max_input_tokens: u64) -> Self {
+        let safe_cap = max_input_tokens.min(self.hard_cap_tokens).max(200);
+        self.max_input_tokens = safe_cap;
+        self.tool_context_budget = self.tool_context_budget.min(
+            safe_cap
+                .saturating_sub(self.reserved_output_tokens)
+                .max(100),
+        );
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ContextPackItem {
+    pub item_id: String,
+    pub tool_id: String,
+    pub kind: ToolResultKind,
+    pub priority: u8,
+    pub summary: String,
+    #[serde(default)]
+    pub preview_lines: Vec<String>,
+    pub token_estimate: u64,
+    pub raw_tokens_avoided: u64,
+    pub omitted_tokens: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_uri: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ContextBudgetDecision {
+    pub max_input_tokens: u64,
+    pub reserved_output_tokens: u64,
+    pub tool_context_budget: u64,
+    pub used_tokens: u64,
+    pub omitted_tokens: u64,
+    #[serde(default)]
+    pub selected_items: Vec<String>,
+    #[serde(default)]
+    pub omitted_items: Vec<String>,
+    pub omitted_count: u64,
+    pub compression_ratio: f64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ContextPack {
+    pub workflow_id: String,
+    pub budget: ContextBudget,
+    pub decision: ContextBudgetDecision,
+    #[serde(default)]
+    pub items: Vec<ContextPackItem>,
+    pub safety_status: String,
+    pub raw_context_avoided_tokens: u64,
+    pub compact_context_tokens: u64,
+    pub final_prompt_estimate_tokens: u64,
+    pub savings_estimate_percent: f64,
+    pub workflow_ready_for_model: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct PartnerId(pub String);
 

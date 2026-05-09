@@ -427,7 +427,9 @@ fn build_compact_partner_workflow_benchmark(
     let raw_tool_context_tokens: u64 = compact_results
         .iter()
         .map(|result| {
-            ((result.byte_count + 3) / 4)
+            result
+                .byte_count
+                .div_ceil(4)
                 .max(result.token_estimate)
                 .saturating_add(result.omitted_count.saturating_mul(6))
         })
