@@ -33,7 +33,7 @@ These reports confirm whether a provider/model pair can export tool schema, whet
 
 | Provider | Model | Loop | Recommendation |
 |---|---|---|---|
-| Ollama | `llama3.2` | implemented | best for local native tools |
+| Ollama | `qwen3.5:4b` | implemented | best for local native tools |
 | Groq | `llama-3.3-70b-versatile` | implemented | requires key for live use |
 | Cerebras | `gpt-oss-120b` | implemented | requires key for live use |
 | Gemini 2.5 | `gemini-2.5-flash-lite` | implemented | requires key for live use |

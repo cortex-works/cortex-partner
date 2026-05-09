@@ -30,7 +30,8 @@ cargo run --bin cortex -- tools native-capabilities --json
 ## Current Expectations
 
 - safe proof passes without cloud calls; optional live provider proof remains env-gated
-- runtime model inventory can still recommend configured Ollama cards such as `llama3.2`
+- runtime model inventory prefers `qwen3.5:4b` as the Local Alpha Ollama default when available
+- `llama3.2` remains supported as a fallback local Ollama model
 - explicit live workflow dogfood uses `ollama/qwen3.5:4b` when that local model is installed
 - Groq and Cerebras run through the shared OpenAI-compatible tool loop
 - Gemini 2.5 models expose native function calling
