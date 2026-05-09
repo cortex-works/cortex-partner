@@ -890,11 +890,17 @@ fn model_recommendation(
     if let Some(reason) = unsupported_reason {
         return reason.to_string();
     }
-    if !key_present && provider_id != "ollama" {
-        return "set provider API key".into();
+    if quality == "unsupported_tools" {
+        return "unsupported for tool workflows".into();
+    }
+    if quality == "deprecated" {
+        return "avoid deprecated model for tool workflows".into();
     }
     if quality == "empty_output" {
         return "use a named model instead".into();
+    }
+    if !key_present && provider_id != "ollama" {
+        return "set provider API key".into();
     }
     if probe.is_some_and(|row| row.status == "success") {
         return match provider_id {
@@ -913,6 +919,27 @@ fn model_recommendation(
         "gemini" => "long-context free tier".into(),
         "openrouter" => "use named model".into(),
         _ => "usable".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model_recommendation;
+
+    #[test]
+    fn empty_output_recommendation_beats_missing_key_prompt() {
+        assert_eq!(
+            model_recommendation("openrouter", false, None, "empty_output", None),
+            "use a named model instead"
+        );
+    }
+
+    #[test]
+    fn deprecated_recommendation_beats_missing_key_prompt() {
+        assert_eq!(
+            model_recommendation("cerebras", false, None, "deprecated", None),
+            "avoid deprecated model for tool workflows"
+        );
     }
 }
 
