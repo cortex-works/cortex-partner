@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${CORTEX_RELEASE_MODE:-false}" != "true" && "${CORTEX_FINAL_RELEASE_STRICT:-false}" != "true" ]]; then
+    echo "Note: generate-phase-dogfood-logs.sh is a release-mode helper. For normal review use scripts/package-code-review-bundle.sh" >&2
+fi
+
 exec python3 - "$@" <<'PY'
 import json
 import os

@@ -2,6 +2,12 @@
 # Final Release Proof Runner
 set -euo pipefail
 
+if [[ "${CORTEX_RELEASE_MODE:-false}" != "true" && "${CORTEX_FINAL_RELEASE_STRICT:-false}" != "true" ]]; then
+  echo "This is a release-mode script. For normal review use scripts/package-code-review-bundle.sh" >&2
+  echo "Set CORTEX_RELEASE_MODE=true or CORTEX_FINAL_RELEASE_STRICT=true to run release proof." >&2
+  exit 1
+fi
+
 PASS_SUITES=0
 FAIL_SUITES=0
 SKIP_SUITES=0

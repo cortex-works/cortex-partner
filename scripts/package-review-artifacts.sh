@@ -3,6 +3,12 @@
 # Creates review artifact zip with screenshots and docs
 set -euo pipefail
 
+if [[ "${CORTEX_RELEASE_MODE:-false}" != "true" && "${CORTEX_FINAL_RELEASE_STRICT:-false}" != "true" ]]; then
+    echo "This is a release-mode script. For normal review use scripts/package-code-review-bundle.sh" >&2
+    echo "Set CORTEX_RELEASE_MODE=true to package screenshot and phase-log review artifacts." >&2
+    exit 1
+fi
+
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
 MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
