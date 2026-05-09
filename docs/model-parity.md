@@ -1,6 +1,6 @@
 # Model Parity
 
-Phase 1.68 keeps partner model reporting runtime-derived and ties it to the safe dogfood and provider loop matrix proofs.
+Phase 1.69 keeps partner model reporting runtime-derived and ties it to safe dogfood plus live provider evidence.
 
 The partner CLI and dashboard now derive model parity from three runtime inputs:
 

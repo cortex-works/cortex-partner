@@ -7,7 +7,7 @@
 - Artifact integrity: ready
 - UI review polish: ready
 - Safe workflow dogfood: ready
-- Optional live provider evidence: env-gated
+- Optional live provider evidence: env-gated by default, captured when gates are enabled
 
 ## Verified Checks
 
@@ -24,20 +24,21 @@
 - Token proof reports `partner_workflow_proof` and `tool_backed_large_proof` separately.
 - Safe partner workflow dogfood passes from current HEAD.
 - Provider loop matrix proof passes from current HEAD.
-- Strict proof regenerates the Phase 1.68 safe dogfood log bundle before packaging.
+- Strict proof regenerates the Phase 1.69 safe dogfood log bundle before packaging.
+- Native loop live proof is included in strict proof and phase log generation.
 
 ## Proof Summary
 
 - Strict proof command: `CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh`
-- Safe dogfood log command: `PHASE_NAME=phase1.68 ./scripts/generate-phase-dogfood-logs.sh`
+- Safe dogfood log command: `PHASE_NAME=phase1.69 ./scripts/generate-phase-dogfood-logs.sh`
 - Clippy command inside strict proof:
   `cargo clippy --all-targets --all-features -- -D warnings`
 - Screenshot regeneration command:
   `CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh`
 - Review artifact command:
-  `PHASE_NAME=phase1.68 ./scripts/package-review-artifacts.sh`
+  `PHASE_NAME=phase1.69 ./scripts/package-review-artifacts.sh`
 - Source archive command:
-  `git archive --format=zip --output cortex-partner-phase1.68-live-workflow-dogfood.zip HEAD`
+  `git archive --format=zip --output cortex-partner-phase1.69-live-provider-rc.zip HEAD`
 
 ## Token Proof Summary
 
@@ -55,7 +56,7 @@ Future token work remains provider-reported token accounting plus compact multi-
 
 ## Remaining Limitations
 
-- Optional live provider evidence remains env-gated and was not required for the safe proof.
+- Optional live provider evidence remains env-gated by default and is only captured when explicit gates are enabled.
 - Dashboard Execute Real remains unavailable.
 - Dashboard dogfood status summaries are not yet surfaced in the browser UI.
 - Dynamic write tools remain disabled.

@@ -64,3 +64,12 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 ```
 
 Without those gates, safe proof stays local-only and records live dogfood as `env-gated` or `not_run` instead of consuming quota.
+
+Native loop live proof adds a dedicated gate and uses the same provider execution gates:
+
+```bash
+CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF=true \
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/native-loop-live-proof.sh --json
+```

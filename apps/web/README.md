@@ -22,12 +22,16 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - Dashboard controls keep the same API behavior while exposing clearer state for screenshots and manual review.
 - `npm run e2e:v01` continues to cover the interactive POST/DELETE/GET traffic behind those panels.
 
-## Phase 1.68 Notes
+## Phase 1.69 Notes
 
 - Provider parity, AUTO, and HYBRID views remain runtime-derived from the Rust backend.
 - The browser still does not expose any `Execute Real` control.
 - Phase dogfood log summaries are currently packaged as review artifacts rather than shown in a dedicated dashboard panel.
 - Surfacing those dogfood summaries in the UI is deferred as a future enhancement, not a blocker for the safe RC proof.
+
+- Runtime recommendations now consistently prefer `ollama/qwen3.5:4b` for local workflow use cases.
+- Live provider execution evidence is captured in artifact logs, not via a dashboard Execute Real control.
+- Dashboard still intentionally avoids exposing any write tools or real browser execution controls.
 
 ## Screenshot Integrity
 

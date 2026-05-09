@@ -1,11 +1,11 @@
 # Partner Token Optimization Proof
 
-Phase 1.68 keeps two token claims separate because only one of them currently meets the release thresholds:
+Phase 1.69 keeps two token claims separate because only one of them currently meets the release thresholds:
 
 - `partner_workflow_proof` checks the full `--partner-workflow` benchmark path.
 - `tool_backed_large_proof` checks the tool-backed large-context benchmark that still enforces the release thresholds.
 
-## Current Phase 1.68 Limitation
+## Current Phase 1.69 Limitation
 
 The `repo_summary_large --partner-workflow` benchmark currently measures end-to-end orchestration overhead rather than isolated tool-only token savings.
 
@@ -37,7 +37,7 @@ The release still requires `tool_backed_large_proof: PASS`, which means:
 - input reduction >= 25%
 - total reduction >= 10%
 
-`partner_workflow_proof: PARTIAL` is acceptable for Phase 1.65 only when the documented limitation above remains true and the supporting tool-backed large proof passes.
+`partner_workflow_proof: PARTIAL` is acceptable for Phase 1.69 only when the documented limitation above remains true and the supporting tool-backed large proof passes.
 
 ## Current Truth
 

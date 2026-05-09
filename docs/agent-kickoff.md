@@ -1,10 +1,10 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.68 — Live Partner Workflow Dogfood + Provider Loop Matrix + Token Optimization Closure
+## Current Phase: 1.69 — Live Provider Execution Dogfood + Ollama Model Consistency + RC Closure
 
 Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
 
-Strict proof now runs clippy, the safe workflow dogfood path, the provider loop matrix proof, fresh Phase 1.68 log generation, fresh screenshots, and review artifact packaging during the same run. See `docs/phase1.68-live-workflow-dogfood.md` and `docs/release-candidate-report.md` for the current RC rules.
+Strict proof now runs clippy, the safe workflow dogfood path, provider loop matrix proof, native-loop live proof, fresh Phase 1.69 log generation, fresh screenshots, and review artifact packaging during the same run. See `docs/phase1.69-live-provider-rc.md` and `docs/release-candidate-report.md` for the current RC rules.
 
 Key constraints for remaining work:
 - Keep scope small and focused on local-first OSS release
@@ -17,13 +17,15 @@ Key constraints for remaining work:
 - CLI real execution is gated behind env vars
 - API keys from env vars only
 
-Phase 1.68 closure facts:
+Phase 1.69 closure facts:
 - `./scripts/live-partner-workflow-dogfood.sh` exists and defaults to a safe, local-only validation path.
+- `./scripts/live-provider-dogfood.sh` now supports `--json` with classified per-provider outcomes.
 - `./scripts/provider-loop-matrix-proof.sh` verifies runtime native loop parity without requiring live cloud calls.
-- `PHASE_NAME=phase1.68 ./scripts/generate-phase-dogfood-logs.sh` regenerates the safe log bundle from current `HEAD`.
-- `PHASE_NAME=phase1.68 ./scripts/package-review-artifacts.sh` requires the Phase 1.68 safe log summary and packages the phase dogfood docs.
+- `./scripts/native-loop-live-proof.sh` provides provider-by-provider native loop evidence with safe/live modes.
+- `PHASE_NAME=phase1.69 ./scripts/generate-phase-dogfood-logs.sh` regenerates safe logs and emits env-gated live placeholders when gates are off.
+- `PHASE_NAME=phase1.69 ./scripts/package-review-artifacts.sh` requires the Phase 1.69 safe log summary and packages the phase dogfood docs.
 - `partner_workflow_proof` remains explicit `PARTIAL`; `tool_backed_large_proof` remains the threshold-passing token benchmark.
-- Live provider calls remain optional and env-gated via `CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD`, `CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD`, `CORTEX_ENABLE_REAL_PROVIDERS`, and `CORTEX_ENABLE_REAL_EXECUTION`.
+- Live provider calls remain optional and env-gated via `CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD`, `CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD`, `CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF`, `CORTEX_ENABLE_REAL_PROVIDERS`, and `CORTEX_ENABLE_REAL_EXECUTION`.
 
 Phase 1.65 release polish facts:
 - `CORTEX_FINAL_RELEASE_STRICT=true ./scripts/final-release-proof.sh` must run clippy, regenerate screenshots, and package the review artifact during the same run.

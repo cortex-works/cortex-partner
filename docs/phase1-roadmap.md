@@ -1,22 +1,23 @@
 # Phase 1 Roadmap: cortex-partner
 
-## Status: Phase 1.68 — Live Partner Workflow Dogfood + Provider Loop Matrix + Token Optimization Closure ✓
+## Status: Phase 1.69 — Live Provider Execution Dogfood + Ollama Model Consistency + RC Closure ✓
 
 Target: **Cortex Partner v0.1 Local Alpha** — a hobby open-source local-first LLM routing sidecar.
 
-Phase 1.68 closes the remaining safe proof gaps around provider-aware native loops and partner workflow dogfood:
+Phase 1.69 closes the remaining RC gap around live provider execution evidence while preserving safe-by-default proof gates:
 
 - safe `live-partner-workflow-dogfood.sh` validates all 8 partner use cases plus AUTO/HYBRID/provider recommendations
-- `provider-loop-matrix-proof.sh` verifies runtime-derived native loop parity and recommendation truthfulness
-- strict proof regenerates the Phase 1.68 safe log bundle during the same run before packaging the review artifact
-- review packaging requires fresh Phase 1.68 safe dogfood metadata from current `HEAD`
+- `live-provider-dogfood.sh --json` captures provider-by-provider classified live outcomes when gates are enabled
+- `native-loop-live-proof.sh` captures provider-by-provider native loop live outcomes when gates are enabled
+- strict proof regenerates the Phase 1.69 safe log bundle during the same run before packaging the review artifact
+- review packaging requires fresh Phase 1.69 safe dogfood metadata from current `HEAD`
 - token proof still separates `partner_workflow_proof: PARTIAL` from `tool_backed_large_proof: PASS`
 - live provider parity remains optional and env-gated rather than silently passing
 
 Release readiness: **98%**
 
 Remaining limitations:
-- optional live provider evidence was not required for the safe proof and remains env-gated
+- optional live provider evidence remains env-gated by default and can be recorded explicitly when gates are enabled
 - dashboard Execute Real unavailable
 - dashboard dogfood log visibility deferred to a future UI enhancement
 - write tools disabled
@@ -33,7 +34,7 @@ Phase 1.38-1.39C: Production Safety, Budget, Reliability, Dashboard Panel
 Phase 1.63: No-Push-Until-Proof Release Closure<br>
 Phase 1.64: Screenshot Integrity Closure<br>
 Phase 1.65: Release UX Polish + Proof Gate Hardening
-Phase 1.66-1.68: Live provider parity validation, artifact correction, workflow dogfood closure
+Phase 1.66-1.69: Live provider parity validation, artifact correction, workflow dogfood and RC live evidence closure
 
 ### Deferred / Out of Scope
 
