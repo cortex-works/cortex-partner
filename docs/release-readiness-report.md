@@ -38,7 +38,14 @@
 - `partner_workflow_proof: PARTIAL`
 - `tool_backed_large_proof: PASS`
 
-The partner-workflow benchmark currently reports orchestration overhead together with tool execution, so the phase1.65 gate treats that result as explicit `PARTIAL` evidence rather than a hidden success.
+The partner-workflow benchmark currently reports orchestration overhead together with tool execution, so the release gate treats that result as explicit `PARTIAL` evidence rather than a hidden success.
+
+Observed token benchmark numbers:
+
+- partner workflow: `0%` input reduction, `47%` output reduction, `0%` total reduction on the measured `repo_summary_large --partner-workflow` scenario
+- tool-backed large: remains above the release thresholds in proof runs, but the exact percentage varies with current repository context
+
+Future token work remains provider-reported token accounting plus compact multi-step orchestration.
 
 ## Remaining Limitations
 

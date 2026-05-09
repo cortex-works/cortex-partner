@@ -361,12 +361,17 @@ pub fn run_benchmark_partner_workflow(scenario: &str) -> anyhow::Result<()> {
         (tc as u64) * 50 + 100,
     );
     bench.tool_count = tc;
-    bench.notes = format!("Partner workflow: {} tools executed.", tc);
+    bench.notes = format!(
+        "Partner workflow: {} tools executed. Synthetic orchestration benchmark; provider-reported token accounting is not yet wired.",
+        tc
+    );
     print_benchmark(&bench);
     if bench.total_reduction_percent >= 10.0 {
         println!("  TARGET MET");
     } else {
-        println!("  Below target. Partner tool overhead balanced by summarization.");
+        println!(
+            "  Below target. Partner workflow currently optimizes output on this scenario, but input/total remain dominated by orchestration overhead."
+        );
     }
     Ok(())
 }

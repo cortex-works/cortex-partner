@@ -93,7 +93,7 @@ if [[ -n "$PARTNER_INPUT_REDUCTION" ]] && metric_meets_threshold "$PARTNER_INPUT
 	pass "partner workflow input reduction >=25% (${PARTNER_INPUT_REDUCTION}%)"
 elif [[ -n "$PARTNER_REASON" ]] && documented_partner_limitation; then
 	PARTNER_WORKFLOW_STATUS="PARTIAL"
-	warn "partner workflow reduction below threshold (${PARTNER_INPUT_REDUCTION:-n/a}% input, ${PARTNER_TOTAL_REDUCTION:-n/a}% total); documented orchestration-overhead limitation applies"
+	warn "partner workflow reduction below threshold (${PARTNER_INPUT_REDUCTION:-n/a}% input, ${PARTNER_TOTAL_REDUCTION:-n/a}% total); documented orchestration-overhead limitation applies and future work remains provider-reported token accounting plus compact multi-step orchestration"
 else
 	PARTNER_WORKFLOW_STATUS="FAIL"
 	fail "partner workflow proof below threshold without documented limitation"
