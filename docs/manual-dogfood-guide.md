@@ -4,7 +4,19 @@
 
 Use this checklist before sharing a Local Alpha build or release artifact.
 
+Normal development should not use this guide by default. For normal work, run a light baseline and produce `*-code-review.zip` with `./scripts/package-code-review-bundle.sh` instead of a full source or review archive.
+
+## Normal Development Default
+
+- Run `cargo check --workspace`
+- Run `cd apps/web && npm run typecheck`
+- Run targeted tests for the touched area only
+- Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
+- Treat full review artifacts, source archives, screenshots, and phase logs as release-mode only unless explicitly requested
+
 ## Checklist
+
+Release mode only:
 
 - [ ] Run `cargo check --workspace`
 - [ ] Run `cargo clippy --all-targets --all-features -- -D warnings`

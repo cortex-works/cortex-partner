@@ -46,30 +46,65 @@ cortex-mcp/       — MCP JSON-RPC stdio server
 apps/web/         — Browser dashboard (Vite + TypeScript)
 ```
 
+## Development Modes
+
+### Normal Development Mode
+
+Default mode for everyday work.
+
+```bash
+# light baseline
+cargo check --workspace
+cd apps/web && npm run typecheck && cd ../..
+
+# add targeted tests only for the area you touched
+
+# default deliverable for review
+./scripts/package-code-review-bundle.sh
+```
+
+- Default deliverable for normal work is `cortex-partner-code-review-<sha>.zip`, not a full source archive.
+- Normal work should avoid strict proof, screenshots, full review artifacts, source archives, tag checks, and live provider dogfood unless they are explicitly requested.
+- Normal-work blockers should stay limited to secret exposure, data-loss risk, broken builds, or failing targeted validation.
+
+### Release Mode
+
+Release packaging is explicit.
+
+```bash
+export CORTEX_RELEASE_MODE=true
+
+# full release proof and release artifacts
+PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true RUST_TEST_THREADS=1 ./scripts/final-release-proof.sh
+PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh
+git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD
+```
+
+- Only produce full source archives and screenshot/log-backed review artifacts when release mode is explicitly requested.
+- Release mode may include strict proof, screenshots, phase logs, tag checks, and optional env-gated live dogfood when a release task asks for them.
+
 ## Proof and Artifacts
 
 ```bash
+# default review artifact for normal work
+./scripts/package-code-review-bundle.sh
+
 # strict proof runs clippy, safe workflow dogfood, provider loop matrix checks,
 # fresh log generation, fresh screenshots, and review artifact packaging
+export CORTEX_RELEASE_MODE=true
 PHASE_NAME=phase1.70 CORTEX_FINAL_RELEASE_STRICT=true RUST_TEST_THREADS=1 ./scripts/final-release-proof.sh
 
-# regenerate the phase dogfood log bundle from current HEAD
+# regenerate the phase dogfood log bundle from current HEAD (release mode only)
 PHASE_NAME=phase1.70 ./scripts/generate-phase-dogfood-logs.sh
 
-# safe/default dogfood commands (no cloud calls)
-./scripts/live-provider-dogfood.sh
-./scripts/live-partner-workflow-dogfood.sh
-./scripts/native-loop-live-proof.sh
-./scripts/provider-loop-matrix-proof.sh
-
-# regenerate fresh manifest-backed screenshots
+# regenerate fresh manifest-backed screenshots (release mode only)
 CORTEX_ENABLE_UI_SCREENSHOT_OVERVIEW=true ./scripts/ui-screenshot-overview.sh
 
-# package the phase1.70 review artifact and copy the release-named archive
+# package the phase1.70 review artifact and copy the release-named archive (release mode only)
 PHASE_NAME=phase1.70 ./scripts/package-review-artifacts.sh
 cp cortex-partner-phase1.70-review-artifacts.zip cortex-partner-v0.1.0-alpha.2-review-artifacts.zip
 
-# create the clean source archive from HEAD
+# create the clean source archive from HEAD (release mode only)
 git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD
 
 # optional live dogfood (env-gated)
@@ -95,9 +130,10 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 ./scripts/native-loop-live-proof.sh --json
 ```
 
-- Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json`
-- Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip`
-- Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip`
+- Default code-review artifact: `cortex-partner-code-review-<sha>.zip`
+- Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json` (release mode only)
+- Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip` (release mode only)
+- Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip` (release mode only)
 - Rust tests: `563`
 - Frontend tests: `100`
 - Playwright tests: `32`

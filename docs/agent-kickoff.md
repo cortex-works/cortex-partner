@@ -1,10 +1,26 @@
 # Agent Kickoff Guide
 
-## Current Phase: 1.70 — Live Provider Bugfix Closure + Final Release Candidate
+## Current Phase: 1.73 — Lightweight Review Bundle + Long-Term Agent Friction Fix
 
 Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
 
-Strict proof now runs clippy, the safe workflow dogfood path, the native loop proof path, the provider loop matrix proof, fresh Phase 1.70 log generation, fresh screenshots, and review artifact packaging during the same run. See `docs/phase1.70-live-provider-bugfix-closure.md` and `docs/release-candidate-report.md` for the current RC rules.
+Phase 1.73 changes the default workflow, not product behavior: normal development should produce a small changed-files review bundle, while full source/review artifacts remain release-mode work only. See `docs/release-candidate-report.md` and `docs/release-readiness-report.md` when an explicit release task asks for the heavier path.
+
+## Operating Modes
+
+### Normal Development Mode
+
+- Default deliverable is `cortex-partner-code-review-<sha>.zip` from `./scripts/package-code-review-bundle.sh`.
+- Default validation is light: `cargo check --workspace`, `cd apps/web && npm run typecheck`, plus targeted tests for touched areas.
+- Do not generate full source archives, screenshot bundles, review artifacts, or release proofs unless explicitly requested.
+- Do not run live provider dogfood unless explicitly requested.
+- In normal mode, blockers should remain warnings unless they risk secret exposure, data loss, broken builds, or failing targeted validation.
+
+### Release Mode
+
+- Release mode is explicit: `CORTEX_RELEASE_MODE=true`.
+- Release mode may run strict proof, screenshot capture, phase log generation, full review artifacts, source archives, tag checks, and optional env-gated live provider evidence.
+- Release-mode scripts should tell the operator to use `scripts/package-code-review-bundle.sh` for normal review work.
 
 Key constraints for remaining work:
 - Keep scope small and focused on local-first OSS release
@@ -17,7 +33,7 @@ Key constraints for remaining work:
 - CLI real execution is gated behind env vars
 - API keys from env vars only
 
-Phase 1.70 closure facts:
+Phase 1.70 closure facts for release mode:
 - `./scripts/live-provider-dogfood.sh` now emits classified JSON instead of binary pass/fail live output.
 - `./scripts/native-loop-live-proof.sh` exists and records native-loop live evidence separately from the safe matrix.
 - `./scripts/live-partner-workflow-dogfood.sh` classifies 404-style unavailable-model failures as `model_not_found`.

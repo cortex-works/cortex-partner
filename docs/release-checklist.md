@@ -2,6 +2,10 @@
 
 ## Before Release
 
+Normal work should stop before this checklist and use `./scripts/package-code-review-bundle.sh` instead of release archives.
+
+- [ ] Export `CORTEX_RELEASE_MODE=true`
+
 - [ ] Run `./scripts/v0.1-release-check.sh`
 - [ ] Run `./scripts/local-alpha-doctor.sh`
 - [ ] Run `cortex provider free-doctor` with keys sourced
