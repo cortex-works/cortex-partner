@@ -2439,10 +2439,14 @@ pub mod cortex_handlers {
                 "item_count": { "type": "integer" },
                 "omitted_count": { "type": "integer" },
                 "byte_count": { "type": "integer" },
+                "source_byte_count": { "type": "integer" },
+                "response_byte_count": { "type": "integer" },
                 "token_estimate": { "type": "integer" },
                 "truncated": { "type": "boolean" },
                 "resource_ref": { "type": ["string", "null"] },
                 "resource_uri": { "type": ["string", "null"] },
+                "resource_mode": { "type": "string", "enum": ["live", "snapshot", "metadata_only"] },
+                "resource_stability_note": { "type": "string" },
                 "safety": { "type": "object" },
                 "compression": { "type": "object" },
                 "machine_data": { "type": "object" }
@@ -2456,8 +2460,12 @@ pub mod cortex_handlers {
                 "item_count",
                 "omitted_count",
                 "byte_count",
+                "source_byte_count",
+                "response_byte_count",
                 "token_estimate",
                 "truncated",
+                "resource_mode",
+                "resource_stability_note",
                 "safety",
                 "compression",
                 "machine_data"
@@ -2593,17 +2601,36 @@ pub mod cortex_handlers {
                 }])
             })
             .unwrap_or_else(|| serde_json::json!([]));
-        let compact_ref = result
+        let compact_ref_name = result
             .get("resource_ref")
             .and_then(|value| value.as_str())
-            .map(|reference| {
-                serde_json::json!({
-                    "name": reference,
-                    "uri": result.get("resource_uri").and_then(|value| value.as_str()),
-                    "readable": backed_resource_uri.is_some(),
-                })
-            })
-            .unwrap_or(serde_json::Value::Null);
+            .unwrap_or(name);
+        let compact_ref_mode = if backed_resource_uri.is_some() {
+            result
+                .get("resource_mode")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!("live"))
+        } else {
+            serde_json::json!("metadata_only")
+        };
+        let compact_ref_note = if backed_resource_uri.is_some() {
+            result
+                .get("resource_stability_note")
+                .and_then(|value| value.as_str())
+                .unwrap_or("Live compact resource recomputes from current safe state when read.")
+                .to_string()
+        } else {
+            cortex_core::types::CompactResourceMode::MetadataOnly
+                .stability_note()
+                .to_string()
+        };
+        let compact_ref = serde_json::json!({
+            "name": compact_ref_name,
+            "uri": backed_resource_uri,
+            "readable": backed_resource_uri.is_some(),
+            "mode": compact_ref_mode,
+            "stability_note": compact_ref_note,
+        });
         Some(McpResponse::success(
             id,
             serde_json::json!({
@@ -2709,14 +2736,19 @@ pub mod cortex_handlers {
             item_count,
             omitted_count,
             byte_count,
+            source_byte_count: byte_count,
+            response_byte_count: 0,
             token_estimate: dynamic_token_estimate(&token_basis),
             truncated,
             resource_ref,
             resource_uri,
+            resource_mode: cortex_core::types::CompactResourceMode::MetadataOnly,
+            resource_stability_note: String::new(),
             safety: ToolResultSafety::default(),
             compression: ToolResultCompression::default(),
             machine_data,
-        };
+        }
+        .apply_default_resource_semantics();
         serde_json::to_value(compact).unwrap_or_else(|_| serde_json::json!({}))
     }
 
@@ -3201,6 +3233,13 @@ pub mod cortex_handlers {
                 assert!(preview_lines.len() <= 32);
                 assert_eq!(compact["safety"]["raw_output_stored"], false);
                 assert_eq!(result["structuredContent"], result["compact_result"]);
+                assert_eq!(compact["resource_mode"], serde_json::json!("live"));
+                assert!(compact["resource_stability_note"]
+                    .as_str()
+                    .unwrap()
+                    .contains("recomputes from current safe state"));
+                assert!(compact["source_byte_count"].as_u64().unwrap() > 0);
+                assert!(compact["response_byte_count"].as_u64().unwrap() > 0);
                 assert!(content.iter().any(|item| {
                     item["type"] == "text"
                         && item["text"]
@@ -3213,6 +3252,7 @@ pub mod cortex_handlers {
                         && item["mimeType"] == "application/json"
                 }));
                 assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
+                assert_eq!(result["compact_ref"]["mode"], serde_json::json!("live"));
             });
         }
 
@@ -3227,11 +3267,22 @@ pub mod cortex_handlers {
                 );
 
                 let response = handlers.handle(&request);
-                let compact = &response.result.unwrap()["compact_result"];
+                let result = response.result.unwrap();
+                let compact = &result["compact_result"];
 
                 assert_eq!(compact["status"], "denied");
                 assert_eq!(compact["kind"], "error");
                 assert_eq!(compact["safety"]["raw_output_stored"], false);
+                assert_eq!(compact["resource_mode"], serde_json::json!("metadata_only"));
+                assert!(compact["resource_stability_note"]
+                    .as_str()
+                    .unwrap()
+                    .contains("No readable resource"));
+                assert_eq!(result["compact_ref"]["readable"], serde_json::json!(false));
+                assert_eq!(
+                    result["compact_ref"]["mode"],
+                    serde_json::json!("metadata_only")
+                );
             });
         }
 
@@ -3260,12 +3311,18 @@ pub mod cortex_handlers {
                 assert!(compact["summary"].as_str().unwrap().contains("Found"));
                 assert!(json_text.len() < 20_000);
                 assert!(!json_text.contains(SECRET_LITERAL));
+                assert_eq!(compact["resource_mode"], serde_json::json!("live"));
+                assert!(compact["resource_stability_note"]
+                    .as_str()
+                    .unwrap()
+                    .contains("recomputes from current safe state"));
                 assert!(content.iter().any(|item| {
                     item["type"] == "resource_link"
                         && item["uri"] == compact["resource_uri"]
                         && item["mimeType"] == "application/json"
                 }));
                 assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
+                assert_eq!(result["compact_ref"]["mode"], serde_json::json!("live"));
             });
         }
 

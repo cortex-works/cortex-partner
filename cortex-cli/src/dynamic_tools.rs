@@ -311,14 +311,19 @@ fn build_compact_result(
         item_count,
         omitted_count,
         byte_count,
+        source_byte_count: byte_count,
+        response_byte_count: 0,
         token_estimate: token_estimate(&token_basis),
         truncated,
         resource_ref,
         resource_uri,
+        resource_mode: cortex_core::types::CompactResourceMode::MetadataOnly,
+        resource_stability_note: String::new(),
         safety: ToolResultSafety::default(),
         compression: ToolResultCompression::default(),
         machine_data,
     }
+    .apply_default_resource_semantics()
 }
 
 fn result_from_compact(
@@ -1056,13 +1061,54 @@ mod tests {
                 Some("cortex://project/file-preview/README.md")
             );
             assert_eq!(
+                file_read.compact.resource_mode,
+                cortex_core::types::CompactResourceMode::Live
+            );
+            assert!(
+                file_read
+                    .compact
+                    .resource_stability_note
+                    .contains("recomputes from current safe state")
+            );
+            assert!(file_read.compact.source_byte_count > 0);
+            assert!(file_read.compact.response_byte_count > 0);
+            assert_eq!(
                 file_list.compact.resource_uri.as_deref(),
                 Some("cortex://project/dir-list/.")
+            );
+            assert_eq!(
+                file_list.compact.resource_mode,
+                cortex_core::types::CompactResourceMode::Live
             );
             assert_eq!(
                 search.compact.resource_uri.as_deref(),
                 Some("cortex://project/search/alpha")
             );
+            assert_eq!(
+                search.compact.resource_mode,
+                cortex_core::types::CompactResourceMode::Live
+            );
+        });
+    }
+
+    #[test]
+    fn dynamic_tools_denied_results_are_metadata_only() {
+        with_temp_cwd(|| {
+            let denied = execute_tool("project.files.read", &json!({"path": ".env"})).unwrap();
+
+            assert_eq!(denied.compact.status, "denied");
+            assert_eq!(
+                denied.compact.resource_mode,
+                cortex_core::types::CompactResourceMode::MetadataOnly
+            );
+            assert!(denied.compact.resource_uri.is_none());
+            assert!(
+                denied
+                    .compact
+                    .resource_stability_note
+                    .contains("No readable resource")
+            );
+            assert!(denied.compact.response_byte_count > 0);
         });
     }
 }

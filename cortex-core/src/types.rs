@@ -143,6 +143,26 @@ impl Default for ToolResultCompression {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactResourceMode {
+    Live,
+    Snapshot,
+    MetadataOnly,
+}
+
+impl CompactResourceMode {
+    pub fn stability_note(self) -> &'static str {
+        match self {
+            Self::Live => "Live compact resource recomputes from current safe state when read.",
+            Self::Snapshot => {
+                "Snapshot compact resource reads the capped envelope captured at tools/call time."
+            }
+            Self::MetadataOnly => "No readable resource is attached to this compact result.",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CompactToolResult {
     pub tool_id: String,
@@ -156,12 +176,16 @@ pub struct CompactToolResult {
     pub item_count: u64,
     pub omitted_count: u64,
     pub byte_count: u64,
+    pub source_byte_count: u64,
+    pub response_byte_count: u64,
     pub token_estimate: u64,
     pub truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_ref: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_uri: Option<String>,
+    pub resource_mode: CompactResourceMode,
+    pub resource_stability_note: String,
     pub safety: ToolResultSafety,
     pub compression: ToolResultCompression,
     #[serde(default)]
@@ -169,6 +193,40 @@ pub struct CompactToolResult {
 }
 
 impl CompactToolResult {
+    pub fn apply_default_resource_semantics(mut self) -> Self {
+        self.source_byte_count = self.byte_count;
+        self.resource_mode = if self.resource_uri.is_some() {
+            CompactResourceMode::Live
+        } else {
+            CompactResourceMode::MetadataOnly
+        };
+        self.resource_stability_note = self.resource_mode.stability_note().to_string();
+        self.recompute_response_byte_count();
+        self
+    }
+
+    pub fn with_snapshot_resource(
+        mut self,
+        resource_ref: Option<String>,
+        resource_uri: Option<String>,
+    ) -> Self {
+        self.resource_ref = resource_ref;
+        self.resource_uri = resource_uri;
+        self.resource_mode = CompactResourceMode::Snapshot;
+        self.resource_stability_note = self.resource_mode.stability_note().to_string();
+        self.recompute_response_byte_count();
+        self
+    }
+
+    pub fn recompute_response_byte_count(&mut self) {
+        self.response_byte_count = 0;
+        for _ in 0..2 {
+            self.response_byte_count = serde_json::to_vec(&self)
+                .map(|bytes| bytes.len() as u64)
+                .unwrap_or_else(|_| self.summary.len() as u64);
+        }
+    }
+
     pub fn error(tool_id: impl Into<String>, summary: impl Into<String>) -> Self {
         let summary = summary.into();
         Self {
@@ -181,14 +239,19 @@ impl CompactToolResult {
             item_count: 0,
             omitted_count: 0,
             byte_count: summary.len() as u64,
+            source_byte_count: summary.len() as u64,
+            response_byte_count: 0,
             token_estimate: ((summary.len() as u64) / 4).max(1),
             truncated: false,
             resource_ref: None,
             resource_uri: None,
+            resource_mode: CompactResourceMode::MetadataOnly,
+            resource_stability_note: CompactResourceMode::MetadataOnly.stability_note().to_string(),
             safety: ToolResultSafety::default(),
             compression: ToolResultCompression::default(),
             machine_data: serde_json::json!({}),
         }
+        .apply_default_resource_semantics()
     }
 }
 
