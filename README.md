@@ -117,7 +117,7 @@ Supported workflows: `repo_summary`, `diff_triage`, `bug_investigation_readonly`
 
 Planner JSON includes `workflow_id`, `task_classification`, `mode`, selected/skipped tools, provider/model recommendation, context budget, estimated input tokens, expected savings, safety notes, reason, and next actions. Budget JSON includes a `compact_context_pack` and `budget_decision`; workflow JSON includes context item counts, omitted item counts, raw context avoided tokens, compact context tokens, final prompt estimate, savings estimate percent, and `workflow_ready_for_model`.
 
-The browser dashboard now exposes the same planner, budget, and route surfaces in a read-only `Partner Planner Readiness` panel. It lets you switch between all 10 workflows, review omitted items and fallback chains, refresh the data without live provider calls or real task execution, progressively update the plan, budget, and route cards as each endpoint settles, show workflow preset help text, and copy a short local compact summary without triggering execution.
+The browser dashboard now exposes the same planner, budget, and route surfaces in a read-only `Partner Planner Readiness` panel. It lets you switch between all 10 workflows, review omitted items and fallback chains, refresh the data without live provider calls or real task execution, progressively update the plan, budget, and route cards as each endpoint settles, show workflow preset help text, and use `Copy Compact Summary` to copy a short local summary without triggering execution.
 
 MCP dynamic tools now advertise compact `outputSchema` metadata and return `structuredContent` equal to `compact_result`, while preserving summary-first `content`, MCP-spec-friendly `resource_link` content items, and `resource_links` compatibility fields.
 
@@ -138,6 +138,9 @@ CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh
+
+# optional normal-mode browser proof for the planner panel; no screenshots or release artifacts
+./scripts/dashboard-planner-browser-proof.sh
 
 # cheap completeness check for bundle coverage
 ./scripts/package-code-review-bundle.sh --self-test
@@ -202,9 +205,10 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - `./scripts/partner-command-surface-proof.sh` proves the `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces without live providers.
 - `./scripts/partner-context-budget-proof.sh` now reuses that baseline, proves the `--max-input-tokens 2000` override, validates routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and checks MCP compact `resource_link` output.
 - `./scripts/dashboard-partner-api-proof.sh` now checks all 10 workflows by default and keeps the dashboard planner, budget, route, and web type surfaces read-only and drift-resistant.
+- `./scripts/dashboard-planner-browser-proof.sh` is an optional targeted browser proof for `Partner Planner Readiness`; it runs only the planner Playwright spec, creates no screenshots or release artifacts, and does not require live provider keys.
 - `./scripts/token-optimization-proof.sh` mirrors the budget-aware route and override checks while proving large-context compact workflow savings.
 - `./scripts/normal-verify-self-test.sh` proves that the timeout helper and normal verification harness fail fast, create per-step logs, and print a summary without running release-mode checks.
-- `./scripts/normal-verify.sh --fast --serial-rust` now includes the dashboard partner API proof step, so the default normal-mode path exercises the read-only planner panel contract automatically.
+- `./scripts/normal-verify.sh --fast --serial-rust` remains the preferred normal-mode verification path and includes the dashboard partner API proof step.
 - Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json` (release mode only)
 - Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip` (release mode only)
 - Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip` (release mode only)

@@ -16,7 +16,8 @@ Normal development should produce a small changed-files review bundle, while ful
 - The bundle command now prints head/base refs, changed-path counts, largest copied vs patch-only files, and writes the same bundle summary into `REVIEW_MANIFEST.md`.
 - Patch-only files remain review-covered through `git_truth/large_file_patches/` and are called out in the bundle summary.
 - Default validation is `./scripts/normal-verify.sh`, not a giant chained shell command.
-- Use `./scripts/normal-verify.sh --fast` for a lighter targeted pass and `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier path with the Rust flake guard enabled.
+- Use `./scripts/normal-verify.sh --fast --serial-rust` for the preferred lighter targeted pass and `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier path with the Rust flake guard enabled.
+- Use `./scripts/dashboard-planner-browser-proof.sh` only when you want the optional targeted browser proof for the planner panel; it creates no screenshots or release artifacts and does not need live provider keys.
 - Each normal-verify step has a visible label, timeout, and dedicated log file; proof steps reuse `CORTEX_BIN=target/debug/cortex` when the binary is available.
 - Do not generate full source archives, screenshot bundles, review artifacts, or release proofs unless explicitly requested.
 - Do not run live provider dogfood unless explicitly requested.
@@ -47,10 +48,10 @@ Compact partner workflow facts:
 - `cortex partner plan --workflow diff_triage --json` returns deterministic workflow id, task classification, mode, selected/skipped tools, provider/model recommendation, budget, safety notes, reason, and next actions.
 - `cortex partner budget --workflow repo_summary --json` returns `ContextBudget`, `ContextBudgetDecision`, and `ContextPack` data with selected/omitted item ids and no raw full output.
 - `cortex partner route --workflow repo_summary --json` returns selected provider/model/mode, `tools_first`, reason, fallback chain, rejected candidates, and the budget decision.
-- The browser dashboard now renders the same data in a read-only `Partner Planner Readiness` panel with a 10-workflow selector, workflow preset descriptions, omitted-item visibility, fallback-chain visibility, progressive card updates as each endpoint settles, and a local compact summary copy action. It does not run live providers or real tasks.
+- The browser dashboard now renders the same data in a read-only `Partner Planner Readiness` panel with a 10-workflow selector, workflow preset descriptions, omitted-item visibility, fallback-chain visibility, progressive card updates as each endpoint settles, and `Copy Compact Summary` for a local compact summary copy action. It does not run live providers or real tasks.
 - `./scripts/partner-command-surface-proof.sh` validates `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces in normal mode with no live provider requirement.
 - Standalone proof speed pattern: `cargo build --bin cortex`, then `CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh`, `CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh`, and `CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh`.
-- Normal-mode dashboard readiness path: `./scripts/normal-verify.sh --fast --serial-rust` plus the standalone spot check `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`.
+- Normal-mode dashboard readiness path: `./scripts/normal-verify.sh --fast --serial-rust` plus the standalone spot check `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`; add `./scripts/dashboard-planner-browser-proof.sh` only for the optional browser click-through proof.
 - `./scripts/run-with-timeout.py --self-test` validates the cross-platform timeout helper used by `./scripts/normal-verify.sh`.
 - `./scripts/normal-verify-self-test.sh` validates the harness fast path, per-step logs, timeout exit `124`, and summary output.
 - `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` includes `compact_tools_used`, `compact_tool_results`, `estimated_context_tokens`, `raw_tool_tokens_avoided`, `final_summary`, and `safety_status`.

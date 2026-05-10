@@ -18,7 +18,7 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 
 For repo-level normal verification, use `./scripts/normal-verify.sh` from the repository root instead of building one giant chained command around `npm run typecheck`; the harness already gives the web step its own timeout and log file.
 
-The preferred browser-safe repo command is `./scripts/normal-verify.sh --fast --serial-rust`. For the planner-side dashboard contract only, build the CLI once and run `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` from the repository root.
+The preferred browser-safe repo command is `./scripts/normal-verify.sh --fast --serial-rust`. For the planner-side dashboard contract only, build the CLI once and run `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` from the repository root. For an optional browser click-through proof of the planner panel, run `./scripts/dashboard-planner-browser-proof.sh`; it runs only the planner Playwright spec and creates no screenshots or release artifacts.
 
 ## Release Polish
 
@@ -36,6 +36,7 @@ The preferred browser-safe repo command is `./scripts/normal-verify.sh --fast --
 - The planner cards now update progressively as plan, budget, and route responses settle, so one successful section does not wait for the others to render.
 - Workflow preset help text explains what each of the 10 read-only workflows is meant to inspect.
 - `Copy Compact Summary` copies a short local planner summary and falls back to a visible message when the clipboard API is unavailable.
+- The optional planner browser proof is `./scripts/dashboard-planner-browser-proof.sh`; it keeps the path normal-mode only and does not require live provider keys.
 - If one of the planner, budget, or route requests fails, the successful cards still render and the failed card shows a concise endpoint-specific error.
 - Backend partner planner, budget, route, dynamic tool, and MCP results are compact, capped, read-only summaries; the dashboard should not expose raw full file/search output.
 - Repo-level code-review bundles now treat changed text files above `120000` bytes as patch-only by default, keep those files reviewable through `git_truth/large_file_patches`, and print bundle summary stats including the largest copied and patch-only files.

@@ -9,7 +9,7 @@ Normal development should not use this guide by default. For normal work, run a 
 ## Normal Development Default
 
 - Run `./scripts/normal-verify.sh`
-- Run `./scripts/normal-verify.sh --fast` when you want a lighter targeted pass
+- Run `./scripts/normal-verify.sh --fast --serial-rust` when you want the preferred lighter targeted pass
 - Run `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier non-release path with flaky Rust tests guarded
 - Run `./scripts/normal-verify.sh --full-rust --serial-rust` when only the Rust flake guard is needed
 - Run `./scripts/package-code-review-bundle.sh --self-test` when review-bundle completeness changes
@@ -17,6 +17,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact/resource-link behavior changes
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` when dashboard planner, budget, route, or frontend client wiring changes
+- Run `./scripts/dashboard-planner-browser-proof.sh` when planner panel browser interactions change; it runs only the planner Playwright spec and creates no screenshots or release artifacts
 - Run `./scripts/normal-verify-self-test.sh` when the timeout runner or normal verification harness changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
 - Do not use one giant redirected `&&` chain for normal verification; `./scripts/normal-verify.sh` already provides per-step progress, timeouts, and log files.
@@ -83,7 +84,8 @@ Release mode only:
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
 - Dashboard Partner Planner Readiness remains read-only, never triggers live providers, progressively updates planner cards, and can partially render successful planner cards when one endpoint fails.
-- Copying the compact planner summary remains a local clipboard convenience only; it does not invoke providers or execution flows.
+- `Copy Compact Summary` remains a local clipboard convenience only; it does not invoke providers or execution flows.
+- `./scripts/dashboard-planner-browser-proof.sh` remains optional targeted normal-mode coverage and does not replace `./scripts/normal-verify.sh --fast --serial-rust`.
 - Write tools remain disabled.
 - Real provider runs stay env-gated.
 - Dashboard dogfood log visibility remains a future UI enhancement rather than an active release blocker.
