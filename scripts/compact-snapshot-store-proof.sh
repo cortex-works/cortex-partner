@@ -14,17 +14,58 @@ log_fail() {
     ((FAILED++))
 }
 
-echo "[compact-snapshot-store-proof] starting"
+# Create temp isolated data dir for this proof
+TEMP_DATA_DIR="$(mktemp -d)"
+export CORTEX_DATA_DIR="$TEMP_DATA_DIR"
+export CORTEX_COMPACT_SNAPSHOT_RETENTION=2
+
+cleanup() {
+    rm -rf "$TEMP_DATA_DIR"
+}
+trap cleanup EXIT
+
+echo "[compact-snapshot-store-proof] starting with isolated CORTEX_DATA_DIR=$TEMP_DATA_DIR"
+echo ""
+
+echo "=== Step 1: Initialize database ==="
+
+# Initialize database by running a tool
+if "$CORTEX_BIN" tools dynamic-run project.files.read --json-args '{"path":"README.md"}' --compact --json > /dev/null 2>&1; then
+    log_pass "database initialized"
+else
+    log_fail "database initialization failed"
+fi
 
 echo ""
-echo "=== Step 1: Query snapshot store status ==="
+echo "=== Step 2: Create snapshot entries ==="
+
+# Run 3 different dynamic tools to create snapshots (with retention=2, this will trigger pruning)
+if "$CORTEX_BIN" tools dynamic-run project.files.list --json-args '{"path":"."}' --compact --json > /dev/null 2>&1; then
+    log_pass "created snapshot 1 (files.list)"
+else
+    log_fail "snapshot 1 creation failed"
+fi
+
+if "$CORTEX_BIN" tools dynamic-run project.git.status --json-args '{}' --compact --json > /dev/null 2>&1; then
+    log_pass "created snapshot 2 (git.status)"
+else
+    log_fail "snapshot 2 creation failed"
+fi
+
+if "$CORTEX_BIN" tools dynamic-run provider.health.check --json-args '{}' --compact --json > /dev/null 2>&1; then
+    log_pass "created snapshot 3 (provider.health.check)"
+else
+    log_fail "snapshot 3 creation failed"
+fi
+
+echo ""
+echo "=== Step 3: Query snapshot store status ==="
 
 # Get snapshot status as JSON
 STATUS_JSON=$("$CORTEX_BIN" tools snapshot-status --json 2>/dev/null)
 
 if [ -z "$STATUS_JSON" ]; then
     log_fail "snapshot-status returned empty output"
-    exit 1
 else
     log_pass "snapshot-status returned output"
 fi
@@ -39,24 +80,44 @@ fi
 # Extract and validate fields
 TOTAL_SNAPSHOTS=$(echo "$STATUS_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('total_snapshots', 0))" 2>/dev/null) || TOTAL_SNAPSHOTS="0"
 RETAINED_LIMIT=$(echo "$STATUS_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('retained_limit', 0))" 2>/dev/null) || RETAINED_LIMIT="0"
-TOTAL_BYTES=$(echo "$STATUS_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('total_compact_bytes', 0))" 2>/dev/null) || TOTAL_BYTES="0"
+TOTAL_SOURCE_BYTES=$(echo "$STATUS_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('total_source_bytes', 0))" 2>/dev/null) || TOTAL_SOURCE_BYTES="0"
+TOTAL_RESPONSE_BYTES=$(echo "$STATUS_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('total_response_bytes', 0))" 2>/dev/null) || TOTAL_RESPONSE_BYTES="0"
+TOTAL_JSON_BYTES=$(echo "$STATUS_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('total_compact_json_bytes', 0))" 2>/dev/null) || TOTAL_JSON_BYTES="0"
 
-if [ "$RETAINED_LIMIT" -gt 0 ]; then
-    log_pass "retained_limit > 0 ($RETAINED_LIMIT)"
+if [ "$TOTAL_SNAPSHOTS" -ge 1 ]; then
+    log_pass "total_snapshots >= 1 ($TOTAL_SNAPSHOTS)"
 else
-    log_fail "retained_limit <= 0 ($RETAINED_LIMIT)"
+    log_fail "total_snapshots < 1 ($TOTAL_SNAPSHOTS)"
 fi
 
-if [ "$TOTAL_SNAPSHOTS" -ge 0 ]; then
-    log_pass "total_snapshots >= 0 ($TOTAL_SNAPSHOTS)"
+if [ "$TOTAL_SNAPSHOTS" -le "$RETAINED_LIMIT" ]; then
+    log_pass "total_snapshots <= retained_limit ($TOTAL_SNAPSHOTS <= $RETAINED_LIMIT)"
 else
-    log_fail "total_snapshots < 0 ($TOTAL_SNAPSHOTS)"
+    log_fail "total_snapshots > retained_limit ($TOTAL_SNAPSHOTS > $RETAINED_LIMIT)"
 fi
 
-if [ "$TOTAL_BYTES" -ge 0 ]; then
-    log_pass "total_compact_bytes >= 0 ($TOTAL_BYTES)"
+if [ "$RETAINED_LIMIT" -eq 2 ]; then
+    log_pass "retained_limit is 2 (CORTEX_COMPACT_SNAPSHOT_RETENTION env works)"
 else
-    log_fail "total_compact_bytes < 0 ($TOTAL_BYTES)"
+    log_fail "retained_limit is not 2 ($RETAINED_LIMIT)"
+fi
+
+if [ "$TOTAL_SOURCE_BYTES" -gt 0 ]; then
+    log_pass "total_source_bytes > 0 ($TOTAL_SOURCE_BYTES)"
+else
+    log_fail "total_source_bytes <= 0 ($TOTAL_SOURCE_BYTES)"
+fi
+
+if [ "$TOTAL_RESPONSE_BYTES" -gt 0 ]; then
+    log_pass "total_response_bytes > 0 ($TOTAL_RESPONSE_BYTES)"
+else
+    log_fail "total_response_bytes <= 0 ($TOTAL_RESPONSE_BYTES)"
+fi
+
+if [ "$TOTAL_JSON_BYTES" -gt 0 ]; then
+    log_pass "total_compact_json_bytes > 0 ($TOTAL_JSON_BYTES)"
+else
+    log_fail "total_compact_json_bytes <= 0 ($TOTAL_JSON_BYTES)"
 fi
 
 # Test that oldest/newest are present if snapshots exist
@@ -78,7 +139,14 @@ if [ "$TOTAL_SNAPSHOTS" -gt 0 ]; then
 fi
 
 echo ""
-echo "=== Step 2: Test pruning command ==="
+echo "=== Step 4: Test pruning confirmation ==="
+
+# Test that missing confirm is rejected
+if ! "$CORTEX_BIN" tools snapshot-prune > /dev/null 2>&1; then
+    log_pass "snapshot-prune rejects missing --confirm"
+else
+    log_fail "snapshot-prune accepted missing --confirm (safety regression)"
+fi
 
 # Test that invalid confirm string is rejected
 if ! "$CORTEX_BIN" tools snapshot-prune --confirm invalid-string > /dev/null 2>&1; then
@@ -87,52 +155,88 @@ else
     log_fail "snapshot-prune accepted invalid confirmation string"
 fi
 
-# Test valid confirmation (may prune 0 if under limit)
+# Test valid confirmation
 PRUNE_OUTPUT=$("$CORTEX_BIN" tools snapshot-prune --confirm prune-compact-snapshots 2>&1)
 if echo "$PRUNE_OUTPUT" | grep -q "Pruned"; then
-    log_pass "snapshot-prune executed successfully"
+    log_pass "snapshot-prune executed successfully with correct confirmation"
 else
     log_fail "snapshot-prune output missing expected format"
 fi
 
-# Verify snapshot count is still valid after pruning
+echo ""
+echo "=== Step 5: Verify state after pruning ==="
+
+# Verify snapshot count is within retention limit after pruning
 STATUS_JSON_AFTER=$("$CORTEX_BIN" tools snapshot-status --json 2>/dev/null)
 TOTAL_SNAPSHOTS_AFTER=$(echo "$STATUS_JSON_AFTER" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('total_snapshots', 0))" 2>/dev/null) || TOTAL_SNAPSHOTS_AFTER="0"
 RETAINED_LIMIT_AFTER=$(echo "$STATUS_JSON_AFTER" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('retained_limit', 0))" 2>/dev/null) || RETAINED_LIMIT_AFTER="0"
 
 if [ "$TOTAL_SNAPSHOTS_AFTER" -le "$RETAINED_LIMIT_AFTER" ]; then
-    log_pass "post-prune snapshots <= retention limit ($TOTAL_SNAPSHOTS_AFTER <= $RETAINED_LIMIT_AFTER)"
+    log_pass "after prune: snapshots within limit ($TOTAL_SNAPSHOTS_AFTER <= $RETAINED_LIMIT_AFTER)"
 else
-    log_fail "post-prune snapshots > retention limit ($TOTAL_SNAPSHOTS_AFTER > $RETAINED_LIMIT_AFTER)"
+    log_fail "after prune: snapshots exceed limit ($TOTAL_SNAPSHOTS_AFTER > $RETAINED_LIMIT_AFTER)"
 fi
 
 echo ""
-echo "=== Step 3: Test text output format ==="
+echo "=== Step 6: Verify text output format ==="
 
-# Test text output (no --json flag)
-STATUS_TEXT=$("$CORTEX_BIN" tools snapshot-status 2>&1)
-
-if echo "$STATUS_TEXT" | grep -q "Total snapshots"; then
-    log_pass "snapshot-status text output includes field labels"
+# Get text format output
+TEXT_OUTPUT=$("$CORTEX_BIN" tools snapshot-status 2>&1)
+if echo "$TEXT_OUTPUT" | grep -q "Total snapshots:"; then
+    log_pass "text output includes 'Total snapshots' label"
 else
-    log_fail "snapshot-status text output missing field labels"
+    log_fail "text output missing 'Total snapshots' label"
 fi
 
-if echo "$STATUS_TEXT" | grep -q "Retention limit"; then
-    log_pass "snapshot-status text output shows retention limit"
+if echo "$TEXT_OUTPUT" | grep -q "Retention limit:"; then
+    log_pass "text output includes 'Retention limit' label"
 else
-    log_fail "snapshot-status text output missing retention limit"
+    log_fail "text output missing 'Retention limit' label"
+fi
+
+if echo "$TEXT_OUTPUT" | grep -q "Total source bytes:"; then
+    log_pass "text output includes 'Total source bytes' label"
+else
+    log_fail "text output missing 'Total source bytes' label"
+fi
+
+if echo "$TEXT_OUTPUT" | grep -q "Total response bytes:"; then
+    log_pass "text output includes 'Total response bytes' label"
+else
+    log_fail "text output missing 'Total response bytes' label"
+fi
+
+if echo "$TEXT_OUTPUT" | grep -q "Total compact JSON bytes:"; then
+    log_pass "text output includes 'Total compact JSON bytes' label"
+else
+    log_fail "text output missing 'Total compact JSON bytes' label"
+fi
+
+echo ""
+echo "=== Step 7: Secret scan proof output ==="
+
+# Ensure no secrets in text or JSON output
+if echo "$TEXT_OUTPUT" | grep -iE "SECRET|API_KEY|sk-|AIza|private.*key" > /dev/null 2>&1; then
+    log_fail "found potential secrets in text output"
+else
+    log_pass "no secrets found in text output"
+fi
+
+if echo "$STATUS_JSON_AFTER" | grep -iE "SECRET|API_KEY|sk-|AIza|private.*key" > /dev/null 2>&1; then
+    log_fail "found potential secrets in JSON output"
+else
+    log_pass "no secrets found in JSON output"
 fi
 
 echo ""
 echo "=== Compact Snapshot Store Proof Summary ==="
-echo "  passed: $PASSED"
-echo "  failed: $FAILED"
+echo "passed: $PASSED"
+echo "failed: $FAILED"
 
-if [ $FAILED -eq 0 ]; then
-    echo "  status: PASS"
+if [ "$FAILED" -eq 0 ]; then
+    echo "status: PASS"
     exit 0
 else
-    echo "  status: FAIL"
+    echo "status: FAIL"
     exit 1
 fi
