@@ -134,14 +134,14 @@ cortex tools snapshot-prune --confirm prune-compact-snapshots
 
 Example text output:
 ```
-=== Compact Snapshot Store Status ===
-  Total snapshots: 42
-  Retention limit: 150
-  Total source bytes: 524288
-  Total response bytes: 262144
-  Total compact JSON bytes: 98304
-  Oldest: 2026-05-10T12:34:56.789Z
-  Newest: 2026-05-10T15:23:45.123Z
+Compact snapshots: 42
+Retention limit: 150
+Total source bytes: 524288
+Total response bytes: 262144
+Total compact JSON bytes: 98304
+Oldest snapshot: 2026-05-10T12:34:56.789Z
+Newest snapshot: 2026-05-10T15:23:45.123Z
+Tip: prune with cortex tools snapshot-prune --confirm prune-compact-snapshots
 ```
 
 ### Proof Scripts
@@ -174,7 +174,7 @@ The `mcp-ide-dogfood-proof.sh` script validates this policy and reports `snapsho
 
 Snapshot size policy is validated by **two** independent proofs:
 
-1. **mcp-resource-read-proof.sh**: Validates policy for each resource/read call. Enforces:
+1. **mcp-resource-read-proof.sh**: Validates policy for each resource/read call deterministically using named payload variables (`FILE_READ_OUT`, `SEARCH_READ_OUT`). Parse failures are hard errors — no silent skip on malformed JSON. Enforces:
   - `resource_mode == "snapshot"` for snapshot URIs
   - `response_byte_count > 0` (non-empty)
   - `source_byte_count >= 0`
@@ -195,7 +195,9 @@ Snapshot size policy is validated by **two** independent proofs:
   - Changed `provider.health.check` → `cortex.provider.health` (correct ID)
   - Tests confirmation requirement and prune count
   - Validates all three byte count fields (source, response, compact JSON)
-  - Output: 29 assertions, all PASS when policy enforced
+  - Asserts `Snapshot prune requires explicit confirmation.` on rejection
+  - Asserts `Pruned compact snapshots:` and `Remaining compact snapshots:` on success
+  - Output: 30 assertions, all PASS when policy enforced
 
 ### Storage Model
 
