@@ -2400,4 +2400,91 @@ describe("partner planner readiness panel", () => {
     expect(text).toContain("explicit prune confirmation");
     expect(text).toContain("prune-compact-snapshots");
   });
+
+  it("renders snapshot status counts from mock API", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const statusState = root.querySelector("[data-testid='snapshot-status-state']");
+    expect(statusState).toBeTruthy();
+    const text = statusState?.textContent ?? "";
+    expect(text).toContain("5"); // total_snapshots
+    expect(text).toContain("150"); // retained_limit
+    expect(text).toContain("500"); // total_compact_json_bytes
+  });
+
+  it("renders recent snapshot entries from mock API", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const recentState = root.querySelector("[data-testid='snapshot-recent-state']");
+    expect(recentState).toBeTruthy();
+    const text = recentState?.textContent ?? "";
+    expect(text).toContain("repo_summary");
+    expect(text).toContain("150 bytes"); // compact_json_bytes
+  });
+
+  it("renders empty recent list when no snapshots", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(
+      root,
+      mockApi({
+        getSnapshotRecent: async () => ({ ok: true, snapshots: [], count: 0 }),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+
+    const recentState = root.querySelector("[data-testid='snapshot-recent-state']");
+    const text = recentState?.textContent ?? "";
+    expect(text).toContain("No recent compact snapshots.");
+  });
+
+  it("renders status error while recent stays visible", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(
+      root,
+      mockApi({
+        getSnapshotStatus: async () => { throw new Error("status fetch failed"); },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+
+    const statusState = root.querySelector("[data-testid='snapshot-status-state']");
+    const recentState = root.querySelector("[data-testid='snapshot-recent-state']");
+    const statusText = statusState?.textContent ?? "";
+    const recentText = recentState?.textContent ?? "";
+
+    expect(statusText).toContain("unavailable");
+    // recent should still show data
+    expect(recentText).toContain("repo_summary");
+    // commands always present
+    const card = root.querySelector("[data-testid='compact-snapshot-store-card']");
+    expect(card?.textContent).toContain("snapshot-status --json");
+  });
+
+  it("renders recent error while status stays visible", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(
+      root,
+      mockApi({
+        getSnapshotRecent: async () => { throw new Error("recent fetch failed"); },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+
+    const statusState = root.querySelector("[data-testid='snapshot-status-state']");
+    const recentState = root.querySelector("[data-testid='snapshot-recent-state']");
+    const statusText = statusState?.textContent ?? "";
+    const recentText = recentState?.textContent ?? "";
+
+    // status should still show data
+    expect(statusText).toContain("5"); // total_snapshots from mock
+    expect(recentText).toContain("unavailable");
+    // commands always present
+    const card = root.querySelector("[data-testid='compact-snapshot-store-card']");
+    expect(card?.textContent).toContain("snapshot-status --json");
+  });
 });
+
