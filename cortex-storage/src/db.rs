@@ -1081,6 +1081,99 @@ impl Database {
         })
     }
 
+    pub fn list_dynamic_tool_snapshots(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<DynamicToolInvocationRow>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, tool_id, status, source, input_hash, input_preview,
+                    output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
+                    duration_ms, truncated, error_kind, compact_result_json, source_byte_count,
+                    response_byte_count, resource_mode, resource_stability_note, live_resource_uri,
+                    snapshot_resource_uri, created_at
+             FROM dynamic_tool_invocations
+             WHERE compact_result_json IS NOT NULL
+             ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(DynamicToolInvocationRow {
+                invocation_id: row.get(0)?,
+                tool_id: row.get(1)?,
+                status: row.get(2)?,
+                source: row.get(3)?,
+                input_hash: row.get(4)?,
+                input_preview: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                estimated_input_tokens: row.get(8)?,
+                estimated_output_tokens: row.get(9)?,
+                duration_ms: row.get(10)?,
+                truncated: row.get::<_, i64>(11)? != 0,
+                error_kind: row.get(12)?,
+                compact_result_json: row.get(13)?,
+                source_byte_count: row.get(14)?,
+                response_byte_count: row.get(15)?,
+                resource_mode: row.get(16)?,
+                resource_stability_note: row.get(17)?,
+                live_resource_uri: row.get(18)?,
+                snapshot_resource_uri: row.get(19)?,
+                created_at: row.get(20)?,
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+
+    pub fn get_dynamic_tool_snapshot(
+        &self,
+        invocation_id: &str,
+    ) -> Result<Option<DynamicToolInvocationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, tool_id, status, source, input_hash, input_preview,
+                    output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
+                    duration_ms, truncated, error_kind, compact_result_json, source_byte_count,
+                    response_byte_count, resource_mode, resource_stability_note, live_resource_uri,
+                    snapshot_resource_uri, created_at
+             FROM dynamic_tool_invocations
+             WHERE invocation_id = ?1
+               AND compact_result_json IS NOT NULL",
+        )?;
+        let mut rows = stmt.query_map(params![invocation_id], |row| {
+            Ok(DynamicToolInvocationRow {
+                invocation_id: row.get(0)?,
+                tool_id: row.get(1)?,
+                status: row.get(2)?,
+                source: row.get(3)?,
+                input_hash: row.get(4)?,
+                input_preview: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                estimated_input_tokens: row.get(8)?,
+                estimated_output_tokens: row.get(9)?,
+                duration_ms: row.get(10)?,
+                truncated: row.get::<_, i64>(11)? != 0,
+                error_kind: row.get(12)?,
+                compact_result_json: row.get(13)?,
+                source_byte_count: row.get(14)?,
+                response_byte_count: row.get(15)?,
+                resource_mode: row.get(16)?,
+                resource_stability_note: row.get(17)?,
+                live_resource_uri: row.get(18)?,
+                snapshot_resource_uri: row.get(19)?,
+                created_at: row.get(20)?,
+            })
+        })?;
+        match rows.next() {
+            Some(Ok(row)) => Ok(Some(row)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
+    }
+
     pub fn prune_dynamic_tool_snapshots(&self, retention: i64) -> Result<i64, rusqlite::Error> {
         if retention <= 0 {
             return Ok(0);
@@ -6210,5 +6303,191 @@ mod tests {
         // The non-snapshot row should still be there
         let invocation = db.get_dynamic_tool_invocation("inv-1").unwrap();
         assert!(invocation.is_some());
+    }
+
+    #[test]
+    fn test_list_dynamic_tool_snapshots_empty() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let rows = db.list_dynamic_tool_snapshots(20).unwrap();
+        assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn test_list_dynamic_tool_snapshots_filters_non_compact() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        // Insert one snapshot and one non-snapshot invocation
+        db.insert_dynamic_tool_invocation(
+            "snap-1",
+            "tool-a",
+            "success",
+            "mcp",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+            Some("{\"compact\":true}"),
+            Some(1000),
+            Some(500),
+            Some("snapshot"),
+            None,
+            None,
+            Some("cortex://compact/tool-result/snap-1"),
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        db.insert_dynamic_tool_invocation(
+            "live-1",
+            "tool-b",
+            "success",
+            "mcp",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+            None, // no compact_result_json
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        let rows = db.list_dynamic_tool_snapshots(20).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].invocation_id, "snap-1");
+    }
+
+    #[test]
+    fn test_list_dynamic_tool_snapshots_limit_cap() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        for i in 0..5 {
+            db.insert_dynamic_tool_invocation(
+                &format!("snap-{}", i),
+                "tool-a",
+                "success",
+                "mcp",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                false,
+                None,
+                Some("{\"compact\":true}"),
+                Some(1000),
+                Some(500),
+                Some("snapshot"),
+                None,
+                None,
+                Some(&format!("cortex://compact/tool-result/snap-{}", i)),
+                &chrono::Utc::now().to_rfc3339(),
+            )
+            .unwrap();
+        }
+
+        let rows = db.list_dynamic_tool_snapshots(2).unwrap();
+        assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn test_get_dynamic_tool_snapshot_known_id() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        db.insert_dynamic_tool_invocation(
+            "snap-known",
+            "tool-a",
+            "success",
+            "mcp",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+            Some("{\"compact\":true}"),
+            Some(1000),
+            Some(500),
+            Some("snapshot"),
+            None,
+            None,
+            Some("cortex://compact/tool-result/snap-known"),
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        let row = db.get_dynamic_tool_snapshot("snap-known").unwrap();
+        assert!(row.is_some());
+        let row = row.unwrap();
+        assert_eq!(row.invocation_id, "snap-known");
+        assert!(row.compact_result_json.is_some());
+        assert_eq!(row.resource_mode.as_deref(), Some("snapshot"));
+    }
+
+    #[test]
+    fn test_get_dynamic_tool_snapshot_unknown_id() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let row = db.get_dynamic_tool_snapshot("does-not-exist").unwrap();
+        assert!(row.is_none());
+    }
+
+    #[test]
+    fn test_get_dynamic_tool_snapshot_excludes_non_compact() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        // Insert invocation without compact_result_json
+        db.insert_dynamic_tool_invocation(
+            "live-only",
+            "tool-a",
+            "success",
+            "mcp",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+            None, // no compact_result_json
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        let row = db.get_dynamic_tool_snapshot("live-only").unwrap();
+        assert!(row.is_none());
     }
 }

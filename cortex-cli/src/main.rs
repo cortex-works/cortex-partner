@@ -2350,6 +2350,20 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "List recent compact snapshots (read-only)")]
+    SnapshotList {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Read compact result for a snapshot by invocation id (read-only)")]
+    SnapshotRead {
+        #[arg(long)]
+        id: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Prune compact snapshots to retention limit")]
     SnapshotPrune {
         #[arg(long, help = "confirmation string required")]
@@ -4760,6 +4774,92 @@ fn run() -> anyhow::Result<()> {
                         summary.newest_created_at.as_deref().unwrap_or("none")
                     );
                     println!("Tip: prune with cortex tools snapshot-prune --confirm prune-compact-snapshots");
+                }
+            }
+            ToolAction::SnapshotList { limit, json } => {
+                let limit = limit.min(100);
+                let db_path = data_dir().join("cortex.db");
+                let db = cortex_storage::db::Database::open(&db_path)?;
+                db.migrate()?;
+                let rows = db.list_dynamic_tool_snapshots(limit)?;
+                if json {
+                    let items: Vec<_> = rows
+                        .iter()
+                        .map(|r| {
+                            serde_json::json!({
+                                "id": r.invocation_id,
+                                "tool_id": r.tool_id,
+                                "created_at": r.created_at,
+                                "resource_mode": r.resource_mode,
+                                "source_bytes": r.source_byte_count,
+                                "response_bytes": r.response_byte_count,
+                                "compact_json_bytes": r.compact_result_json.as_ref().map(|s| s.len()),
+                                "snapshot_uri": r.snapshot_resource_uri,
+                                "live_uri": r.live_resource_uri,
+                            })
+                        })
+                        .collect();
+                    println!("{}", serde_json::to_string(&items)?);
+                } else if rows.is_empty() {
+                    println!("No compact snapshots found.");
+                } else {
+                    println!(
+                        "{:<36}  {:<32}  {:<26}  {:<10}  {:>10}  {:>10}  {:>12}",
+                        "id", "tool_id", "created_at", "mode", "src bytes", "rsp bytes", "json bytes"
+                    );
+                    for r in &rows {
+                        println!(
+                            "{:<36}  {:<32}  {:<26}  {:<10}  {:>10}  {:>10}  {:>12}",
+                            r.invocation_id,
+                            r.tool_id,
+                            r.created_at,
+                            r.resource_mode.as_deref().unwrap_or("-"),
+                            r.source_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()),
+                            r.response_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()),
+                            r.compact_result_json.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|| "-".to_string()),
+                        );
+                    }
+                }
+            }
+            ToolAction::SnapshotRead { id, json } => {
+                let db_path = data_dir().join("cortex.db");
+                let db = cortex_storage::db::Database::open(&db_path)?;
+                db.migrate()?;
+                match db.get_dynamic_tool_snapshot(&id)? {
+                    None => {
+                        eprintln!("Snapshot not found: {}", id);
+                        std::process::exit(1);
+                    }
+                    Some(row) => {
+                        if json {
+                            let compact_val = row.compact_result_json
+                                .as_deref()
+                                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+                            println!(
+                                "{}",
+                                serde_json::to_string(&serde_json::json!({
+                                    "id": row.invocation_id,
+                                    "tool_id": row.tool_id,
+                                    "created_at": row.created_at,
+                                    "resource_mode": row.resource_mode,
+                                    "source_bytes": row.source_byte_count,
+                                    "response_bytes": row.response_byte_count,
+                                    "snapshot_uri": row.snapshot_resource_uri,
+                                    "live_uri": row.live_resource_uri,
+                                    "compact_result": compact_val,
+                                }))?
+                            );
+                        } else {
+                            println!("id:             {}", row.invocation_id);
+                            println!("tool_id:        {}", row.tool_id);
+                            println!("created_at:     {}", row.created_at);
+                            println!("resource_mode:  {}", row.resource_mode.as_deref().unwrap_or("-"));
+                            println!("source_bytes:   {}", row.source_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
+                            println!("response_bytes: {}", row.response_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
+                            println!("snapshot_uri:   {}", row.snapshot_resource_uri.as_deref().unwrap_or("-"));
+                            println!("compact_result: {}", row.compact_result_json.as_deref().unwrap_or("-"));
+                        }
+                    }
                 }
             }
             ToolAction::SnapshotPrune { confirm } => {
