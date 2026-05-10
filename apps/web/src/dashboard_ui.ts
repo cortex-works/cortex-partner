@@ -1628,15 +1628,17 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     ]);
     card.setAttribute("data-testid", "compact-snapshot-store-card");
 
-    // Create container for dynamic content
-    const dynamicContainer = document.createElement("div");
-    dynamicContainer.setAttribute("data-testid", "snapshot-store-dynamic");
+    // Independent status container
+    const statusContainer = document.createElement("div");
+    statusContainer.setAttribute("data-testid", "snapshot-status-state");
+    statusContainer.appendChild(createText("p", "Loading snapshot status...", "panel-note"));
+    card.appendChild(statusContainer);
 
-    // Add placeholder for status
-    const statusPlaceholder = createText("p", "Loading snapshot status...", "panel-note");
-    dynamicContainer.appendChild(statusPlaceholder);
-
-    card.appendChild(dynamicContainer);
+    // Independent recent container
+    const recentContainer = document.createElement("div");
+    recentContainer.setAttribute("data-testid", "snapshot-recent-state");
+    recentContainer.appendChild(createText("p", "Loading recent snapshots...", "panel-note"));
+    card.appendChild(recentContainer);
 
     // Always add command grid
     card.appendChild(
@@ -1648,31 +1650,40 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       ]),
     );
 
-    // Fetch snapshot data asynchronously
+    const formatSnapshotError = (error: unknown): string => {
+      const message = error instanceof Error ? error.message : String(error);
+      return capText(redactSecretLikeText(message.trim() || "request failed"), 200);
+    };
+
+    // Status: independent fetch
     api.getSnapshotStatus()
       .then((status) => {
-        dynamicContainer.replaceChildren();
-
-        // Add status info grid
-        const statusGrid = createInfoGrid([
-          ["Total snapshots", String(status.total_snapshots)],
-          ["Retention limit", String(status.retained_limit)],
-          ["Total source bytes", String(status.total_source_bytes)],
-          ["Total response bytes", String(status.total_response_bytes)],
-          ["Total compact JSON bytes", String(status.total_compact_json_bytes)],
-          ["Oldest", status.oldest_created_at || "N/A"],
-          ["Newest", status.newest_created_at || "N/A"],
-        ]);
-        dynamicContainer.appendChild(statusGrid);
-
-        // Fetch and display recent snapshots
-        return api.getSnapshotRecent(5);
+        statusContainer.replaceChildren();
+        statusContainer.appendChild(
+          createInfoGrid([
+            ["Total snapshots", String(status.total_snapshots)],
+            ["Retention limit", String(status.retained_limit)],
+            ["Total source bytes", String(status.total_source_bytes)],
+            ["Total response bytes", String(status.total_response_bytes)],
+            ["Total compact JSON bytes", String(status.total_compact_json_bytes)],
+            ["Oldest", status.oldest_created_at || "N/A"],
+            ["Newest", status.newest_created_at || "N/A"],
+          ]),
+        );
       })
-      .then((recent) => {
-        if (recent.snapshots && recent.snapshots.length > 0) {
-          const recentLabel = createText("h4", "Recent Snapshots (last 5)");
-          dynamicContainer.appendChild(recentLabel);
+      .catch((error) => {
+        statusContainer.replaceChildren();
+        statusContainer.appendChild(
+          createText("p", `Snapshot status unavailable: ${formatSnapshotError(error)}`, "panel-note"),
+        );
+      });
 
+    // Recent: independent fetch
+    api.getSnapshotRecent(5)
+      .then((recent) => {
+        recentContainer.replaceChildren();
+        if (recent.snapshots && recent.snapshots.length > 0) {
+          recentContainer.appendChild(createText("h4", "Recent Snapshots (last 5)"));
           const recentList = document.createElement("ul");
           recentList.className = "snapshot-list";
           for (const snap of recent.snapshots) {
@@ -1684,15 +1695,17 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
             item.setAttribute("data-testid", `snapshot-item-${snap.id}`);
             recentList.appendChild(item);
           }
-          dynamicContainer.appendChild(recentList);
+          recentContainer.appendChild(recentList);
+        } else {
+          recentContainer.appendChild(
+            createText("p", "No recent compact snapshots.", "panel-note"),
+          );
         }
       })
       .catch((error) => {
-        dynamicContainer.replaceChildren();
-        const errorMsg =
-          error instanceof Error ? error.message : String(error);
-        dynamicContainer.appendChild(
-          createText("p", `Failed to load snapshot data: ${errorMsg}`, "panel-note"),
+        recentContainer.replaceChildren();
+        recentContainer.appendChild(
+          createText("p", `Recent snapshots unavailable: ${formatSnapshotError(error)}`, "panel-note"),
         );
       });
 
