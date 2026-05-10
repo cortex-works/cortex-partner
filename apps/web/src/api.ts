@@ -33,6 +33,9 @@ import type {
   AlphaStatusResponse,
   ToolsResponse,
   DynamicToolsResponse,
+  PartnerBudgetResponse,
+  PartnerPlanResponse,
+  PartnerRouteResponse,
   ProviderModelsResponse,
   RoutingPlanResponse,
   TokenReportResponse,
@@ -310,6 +313,15 @@ export function getDynamicTools(): Promise<DynamicToolsResponse> {
 }
 export function getRoutingPlan(params: string): Promise<RoutingPlanResponse> {
   return requestJson<RoutingPlanResponse>(`/api/partner/${params}`).catch(() => ({ ok: true }));
+}
+export function getPartnerPlan(workflow: string): Promise<PartnerPlanResponse> {
+  return requestJson<PartnerPlanResponse>(`/api/partner/plan?workflow=${encodeURIComponent(workflow)}`).catch(() => ({ ok: true }));
+}
+export function getPartnerBudget(workflow: string): Promise<PartnerBudgetResponse> {
+  return requestJson<PartnerBudgetResponse>(`/api/partner/budget?workflow=${encodeURIComponent(workflow)}`).catch(() => ({ ok: true }));
+}
+export function getPartnerRoute(workflow: string): Promise<PartnerRouteResponse> {
+  return requestJson<PartnerRouteResponse>(`/api/partner/route?workflow=${encodeURIComponent(workflow)}`).catch(() => ({ ok: true }));
 }
 export function getTokenReport(): Promise<TokenReportResponse> {
   return requestJson<TokenReportResponse>("/api/partner/token-report").catch(() => ({ ok: true }));

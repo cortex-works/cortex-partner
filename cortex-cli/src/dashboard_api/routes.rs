@@ -117,6 +117,34 @@ const ROUTES: &[DashboardRoute] = &[
     },
     DashboardRoute {
         method: "GET",
+        path: "/api/partner/plan",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/partner/budget",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/partner/route",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/partner/auto-select",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/partner/hybrid-plan",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/partner/token-report",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/partner/provider-parity",
+    },
+    DashboardRoute {
+        method: "GET",
         path: "/api/alpha/status",
     },
     DashboardRoute {

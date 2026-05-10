@@ -69,6 +69,9 @@ export type DashboardApi = Pick<
   | "getModels"
   | "getDynamicTools"
   | "getRoutingPlan"
+  | "getPartnerPlan"
+  | "getPartnerBudget"
+  | "getPartnerRoute"
   | "getTokenReport"
   | "getProviderParity"
 >;

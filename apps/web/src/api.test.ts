@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   DashboardApiError,
+  getPartnerBudget,
+  getPartnerPlan,
+  getPartnerRoute,
   getStatus,
   postCacheRefresh,
 } from "./api";
@@ -81,5 +84,24 @@ describe("dashboard api client error handling", () => {
       message: "invalid JSON response",
       status: 200,
     });
+  });
+
+  it("requests partner readiness endpoints with workflow query", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await getPartnerPlan("repo_summary");
+    await getPartnerBudget("repo_summary");
+    await getPartnerRoute("repo_summary");
+
+    expect(fetchSpy.mock.calls.map(([path]) => path)).toEqual([
+      "/api/partner/plan?workflow=repo_summary",
+      "/api/partner/budget?workflow=repo_summary",
+      "/api/partner/route?workflow=repo_summary",
+    ]);
   });
 });

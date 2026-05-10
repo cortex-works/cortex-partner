@@ -23,8 +23,9 @@ use handlers::{
     get_dashboard_asset, get_dashboard_root, get_dynamic_tools, get_executions_attempts,
     get_executions_budget, get_executions_dashboard_policy, get_executions_detail,
     get_executions_policy, get_executions_recent, get_executions_report, get_matchmaker_plan,
-    get_matchmaker_plans, get_models, get_partner_auto_select, get_partner_hybrid_plan,
-    get_partner_parity, get_partner_token_report, get_partners, get_providers,
+    get_matchmaker_plans, get_models, get_partner_auto_select, get_partner_budget,
+    get_partner_hybrid_plan, get_partner_parity, get_partner_plan, get_partner_route,
+    get_partner_token_report, get_partners, get_providers,
     get_setup_cli_engines, get_setup_providers, get_status, get_tools, not_found,
     post_alpha_clear_demo_data, post_alpha_demo_flow_create_plan,
     post_alpha_demo_flow_execute_mock, post_alpha_demo_flow_preview, post_alpha_seed_demo_data,
@@ -177,6 +178,9 @@ pub fn build_router(state: DashboardState) -> Router {
         )
         .route("/api/models/{provider_id}/auto", post(post_models_auto))
         .route("/api/tools/dynamic", get(get_dynamic_tools))
+        .route("/api/partner/plan", get(get_partner_plan))
+        .route("/api/partner/budget", get(get_partner_budget))
+        .route("/api/partner/route", get(get_partner_route))
         .route("/api/partner/auto-select", get(get_partner_auto_select))
         .route("/api/partner/hybrid-plan", get(get_partner_hybrid_plan))
         .route("/api/partner/token-report", get(get_partner_token_report))
@@ -403,12 +407,42 @@ mod tests {
             "/api/cache/status",
             "/api/setup/providers",
             "/api/setup/cli-engines",
+            "/api/partner/plan?workflow=repo_summary",
+            "/api/partner/budget?workflow=repo_summary",
+            "/api/partner/route?workflow=repo_summary",
         ] {
             let (status, json) = read_json_response(&app, Method::GET, path, None).await;
             assert_eq!(status, axum::http::StatusCode::OK, "path {path}");
             assert!(json.is_object(), "path {path}");
             assert_eq!(json.get("ok"), Some(&serde_json::Value::Bool(true)));
         }
+    }
+
+    #[tokio::test]
+    async fn test_partner_readiness_endpoints_return_requested_workflow() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (_, plan) =
+            read_json_response(&app, Method::GET, "/api/partner/plan?workflow=repo_summary", None)
+                .await;
+        assert_eq!(plan["plan"]["workflow_id"], json!("repo_summary"));
+
+        let (_, budget) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/partner/budget?workflow=repo_summary",
+            None,
+        )
+        .await;
+        assert_eq!(budget["budget"]["workflow_id"], json!("repo_summary"));
+        assert!(budget["budget"]["budget_decision"]["used_tokens"].is_number());
+
+        let (_, route) =
+            read_json_response(&app, Method::GET, "/api/partner/route?workflow=repo_summary", None)
+                .await;
+        assert_eq!(route["route"]["workflow_id"], json!("repo_summary"));
+        assert!(route["route"]["tools_first"].is_boolean());
     }
 
     #[test]
@@ -715,7 +749,7 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 35);
+        assert_eq!(registered_routes().len(), 42);
     }
 
     #[test]

@@ -3390,6 +3390,39 @@ pub async fn get_dynamic_tools() -> Result<Json<serde_json::Value>, ApiError> {
     Ok(Json(serde_json::json!({"ok":true,"tools":tools})))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PartnerWorkflowQuery {
+    pub workflow: Option<String>,
+}
+
+fn dashboard_partner_workflow(params: &PartnerWorkflowQuery) -> &str {
+    params.workflow.as_deref().unwrap_or("repo_summary")
+}
+
+pub async fn get_partner_plan(
+    Query(params): Query<PartnerWorkflowQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let workflow = dashboard_partner_workflow(&params);
+    let plan = crate::partner_workflow::workflow_plan_value(None, Some(workflow));
+    Ok(Json(serde_json::json!({"ok": true, "plan": plan})))
+}
+
+pub async fn get_partner_budget(
+    Query(params): Query<PartnerWorkflowQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let workflow = dashboard_partner_workflow(&params);
+    let budget = crate::partner_workflow::context_budget_value(workflow, None);
+    Ok(Json(serde_json::json!({"ok": true, "budget": budget})))
+}
+
+pub async fn get_partner_route(
+    Query(params): Query<PartnerWorkflowQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let workflow = dashboard_partner_workflow(&params);
+    let route = crate::partner_workflow::route_value_for_workflow(workflow, None);
+    Ok(Json(serde_json::json!({"ok": true, "route": route})))
+}
+
 pub async fn get_partner_auto_select(
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {

@@ -594,6 +594,100 @@ export interface RoutingPlan {
 
 export interface RoutingPlanResponse { ok: boolean; plan?: RoutingPlan; }
 
+export interface PartnerPlan {
+  workflow_id: string;
+  task_classification: string;
+  mode: string;
+  selected_tools: string[];
+  skipped_tools: string[];
+  provider_recommendation?: string;
+  model_recommendation?: string;
+  context_budget_tokens: number;
+  estimated_input_tokens: number;
+  expected_savings_tokens: number;
+  safety_notes: string[];
+  reason: string;
+  next_actions: string[];
+}
+
+export interface PartnerPlanResponse { ok: boolean; plan?: PartnerPlan; }
+
+export interface PartnerContextBudget {
+  max_input_tokens: number;
+  reserved_output_tokens: number;
+  tool_context_budget: number;
+}
+
+export interface PartnerBudgetDecision {
+  max_input_tokens: number;
+  reserved_output_tokens: number;
+  tool_context_budget: number;
+  used_tokens: number;
+  omitted_tokens: number;
+  selected_items: string[];
+  omitted_items: string[];
+  omitted_count: number;
+  compression_ratio: number;
+  reason: string;
+}
+
+export interface PartnerContextPackItem {
+  item_id: string;
+  tool_id: string;
+  kind: string;
+  priority: number;
+  summary: string;
+  preview_lines: string[];
+  token_estimate: number;
+  raw_tokens_avoided: number;
+  omitted_tokens: number;
+  resource_ref?: string | null;
+  resource_uri?: string | null;
+}
+
+export interface PartnerContextPack {
+  workflow_id: string;
+  budget: PartnerContextBudget;
+  decision: PartnerBudgetDecision;
+  items: PartnerContextPackItem[];
+  safety_status: string;
+  raw_context_avoided_tokens: number;
+  compact_context_tokens: number;
+  final_prompt_estimate_tokens: number;
+  savings_estimate_percent: number;
+  workflow_ready_for_model: boolean;
+}
+
+export interface PartnerBudget {
+  workflow_id: string;
+  context_budget: PartnerContextBudget;
+  budget_decision: PartnerBudgetDecision;
+  compact_context_pack: PartnerContextPack;
+}
+
+export interface PartnerBudgetResponse { ok: boolean; budget?: PartnerBudget; }
+
+export interface PartnerRouteCandidate {
+  provider: string;
+  model: string;
+  quality?: string;
+  reason?: string;
+}
+
+export interface PartnerRoute {
+  workflow_id: string;
+  selected_provider: string;
+  selected_model: string;
+  selected_mode: string;
+  tools_first: boolean;
+  reason: string;
+  fallback_chain: PartnerRouteCandidate[];
+  rejected_candidates: PartnerRouteCandidate[];
+  budget_decision: PartnerBudgetDecision;
+}
+
+export interface PartnerRouteResponse { ok: boolean; route?: PartnerRoute; }
+
 export interface TokenReportScenario {
   benchmark_id?: string;
   task_id?: string;
