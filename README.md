@@ -209,8 +209,8 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - `./scripts/partner-context-budget-proof.sh` now reuses that baseline, proves the `--max-input-tokens 2000` override, validates routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and checks MCP compact `resource_link` output.
 - `./scripts/dashboard-partner-api-proof.sh` now checks all 10 workflows by default and keeps the dashboard planner, budget, route, and web type surfaces read-only and drift-resistant.
 - `./scripts/dashboard-planner-browser-proof.sh` is an optional targeted browser proof for `Partner Planner Readiness`; it uses mocked planner endpoints, validates `Copy Compact Summary`, stays headless by default, uses a cross-platform artifact guard, checks that passing runs do not create screenshots/videos/traces/release artifacts, and is not part of default `./scripts/normal-verify.sh --fast --serial-rust`.
-- `./scripts/dashboard-planner-browser-proof.sh --self-test` exercises the browser-proof guard helpers without running Playwright.
-- `--headed` and `--debug` are for local debugging only; if you intentionally want screenshots or traces, this is the wrong normal-mode proof path and you should use release mode or a manual debug run instead.
+- `./scripts/dashboard-planner-browser-proof.sh --self-test` runs the browser-proof guard helper self-test without Playwright.
+- `--headed` and `--debug` are local debugging options only; if you intentionally want screenshots or traces, this is the wrong normal-mode proof path and you should use release mode or a manual debug run instead.
 - `./scripts/token-optimization-proof.sh` mirrors the budget-aware route and override checks while proving large-context compact workflow savings.
 - `./scripts/normal-verify-self-test.sh` proves that the timeout helper and normal verification harness fail fast, create per-step logs, and print a summary without running release-mode checks.
 - `./scripts/normal-verify.sh --fast --serial-rust` remains the preferred normal-mode verification path and includes the dashboard partner API proof step.

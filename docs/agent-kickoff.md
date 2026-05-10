@@ -18,7 +18,7 @@ Normal development should produce a small changed-files review bundle, while ful
 - Default validation is `./scripts/normal-verify.sh`, not a giant chained shell command.
 - Use `./scripts/normal-verify.sh --fast --serial-rust` for the preferred lighter targeted pass and `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier path with the Rust flake guard enabled.
 - Use `./scripts/dashboard-planner-browser-proof.sh` only when you want the optional targeted browser proof for the planner panel; it uses mocked planner endpoints, validates `Copy Compact Summary`, stays headless by default unless you pass `--headed` or `--debug`, uses a cross-platform artifact guard, creates no screenshots/videos/traces/release artifacts on pass, and does not need live provider keys.
-- Use `./scripts/dashboard-planner-browser-proof.sh --self-test` when you change the browser-proof guard helpers and want the cheap non-Playwright check.
+- Use `./scripts/dashboard-planner-browser-proof.sh --self-test` when you change the browser-proof guard helpers and want to run the cheap non-Playwright self-test.
 - Each normal-verify step has a visible label, timeout, and dedicated log file; proof steps reuse `CORTEX_BIN=target/debug/cortex` when the binary is available.
 - Do not generate full source archives, screenshot bundles, review artifacts, or release proofs unless explicitly requested.
 - Do not run live provider dogfood unless explicitly requested.

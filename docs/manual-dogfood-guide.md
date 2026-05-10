@@ -18,7 +18,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` when dashboard planner, budget, route, or frontend client wiring changes
 - Run `./scripts/dashboard-planner-browser-proof.sh` when planner panel browser interactions change; it runs only the mocked planner Playwright spec, validates `Copy Compact Summary`, uses a cross-platform artifact guard, and creates no screenshots/videos/traces/release artifacts on pass
-- Run `./scripts/dashboard-planner-browser-proof.sh --self-test` when the browser-proof guard helpers change and you want the cheap non-Playwright check
+- Run `./scripts/dashboard-planner-browser-proof.sh --self-test` when the browser-proof guard helpers change and you want to run the cheap non-Playwright self-test
 - Run `./scripts/normal-verify-self-test.sh` when the timeout runner or normal verification harness changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
 - Do not use one giant redirected `&&` chain for normal verification; `./scripts/normal-verify.sh` already provides per-step progress, timeouts, and log files.
@@ -87,7 +87,7 @@ Release mode only:
 - Dashboard Partner Planner Readiness remains read-only, never triggers live providers, progressively updates planner cards, and can partially render successful planner cards when one endpoint fails.
 - `Copy Compact Summary` remains a local clipboard convenience only; it does not invoke providers or execution flows.
 - `./scripts/dashboard-planner-browser-proof.sh` remains optional targeted normal-mode coverage, stays headless by default, uses a cross-platform guard against screenshot/video/trace/report artifacts on pass, and does not replace `./scripts/normal-verify.sh --fast --serial-rust`.
-- `--headed` and `--debug` are for local debugging only; if artifacts are intentionally desired, use release mode or a manual debug run instead of the normal browser proof.
+- `--headed` and `--debug` are local debugging options only; if artifacts are intentionally desired, use release mode or a manual debug run instead of the normal browser proof.
 - Write tools remain disabled.
 - Real provider runs stay env-gated.
 - Dashboard dogfood log visibility remains a future UI enhancement rather than an active release blocker.
