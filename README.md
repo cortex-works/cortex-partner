@@ -212,7 +212,10 @@ console.log(single.compact_result);
 ```
 
 **Browser Snapshot Store Card:**
-The dashboard Compact Snapshot Store card displays live snapshot metrics fetched from these endpoints. The card always shows CLI command guidance and is updated asynchronously when the page loads. No browser prune endpoint exists yet; pruning remains CLI-confirmed only.
+The dashboard Compact Snapshot Store card renders status and recent snapshots from independent API fetches. If status fails, the recent list still renders (and vice versa). The CLI command grid is always visible regardless of API state. No browser prune endpoint exists; pruning remains CLI-confirmed only.
+
+**Proof Script (`dashboard-snapshot-api-proof.sh`):**
+The proof script starts a local dashboard server on a temporary port and database, then makes real HTTP requests to all three snapshot endpoints. It asserts JSON structure, safe error responses, no secret leakage, and correct limit-cap behavior. CLI snapshot commands are checked as supporting checks.
 
 ### Snapshot Size Safety Policy
 
