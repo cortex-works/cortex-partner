@@ -117,6 +117,8 @@ Supported workflows: `repo_summary`, `diff_triage`, `bug_investigation_readonly`
 
 Planner JSON includes `workflow_id`, `task_classification`, `mode`, selected/skipped tools, provider/model recommendation, context budget, estimated input tokens, expected savings, safety notes, reason, and next actions. Budget JSON includes a `compact_context_pack` and `budget_decision`; workflow JSON includes context item counts, omitted item counts, raw context avoided tokens, compact context tokens, final prompt estimate, savings estimate percent, and `workflow_ready_for_model`.
 
+The browser dashboard now exposes the same planner, budget, and route surfaces in a read-only `Partner Planner Readiness` panel. It lets you switch between all 10 workflows, review omitted items and fallback chains, and refresh the data without live provider calls or real task execution.
+
 MCP dynamic tools now advertise compact `outputSchema` metadata and return `structuredContent` equal to `compact_result`, while preserving summary-first `content`, MCP-spec-friendly `resource_link` content items, and `resource_links` compatibility fields.
 
 ## Proof and Artifacts
@@ -127,13 +129,14 @@ MCP dynamic tools now advertise compact `outputSchema` metadata and return `stru
 
 # hang-proof normal verification harness
 ./scripts/normal-verify.sh
-./scripts/normal-verify.sh --fast
+./scripts/normal-verify.sh --fast --serial-rust
 ./scripts/normal-verify.sh --clippy --full-rust --serial-rust
 
 # standalone proof scripts using the prebuilt cortex binary
 cargo build --bin cortex
 CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh
 
 # cheap completeness check for bundle coverage
@@ -148,9 +151,6 @@ python3 scripts/run-with-timeout.py --self-test
 # normal-mode compact workflow and token proofs
 ./scripts/partner-context-budget-proof.sh
 ./scripts/token-optimization-proof.sh
-
-# optional targeted proof for dashboard partner planner/budget/route readiness
-CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh
 
 # strict proof runs clippy, safe workflow dogfood, provider loop matrix checks,
 # fresh log generation, fresh screenshots, and review artifact packaging
@@ -198,8 +198,10 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - `./scripts/normal-verify.sh` writes one log per step under `logs/normal-verify/<timestamp>/` by default and stops immediately on the first failed or timed-out step.
 - `./scripts/partner-command-surface-proof.sh` proves the `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces without live providers.
 - `./scripts/partner-context-budget-proof.sh` now reuses that baseline, proves the `--max-input-tokens 2000` override, validates routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and checks MCP compact `resource_link` output.
+- `./scripts/dashboard-partner-api-proof.sh` now checks all 10 workflows by default and keeps the dashboard planner, budget, route, and web type surfaces read-only and drift-resistant.
 - `./scripts/token-optimization-proof.sh` mirrors the budget-aware route and override checks while proving large-context compact workflow savings.
 - `./scripts/normal-verify-self-test.sh` proves that the timeout helper and normal verification harness fail fast, create per-step logs, and print a summary without running release-mode checks.
+- `./scripts/normal-verify.sh --fast --serial-rust` now includes the dashboard partner API proof step, so the default normal-mode path exercises the read-only planner panel contract automatically.
 - Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json` (release mode only)
 - Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip` (release mode only)
 - Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip` (release mode only)

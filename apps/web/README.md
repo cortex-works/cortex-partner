@@ -18,9 +18,11 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 
 For repo-level normal verification, use `./scripts/normal-verify.sh` from the repository root instead of building one giant chained command around `npm run typecheck`; the harness already gives the web step its own timeout and log file.
 
+The preferred browser-safe repo command is `./scripts/normal-verify.sh --fast --serial-rust`. For the planner-side dashboard contract only, build the CLI once and run `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` from the repository root.
+
 ## Release Polish
 
-- Home, Provider Models, Dynamic Tools, Partner Routing, Token Reduction, Provider Tool Parity, and Local Data now render as review-friendly cards for Local Alpha screenshots.
+- Home, Provider Models, Dynamic Tools, Partner Planner Readiness, Partner Routing, Token Reduction, Provider Tool Parity, and Local Data now render as review-friendly cards for Local Alpha screenshots.
 - Dashboard controls keep the same API behavior while exposing clearer state for screenshots and manual review.
 - `npm run check` currently covers `100` frontend tests before the production build step.
 - `npm run e2e:v01` currently covers `32` Playwright checks across the dashboard flows.
@@ -29,6 +31,8 @@ For repo-level normal verification, use `./scripts/normal-verify.sh` from the re
 
 - Provider parity, AUTO, and HYBRID views remain runtime-derived from the Rust backend.
 - The browser still does not expose any `Execute Real` control.
+- `Partner Planner Readiness` is read-only and uses the existing planner, budget, and route API surfaces for the same 10 workflows shown by the CLI.
+- The planner panel shows omitted items, selected items, provider decisions, and fallback chains without live provider calls or real task execution.
 - Backend partner planner, budget, route, dynamic tool, and MCP results are compact, capped, read-only summaries; the dashboard should not expose raw full file/search output.
 - MCP dynamic tools expose compact output schemas and return summary-first content, `resource_link` content when a source URI is available, plus `structuredContent` and `compact_result` for clients that need machine-readable sidecar context.
 - Phase dogfood log summaries are currently packaged as review artifacts rather than shown in a dedicated dashboard panel.
@@ -59,6 +63,7 @@ For repo-level normal verification, use `./scripts/normal-verify.sh` from the re
 - Dynamic values render through safe DOM text paths (no innerHTML injection)
 - Secret-like strings redacted, long text capped
 - No Execute Real control in the browser
+- Partner Planner Readiness stays read-only and never invokes live providers
 - No dashboard real-provider execution path; live provider calls remain CLI/script-only and env-gated
 - No API key storage or display
 - Dynamic tools remain read-only in browser flows

@@ -44,8 +44,10 @@ Compact partner workflow facts:
 - `cortex partner plan --workflow diff_triage --json` returns deterministic workflow id, task classification, mode, selected/skipped tools, provider/model recommendation, budget, safety notes, reason, and next actions.
 - `cortex partner budget --workflow repo_summary --json` returns `ContextBudget`, `ContextBudgetDecision`, and `ContextPack` data with selected/omitted item ids and no raw full output.
 - `cortex partner route --workflow repo_summary --json` returns selected provider/model/mode, `tools_first`, reason, fallback chain, rejected candidates, and the budget decision.
+- The browser dashboard now renders the same data in a read-only `Partner Planner Readiness` panel with a 10-workflow selector, omitted-item visibility, and fallback-chain visibility. It does not run live providers or real tasks.
 - `./scripts/partner-command-surface-proof.sh` validates `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces in normal mode with no live provider requirement.
 - Standalone proof speed pattern: `cargo build --bin cortex`, then `CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh`, `CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh`, and `CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh`.
+- Normal-mode dashboard readiness path: `./scripts/normal-verify.sh --fast --serial-rust` plus the standalone spot check `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`.
 - `./scripts/run-with-timeout.py --self-test` validates the cross-platform timeout helper used by `./scripts/normal-verify.sh`.
 - `./scripts/normal-verify-self-test.sh` validates the harness fast path, per-step logs, timeout exit `124`, and summary output.
 - `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` includes `compact_tools_used`, `compact_tool_results`, `estimated_context_tokens`, `raw_tool_tokens_avoided`, `final_summary`, and `safety_status`.
@@ -54,7 +56,7 @@ Compact partner workflow facts:
 - Safety flags should remain `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`.
 - MCP dynamic `tools/call` returns concise summary text, an optional `resource_link` content item when a source URI exists, compact JSON text, `structuredContent`, `compact_result`, and compatibility `resource_links`. Dynamic tools in `tools/list` advertise compact `outputSchema` metadata.
 - `./scripts/partner-context-budget-proof.sh` now runs the command-surface baseline, proves the `diff_triage --max-input-tokens 2000` override, checks routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and confirms MCP compact `resource_link` output.
-- `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` is the optional targeted proof for dashboard planner, budget, route, and frontend client readiness.
+- `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` is the cheap targeted proof for dashboard planner, budget, route, and frontend client readiness across all 10 workflows.
 - Avoid redirected `&&` mega-commands for normal verification; the canonical replacement is `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier non-release path.
 - Token reduction proof is estimated unless provider-reported usage exists.
 - Current normal-mode proof names: `command_surface_proof`, `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.

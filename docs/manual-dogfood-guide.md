@@ -40,9 +40,12 @@ Release mode only:
 - [ ] Confirm no Execute Real control appears anywhere in the browser UI.
 - [ ] Confirm Provider Models shows env var names only, never key values.
 - [ ] Confirm Dynamic Tools remain read-only and browser toggles never expose shell access.
+- [ ] Confirm Partner Planner Readiness renders plan, budget, and route data for the workflow selector and still shows `read-only`, `no live provider calls`, and `dashboard real execution disabled`.
 - [ ] Confirm Partner Routing, Token Reduction, Provider Tool Parity, and Local Data all render.
+- [ ] Run `./scripts/normal-verify.sh --fast --serial-rust`.
 - [ ] Run `./scripts/partner-command-surface-proof.sh` and confirm `partner plan`, `partner budget`, `partner route`, and `partner workflow` all report PASS without live providers.
 - [ ] Run `./scripts/partner-context-budget-proof.sh` and confirm all 10 planner workflows, budget packs, routes, and the MCP compact call pass.
+- [ ] Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` and confirm all 10 workflows pass with no real execution.
 - [ ] Run `./scripts/token-optimization-proof.sh` and confirm it reports `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
 - [ ] Run `./scripts/live-provider-dogfood.sh` and confirm it exits safe-by-default without cloud calls.
 - [ ] Run `./scripts/live-partner-workflow-dogfood.sh` and confirm current workflow aliases plus AUTO/HYBRID/provider recommendation checks pass.
@@ -76,6 +79,7 @@ Release mode only:
 - Standalone proof scripts should normally reuse `CORTEX_BIN=target/debug/cortex` after `cargo build --bin cortex` so normal mode does not pay repeated `cargo run` startup costs.
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
+- Dashboard Partner Planner Readiness remains read-only and never triggers live providers.
 - Write tools remain disabled.
 - Real provider runs stay env-gated.
 - Dashboard dogfood log visibility remains a future UI enhancement rather than an active release blocker.

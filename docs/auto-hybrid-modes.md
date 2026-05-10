@@ -65,7 +65,9 @@ cargo run --bin cortex -- partner route --workflow provider_health_report --json
 
 Route output includes `selected_provider`, `selected_model`, `selected_mode`, `tools_first`, `reason`, `fallback_chain`, `rejected_candidates`, and `budget_decision`. Repository-heavy workflows prefer local Ollama when usable, then Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence reports `rate_limited`, `model_not_found`, `unsupported_tools`, missing API keys, or unstable `openrouter/free`.
 
-`./scripts/partner-command-surface-proof.sh` is the normal-mode CLI proof for these surfaces. `./scripts/partner-context-budget-proof.sh` and `./scripts/token-optimization-proof.sh` extend that baseline with route, override, and compact-token checks.
+The browser dashboard now surfaces the same `plan`, `budget`, and `route` data in a read-only `Partner Planner Readiness` panel. The panel keeps workflow selection, omitted-item review, and fallback-chain review local to the dashboard and does not run live providers or real execution.
+
+`./scripts/partner-command-surface-proof.sh` is the normal-mode CLI proof for these surfaces. `./scripts/partner-context-budget-proof.sh` and `./scripts/token-optimization-proof.sh` extend that baseline with route, override, and compact-token checks. The default browser-safe harness entrypoint is `./scripts/normal-verify.sh --fast --serial-rust`, and the standalone dashboard spot check is `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`.
 
 ## Native Tool Loops
 

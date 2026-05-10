@@ -81,6 +81,8 @@ cargo run --bin cortex -- partner route --workflow provider_health_report --json
 
 Repository-heavy workflows prefer `ollama/qwen3.5:4b` when usable, with Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence says `rate_limited`, `model_not_found`, `unsupported_tools`, missing key, or unstable `openrouter/free`.
 
+The browser dashboard mirrors this planner, budget, and route data in a read-only `Partner Planner Readiness` panel so you can inspect omitted items, compact budgets, selected providers, and fallback chains without running live providers or real tasks.
+
 ## Benchmark Truth
 
 The benchmark now measures actual compact partner workflow behavior:
@@ -126,6 +128,8 @@ Token values are estimates based on local character-count heuristics and compact
 - total reduction >= 10% when the output estimate is included
 
 Current normal-mode proof checks both `repo_summary_large` and `diff_triage_large` on local estimates. `./scripts/partner-context-budget-proof.sh` also validates all ten planner workflows, budgeted context packs, budget-aware routes, and one cheap MCP compact call.
+
+For the dashboard-side view of the same data, use `./scripts/normal-verify.sh --fast --serial-rust` or the standalone proof `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`. Both keep the planner panel read-only and avoid live provider calls.
 
 `./scripts/partner-context-budget-proof.sh` now starts from the command-surface baseline, proves the `diff_triage --max-input-tokens 2000` override, checks routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and confirms MCP compact `resource_link` output. `./scripts/token-optimization-proof.sh` mirrors the budget override and three-route checks while benchmarking large scenarios.
 
