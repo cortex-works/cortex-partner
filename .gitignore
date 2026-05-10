@@ -1,6 +1,7 @@
 target/
 Archive.zip
 *.zip
+logs/normal-verify/
 __MACOSX/
 .DS_Store
 **/.DS_Store
