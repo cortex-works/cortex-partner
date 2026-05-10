@@ -114,6 +114,12 @@ export CORTEX_COMPACT_SNAPSHOT_RETENTION=200
 # Query snapshot store status
 cortex tools snapshot-status --json
 
+# List recent compact snapshots (read-only)
+cortex tools snapshot-list [--limit N] [--json]
+
+# Read compact result for a specific snapshot (read-only)
+cortex tools snapshot-read --id <invocation-id> [--json]
+
 # Prune snapshots (requires explicit confirmation to prevent accidental deletion)
 cortex tools snapshot-prune --confirm prune-compact-snapshots
 ```
@@ -121,6 +127,8 @@ cortex tools snapshot-prune --confirm prune-compact-snapshots
 ### Snapshot Commands
 
 - `cortex tools snapshot-status [--json]` — Report total snapshots, retention limit, and byte counts (source, response, compact JSON).
+- `cortex tools snapshot-list [--limit N] [--json]` — List recent compact snapshots. Default limit 20, max 100. Returns id, tool_id, created_at, resource_mode, byte counts, and snapshot URI. Read-only.
+- `cortex tools snapshot-read --id <invocation-id> [--json]` — Read the compact result JSON for a single snapshot by invocation id. Exits with code 1 if not found. Read-only.
 - `cortex tools snapshot-prune --confirm prune-compact-snapshots` — **Requires explicit confirmation string.** Deletes old snapshots, keeping only the most recent N (default 150). Without `--confirm` or with an incorrect string, the command fails safely.
 
 **Safety**: The `--confirm` flag has no default value. Running `cortex tools snapshot-prune` without the confirmation argument will fail. This prevents accidental pruning.
@@ -197,7 +205,7 @@ Snapshot size policy is validated by **two** independent proofs:
   - Validates all three byte count fields (source, response, compact JSON)
   - Asserts `Snapshot prune requires explicit confirmation.` on rejection
   - Asserts `Pruned compact snapshots:` and `Remaining compact snapshots:` on success
-  - Output: 30 assertions, all PASS when policy enforced
+  - Output: 39 assertions, all PASS when policy enforced
 
 ### Storage Model
 
@@ -208,6 +216,19 @@ Snapshot size policy is validated by **two** independent proofs:
 - Pruning is automatic after each snapshot insertion and respects the retention limit.
 - `.env`, traversal, and sensitive paths are denied at the tool level and never appear in snapshots.
 - Snapshots include byte counts, safety flags, and resource stability notes but omit raw output.
+
+### MCP Resource Templates
+
+The MCP server exposes `resources/templates/list` with four URI templates:
+
+| URI Template | Description |
+|---|---|
+| `cortex://compact/tool-result/{invocation_id}` | Read compact snapshot result by invocation ID |
+| `cortex://project/file-preview/{path}` | Safe capped file preview |
+| `cortex://project/dir-list/{path}` | Safe capped directory listing |
+| `cortex://project/search/{query}` | Safe capped text search |
+
+All templates are read-only and bounded. No raw full outputs, no secrets.
 
 ## Coding Sidecar Workflows
 
