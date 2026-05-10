@@ -1953,6 +1953,20 @@ describe("partner planner readiness panel", () => {
     expect(root.textContent).not.toContain("Execute Real");
   });
 
+  it("renders all planner cards when every endpoint succeeds", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const status = root.querySelector("[data-testid='partner-planner-status']");
+    const content = root.querySelector("[data-testid='partner-planner-content']");
+
+    expect(status?.textContent).toContain("Partner planner readiness loaded for repo summary");
+    expect(content?.textContent).toContain("provider_recommendation");
+    expect(content?.textContent).toContain("Omitted items");
+    expect(content?.textContent).toContain("Fallback chain");
+  });
+
   it("changing workflow calls plan, budget, and route endpoints", async () => {
     const root = document.createElement("div");
     const getPartnerPlan = vi.fn(async (workflow: string) => ({ ok: true, plan: await partnerPlanFixture(workflow as WorkflowId) }));
@@ -1998,7 +2012,7 @@ describe("partner planner readiness panel", () => {
     expect(getPartnerRoute).toHaveBeenCalledTimes(2);
   });
 
-  it("renders loading and error states", async () => {
+  it("renders loading state while planner endpoints are pending", async () => {
     const root = document.createElement("div");
     const planLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerPlan"]>>>();
     const budgetLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerBudget"]>>>();
@@ -2013,16 +2027,144 @@ describe("partner planner readiness panel", () => {
 
     const content = root.querySelector("[data-testid='partner-planner-content']");
     const status = root.querySelector("[data-testid='partner-planner-status']");
+
     expect(content?.textContent).toContain("Loading partner planner readiness");
 
-    budgetLoad.reject(new Error("budget failed"));
     planLoad.resolve({ ok: true, plan: await partnerPlanFixture() });
+    budgetLoad.resolve({ ok: true, budget: await partnerBudgetFixture() });
     routeLoad.resolve({ ok: true, route: await partnerRouteFixture() });
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(status?.textContent).toContain("Partner planner readiness unavailable");
-    expect(content?.textContent).toContain("budget failed");
+    expect(status?.textContent ?? "").toContain("Partner planner readiness loaded for repo summary");
   });
+
+      it("budget failure still shows plan and route cards", async () => {
+        const root = document.createElement("div");
+        const api = mockApi({
+          getPartnerBudget: async () => {
+            throw new Error("budget failed SECRET_SHOULD_NOT_APPEAR sk-test_secretvalue1234567890");
+          },
+        });
+
+        await mountDashboard(root, api);
+        await new Promise((r) => setTimeout(r, 50));
+
+        const status = root.querySelector("[data-testid='partner-planner-status']");
+        const content = root.querySelector("[data-testid='partner-planner-content']");
+        const text = content?.textContent ?? "";
+
+        expect(status?.textContent).toContain("Partner planner readiness partially loaded for repo summary");
+        expect(text).toContain("provider_recommendation");
+        expect(text).toContain("selected_provider");
+        expect(text).toContain("Budget error:");
+        expect(text).toContain("[REDACTED]");
+        expect(text).not.toContain("SECRET_SHOULD_NOT_APPEAR");
+        expect(text).not.toContain("sk-test_secretvalue1234567890");
+      });
+
+      it("route failure still shows plan and budget cards", async () => {
+        const root = document.createElement("div");
+        const api = mockApi({
+          getPartnerRoute: async () => {
+            throw new Error("route failed");
+          },
+        });
+
+        await mountDashboard(root, api);
+        await new Promise((r) => setTimeout(r, 50));
+
+        const status = root.querySelector("[data-testid='partner-planner-status']");
+        const content = root.querySelector("[data-testid='partner-planner-content']");
+        const text = content?.textContent ?? "";
+
+        expect(status?.textContent).toContain("Partner planner readiness partially loaded for repo summary");
+        expect(text).toContain("provider_recommendation");
+        expect(text).toContain("Omitted items");
+        expect(text).toContain("Route error: route failed");
+      });
+
+      it("all failures show unavailable status with endpoint-specific cards", async () => {
+        const root = document.createElement("div");
+        const api = mockApi({
+          getPartnerPlan: async () => {
+            throw new Error("plan failed");
+          },
+          getPartnerBudget: async () => {
+            throw new Error("budget failed");
+          },
+          getPartnerRoute: async () => {
+            throw new Error("route failed");
+          },
+        });
+
+        await mountDashboard(root, api);
+        await new Promise((r) => setTimeout(r, 50));
+
+        const status = root.querySelector("[data-testid='partner-planner-status']");
+        const content = root.querySelector("[data-testid='partner-planner-content']");
+        const text = content?.textContent ?? "";
+
+        expect(status?.textContent).toContain("Partner planner readiness unavailable for repo summary");
+        expect(text).toContain("Plan error: plan failed");
+        expect(text).toContain("Budget error: budget failed");
+        expect(text).toContain("Route error: route failed");
+      });
+
+      it("ignores stale planner responses after workflow changes", async () => {
+        const root = document.createElement("div");
+        const stalePlanLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerPlan"]>>>();
+        const staleBudgetLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerBudget"]>>>();
+        const staleRouteLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerRoute"]>>>();
+        const stalePlan = { ...(await partnerPlanFixture("repo_summary")), provider_recommendation: "stale-provider" };
+        const staleBudget = await partnerBudgetFixture("repo_summary");
+        const staleRoute = await partnerRouteFixture("repo_summary");
+        const freshPlan = { ...(await partnerPlanFixture("diff_triage")), provider_recommendation: "fresh-provider" };
+        const freshBudget = await partnerBudgetFixture("diff_triage");
+        const freshRoute = await partnerRouteFixture("diff_triage");
+        const api = mockApi({
+          getPartnerPlan: async (workflow: string) => {
+            if (workflow === "repo_summary") {
+              return stalePlanLoad.promise;
+            }
+            return { ok: true, plan: freshPlan };
+          },
+          getPartnerBudget: async (workflow: string) => {
+            if (workflow === "repo_summary") {
+              return staleBudgetLoad.promise;
+            }
+            return { ok: true, budget: freshBudget };
+          },
+          getPartnerRoute: async (workflow: string) => {
+            if (workflow === "repo_summary") {
+              return staleRouteLoad.promise;
+            }
+            return { ok: true, route: freshRoute };
+          },
+        });
+
+        await mountDashboard(root, api);
+
+        const select = root.querySelector("[data-testid='partner-planner-workflow']") as HTMLSelectElement | null;
+        const content = root.querySelector("[data-testid='partner-planner-content']");
+        const status = root.querySelector("[data-testid='partner-planner-status']");
+
+        if (select) {
+          select.value = "diff_triage";
+          select.dispatchEvent(new Event("change"));
+        }
+
+        await new Promise((r) => setTimeout(r, 50));
+        expect(content?.textContent).toContain("fresh-provider");
+
+        stalePlanLoad.resolve({ ok: true, plan: stalePlan });
+        staleBudgetLoad.resolve({ ok: true, budget: staleBudget });
+        staleRouteLoad.resolve({ ok: true, route: staleRoute });
+        await new Promise((r) => setTimeout(r, 50));
+
+        expect(status?.textContent).toContain("diff triage");
+        expect(content?.textContent).toContain("fresh-provider");
+        expect(content?.textContent ?? "").not.toContain("stale-provider");
+      });
 
   it("redacts secret-like planner content", async () => {
     const root = document.createElement("div");

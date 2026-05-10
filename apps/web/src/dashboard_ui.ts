@@ -30,9 +30,11 @@ import { WORKFLOW_IDS } from "./types";
 import type * as apiModule from "./api";
 import { escapeHtml, formatStatus } from "./safety";
 import {
+  capText,
   appendText,
   clearAndAppend,
   createText,
+  redactSecretLikeText,
   renderCard,
   renderKeyValue,
   renderList,
@@ -134,6 +136,11 @@ interface TimelineEntry {
   at: string;
   event: string;
   details?: string;
+}
+
+interface PartnerPlannerSectionState<T> {
+  data?: T;
+  error?: string;
 }
 
 const LOCAL_PROGRESS_KEY = "cortex.alpha.localProgress";
@@ -1339,9 +1346,48 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     return block;
   };
 
-  const renderPlanCard = (plan?: PartnerPlan): HTMLElement => {
+  const formatPlannerError = (error: unknown): string => {
+    const message = typeof error === "string"
+      ? error
+      : error instanceof Error
+        ? error.message
+        : "request failed";
+    const trimmed = String(message).trim() || "request failed";
+    return capText(redactSecretLikeText(trimmed), 220);
+  };
+
+  const settleSection = <TResponse, TData>(
+    title: string,
+    result: PromiseSettledResult<TResponse>,
+    pickData: (response: TResponse) => TData | undefined,
+  ): PartnerPlannerSectionState<TData> => {
+    if (result.status === "rejected") {
+      return { error: formatPlannerError(result.reason) };
+    }
+
+    const data = pickData(result.value);
+    if (data == null) {
+      return { error: `${title} endpoint returned no data.` };
+    }
+
+    return { data };
+  };
+
+  const renderSectionErrorCard = (title: string, error: string): HTMLElement => {
+    return renderCard(title, [
+      createBadgeRow([{ label: "error", tone: "danger", chip: true }]),
+      createText("p", `${title} error: ${error}`, "callout"),
+    ]);
+  };
+
+  const renderPlanCard = (state: PartnerPlannerSectionState<PartnerPlan>): HTMLElement => {
+    if (state.error) {
+      return renderSectionErrorCard("Plan", state.error);
+    }
+
+    const plan = state.data;
     if (!plan) {
-      return renderCard("Plan", [createText("p", "Plan data unavailable for this workflow.", "callout")]);
+      return renderSectionErrorCard("Plan", "Plan endpoint returned no data.");
     }
 
     const metrics = document.createElement("div");
@@ -1367,9 +1413,14 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     ]);
   };
 
-  const renderBudgetCard = (budget?: PartnerBudget): HTMLElement => {
+  const renderBudgetCard = (state: PartnerPlannerSectionState<PartnerBudget>): HTMLElement => {
+    if (state.error) {
+      return renderSectionErrorCard("Budget", state.error);
+    }
+
+    const budget = state.data;
     if (!budget) {
-      return renderCard("Budget", [createText("p", "Budget data unavailable for this workflow.", "callout")]);
+      return renderSectionErrorCard("Budget", "Budget endpoint returned no data.");
     }
 
     const decision = budget.budget_decision;
@@ -1398,9 +1449,14 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     ]);
   };
 
-  const renderRouteCard = (route?: PartnerRoute): HTMLElement => {
+  const renderRouteCard = (state: PartnerPlannerSectionState<PartnerRoute>): HTMLElement => {
+    if (state.error) {
+      return renderSectionErrorCard("Route", state.error);
+    }
+
+    const route = state.data;
     if (!route) {
-      return renderCard("Route", [createText("p", "Route data unavailable for this workflow.", "callout")]);
+      return renderSectionErrorCard("Route", "Route endpoint returned no data.");
     }
 
     const decision = route.budget_decision;
@@ -1454,27 +1510,55 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
   const renderReadiness = (
     selectedWorkflow: string,
-    plan?: PartnerPlan,
-    budget?: PartnerBudget,
-    route?: PartnerRoute,
+    sections: {
+      plan: PartnerPlannerSectionState<PartnerPlan>;
+      budget: PartnerPlannerSectionState<PartnerBudget>;
+      route: PartnerPlannerSectionState<PartnerRoute>;
+    },
   ): void => {
-    if (!plan && !budget && !route) {
+    const sectionStates = [sections.plan, sections.budget, sections.route];
+    if (sectionStates.every((section) => section.data === undefined && section.error === undefined)) {
       renderEmpty(selectedWorkflow);
       return;
     }
 
+    const plan = sections.plan.data;
+    const budget = sections.budget.data;
+    const route = sections.route.data;
+
     const overview = document.createElement("div");
     overview.className = "metric-grid";
     overview.appendChild(createMetricCard("Workflow", humanizeWorkflowId(selectedWorkflow), "Requested partner workflow", "accent"));
-    overview.appendChild(createMetricCard("Planner", plan ? "ready" : "missing", plan ? (plan.provider_recommendation ?? "No provider recommendation") : "Plan response missing", plan ? "success" : "warning"));
-    overview.appendChild(createMetricCard("Budget", budget ? "ready" : "missing", budget ? `${budget.budget_decision.omitted_items.length} omitted item(s)` : "Budget response missing", budget ? "success" : "warning"));
-    overview.appendChild(createMetricCard("Route", route ? "ready" : "missing", route ? `${route.selected_provider} / ${route.selected_model}` : "Route response missing", route ? "success" : "warning"));
+    overview.appendChild(
+      createMetricCard(
+        "Planner",
+        plan ? "ready" : "error",
+        plan ? (plan.provider_recommendation ?? "No provider recommendation") : (sections.plan.error ?? "Plan response missing"),
+        plan ? "success" : "danger",
+      ),
+    );
+    overview.appendChild(
+      createMetricCard(
+        "Budget",
+        budget ? "ready" : "error",
+        budget ? `${budget.budget_decision.omitted_items.length} omitted item(s)` : (sections.budget.error ?? "Budget response missing"),
+        budget ? "success" : "danger",
+      ),
+    );
+    overview.appendChild(
+      createMetricCard(
+        "Route",
+        route ? "ready" : "error",
+        route ? `${route.selected_provider} / ${route.selected_model}` : (sections.route.error ?? "Route response missing"),
+        route ? "success" : "danger",
+      ),
+    );
 
     const cards = document.createElement("div");
     cards.className = "review-grid";
-    cards.appendChild(renderPlanCard(plan));
-    cards.appendChild(renderBudgetCard(budget));
-    cards.appendChild(renderRouteCard(route));
+    cards.appendChild(renderPlanCard(sections.plan));
+    cards.appendChild(renderBudgetCard(sections.budget));
+    cards.appendChild(renderRouteCard(sections.route));
 
     clearAndAppend(result, overview, cards);
   };
@@ -1500,43 +1584,61 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     setStatusLine(status, `Loading partner planner readiness for ${humanizeWorkflowId(selectedWorkflow)}...`, "neutral");
     renderLoading(selectedWorkflow);
 
-    Promise.all([
+    Promise.allSettled([
       api.getPartnerPlan(selectedWorkflow),
       api.getPartnerBudget(selectedWorkflow),
       api.getPartnerRoute(selectedWorkflow),
     ])
-      .then(([planResponse, budgetResponse, routeResponse]) => {
+      .then(([planResult, budgetResult, routeResult]) => {
         if (currentLoad !== loadVersion) {
           return;
         }
 
-        const plan = planResponse.plan;
-        const budget = budgetResponse.budget;
-        const route = routeResponse.route;
-        const availableCount = [plan, budget, route].filter((value) => value !== undefined).length;
+        const sections = {
+          plan: settleSection("Plan", planResult, (response) => response.plan),
+          budget: settleSection("Budget", budgetResult, (response) => response.budget),
+          route: settleSection("Route", routeResult, (response) => response.route),
+        };
+        const sectionStates = [sections.plan, sections.budget, sections.route];
+        const availableCount = sectionStates.filter((section) => section.data !== undefined).length;
+        const errorCount = sectionStates.filter((section) => section.error !== undefined).length;
 
-        if (availableCount === 0) {
-          setStatusLine(status, `No partner planner readiness data for ${humanizeWorkflowId(selectedWorkflow)}.`, "warning");
-          renderEmpty(selectedWorkflow);
+        if (availableCount === 3) {
+          setStatusLine(status, `Partner planner readiness loaded for ${humanizeWorkflowId(selectedWorkflow)}.`, "success");
+          renderReadiness(selectedWorkflow, sections);
           return;
         }
 
-        setStatusLine(
-          status,
-          availableCount === 3
-            ? `Partner planner readiness loaded for ${humanizeWorkflowId(selectedWorkflow)}.`
-            : `Partner planner readiness partially loaded for ${humanizeWorkflowId(selectedWorkflow)}.`,
-          availableCount === 3 ? "success" : "warning",
-        );
-        renderReadiness(selectedWorkflow, plan, budget, route);
+        if (availableCount > 0) {
+          setStatusLine(
+            status,
+            `Partner planner readiness partially loaded for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
+            "warning",
+          );
+          renderReadiness(selectedWorkflow, sections);
+          return;
+        }
+
+        if (errorCount > 0) {
+          setStatusLine(
+            status,
+            `Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
+            "danger",
+          );
+          renderReadiness(selectedWorkflow, sections);
+          return;
+        }
+
+        setStatusLine(status, `No partner planner readiness data for ${humanizeWorkflowId(selectedWorkflow)}.`, "warning");
+        renderEmpty(selectedWorkflow);
       })
       .catch((error) => {
         if (currentLoad !== loadVersion) {
           return;
         }
-        const message = error instanceof Error ? error.message : "request failed";
-        setStatusLine(status, `Partner planner readiness unavailable: ${message}`, "danger");
-        renderError(`Partner planner readiness unavailable. ${message}`);
+        const message = formatPlannerError(error);
+        setStatusLine(status, `Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${message}`, "danger");
+        renderError(`Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${message}`);
       });
   };
 
