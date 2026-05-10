@@ -2130,6 +2130,8 @@ describe("partner planner readiness panel", () => {
     await new Promise((r) => setTimeout(r, 80));
 
     expect(summary?.textContent).toContain("[REDACTED]");
+    expect(capturedText).toContain("Partner Planner Compact Summary");
+    expect(capturedText).toContain("workflow description: Repository summary, status, high-level files.");
     expect(capturedText).toContain("workflow: repo summary");
     expect(capturedText).toContain("selected tools count: 1");
     expect(capturedText).toContain("fallback count: 1");

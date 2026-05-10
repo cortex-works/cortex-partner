@@ -1448,9 +1448,14 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     selectedWorkflow: string,
     sections: PartnerPlannerSections,
   ): string => {
-    return buildCompactSummary(selectedWorkflow, sections)
-      .map(([label, value]) => `${label.replace(/_/g, " ")}: ${value}`)
-      .join("\n");
+    const lines = [
+      "Partner Planner Compact Summary",
+      `workflow description: ${summaryValue(describePartnerWorkflow(selectedWorkflow))}`,
+      ...buildCompactSummary(selectedWorkflow, sections).map(
+        ([label, value]) => `${label.replace(/_/g, " ")}: ${value}`,
+      ),
+    ];
+    return lines.join("\n");
   };
 
   const renderSectionErrorCard = (title: string, error: string): HTMLElement => {
