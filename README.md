@@ -128,10 +128,17 @@ cortex tools snapshot-prune --confirm prune-compact-snapshots
 
 - `cortex tools snapshot-status [--json]` — Report total snapshots, retention limit, and byte counts (source, response, compact JSON).
 - `cortex tools snapshot-list [--limit N] [--json]` — List recent compact snapshots. Default limit 20, max 100. Returns id, tool_id, created_at, resource_mode, byte counts, and snapshot URI. Read-only.
-- `cortex tools snapshot-read --id <invocation-id> [--json]` — Read the compact result JSON for a single snapshot by invocation id. Exits with code 1 if not found. Read-only.
+- `cortex tools snapshot-read --id <invocation-id> [--json]` — Read the compact result JSON for a single snapshot by invocation id. Exits with code 1 if not found. **Read-only, serves persisted envelope** (`read_mode=snapshot`). Includes `compact_json_bytes` to show persisted size.
 - `cortex tools snapshot-prune --confirm prune-compact-snapshots` — **Requires explicit confirmation string.** Deletes old snapshots, keeping only the most recent N (default 150). Without `--confirm` or with an incorrect string, the command fails safely.
 
 **Safety**: The `--confirm` flag has no default value. Running `cortex tools snapshot-prune` without the confirmation argument will fail. This prevents accidental pruning.
+
+### Snapshot Read Modes
+
+- **read_mode** (`snapshot`): Indicates that `snapshot-read` serves a persisted compact envelope from SQLite, not a recomputed live state. This is always `snapshot` for `cortex tools snapshot-read`.
+- **resource_mode** (varies): Describes the semantics of the compact resource inside the envelope. Values: `snapshot` (capped at tool time), `live` (recomputed), `metadata_only` (structured not computed). The `resource_mode` is determined by the tool's output policy when the snapshot was created.
+
+Example: A `snapshot-read` call with `read_mode=snapshot` and `resource_mode=snapshot` means both the envelope read and the inner resource use snapshot semantics. The `compact_json_bytes` field proves the envelope is persisted locally.
 
 ### Snapshot Metrics
 
