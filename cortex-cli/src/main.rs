@@ -2345,6 +2345,20 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Show compact snapshot store status")]
+    SnapshotStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Prune compact snapshots to retention limit")]
+    SnapshotPrune {
+        #[arg(
+            long,
+            default_value = "prune-compact-snapshots",
+            help = "confirmation string required"
+        )]
+        confirm: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -4716,6 +4730,57 @@ fn run() -> anyhow::Result<()> {
                     model.as_deref(),
                     json,
                 )?;
+            }
+            ToolAction::SnapshotStatus { json } => {
+                let db_path = data_dir().join("cortex.db");
+                let db = cortex_storage::db::Database::open(&db_path)?;
+                db.migrate()?;
+                let summary = db.dynamic_tool_snapshot_storage_summary()?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string(&serde_json::json!({
+                            "total_snapshots": summary.total_snapshots,
+                            "retained_limit": summary.retained_limit,
+                            "total_compact_bytes": summary.total_compact_bytes,
+                            "oldest_created_at": summary.oldest_created_at,
+                            "newest_created_at": summary.newest_created_at,
+                        }))?
+                    );
+                } else {
+                    println!("=== Compact Snapshot Store Status ===");
+                    println!("  Total snapshots: {}", summary.total_snapshots);
+                    println!("  Retention limit: {}", summary.retained_limit);
+                    println!("  Total bytes: {}", summary.total_compact_bytes);
+                    if let Some(oldest) = &summary.oldest_created_at {
+                        println!("  Oldest: {}", oldest);
+                    }
+                    if let Some(newest) = &summary.newest_created_at {
+                        println!("  Newest: {}", newest);
+                    }
+                }
+            }
+            ToolAction::SnapshotPrune { confirm } => {
+                if confirm != "prune-compact-snapshots" {
+                    eprintln!("Error: invalid confirmation string");
+                    eprintln!(
+                        "Usage: cortex tools snapshot-prune --confirm prune-compact-snapshots"
+                    );
+                    std::process::exit(1);
+                }
+                let db_path = data_dir().join("cortex.db");
+                let db = cortex_storage::db::Database::open(&db_path)?;
+                db.migrate()?;
+                let retention_limit = std::env::var("CORTEX_COMPACT_SNAPSHOT_RETENTION")
+                    .ok()
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .filter(|&n| n > 0)
+                    .unwrap_or(150);
+                let deleted = db.prune_dynamic_tool_snapshots(retention_limit)?;
+                println!(
+                    "Pruned {} snapshots (retention limit: {})",
+                    deleted, retention_limit
+                );
             }
         },
     }
