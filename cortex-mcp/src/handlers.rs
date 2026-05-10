@@ -407,24 +407,28 @@ pub mod cortex_handlers {
                 serde_json::json!({
                     "resourceTemplates": [
                         {
+                            "title": "Compact Snapshot Result",
                             "uriTemplate": "cortex://compact/tool-result/{invocation_id}",
                             "name": "Compact snapshot result",
                             "description": "Read compact JSON envelope for a dynamic tool snapshot by invocation_id. Safe, read-only, capped. No raw full outputs.",
                             "mimeType": "application/json",
                         },
                         {
+                            "title": "Project File Preview",
                             "uriTemplate": "cortex://project/file-preview/{path}",
                             "name": "Project file preview",
                             "description": "Safe capped file preview. Bounded by source byte count. No secrets.",
                             "mimeType": "application/json",
                         },
                         {
+                            "title": "Project Directory Listing",
                             "uriTemplate": "cortex://project/dir-list/{path}",
                             "name": "Project directory listing",
                             "description": "Safe capped directory listing.",
                             "mimeType": "application/json",
                         },
                         {
+                            "title": "Project Text Search",
                             "uriTemplate": "cortex://project/search/{query}",
                             "name": "Project text search",
                             "description": "Safe capped text search result.",
@@ -4081,6 +4085,59 @@ pub mod cortex_handlers {
                     .and_then(|value| value.get("resources"))
                     .is_some()
             );
+            assert!(
+                result
+                    .get("capabilities")
+                    .and_then(|value| value.get("tools"))
+                    .is_some()
+            );
+            assert!(
+                result
+                    .get("capabilities")
+                    .and_then(|value| value.get("resourceTemplates"))
+                    .is_none()
+            );
+        }
+
+        #[test]
+        fn test_resources_templates_list_returns_expected_templates() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path);
+
+            let response = handlers.handle(&resource_request(41, "resources/templates/list", None));
+            assert!(response.error.is_none());
+
+            let templates = response
+                .result
+                .unwrap()
+                .get("resourceTemplates")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+
+            assert!(templates.len() >= 4);
+
+            let uri_templates: Vec<String> = templates
+                .iter()
+                .filter_map(|item| item.get("uriTemplate").and_then(|v| v.as_str()).map(str::to_string))
+                .collect();
+
+            assert!(uri_templates.contains(&"cortex://compact/tool-result/{invocation_id}".to_string()));
+            assert!(uri_templates.contains(&"cortex://project/file-preview/{path}".to_string()));
+            assert!(uri_templates.contains(&"cortex://project/dir-list/{path}".to_string()));
+            assert!(uri_templates.contains(&"cortex://project/search/{query}".to_string()));
+
+            for item in templates {
+                assert!(item.get("uriTemplate").and_then(|v| v.as_str()).is_some());
+                assert!(item.get("name").and_then(|v| v.as_str()).is_some());
+                assert!(item.get("title").and_then(|v| v.as_str()).is_some());
+                assert!(item.get("description").and_then(|v| v.as_str()).is_some());
+                assert_eq!(
+                    item.get("mimeType").and_then(|v| v.as_str()),
+                    Some("application/json")
+                );
+            }
         }
 
         #[test]
