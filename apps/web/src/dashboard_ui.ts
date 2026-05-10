@@ -1322,7 +1322,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   refreshButton.setAttribute("data-testid", "partner-planner-refresh");
   controls.appendChild(refreshButton);
 
-  const status = createStatusLine();
+  const status = createStatusLine("Choose a workflow to inspect the read-only plan, context budget, and provider route.");
   status.setAttribute("data-testid", "partner-planner-status");
 
   const result = document.createElement("div");
@@ -1662,8 +1662,8 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     overview.appendChild(createMetricCard("Workflow", humanizeWorkflowId(selectedWorkflow), "Requested partner workflow", "accent"));
     overview.appendChild(
       createMetricCard(
-        "Planner",
-        sections.plan.status === "success" ? "ready" : sections.plan.status,
+        "Plan",
+        sections.plan.status,
         plan
           ? (plan.provider_recommendation ?? "No provider recommendation")
           : (sections.plan.status === "loading" ? "Plan loading..." : (sections.plan.error ?? "Plan response missing")),
@@ -1673,7 +1673,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     overview.appendChild(
       createMetricCard(
         "Budget",
-        sections.budget.status === "success" ? "ready" : sections.budget.status,
+        sections.budget.status,
         budget
           ? `${budget.budget_decision.omitted_items.length} omitted item(s)`
           : (sections.budget.status === "loading" ? "Budget loading..." : (sections.budget.error ?? "Budget response missing")),
@@ -1683,7 +1683,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     overview.appendChild(
       createMetricCard(
         "Route",
-        sections.route.status === "success" ? "ready" : sections.route.status,
+        sections.route.status,
         route
           ? `${route.selected_provider} / ${route.selected_model}`
           : (sections.route.status === "loading" ? "Route loading..." : (sections.route.error ?? "Route response missing")),
@@ -1710,21 +1710,21 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     if (loadingCount > 0) {
       setStatusLine(
         status,
-        `Loading partner planner readiness for ${humanizeWorkflowId(selectedWorkflow)}. ${readyCount} ready, ${errorCount} error, ${loadingCount} loading.`,
+        `Loading planner readiness for ${humanizeWorkflowId(selectedWorkflow)}...`,
         errorCount > 0 ? "warning" : "neutral",
       );
       return;
     }
 
     if (readyCount === 3) {
-      setStatusLine(status, `Partner planner readiness loaded for ${humanizeWorkflowId(selectedWorkflow)}.`, "success");
+      setStatusLine(status, `Planner readiness loaded for ${humanizeWorkflowId(selectedWorkflow)}.`, "success");
       return;
     }
 
     if (readyCount > 0) {
       setStatusLine(
         status,
-        `Partner planner readiness partially loaded for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
+        `Planner readiness partially loaded for ${humanizeWorkflowId(selectedWorkflow)}; review failed cards.`,
         "warning",
       );
       return;
@@ -1732,7 +1732,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
     setStatusLine(
       status,
-      `Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
+      `Planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}.`,
       "danger",
     );
   };

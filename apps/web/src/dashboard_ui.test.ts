@@ -1963,7 +1963,7 @@ describe("partner planner readiness panel", () => {
     const status = root.querySelector("[data-testid='partner-planner-status']");
     const content = root.querySelector("[data-testid='partner-planner-content']");
 
-    expect(status?.textContent).toContain("Partner planner readiness loaded for repo summary");
+    expect(status?.textContent).toContain("Planner readiness loaded for repo summary.");
     expect(content?.querySelector("[data-testid='partner-planner-summary-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-plan-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-budget-card']")).toBeTruthy();
@@ -2036,7 +2036,7 @@ describe("partner planner readiness panel", () => {
     const content = root.querySelector("[data-testid='partner-planner-content']");
     const status = root.querySelector("[data-testid='partner-planner-status']");
 
-    expect(status?.textContent ?? "").toContain("Loading partner planner readiness for repo summary");
+    expect(status?.textContent ?? "").toContain("Loading planner readiness for repo summary...");
   expect(content?.querySelector("[data-testid='partner-planner-plan-card']")?.textContent).toContain("Plan loading...");
   expect(content?.querySelector("[data-testid='partner-planner-budget-card']")?.textContent).toContain("Budget loading...");
   expect(content?.querySelector("[data-testid='partner-planner-route-card']")?.textContent).toContain("Route loading...");
@@ -2067,7 +2067,7 @@ describe("partner planner readiness panel", () => {
     expect(content?.textContent).toContain("provider_recommendation");
     expect(content?.textContent).toContain("Budget loading...");
     expect(content?.textContent).toContain("Route loading...");
-    expect(status?.textContent ?? "").toContain("1 ready, 0 error, 2 loading");
+    expect(status?.textContent ?? "").toContain("Loading planner readiness for repo summary...");
 
     budgetLoad.reject(new Error("budget failed SECRET_SHOULD_NOT_APPEAR sk-test_secretvalue1234567890"));
     await new Promise((r) => setTimeout(r, 50));
@@ -2078,13 +2078,13 @@ describe("partner planner readiness panel", () => {
     expect(content?.textContent).toContain("[REDACTED]");
     expect(content?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
     expect(content?.textContent ?? "").not.toContain("sk-test_secretvalue1234567890");
-    expect(status?.textContent ?? "").toContain("1 ready, 1 error, 1 loading");
+    expect(status?.textContent ?? "").toContain("Loading planner readiness for repo summary...");
 
     routeLoad.resolve({ ok: true, route: await partnerRouteFixture() });
     await new Promise((r) => setTimeout(r, 50));
 
     expect(content?.textContent).toContain("selected_provider");
-    expect(status?.textContent ?? "").toContain("Partner planner readiness partially loaded for repo summary");
+    expect(status?.textContent ?? "").toContain("Planner readiness partially loaded for repo summary; review failed cards.");
   });
 
   it("renders compact summary values after data loads", async () => {
@@ -2215,7 +2215,7 @@ describe("partner planner readiness panel", () => {
     const content = root.querySelector("[data-testid='partner-planner-content']");
     const text = content?.textContent ?? "";
 
-    expect(status?.textContent).toContain("Partner planner readiness unavailable for repo summary");
+    expect(status?.textContent).toContain("Planner readiness unavailable for repo summary.");
     expect(text).toContain("Plan error: plan failed");
     expect(text).toContain("Budget error: budget failed");
     expect(text).toContain("Route error: route failed");
