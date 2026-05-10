@@ -19,7 +19,7 @@ and it does not require live provider keys.
 Options:
   --headed   Run the planner proof in headed mode for local debugging.
   --debug    Run the planner proof with Playwright debug mode.
-  --self-test  Exercise the artifact guard helpers without running Playwright.
+  --self-test  Run guard helper self-test without Playwright.
 EOF
 }
 
@@ -221,9 +221,9 @@ run_guard_self_test() {
   printf '{"status":"ok"}\n' > "$tmp_root/test-results/.last-run.json"
   printf 'example\n' > "$tmp_root/test-results/example.txt"
   printf '<html>report</html>\n' > "$tmp_root/playwright-report/report.html"
-  printf 'png\n' > "$tmp_root/test-results/capture.png"
-  printf 'webm\n' > "$tmp_root/playwright-report/run.webm"
-  printf 'zip\n' > "$tmp_root/test-results/trace.zip"
+  printf 'png\n' > "$tmp_root/test-results/new-screenshot.png"
+  printf 'webm\n' > "$tmp_root/playwright-report/new-video.webm"
+  printf 'zip\n' > "$tmp_root/test-results/new-trace.zip"
 
   local signature
   signature="$(file_signature "$tmp_root/test-results/example.txt")"
@@ -248,16 +248,16 @@ run_guard_self_test() {
   videos="$(snapshot_matching_files '*.webm' "$tmp_root/test-results" "$tmp_root/playwright-report")"
   traces="$(snapshot_matching_files '*.zip' "$tmp_root/test-results" "$tmp_root/playwright-report")"
 
-  [[ "$screenshots" == *"capture.png"* ]] || {
-    echo "FAIL: screenshot matching did not detect capture.png" >&2
+  [[ "$screenshots" == *"new-screenshot.png"* ]] || {
+    echo "FAIL: screenshot matching did not detect new-screenshot.png" >&2
     exit 1
   }
-  [[ "$videos" == *"run.webm"* ]] || {
-    echo "FAIL: video matching did not detect run.webm" >&2
+  [[ "$videos" == *"new-video.webm"* ]] || {
+    echo "FAIL: video matching did not detect new-video.webm" >&2
     exit 1
   }
-  [[ "$traces" == *"trace.zip"* ]] || {
-    echo "FAIL: trace matching did not detect trace.zip" >&2
+  [[ "$traces" == *"new-trace.zip"* ]] || {
+    echo "FAIL: trace matching did not detect new-trace.zip" >&2
     exit 1
   }
 
