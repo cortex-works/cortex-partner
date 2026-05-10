@@ -134,6 +134,13 @@ test.describe("Partner Planner Readiness browser proof", () => {
     await expect(page.locator("[data-testid='partner-planner-budget-card']")).toBeVisible();
     await expect(page.locator("[data-testid='partner-planner-route-card']")).toBeVisible();
     await expect(page.locator("[data-testid='partner-planner-summary-card']")).toBeVisible();
+    const proofCard = page.locator("[data-testid='partner-planner-proof-status-card']");
+    await expect(proofCard).toBeVisible();
+    await expect(proofCard).toContainText("Planner Proof Status");
+    await expect(proofCard).toContainText("mocked browser proof");
+    await expect(proofCard).toContainText("Normal verify");
+    await expect(proofCard).toContainText("./scripts/normal-verify.sh --fast --serial-rust");
+    await expect(proofCard).toContainText("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
     await expect(page.locator("[data-testid='partner-planner-copy-summary']")).toHaveText("Copy Compact Summary");
     await expect(panel).toContainText("Planner readiness loaded for diff triage.");
 
