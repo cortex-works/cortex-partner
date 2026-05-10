@@ -3168,4 +3168,212 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(json["status"], "not_enabled");
     }
+
+    fn seed_compact_snapshot(state: &DashboardState, invocation_id: &str, tool_id: &str) {
+        let db = state.open_db().unwrap();
+        let compact_json = r#"{"kind":"file_preview","files":["README.md"],"summary":"test"}"#;
+        db.insert_dynamic_tool_invocation(
+            invocation_id,
+            tool_id,
+            "done",
+            "test",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+            Some(compact_json),
+            Some(512),
+            Some(1024),
+            Some("snapshot"),
+            Some("read_mode=snapshot, persisted compact envelope"),
+            None,
+            Some(&format!("snapshot://tools/{tool_id}/{invocation_id}")),
+            "2026-05-10T12:00:00Z",
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_status_returns_fields() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state);
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/tools/snapshots/status", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert!(
+            json["total_snapshots"].is_number(),
+            "total_snapshots missing"
+        );
+        assert!(json["retained_limit"].is_number(), "retained_limit missing");
+        assert!(
+            json["total_source_bytes"].is_number(),
+            "total_source_bytes missing"
+        );
+        assert!(
+            json["total_response_bytes"].is_number(),
+            "total_response_bytes missing"
+        );
+        assert!(
+            json["total_compact_json_bytes"].is_number(),
+            "total_compact_json_bytes missing"
+        );
+        assert!(json["generated_at"].is_string(), "generated_at missing");
+        assert!(!json.to_string().contains("SECRET_SHOULD_NOT_APPEAR"));
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_status_empty_db_counts_zero() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state);
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/tools/snapshots/status", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["total_snapshots"], 0);
+        assert_eq!(json["total_compact_json_bytes"], 0);
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_recent_empty_db_returns_array() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/snapshots/recent?limit=5",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], true);
+        assert!(json["snapshots"].is_array(), "snapshots must be array");
+        assert_eq!(json["snapshots"].as_array().unwrap().len(), 0);
+        assert_eq!(json["count"], 0);
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_recent_limit_cap_does_not_error() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/snapshots/recent?limit=999",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], true);
+        assert!(json["snapshots"].is_array());
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_read_missing_id_returns_error() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/snapshots/read?id=nonexistent-id-xyz",
+            None,
+        )
+        .await;
+        assert!(
+            status == axum::http::StatusCode::NOT_FOUND || status == axum::http::StatusCode::OK,
+            "status should be 404 or safe error"
+        );
+        let body = json.to_string();
+        assert!(!body.contains("SECRET_SHOULD_NOT_APPEAR"));
+        assert!(!body.contains("sk-"));
+        assert!(!body.contains(".env"));
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_read_no_id_param_returns_bad_request() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        let app = build_router(state);
+
+        let (status, _json) =
+            read_json_response(&app, Method::GET, "/api/tools/snapshots/read", None).await;
+        assert!(
+            status == axum::http::StatusCode::BAD_REQUEST
+                || status == axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            "missing id param should return 400 or 422, got {status}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_recent_returns_seeded_snapshot() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_compact_snapshot(&state, "inv-abc-001", "project.files.read");
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/snapshots/recent?limit=5",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["ok"], true);
+        let snapshots = json["snapshots"].as_array().unwrap();
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0]["id"], "inv-abc-001");
+        assert_eq!(snapshots[0]["tool_id"], "project.files.read");
+        assert_eq!(json["count"], 1);
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_read_returns_seeded_snapshot() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_compact_snapshot(&state, "inv-abc-002", "project.search_text");
+        let app = build_router(state);
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/snapshots/read?id=inv-abc-002",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["id"], "inv-abc-002");
+        assert_eq!(json["tool_id"], "project.search_text");
+        assert_eq!(json["read_mode"], "snapshot");
+        assert!(json["compact_json_bytes"].as_i64().unwrap_or(0) > 0);
+        assert!(json["compact_result"].is_object());
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_status_reflects_seeded_snapshot() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(&tmp);
+        seed_compact_snapshot(&state, "inv-abc-003", "project.files.read");
+        let app = build_router(state);
+
+        let (status, json) =
+            read_json_response(&app, Method::GET, "/api/tools/snapshots/status", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json["total_snapshots"], 1);
+        assert!(json["total_compact_json_bytes"].as_i64().unwrap_or(0) > 0);
+        assert!(json["newest_created_at"].is_string());
+    }
 }
