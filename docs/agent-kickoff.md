@@ -11,7 +11,8 @@ Normal development should produce a small changed-files review bundle, while ful
 ### Normal Development Mode
 
 - Default deliverable is `cortex-partner-code-review-<sha>.zip` from `./scripts/package-code-review-bundle.sh`.
-- Large changed text files over `250KB` stay reviewable in that zip through redacted patch hunks under `git_truth/large_file_patches/`.
+- Changed text files above `120000` bytes are patch-only by default in that zip and stay reviewable through redacted patch hunks under `git_truth/large_file_patches/`.
+- Allowlisted changed text files may still be copied in full when they stay at or below the `250KB` hard cap.
 - Default validation is `./scripts/normal-verify.sh`, not a giant chained shell command.
 - Use `./scripts/normal-verify.sh --fast` for a lighter targeted pass and `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier path with the Rust flake guard enabled.
 - Each normal-verify step has a visible label, timeout, and dedicated log file; proof steps reuse `CORTEX_BIN=target/debug/cortex` when the binary is available.
@@ -44,7 +45,7 @@ Compact partner workflow facts:
 - `cortex partner plan --workflow diff_triage --json` returns deterministic workflow id, task classification, mode, selected/skipped tools, provider/model recommendation, budget, safety notes, reason, and next actions.
 - `cortex partner budget --workflow repo_summary --json` returns `ContextBudget`, `ContextBudgetDecision`, and `ContextPack` data with selected/omitted item ids and no raw full output.
 - `cortex partner route --workflow repo_summary --json` returns selected provider/model/mode, `tools_first`, reason, fallback chain, rejected candidates, and the budget decision.
-- The browser dashboard now renders the same data in a read-only `Partner Planner Readiness` panel with a 10-workflow selector, omitted-item visibility, and fallback-chain visibility. It does not run live providers or real tasks.
+- The browser dashboard now renders the same data in a read-only `Partner Planner Readiness` panel with a 10-workflow selector, omitted-item visibility, fallback-chain visibility, and partial-data rendering when one of the plan, budget, or route endpoints fails. It does not run live providers or real tasks.
 - `./scripts/partner-command-surface-proof.sh` validates `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces in normal mode with no live provider requirement.
 - Standalone proof speed pattern: `cargo build --bin cortex`, then `CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh`, `CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh`, and `CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh`.
 - Normal-mode dashboard readiness path: `./scripts/normal-verify.sh --fast --serial-rust` plus the standalone spot check `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`.

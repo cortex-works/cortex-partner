@@ -20,7 +20,8 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `./scripts/normal-verify-self-test.sh` when the timeout runner or normal verification harness changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
 - Do not use one giant redirected `&&` chain for normal verification; `./scripts/normal-verify.sh` already provides per-step progress, timeouts, and log files.
-- Large changed text files over `250KB` should be patch-only in `git_truth/large_file_patches/`; they should not disappear from review coverage.
+- Changed text files above `120000` bytes should be patch-only by default in `git_truth/large_file_patches/`; they should not disappear from review coverage.
+- Allowlisted changed text files may still be copied in full only when they stay at or below the `250KB` hard cap.
 - Use compact dynamic tool results for partner workflow checks; do not paste raw full file/search output into review context
 - Treat full review artifacts, source archives, screenshots, and phase logs as release-mode only unless explicitly requested
 
@@ -40,7 +41,7 @@ Release mode only:
 - [ ] Confirm no Execute Real control appears anywhere in the browser UI.
 - [ ] Confirm Provider Models shows env var names only, never key values.
 - [ ] Confirm Dynamic Tools remain read-only and browser toggles never expose shell access.
-- [ ] Confirm Partner Planner Readiness renders plan, budget, and route data for the workflow selector and still shows `read-only`, `no live provider calls`, and `dashboard real execution disabled`.
+- [ ] Confirm Partner Planner Readiness renders plan, budget, and route data for the workflow selector, still shows `read-only`, `no live provider calls`, and `dashboard real execution disabled`, and keeps successful cards visible with endpoint-specific errors when one of plan/budget/route fails.
 - [ ] Confirm Partner Routing, Token Reduction, Provider Tool Parity, and Local Data all render.
 - [ ] Run `./scripts/normal-verify.sh --fast --serial-rust`.
 - [ ] Run `./scripts/partner-command-surface-proof.sh` and confirm `partner plan`, `partner budget`, `partner route`, and `partner workflow` all report PASS without live providers.
@@ -79,7 +80,7 @@ Release mode only:
 - Standalone proof scripts should normally reuse `CORTEX_BIN=target/debug/cortex` after `cargo build --bin cortex` so normal mode does not pay repeated `cargo run` startup costs.
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
-- Dashboard Partner Planner Readiness remains read-only and never triggers live providers.
+- Dashboard Partner Planner Readiness remains read-only, never triggers live providers, and can partially render successful planner cards when one endpoint fails.
 - Write tools remain disabled.
 - Real provider runs stay env-gated.
 - Dashboard dogfood log visibility remains a future UI enhancement rather than an active release blocker.
