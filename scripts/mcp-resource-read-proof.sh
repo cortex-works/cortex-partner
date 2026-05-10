@@ -81,6 +81,7 @@ run_mcp() {
 }
 
 SECRET_RE='SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}'
+PRIVATE_KEY_RE='BEGIN [A-Z ]*PRIVATE KEY'
 
 unset CORTEX_ENABLE_REAL_PROVIDERS
 unset CORTEX_ENABLE_REAL_EXECUTION
@@ -162,6 +163,7 @@ fi
 if RESOURCE_URI="$FILE_URI" PROOF_JSON="$FILE_READ_OUT" python3 - <<'PY'
 import json
 import os
+import re
 
 payload = json.loads(os.environ["PROOF_JSON"])
 result = payload["result"]
@@ -175,6 +177,14 @@ assert len(item["text"]) < 20000
 parsed = json.loads(item["text"])
 assert parsed["compact_result"]["kind"] == "file_preview"
 assert parsed["compact_result"]["resource_uri"] == os.environ["RESOURCE_URI"]
+mode = parsed["compact_result"].get("resource_mode")
+assert mode in ("live", "snapshot")
+source_bytes = int(parsed["compact_result"].get("source_byte_count", 0) or 0)
+response_bytes = int(parsed["compact_result"].get("response_byte_count", 0) or 0)
+assert source_bytes > 0 and response_bytes > 0
+assert source_bytes >= response_bytes
+assert re.search(r"SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}", item["text"], re.I) is None
+assert re.search(r"BEGIN [A-Z ]*PRIVATE KEY", item["text"], re.I) is None
 PY
 then
   pass "resources/read file URI succeeds and is bounded"
@@ -214,6 +224,7 @@ fi
 if RESOURCE_URI="$SEARCH_URI" PROOF_JSON="$SEARCH_READ_OUT" python3 - <<'PY'
 import json
 import os
+import re
 
 payload = json.loads(os.environ["PROOF_JSON"])
 item = payload["result"]["contents"][0]
@@ -223,6 +234,14 @@ assert len(item["text"]) < 20000
 parsed = json.loads(item["text"])
 assert parsed["compact_result"]["kind"] == "search_hits"
 assert parsed["compact_result"]["resource_uri"] == os.environ["RESOURCE_URI"]
+mode = parsed["compact_result"].get("resource_mode")
+assert mode in ("live", "snapshot")
+source_bytes = int(parsed["compact_result"].get("source_byte_count", 0) or 0)
+response_bytes = int(parsed["compact_result"].get("response_byte_count", 0) or 0)
+assert source_bytes > 0 and response_bytes > 0
+assert source_bytes >= response_bytes
+assert re.search(r"SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}", item["text"], re.I) is None
+assert re.search(r"BEGIN [A-Z ]*PRIVATE KEY", item["text"], re.I) is None
 PY
 then
   pass "resources/read search URI succeeds and is bounded"
@@ -231,6 +250,19 @@ else
 fi
 
 echo "--- resources/read denied URIs ---"
+DENIED_CALL_OUT="$(run_mcp '{"jsonrpc":"2.0","id":70,"method":"tools/call","params":{"name":"project.files.read","arguments":{"path":".env"}}}')"
+record_output "$DENIED_CALL_OUT"
+if printf '%s\n' "$DENIED_CALL_OUT" | valid_json; then
+  pass "tools/call denied env JSON parses"
+else
+  fail "tools/call denied env JSON parses"
+fi
+if json_assert "$DENIED_CALL_OUT" "result = payload.get('result', {}); compact_ref = result.get('compact_ref', {}); assert compact_ref.get('readable') is False; assert compact_ref.get('snapshot_uri') in (None, '')"; then
+  pass "tools/call denied env emits no snapshot URI"
+else
+  fail "tools/call denied env emits no snapshot URI"
+fi
+
 DENIED_ENV_OUT="$(run_mcp '{"jsonrpc":"2.0","id":7,"method":"resources/read","params":{"uri":"cortex://project/file-preview/.env"}}')"
 record_output "$DENIED_ENV_OUT"
 if printf '%s\n' "$DENIED_ENV_OUT" | valid_json; then
@@ -257,10 +289,29 @@ else
   fail "resources/read denies path traversal"
 fi
 
+UNKNOWN_SNAPSHOT_OUT="$(run_mcp '{"jsonrpc":"2.0","id":71,"method":"resources/read","params":{"uri":"cortex://compact/tool-result/snapshot-does-not-exist"}}')"
+record_output "$UNKNOWN_SNAPSHOT_OUT"
+if printf '%s\n' "$UNKNOWN_SNAPSHOT_OUT" | valid_json; then
+  pass "unknown snapshot read JSON parses"
+else
+  fail "unknown snapshot read JSON parses"
+fi
+if json_assert "$UNKNOWN_SNAPSHOT_OUT" "assert payload.get('error') is not None"; then
+  pass "unknown snapshot read returns error"
+else
+  fail "unknown snapshot read returns error"
+fi
+
 if printf '%s\n' "$ALL_OUTPUTS" | grep -qiE "$SECRET_RE"; then
   fail "no secrets"
 else
   pass "no secrets"
+fi
+
+if printf '%s\n' "$ALL_OUTPUTS" | grep -qiE "$PRIVATE_KEY_RE"; then
+  fail "no private key markers"
+else
+  pass "no private key markers"
 fi
 
 if [[ "$(snapshot_release_artifacts)" == "$BEFORE_RELEASE_ARTIFACTS" ]]; then
