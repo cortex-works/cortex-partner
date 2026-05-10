@@ -16,6 +16,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh` when partner CLI command wiring or JSON output changes
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact/resource-link behavior changes
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
+- Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` when dashboard planner, budget, route, or frontend client wiring changes
 - Run `./scripts/normal-verify-self-test.sh` when the timeout runner or normal verification harness changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
 - Do not use one giant redirected `&&` chain for normal verification; `./scripts/normal-verify.sh` already provides per-step progress, timeouts, and log files.

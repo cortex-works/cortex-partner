@@ -54,6 +54,7 @@ Compact partner workflow facts:
 - Safety flags should remain `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`.
 - MCP dynamic `tools/call` returns concise summary text, an optional `resource_link` content item when a source URI exists, compact JSON text, `structuredContent`, `compact_result`, and compatibility `resource_links`. Dynamic tools in `tools/list` advertise compact `outputSchema` metadata.
 - `./scripts/partner-context-budget-proof.sh` now runs the command-surface baseline, proves the `diff_triage --max-input-tokens 2000` override, checks routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and confirms MCP compact `resource_link` output.
+- `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` is the optional targeted proof for dashboard planner, budget, route, and frontend client readiness.
 - Avoid redirected `&&` mega-commands for normal verification; the canonical replacement is `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier non-release path.
 - Token reduction proof is estimated unless provider-reported usage exists.
 - Current normal-mode proof names: `command_surface_proof`, `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.

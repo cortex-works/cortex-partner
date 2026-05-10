@@ -149,6 +149,9 @@ python3 scripts/run-with-timeout.py --self-test
 ./scripts/partner-context-budget-proof.sh
 ./scripts/token-optimization-proof.sh
 
+# optional targeted proof for dashboard partner planner/budget/route readiness
+CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh
+
 # strict proof runs clippy, safe workflow dogfood, provider loop matrix checks,
 # fresh log generation, fresh screenshots, and review artifact packaging
 export CORTEX_RELEASE_MODE=true
