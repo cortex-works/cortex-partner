@@ -128,7 +128,7 @@ cortex tools snapshot-prune --confirm prune-compact-snapshots
 
 - `cortex tools snapshot-status [--json]` — Report total snapshots, retention limit, and byte counts (source, response, compact JSON).
 - `cortex tools snapshot-list [--limit N] [--json]` — List recent compact snapshots. Default limit 20, max 100. Returns id, tool_id, created_at, resource_mode, byte counts, and snapshot URI. Read-only.
-- `cortex tools snapshot-read --id <invocation-id> [--json]` — Read the compact result JSON for a single snapshot by invocation id. Exits with code 1 if not found. **Read-only, serves persisted envelope** (`read_mode=snapshot`). Includes `compact_json_bytes` to show persisted size.
+- `cortex tools snapshot-read --id <invocation-id> [--json]` — Read the compact result JSON for a single snapshot by invocation id. Exits with code 1 if not found. **Read-only, serves persisted envelope** (`read_mode=snapshot`). Includes `read_stability_note` and `compact_json_bytes` to prove persisted, non-live reads.
 - `cortex tools snapshot-prune --confirm prune-compact-snapshots` — **Requires explicit confirmation string.** Deletes old snapshots, keeping only the most recent N (default 150). Without `--confirm` or with an incorrect string, the command fails safely.
 
 **Safety**: The `--confirm` flag has no default value. Running `cortex tools snapshot-prune` without the confirmation argument will fail. This prevents accidental pruning.
@@ -236,6 +236,7 @@ The MCP server exposes `resources/templates/list` with four URI templates:
 | `cortex://project/search/{query}` | Safe capped text search |
 
 All templates are read-only and bounded. No raw full outputs, no secrets.
+Template discovery is method-based via `resources/templates/list`; initialize remains capability-minimal and does not advertise a top-level `resourceTemplates` capability field.
 
 ## Coding Sidecar Workflows
 

@@ -1611,7 +1611,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     const card = renderCard("Compact Snapshot Store", [
       createText(
         "p",
-        "Read-only compact snapshot store (read_mode=snapshot). Persisted to local SQLite. snapshot-read serves bounded envelopes with explicit retention and confirmation. Cannot be weakened.",
+        "Read-only compact snapshot store (read_mode=snapshot). Persisted to local SQLite. snapshot-read serves bounded envelopes with explicit retention and confirmation. MCP template discovery uses resources/templates/list. Cannot be weakened.",
         "panel-note",
       ),
       createChipRow([
