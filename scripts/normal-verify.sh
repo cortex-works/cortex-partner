@@ -145,6 +145,7 @@ count_step
 if [[ "$SKIP_PROOFS" != true ]]; then
   count_step
   count_step
+  count_step
   if [[ "$FAST" != true ]]; then
     count_step
   fi
@@ -285,6 +286,7 @@ run_rust_test_step "cargo test -p cortex-mcp" 900 "$ROOT" cargo test -p cortex-m
 if [[ "$SKIP_PROOFS" != true ]]; then
   run_step "partner-command-surface-proof.sh" 900 "$ROOT" env "CORTEX_BIN=$CORTEX_BIN_PATH" ./scripts/partner-command-surface-proof.sh
   run_step "partner-context-budget-proof.sh" 900 "$ROOT" env "CORTEX_BIN=$CORTEX_BIN_PATH" ./scripts/partner-context-budget-proof.sh
+  run_step "dashboard-partner-api-proof.sh" 900 "$ROOT" env "CORTEX_BIN=$CORTEX_BIN_PATH" ./scripts/dashboard-partner-api-proof.sh
   if [[ "$FAST" != true ]]; then
     run_step "token-optimization-proof.sh" 1200 "$ROOT" env "CORTEX_BIN=$CORTEX_BIN_PATH" ./scripts/token-optimization-proof.sh
   fi
