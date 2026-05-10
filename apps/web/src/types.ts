@@ -24,6 +24,21 @@ export interface ApiErrorShape {
   message?: string;
 }
 
+export const WORKFLOW_IDS = [
+  "repo_summary",
+  "diff_triage",
+  "bug_investigation_readonly",
+  "failing_test_triage",
+  "code_search_and_explain",
+  "provider_health_report",
+  "release_readiness_check",
+  "docs_consistency_check",
+  "dependency_surface_review",
+  "mcp_tool_audit",
+] as const;
+
+export type WorkflowId = (typeof WORKFLOW_IDS)[number];
+
 export interface ConfigStatusResponse {
   ok: boolean;
   status: string;
@@ -595,7 +610,7 @@ export interface RoutingPlan {
 export interface RoutingPlanResponse { ok: boolean; plan?: RoutingPlan; }
 
 export interface PartnerPlan {
-  workflow_id: string;
+  workflow_id: WorkflowId;
   task_classification: string;
   mode: string;
   selected_tools: string[];
@@ -646,7 +661,7 @@ export interface PartnerContextPackItem {
 }
 
 export interface PartnerContextPack {
-  workflow_id: string;
+  workflow_id: WorkflowId;
   budget: PartnerContextBudget;
   decision: PartnerBudgetDecision;
   items: PartnerContextPackItem[];
@@ -659,7 +674,7 @@ export interface PartnerContextPack {
 }
 
 export interface PartnerBudget {
-  workflow_id: string;
+  workflow_id: WorkflowId;
   context_budget: PartnerContextBudget;
   budget_decision: PartnerBudgetDecision;
   compact_context_pack: PartnerContextPack;
@@ -675,7 +690,7 @@ export interface PartnerRouteCandidate {
 }
 
 export interface PartnerRoute {
-  workflow_id: string;
+  workflow_id: WorkflowId;
   selected_provider: string;
   selected_model: string;
   selected_mode: string;

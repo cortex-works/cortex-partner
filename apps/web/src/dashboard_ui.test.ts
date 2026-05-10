@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { mountDashboard, type DashboardApi } from "./dashboard_ui";
+import type { WorkflowId } from "./types";
 
 function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
   const base: DashboardApi = {
@@ -591,6 +592,53 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
     ...base,
     ...overrides,
   };
+}
+
+async function partnerPlanFixture(workflow: WorkflowId = "repo_summary") {
+  const plan = (await mockApi().getPartnerPlan(workflow)).plan;
+  if (!plan) {
+    throw new Error("missing partner plan fixture");
+  }
+  return {
+    ...plan,
+    workflow_id: workflow,
+  };
+}
+
+async function partnerBudgetFixture(workflow: WorkflowId = "repo_summary") {
+  const budget = (await mockApi().getPartnerBudget(workflow)).budget;
+  if (!budget) {
+    throw new Error("missing partner budget fixture");
+  }
+  return {
+    ...budget,
+    workflow_id: workflow,
+    compact_context_pack: {
+      ...budget.compact_context_pack,
+      workflow_id: workflow,
+    },
+  };
+}
+
+async function partnerRouteFixture(workflow: WorkflowId = "repo_summary") {
+  const route = (await mockApi().getPartnerRoute(workflow)).route;
+  if (!route) {
+    throw new Error("missing partner route fixture");
+  }
+  return {
+    ...route,
+    workflow_id: workflow,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("dashboard render safety", () => {
@@ -1883,5 +1931,119 @@ describe("Real Execution Status panel (rendered via app)", () => {
     expect(section?.innerHTML).not.toMatch(/sk-/);
     expect(section?.innerHTML).not.toMatch(/ghp_/);
     expect(section?.innerHTML).not.toMatch(/SECRET/);
+  });
+});
+
+describe("partner planner readiness panel", () => {
+  it("renders the panel, selector, and read-only safety labels", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const section = root.querySelector("#partner-planner-readiness");
+    const options = root.querySelectorAll("[data-testid='partner-planner-workflow'] option");
+
+    expect(section?.textContent).toContain("Partner Planner Readiness");
+    expect(section?.textContent).toContain("read-only");
+    expect(section?.textContent).toContain("no live provider calls");
+    expect(section?.textContent).toContain("dashboard real execution disabled");
+    expect(section?.textContent).toContain("selected_provider");
+    expect(section?.textContent).toContain("Omitted items");
+    expect(options.length).toBe(10);
+    expect(root.textContent).not.toContain("Execute Real");
+  });
+
+  it("changing workflow calls plan, budget, and route endpoints", async () => {
+    const root = document.createElement("div");
+    const getPartnerPlan = vi.fn(async (workflow: string) => ({ ok: true, plan: await partnerPlanFixture(workflow as WorkflowId) }));
+    const getPartnerBudget = vi.fn(async (workflow: string) => ({ ok: true, budget: await partnerBudgetFixture(workflow as WorkflowId) }));
+    const getPartnerRoute = vi.fn(async (workflow: string) => ({ ok: true, route: await partnerRouteFixture(workflow as WorkflowId) }));
+    const api = mockApi({ getPartnerPlan, getPartnerBudget, getPartnerRoute });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const select = root.querySelector("[data-testid='partner-planner-workflow']") as HTMLSelectElement | null;
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary");
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary");
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary");
+
+    if (select) {
+      select.value = "diff_triage";
+      select.dispatchEvent(new Event("change"));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("diff_triage");
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("diff_triage");
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("diff_triage");
+  });
+
+  it("refresh button reloads readiness data", async () => {
+    const root = document.createElement("div");
+    const getPartnerPlan = vi.fn(async (workflow: string) => ({ ok: true, plan: await partnerPlanFixture(workflow as WorkflowId) }));
+    const getPartnerBudget = vi.fn(async (workflow: string) => ({ ok: true, budget: await partnerBudgetFixture(workflow as WorkflowId) }));
+    const getPartnerRoute = vi.fn(async (workflow: string) => ({ ok: true, route: await partnerRouteFixture(workflow as WorkflowId) }));
+    const api = mockApi({ getPartnerPlan, getPartnerBudget, getPartnerRoute });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const refresh = root.querySelector("[data-testid='partner-planner-refresh']") as HTMLButtonElement | null;
+    refresh?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(getPartnerPlan).toHaveBeenCalledTimes(2);
+    expect(getPartnerBudget).toHaveBeenCalledTimes(2);
+    expect(getPartnerRoute).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders loading and error states", async () => {
+    const root = document.createElement("div");
+    const planLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerPlan"]>>>();
+    const budgetLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerBudget"]>>>();
+    const routeLoad = deferred<Awaited<ReturnType<DashboardApi["getPartnerRoute"]>>>();
+    const api = mockApi({
+      getPartnerPlan: () => planLoad.promise,
+      getPartnerBudget: () => budgetLoad.promise,
+      getPartnerRoute: () => routeLoad.promise,
+    });
+
+    await mountDashboard(root, api);
+
+    const content = root.querySelector("[data-testid='partner-planner-content']");
+    const status = root.querySelector("[data-testid='partner-planner-status']");
+    expect(content?.textContent).toContain("Loading partner planner readiness");
+
+    budgetLoad.reject(new Error("budget failed"));
+    planLoad.resolve({ ok: true, plan: await partnerPlanFixture() });
+    routeLoad.resolve({ ok: true, route: await partnerRouteFixture() });
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(status?.textContent).toContain("Partner planner readiness unavailable");
+    expect(content?.textContent).toContain("budget failed");
+  });
+
+  it("redacts secret-like planner content", async () => {
+    const root = document.createElement("div");
+    const api = mockApi({
+      getPartnerPlan: async () => ({
+        ok: true,
+        plan: {
+          ...(await partnerPlanFixture()),
+          reason: "SECRET_SHOULD_NOT_APPEAR sk-test_secretvalue1234567890 should be hidden",
+          safety_notes: ["ghp_verysecretvalue1234567890"],
+        },
+      }),
+    });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const section = root.querySelector("#partner-planner-readiness");
+    expect(section?.textContent).toContain("[REDACTED]");
+    expect(section?.textContent ?? "").not.toContain("SECRET_SHOULD_NOT_APPEAR");
+    expect(section?.textContent ?? "").not.toContain("sk-test_secretvalue1234567890");
+    expect(section?.textContent ?? "").not.toContain("ghp_verysecretvalue1234567890");
   });
 });

@@ -15,6 +15,9 @@ import type {
   MixedModePlanSummary,
   MixedModePlansResponse,
   ParityEntry,
+  PartnerBudget,
+  PartnerPlan,
+  PartnerRoute,
   PlanExecuteResponse,
   RoutingPlan,
   SetupActionResponse,
@@ -23,6 +26,7 @@ import type {
   StatusResponse,
   TokenReportData,
 } from "./types";
+import { WORKFLOW_IDS } from "./types";
 import type * as apiModule from "./api";
 import { escapeHtml, formatStatus } from "./safety";
 import {
@@ -102,6 +106,7 @@ interface DashboardElements {
   localData: HTMLElement;
   providerModels: HTMLElement;
   dynamicToolsPanel: HTMLElement;
+  partnerPlannerReadiness: HTMLElement;
   partnerRouting: HTMLElement;
   tokenReduction: HTMLElement;
   providerParity: HTMLElement;
@@ -301,6 +306,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <section id="exec-status" class="card"></section>
       <section id="provider-models" class="card"></section>
       <section id="dynamic-tools-panel" class="card"></section>
+      <section id="partner-planner-readiness" class="card"></section>
       <section id="partner-routing" class="card"></section>
       <section id="token-reduction" class="card"></section>
       <section id="provider-parity" class="card"></section>
@@ -342,6 +348,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     localData: get("local-data"),
     providerModels: get("provider-models"),
     dynamicToolsPanel: get("dynamic-tools-panel"),
+    partnerPlannerReadiness: get("partner-planner-readiness"),
     partnerRouting: get("partner-routing"),
     tokenReduction: get("token-reduction"),
     providerParity: get("provider-parity"),
@@ -403,6 +410,15 @@ function createInfoPair(label: string, value: string): HTMLElement {
   return pair;
 }
 
+function createInfoGrid(pairs: Array<[string, string]>): HTMLElement {
+  const grid = document.createElement("div");
+  grid.className = "info-grid";
+  for (const [label, value] of pairs) {
+    grid.appendChild(createInfoPair(label, value));
+  }
+  return grid;
+}
+
 function createChipRow(items: Array<{ label: string; tone?: UiTone }>): HTMLElement {
   const row = document.createElement("div");
   row.className = "chip-row";
@@ -447,11 +463,22 @@ function yesNo(value: boolean | undefined): string {
   return value ? "yes" : "no";
 }
 
+function humanizeWorkflowId(value: string): string {
+  return value.replace(/_/g, " ");
+}
+
 function formatPercent(value: number | undefined): string {
   if (typeof value !== "number" || Number.isNaN(value)) {
     return "n/a";
   }
   return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`;
+}
+
+function formatRatio(value: number | undefined): string {
+  if (typeof value !== "number" || Number.isNaN(value)) {
+    return "n/a";
+  }
+  return value.toFixed(2);
 }
 
 function formatLoopStatus(value: string | undefined): string {
@@ -1230,6 +1257,292 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
   }).catch(() => {
     setStatusLine(status, "Dynamic tools unavailable.", "danger");
   });
+}
+
+function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): void {
+  const controls = document.createElement("div");
+  controls.className = "routing-controls";
+  controls.setAttribute("data-testid", "partner-planner-controls");
+
+  const workflowLabel = document.createElement("label");
+  workflowLabel.className = "control-field";
+  workflowLabel.appendChild(createText("span", "Workflow", "info-label"));
+
+  const workflow = document.createElement("select");
+  workflow.setAttribute("data-testid", "partner-planner-workflow");
+  for (const value of WORKFLOW_IDS) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = humanizeWorkflowId(value);
+    workflow.appendChild(option);
+  }
+  workflowLabel.appendChild(workflow);
+  controls.appendChild(workflowLabel);
+
+  const refreshButton = document.createElement("button");
+  refreshButton.type = "button";
+  refreshButton.textContent = "Refresh Readiness";
+  refreshButton.setAttribute("data-testid", "partner-planner-refresh");
+  controls.appendChild(refreshButton);
+
+  const status = createStatusLine();
+  status.setAttribute("data-testid", "partner-planner-status");
+
+  const result = document.createElement("div");
+  result.className = "routing-shell";
+  result.setAttribute("data-testid", "partner-planner-content");
+
+  const createListSection = (title: string, items: string[], emptyText: string): HTMLElement => {
+    const block = document.createElement("div");
+    block.appendChild(createText("h4", `${title} (${items.length})`, "section-label"));
+    block.appendChild(renderList(items, { emptyText }));
+    return block;
+  };
+
+  const createChipSection = (title: string, items: string[], emptyText: string): HTMLElement => {
+    const block = document.createElement("div");
+    block.appendChild(createText("h4", `${title} (${items.length})`, "section-label"));
+    block.appendChild(
+      items.length > 0
+        ? createChipRow(items.map((item) => ({ label: item, tone: "neutral" })))
+        : createText("p", emptyText, "panel-note"),
+    );
+    return block;
+  };
+
+  const createReasonCallout = (title: string, value: string): HTMLElement => {
+    const callout = document.createElement("div");
+    callout.className = "callout";
+    callout.appendChild(createText("strong", title));
+    callout.appendChild(createText("p", value));
+    return callout;
+  };
+
+  const createCandidateSection = (
+    title: string,
+    candidates: Array<{ provider: string; model: string; quality?: string; reason?: string }>,
+    emptyText: string,
+  ): HTMLElement => {
+    const block = document.createElement("div");
+    block.appendChild(createText("h4", `${title} (${candidates.length})`, "section-label"));
+    block.appendChild(
+      renderList(candidates, {
+        emptyText,
+        mapItem: (item) => {
+          const candidate = item as { provider: string; model: string; quality?: string; reason?: string };
+          const quality = candidate.quality ? ` · ${candidate.quality}` : "";
+          const reason = candidate.reason ? ` · ${candidate.reason}` : "";
+          return `${candidate.provider} / ${candidate.model}${quality}${reason}`;
+        },
+      }),
+    );
+    return block;
+  };
+
+  const renderPlanCard = (plan?: PartnerPlan): HTMLElement => {
+    if (!plan) {
+      return renderCard("Plan", [createText("p", "Plan data unavailable for this workflow.", "callout")]);
+    }
+
+    const metrics = document.createElement("div");
+    metrics.className = "metric-grid";
+    metrics.appendChild(createMetricCard("Context budget", String(plan.context_budget_tokens), "Planner token cap", "accent"));
+    metrics.appendChild(createMetricCard("Estimated input", String(plan.estimated_input_tokens), "Compact prompt estimate", "neutral"));
+    metrics.appendChild(createMetricCard("Expected savings", String(plan.expected_savings_tokens), "Tokens avoided before routing", plan.expected_savings_tokens > 0 ? "success" : "neutral"));
+
+    return renderCard("Plan", [
+      createInfoGrid([
+        ["workflow_id", plan.workflow_id],
+        ["task_classification", plan.task_classification],
+        ["mode", plan.mode],
+        ["provider_recommendation", plan.provider_recommendation ?? "none"],
+        ["model_recommendation", plan.model_recommendation ?? "none"],
+      ]),
+      metrics,
+      createChipSection("Selected tools", plan.selected_tools ?? [], "No tools selected."),
+      createChipSection("Skipped tools", plan.skipped_tools ?? [], "No tools skipped."),
+      createListSection("Safety notes", plan.safety_notes ?? [], "No safety notes recorded."),
+      createListSection("Next actions", plan.next_actions ?? [], "No next actions recorded."),
+      createReasonCallout("Reason", plan.reason || "No planner rationale recorded."),
+    ]);
+  };
+
+  const renderBudgetCard = (budget?: PartnerBudget): HTMLElement => {
+    if (!budget) {
+      return renderCard("Budget", [createText("p", "Budget data unavailable for this workflow.", "callout")]);
+    }
+
+    const decision = budget.budget_decision;
+    const metrics = document.createElement("div");
+    metrics.className = "metric-grid";
+    metrics.appendChild(createMetricCard("Max input", String(budget.context_budget.max_input_tokens), "Requested workflow input cap", "accent"));
+    metrics.appendChild(createMetricCard("Reserved output", String(budget.context_budget.reserved_output_tokens), "Reserved completion budget", "neutral"));
+    metrics.appendChild(createMetricCard("Tool context budget", String(budget.context_budget.tool_context_budget), "Tool-result budget", "neutral"));
+    metrics.appendChild(createMetricCard("Used tokens", String(decision.used_tokens), "Selected compact context", decision.used_tokens <= decision.tool_context_budget ? "success" : "warning"));
+    metrics.appendChild(createMetricCard("Omitted tokens", String(decision.omitted_tokens), "Tokens removed from raw context", decision.omitted_tokens > 0 ? "warning" : "neutral"));
+    metrics.appendChild(createMetricCard("Compression ratio", formatRatio(decision.compression_ratio), "Lower is smaller context", "success"));
+
+    return renderCard("Budget", [
+      createInfoGrid([
+        ["workflow_id", budget.workflow_id],
+        ["safety_status", budget.compact_context_pack.safety_status],
+        ["workflow_ready_for_model", yesNo(budget.compact_context_pack.workflow_ready_for_model)],
+        ["compact_context_tokens", String(budget.compact_context_pack.compact_context_tokens)],
+        ["final_prompt_estimate_tokens", String(budget.compact_context_pack.final_prompt_estimate_tokens)],
+        ["savings_estimate_percent", formatPercent(budget.compact_context_pack.savings_estimate_percent)],
+      ]),
+      metrics,
+      createListSection("Selected items", decision.selected_items ?? [], "No compact items selected."),
+      createListSection("Omitted items", decision.omitted_items ?? [], "No compact items omitted."),
+      createReasonCallout("Budget decision", decision.reason || "No budget rationale recorded."),
+    ]);
+  };
+
+  const renderRouteCard = (route?: PartnerRoute): HTMLElement => {
+    if (!route) {
+      return renderCard("Route", [createText("p", "Route data unavailable for this workflow.", "callout")]);
+    }
+
+    const decision = route.budget_decision;
+    const metrics = document.createElement("div");
+    metrics.className = "metric-grid";
+    metrics.appendChild(createMetricCard("Selected provider", route.selected_provider, "Chosen provider route", "accent"));
+    metrics.appendChild(createMetricCard("Selected model", route.selected_model, "Chosen model route", "success"));
+    metrics.appendChild(createMetricCard("Selected mode", route.selected_mode, humanizeWorkflowId(route.workflow_id), "neutral"));
+    metrics.appendChild(createMetricCard("Tools first", yesNo(route.tools_first), route.tools_first ? "Compact tools precede model routing" : "Direct route first", route.tools_first ? "success" : "warning"));
+    metrics.appendChild(createMetricCard("Fallback chain", String((route.fallback_chain ?? []).length), "Additional candidate routes", (route.fallback_chain ?? []).length > 0 ? "success" : "neutral"));
+    metrics.appendChild(createMetricCard("Rejected candidates", String((route.rejected_candidates ?? []).length), "Candidates excluded by policy or readiness", (route.rejected_candidates ?? []).length > 0 ? "warning" : "neutral"));
+
+    return renderCard("Route", [
+      createInfoGrid([
+        ["workflow_id", route.workflow_id],
+        ["selected_provider", route.selected_provider],
+        ["selected_model", route.selected_model],
+        ["selected_mode", route.selected_mode],
+        ["tools_first", yesNo(route.tools_first)],
+      ]),
+      metrics,
+      createReasonCallout("Route reason", route.reason || "No route rationale recorded."),
+      createCandidateSection("Fallback chain", route.fallback_chain ?? [], "No fallback candidates recorded."),
+      createCandidateSection("Rejected candidates", route.rejected_candidates ?? [], "No rejected candidates recorded."),
+      createInfoGrid([
+        ["budget.used_tokens", String(decision.used_tokens)],
+        ["budget.omitted_tokens", String(decision.omitted_tokens)],
+        ["budget.tool_context_budget", String(decision.tool_context_budget)],
+        ["budget.compression_ratio", formatRatio(decision.compression_ratio)],
+      ]),
+    ]);
+  };
+
+  const renderLoading = (workflowId: string): void => {
+    clearAndAppend(
+      result,
+      createText("p", `Loading partner planner readiness for ${humanizeWorkflowId(workflowId)}...`, "callout"),
+    );
+  };
+
+  const renderEmpty = (workflowId: string): void => {
+    clearAndAppend(
+      result,
+      createText("p", `No planner, budget, or route data is available for ${humanizeWorkflowId(workflowId)}.`, "callout"),
+    );
+  };
+
+  const renderError = (message: string): void => {
+    clearAndAppend(result, createText("p", message, "callout"));
+  };
+
+  const renderReadiness = (
+    selectedWorkflow: string,
+    plan?: PartnerPlan,
+    budget?: PartnerBudget,
+    route?: PartnerRoute,
+  ): void => {
+    if (!plan && !budget && !route) {
+      renderEmpty(selectedWorkflow);
+      return;
+    }
+
+    const overview = document.createElement("div");
+    overview.className = "metric-grid";
+    overview.appendChild(createMetricCard("Workflow", humanizeWorkflowId(selectedWorkflow), "Requested partner workflow", "accent"));
+    overview.appendChild(createMetricCard("Planner", plan ? "ready" : "missing", plan ? (plan.provider_recommendation ?? "No provider recommendation") : "Plan response missing", plan ? "success" : "warning"));
+    overview.appendChild(createMetricCard("Budget", budget ? "ready" : "missing", budget ? `${budget.budget_decision.omitted_items.length} omitted item(s)` : "Budget response missing", budget ? "success" : "warning"));
+    overview.appendChild(createMetricCard("Route", route ? "ready" : "missing", route ? `${route.selected_provider} / ${route.selected_model}` : "Route response missing", route ? "success" : "warning"));
+
+    const cards = document.createElement("div");
+    cards.className = "review-grid";
+    cards.appendChild(renderPlanCard(plan));
+    cards.appendChild(renderBudgetCard(budget));
+    cards.appendChild(renderRouteCard(route));
+
+    clearAndAppend(result, overview, cards);
+  };
+
+  clearAndAppend(
+    target,
+    createSectionHeader("Partner Planner Readiness", "Review planner, context budget, and route decisions for supported workflows without running live providers or execution flows."),
+    createChipRow([
+      { label: "read-only", tone: "success" },
+      { label: "no live provider calls", tone: "success" },
+      { label: "dashboard real execution disabled", tone: "warning" },
+    ]),
+    controls,
+    status,
+    result,
+  );
+
+  let loadVersion = 0;
+
+  const load = () => {
+    const selectedWorkflow = workflow.value;
+    const currentLoad = ++loadVersion;
+    setStatusLine(status, `Loading partner planner readiness for ${humanizeWorkflowId(selectedWorkflow)}...`, "neutral");
+    renderLoading(selectedWorkflow);
+
+    Promise.all([
+      api.getPartnerPlan(selectedWorkflow),
+      api.getPartnerBudget(selectedWorkflow),
+      api.getPartnerRoute(selectedWorkflow),
+    ])
+      .then(([planResponse, budgetResponse, routeResponse]) => {
+        if (currentLoad !== loadVersion) {
+          return;
+        }
+
+        const plan = planResponse.plan;
+        const budget = budgetResponse.budget;
+        const route = routeResponse.route;
+        const availableCount = [plan, budget, route].filter((value) => value !== undefined).length;
+
+        if (availableCount === 0) {
+          setStatusLine(status, `No partner planner readiness data for ${humanizeWorkflowId(selectedWorkflow)}.`, "warning");
+          renderEmpty(selectedWorkflow);
+          return;
+        }
+
+        setStatusLine(
+          status,
+          availableCount === 3
+            ? `Partner planner readiness loaded for ${humanizeWorkflowId(selectedWorkflow)}.`
+            : `Partner planner readiness partially loaded for ${humanizeWorkflowId(selectedWorkflow)}.`,
+          availableCount === 3 ? "success" : "warning",
+        );
+        renderReadiness(selectedWorkflow, plan, budget, route);
+      })
+      .catch((error) => {
+        if (currentLoad !== loadVersion) {
+          return;
+        }
+        const message = error instanceof Error ? error.message : "request failed";
+        setStatusLine(status, `Partner planner readiness unavailable: ${message}`, "danger");
+        renderError(`Partner planner readiness unavailable. ${message}`);
+      });
+  };
+
+  workflow.addEventListener("change", load);
+  refreshButton.addEventListener("click", load);
+  load();
 }
 
 function renderPartnerRouting(target: HTMLElement, api: DashboardApi): void {
@@ -2533,6 +2846,7 @@ async function refreshDashboard(
     renderLocalData(elements.localData, status, api);
     renderProviderModels(elements.providerModels, api);
     renderDynamicToolsPanel(elements.dynamicToolsPanel, api);
+    renderPartnerPlannerReadiness(elements.partnerPlannerReadiness, api);
     renderPartnerRouting(elements.partnerRouting, api);
     renderTokenReduction(elements.tokenReduction, api);
     renderProviderParity(elements.providerParity, api);
