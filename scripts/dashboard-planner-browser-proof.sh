@@ -121,8 +121,9 @@ print_monitored_counts() {
 
 file_signature() {
   local file="$1"
-  if stat -f '%N|%z|%m' "$file" >/dev/null 2>&1; then
-    stat -f '%N|%z|%m' "$file"
+  local bsd_stat_format='%N|%z|%m'
+  if stat -f "$bsd_stat_format" "$file" >/dev/null 2>&1; then
+    stat -f "$bsd_stat_format" "$file"
   elif stat -c '%n|%s|%Y' "$file" >/dev/null 2>&1; then
     stat -c '%n|%s|%Y' "$file"
   else
