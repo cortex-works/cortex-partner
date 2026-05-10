@@ -3554,14 +3554,14 @@ pub struct SnapshotReadQuery {
 pub async fn get_snapshot_status(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let db = state.open_db().map_err(|error| ApiError::internal(
-        format!("failed to open database: {error}")
-    ))?;
-    
+    let db = state
+        .open_db()
+        .map_err(|error| ApiError::internal(format!("failed to open database: {error}")))?;
+
     let summary = db
         .dynamic_tool_snapshot_storage_summary()
         .map_err(|error| ApiError::internal(format!("failed to get snapshot summary: {error}")))?;
-    
+
     Ok(Json(serde_json::json!({
         "total_snapshots": summary.total_snapshots,
         "retained_limit": summary.retained_limit,
@@ -3579,15 +3579,15 @@ pub async fn get_snapshot_recent(
     Query(params): Query<SnapshotRecentQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let limit = params.limit.unwrap_or(10).max(1).min(50) as usize;
-    
-    let db = state.open_db().map_err(|error| ApiError::internal(
-        format!("failed to open database: {error}")
-    ))?;
-    
+
+    let db = state
+        .open_db()
+        .map_err(|error| ApiError::internal(format!("failed to open database: {error}")))?;
+
     let rows = db
         .list_dynamic_tool_snapshots(limit)
         .map_err(|error| ApiError::internal(format!("failed to list snapshots: {error}")))?;
-    
+
     let items: Vec<serde_json::Value> = rows
         .into_iter()
         .map(|row| {
@@ -3610,7 +3610,7 @@ pub async fn get_snapshot_recent(
             })
         })
         .collect();
-    
+
     Ok(Json(serde_json::json!({
         "ok": true,
         "snapshots": items,
@@ -3625,22 +3625,22 @@ pub async fn get_snapshot_read(
     let id = params
         .id
         .ok_or_else(|| ApiError::bad_request("missing id query parameter"))?;
-    
-    let db = state.open_db().map_err(|error| ApiError::internal(
-        format!("failed to open database: {error}")
-    ))?;
-    
+
+    let db = state
+        .open_db()
+        .map_err(|error| ApiError::internal(format!("failed to open database: {error}")))?;
+
     let row = db
         .get_dynamic_tool_snapshot(&id)
         .map_err(|error| ApiError::internal(format!("failed to get snapshot: {error}")))?
         .ok_or_else(|| ApiError::not_found("snapshot not found"))?;
-    
+
     let compact_json = row
         .compact_result_json
         .as_ref()
         .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
         .unwrap_or(serde_json::json!({}));
-    
+
     Ok(Json(serde_json::json!({
         "id": row.invocation_id,
         "tool_id": row.tool_id,
