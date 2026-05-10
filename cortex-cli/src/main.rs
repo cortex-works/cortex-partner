@@ -4628,6 +4628,17 @@ fn run() -> anyhow::Result<()> {
                     Some(result.duration_ms as i64),
                     result.truncated,
                     result.error_kind.as_deref(),
+                    Some(&compact_json),
+                    Some(result.compact.source_byte_count as i64),
+                    Some(result.compact.response_byte_count as i64),
+                    Some(match result.compact.resource_mode {
+                        cortex_core::types::CompactResourceMode::Live => "live",
+                        cortex_core::types::CompactResourceMode::Snapshot => "snapshot",
+                        cortex_core::types::CompactResourceMode::MetadataOnly => "metadata_only",
+                    }),
+                    Some(&result.compact.resource_stability_note),
+                    result.compact.resource_uri.as_deref(),
+                    None,
                     &chrono::Utc::now().to_rfc3339(),
                 );
                 if compact {

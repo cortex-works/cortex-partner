@@ -51,6 +51,7 @@ impl Database {
         self.ensure_arena_case_columns()?;
         self.ensure_arena_tool_event_columns()?;
         self.ensure_tool_invocation_columns()?;
+        self.ensure_dynamic_tool_invocation_columns()?;
         self.ensure_mixed_mode_plan_indexes()?;
         self.ensure_provider_probe_columns()
     }
@@ -158,6 +159,32 @@ impl Database {
             "CREATE INDEX IF NOT EXISTS idx_tool_invocations_project ON tool_invocations(project_id)",
             [],
         )?;
+        Ok(())
+    }
+
+    fn ensure_dynamic_tool_invocation_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("dynamic_tool_invocations")?;
+        if existing.is_empty() {
+            return Ok(());
+        }
+        for (column, sql_type) in [
+            ("compact_result_json", "TEXT"),
+            ("source_byte_count", "INTEGER"),
+            ("response_byte_count", "INTEGER"),
+            ("resource_mode", "TEXT"),
+            ("resource_stability_note", "TEXT"),
+            ("live_resource_uri", "TEXT"),
+            ("snapshot_resource_uri", "TEXT"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                self.conn.execute(
+                    &format!(
+                        "ALTER TABLE dynamic_tool_invocations ADD COLUMN {column} {sql_type}"
+                    ),
+                    [],
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -855,14 +882,23 @@ impl Database {
         duration_ms: Option<i64>,
         truncated: bool,
         error_kind: Option<&str>,
+        compact_result_json: Option<&str>,
+        source_byte_count: Option<i64>,
+        response_byte_count: Option<i64>,
+        resource_mode: Option<&str>,
+        resource_stability_note: Option<&str>,
+        live_resource_uri: Option<&str>,
+        snapshot_resource_uri: Option<&str>,
         created_at: &str,
     ) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO dynamic_tool_invocations
              (invocation_id, tool_id, status, source, input_hash, input_preview,
               output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
-              duration_ms, truncated, error_kind, created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+              duration_ms, truncated, error_kind, compact_result_json, source_byte_count,
+              response_byte_count, resource_mode, resource_stability_note, live_resource_uri,
+              snapshot_resource_uri, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
             params![
                 invocation_id,
                 tool_id,
@@ -877,6 +913,13 @@ impl Database {
                 duration_ms,
                 truncated as i64,
                 error_kind,
+                compact_result_json,
+                source_byte_count,
+                response_byte_count,
+                resource_mode,
+                resource_stability_note,
+                live_resource_uri,
+                snapshot_resource_uri,
                 created_at
             ],
         )?;
@@ -891,7 +934,9 @@ impl Database {
         let mut stmt = self.conn.prepare(
             "SELECT invocation_id, tool_id, status, source, input_hash, input_preview,
                     output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
-                    duration_ms, truncated, error_kind, created_at
+                    duration_ms, truncated, error_kind, compact_result_json, source_byte_count,
+                    response_byte_count, resource_mode, resource_stability_note, live_resource_uri,
+                    snapshot_resource_uri, created_at
              FROM dynamic_tool_invocations ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], |row| {
@@ -909,7 +954,14 @@ impl Database {
                 duration_ms: row.get(10)?,
                 truncated: row.get::<_, i64>(11)? != 0,
                 error_kind: row.get(12)?,
-                created_at: row.get(13)?,
+                compact_result_json: row.get(13)?,
+                source_byte_count: row.get(14)?,
+                response_byte_count: row.get(15)?,
+                resource_mode: row.get(16)?,
+                resource_stability_note: row.get(17)?,
+                live_resource_uri: row.get(18)?,
+                snapshot_resource_uri: row.get(19)?,
+                created_at: row.get(20)?,
             })
         })?;
         let mut results = Vec::new();
@@ -917,6 +969,51 @@ impl Database {
             results.push(row?);
         }
         Ok(results)
+    }
+
+    pub fn get_dynamic_tool_invocation(
+        &self,
+        invocation_id: &str,
+    ) -> Result<Option<DynamicToolInvocationRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT invocation_id, tool_id, status, source, input_hash, input_preview,
+                    output_hash, output_preview, estimated_input_tokens, estimated_output_tokens,
+                    duration_ms, truncated, error_kind, compact_result_json, source_byte_count,
+                    response_byte_count, resource_mode, resource_stability_note, live_resource_uri,
+                    snapshot_resource_uri, created_at
+             FROM dynamic_tool_invocations
+             WHERE invocation_id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![invocation_id], |row| {
+            Ok(DynamicToolInvocationRow {
+                invocation_id: row.get(0)?,
+                tool_id: row.get(1)?,
+                status: row.get(2)?,
+                source: row.get(3)?,
+                input_hash: row.get(4)?,
+                input_preview: row.get(5)?,
+                output_hash: row.get(6)?,
+                output_preview: row.get(7)?,
+                estimated_input_tokens: row.get(8)?,
+                estimated_output_tokens: row.get(9)?,
+                duration_ms: row.get(10)?,
+                truncated: row.get::<_, i64>(11)? != 0,
+                error_kind: row.get(12)?,
+                compact_result_json: row.get(13)?,
+                source_byte_count: row.get(14)?,
+                response_byte_count: row.get(15)?,
+                resource_mode: row.get(16)?,
+                resource_stability_note: row.get(17)?,
+                live_resource_uri: row.get(18)?,
+                snapshot_resource_uri: row.get(19)?,
+                created_at: row.get(20)?,
+            })
+        })?;
+        match rows.next() {
+            Some(Ok(row)) => Ok(Some(row)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
     }
 }
 
@@ -935,6 +1032,13 @@ pub struct DynamicToolInvocationRow {
     pub duration_ms: Option<i64>,
     pub truncated: bool,
     pub error_kind: Option<String>,
+    pub compact_result_json: Option<String>,
+    pub source_byte_count: Option<i64>,
+    pub response_byte_count: Option<i64>,
+    pub resource_mode: Option<String>,
+    pub resource_stability_note: Option<String>,
+    pub live_resource_uri: Option<String>,
+    pub snapshot_resource_uri: Option<String>,
     pub created_at: String,
 }
 

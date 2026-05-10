@@ -484,6 +484,13 @@ CREATE TABLE IF NOT EXISTS dynamic_tool_invocations (
     duration_ms INTEGER,
     truncated INTEGER NOT NULL DEFAULT 0,
     error_kind TEXT,
+    compact_result_json TEXT,
+    source_byte_count INTEGER,
+    response_byte_count INTEGER,
+    resource_mode TEXT,
+    resource_stability_note TEXT,
+    live_resource_uri TEXT,
+    snapshot_resource_uri TEXT,
     created_at TEXT NOT NULL
 );
 

@@ -511,6 +511,33 @@ pub mod cortex_handlers {
                     "mimeType": "application/json",
                 }));
 
+                let snapshots = db
+                    .list_dynamic_tool_invocations(8)
+                    .map_err(|e| e.to_string())?;
+                for row in snapshots {
+                    if row.status != "ok" {
+                        continue;
+                    }
+                    if row.compact_result_json.is_none() {
+                        continue;
+                    }
+                    let snapshot_uri = row
+                        .snapshot_resource_uri
+                        .clone()
+                        .unwrap_or_else(|| dynamic_snapshot_resource_uri(&row.invocation_id));
+                    let mode = row.resource_mode.as_deref().unwrap_or("metadata_only");
+                    resources.push(serde_json::json!({
+                        "uri": snapshot_uri,
+                        "name": format!("Compact snapshot {}", row.tool_id),
+                        "description": format!(
+                            "Snapshot compact resource [{}] captured for invocation {}",
+                            mode,
+                            row.invocation_id
+                        ),
+                        "mimeType": "application/json",
+                    }));
+                }
+
                 for engine_id in Self::configured_cli_engine_ids() {
                     resources.push(serde_json::json!({
                         "uri": format!("cortex://cli-engines/audit/{}", engine_id),
@@ -615,6 +642,9 @@ pub mod cortex_handlers {
                 ResourceUri::ProjectBrief(project_id) => {
                     Self::read_project_brief_resource(db, &project_id, uri)
                 }
+                ResourceUri::SnapshotToolResult(invocation_id) => {
+                    Self::read_dynamic_tool_snapshot_resource(db, &invocation_id, uri)
+                }
                 ResourceUri::ProjectFilePreview(path) => Self::read_dynamic_tool_resource(
                     uri,
                     "project.files.read",
@@ -712,7 +742,12 @@ pub mod cortex_handlers {
                 "cortex.batch" => self.handle_cortex_batch(request, &args),
                 "cortex.resume_context" => self.handle_cortex_resume_context(request, &args),
                 _ => {
-                    if let Some(result) = try_dynamic_tool(request.id.clone(), tool_name, &args) {
+                    if let Some(result) = try_dynamic_tool(
+                        request.id.clone(),
+                        tool_name,
+                        &args,
+                        Some(self.resolved_db_path()),
+                    ) {
                         result
                     } else {
                         McpResponse::error(
@@ -1544,6 +1579,12 @@ pub mod cortex_handlers {
                 return Some(ResourceUri::ProjectBrief(project_id.to_string()));
             }
 
+            if let Some(invocation_id) = uri.strip_prefix("cortex://compact/tool-result/")
+                && !invocation_id.is_empty()
+            {
+                return Some(ResourceUri::SnapshotToolResult(invocation_id.to_string()));
+            }
+
             if let Some(encoded_path) = uri.strip_prefix("cortex://project/file-preview/") {
                 return dynamic_resource_decode(encoded_path).map(ResourceUri::ProjectFilePreview);
             }
@@ -1708,6 +1749,46 @@ pub mod cortex_handlers {
                 "text": text,
             });
             if let Some(size) = payload["compact_result"]["byte_count"].as_u64() {
+                content["size"] = serde_json::json!(size);
+            }
+
+            Ok(serde_json::json!({ "contents": [content] }))
+        }
+
+        fn read_dynamic_tool_snapshot_resource(
+            db: &Database,
+            invocation_id: &str,
+            uri: &str,
+        ) -> Result<Value, String> {
+            let row = db
+                .get_dynamic_tool_invocation(invocation_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("snapshot not found: {}", invocation_id))?;
+
+            let compact_json = row
+                .compact_result_json
+                .ok_or_else(|| format!("snapshot payload missing: {}", invocation_id))?;
+            let compact: serde_json::Value =
+                serde_json::from_str(&compact_json).map_err(|e| e.to_string())?;
+
+            let payload = serde_json::json!({
+                "uri": uri,
+                "invocation_id": invocation_id,
+                "snapshot": true,
+                "compact_result": compact,
+                "notes": [
+                    "Snapshot compact resource is stable and reflects tools/call capture time."
+                ],
+            });
+            let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+            let mut content = serde_json::json!({
+                "uri": uri,
+                "mimeType": "application/json",
+                "text": text,
+            });
+            if let Some(size) = row.response_byte_count
+                && size > 0
+            {
                 content["size"] = serde_json::json!(size);
             }
 
@@ -2331,6 +2412,7 @@ pub mod cortex_handlers {
         JobResult(String),
         JobEvents(String),
         ProjectBrief(String),
+        SnapshotToolResult(String),
         ProjectFilePreview(String),
         ProjectDirList(String),
         ProjectSearch(String),
@@ -2420,6 +2502,10 @@ pub mod cortex_handlers {
             "cortex://project/search/{}",
             dynamic_resource_encode(query.trim())
         )
+    }
+
+    fn dynamic_snapshot_resource_uri(invocation_id: &str) -> String {
+        format!("cortex://compact/tool-result/{}", invocation_id)
     }
 
     fn dynamic_compact_output_schema() -> serde_json::Value {
@@ -2542,10 +2628,93 @@ pub mod cortex_handlers {
         ]
     }
 
+    fn persist_dynamic_snapshot(
+        db: &Database,
+        tool_id: &str,
+        args: &serde_json::Value,
+        live_result: &serde_json::Value,
+    ) -> Result<(String, serde_json::Value), String> {
+        let invocation_id = uuid::Uuid::new_v4().to_string();
+        let snapshot_uri = dynamic_snapshot_resource_uri(&invocation_id);
+        let mut snapshot_result = live_result.clone();
+        snapshot_result["resource_mode"] = serde_json::json!("snapshot");
+        snapshot_result["resource_stability_note"] = serde_json::json!(
+            cortex_core::types::CompactResourceMode::Snapshot.stability_note()
+        );
+        snapshot_result["resource_ref"] =
+            serde_json::json!(format!("snapshot:tool-result:{}", invocation_id));
+        snapshot_result["resource_uri"] = serde_json::json!(snapshot_uri.clone());
+        snapshot_result["response_byte_count"] = serde_json::json!(0);
+        for _ in 0..2 {
+            let size = serde_json::to_vec(&snapshot_result)
+                .map(|bytes| bytes.len() as u64)
+                .unwrap_or(0);
+            snapshot_result["response_byte_count"] = serde_json::json!(size);
+        }
+
+        let compact_json = serde_json::to_string(&snapshot_result).map_err(|e| e.to_string())?;
+        let args_json = serde_json::to_string(args).unwrap_or_else(|_| "{}".to_string());
+        let summary_preview = live_result
+            .get("summary")
+            .and_then(|value| value.as_str())
+            .unwrap_or("compact tool result");
+        let status = live_result
+            .get("status")
+            .and_then(|value| value.as_str())
+            .unwrap_or("error");
+        let error_kind = live_result
+            .get("machine_data")
+            .and_then(|value| value.get("error"))
+            .and_then(|value| value.as_str());
+
+        db.insert_dynamic_tool_invocation(
+            &invocation_id,
+            tool_id,
+            status,
+            "mcp",
+            Some(&hash_input(&args_json)),
+            Some(&ContextFitter::compact_result(&args_json, 240)),
+            Some(&hash_input(&compact_json)),
+            Some(&ContextFitter::compact_result(summary_preview, 240)),
+            Some((args_json.len() as i64 / 4).max(1)),
+            live_result.get("token_estimate").and_then(|v| v.as_u64()).map(|v| v as i64),
+            None,
+            live_result
+                .get("truncated")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
+            error_kind,
+            Some(&compact_json),
+            snapshot_result
+                .get("source_byte_count")
+                .and_then(|value| value.as_u64())
+                .map(|value| value as i64),
+            snapshot_result
+                .get("response_byte_count")
+                .and_then(|value| value.as_u64())
+                .map(|value| value as i64),
+            snapshot_result
+                .get("resource_mode")
+                .and_then(|value| value.as_str()),
+            snapshot_result
+                .get("resource_stability_note")
+                .and_then(|value| value.as_str()),
+            live_result
+                .get("resource_uri")
+                .and_then(|value| value.as_str()),
+            Some(&snapshot_uri),
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .map_err(|e| e.to_string())?;
+
+        Ok((snapshot_uri, snapshot_result))
+    }
+
     fn try_dynamic_tool(
         id: serde_json::Value,
         name: &str,
         args: &serde_json::Value,
+        db_path: Option<std::path::PathBuf>,
     ) -> Option<McpResponse> {
         let tool_ids = [
             "project.git.status",
@@ -2570,10 +2739,35 @@ pub mod cortex_handlers {
             .and_then(|value| value.as_str())
             .filter(|uri| CortexHandlers::parse_resource_uri(uri).is_some())
             .map(str::to_string);
+        let snapshot_uri = backed_resource_uri.as_ref().and_then(|_| {
+            let resolved_db_path = db_path.clone().unwrap_or_else(CortexHandlers::db_path);
+            if let Some(parent) = resolved_db_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            Database::open(&resolved_db_path)
+                .ok()
+                .and_then(|db| {
+                    if db.migrate().is_err() {
+                        return None;
+                    }
+                    persist_dynamic_snapshot(&db, name, args, &result)
+                        .ok()
+                        .map(|(uri, _)| uri)
+                })
+        });
         let mut content = vec![serde_json::json!({
             "type": "text",
             "text": summary,
         })];
+        if let Some(uri) = snapshot_uri.as_deref() {
+            content.push(serde_json::json!({
+                "type": "resource_link",
+                "uri": uri,
+                "name": format!("snapshot:{}", name),
+                "description": "Stable snapshot compact envelope captured at tools/call time.",
+                "mimeType": "application/json",
+            }));
+        }
         if let Some(uri) = backed_resource_uri.as_deref() {
             content.push(serde_json::json!({
                 "type": "resource_link",
@@ -2590,30 +2784,39 @@ pub mod cortex_handlers {
             "type": "text",
             "text": compact_json,
         }));
-        let resource_links = backed_resource_uri
-            .as_deref()
-            .map(|uri| {
-                serde_json::json!([{
-                    "uri": uri,
-                    "name": name,
-                    "description": summary,
-                    "mimeType": "application/json",
-                }])
-            })
-            .unwrap_or_else(|| serde_json::json!([]));
+        let mut resource_links = Vec::new();
+        if let Some(uri) = snapshot_uri.as_deref() {
+            resource_links.push(serde_json::json!({
+                "uri": uri,
+                "name": format!("snapshot:{}", name),
+                "description": "Stable snapshot compact envelope captured at tools/call time.",
+                "mimeType": "application/json",
+            }));
+        }
+        if let Some(uri) = backed_resource_uri.as_deref() {
+            resource_links.push(serde_json::json!({
+                "uri": uri,
+                "name": name,
+                "description": summary,
+                "mimeType": "application/json",
+            }));
+        }
         let compact_ref_name = result
             .get("resource_ref")
             .and_then(|value| value.as_str())
             .unwrap_or(name);
-        let compact_ref_mode = if backed_resource_uri.is_some() {
-            result
-                .get("resource_mode")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!("live"))
+        let compact_ref_mode = if snapshot_uri.is_some() {
+            serde_json::json!("snapshot")
+        } else if backed_resource_uri.is_some() {
+            serde_json::json!("live")
         } else {
             serde_json::json!("metadata_only")
         };
-        let compact_ref_note = if backed_resource_uri.is_some() {
+        let compact_ref_note = if snapshot_uri.is_some() {
+            cortex_core::types::CompactResourceMode::Snapshot
+                .stability_note()
+                .to_string()
+        } else if backed_resource_uri.is_some() {
             result
                 .get("resource_stability_note")
                 .and_then(|value| value.as_str())
@@ -2624,10 +2827,17 @@ pub mod cortex_handlers {
                 .stability_note()
                 .to_string()
         };
+        let compact_uri = snapshot_uri
+            .as_deref()
+            .or(backed_resource_uri.as_deref())
+            .map(str::to_string);
+        let compact_readable = compact_uri.is_some();
         let compact_ref = serde_json::json!({
             "name": compact_ref_name,
-            "uri": backed_resource_uri,
-            "readable": backed_resource_uri.is_some(),
+            "uri": compact_uri,
+            "snapshot_uri": snapshot_uri.clone(),
+            "live_uri": backed_resource_uri.clone(),
+            "readable": compact_readable,
             "mode": compact_ref_mode,
             "stability_note": compact_ref_note,
         });
@@ -3252,7 +3462,12 @@ pub mod cortex_handlers {
                         && item["mimeType"] == "application/json"
                 }));
                 assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
-                assert_eq!(result["compact_ref"]["mode"], serde_json::json!("live"));
+                assert_eq!(result["compact_ref"]["mode"], serde_json::json!("snapshot"));
+                assert!(result["compact_ref"]["snapshot_uri"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("cortex://compact/tool-result/"));
+                assert_eq!(result["compact_ref"]["live_uri"], compact["resource_uri"]);
             });
         }
 
@@ -3322,7 +3537,12 @@ pub mod cortex_handlers {
                         && item["mimeType"] == "application/json"
                 }));
                 assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
-                assert_eq!(result["compact_ref"]["mode"], serde_json::json!("live"));
+                assert_eq!(result["compact_ref"]["mode"], serde_json::json!("snapshot"));
+                assert!(result["compact_ref"]["snapshot_uri"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("cortex://compact/tool-result/"));
+                assert_eq!(result["compact_ref"]["live_uri"], compact["resource_uri"]);
             });
         }
 
@@ -3359,11 +3579,134 @@ pub mod cortex_handlers {
                     serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
                 assert_eq!(payload["uri"], serde_json::json!(uri));
                 assert_eq!(payload["compact_result"]["kind"], "file_preview");
+                assert!(matches!(
+                    payload["compact_result"]["resource_mode"].as_str(),
+                    Some("snapshot") | Some("live")
+                ));
                 assert!(
                     payload["compact_result"]["summary"]
                         .as_str()
                         .unwrap()
                         .contains("Previewed")
+                );
+            });
+        }
+
+        #[test]
+        fn test_dynamic_tool_call_emits_snapshot_and_live_resource_links() {
+            with_workspace_root(|| {
+                let dir = tempdir().unwrap();
+                let db_path = dir.path().join("cortex.db");
+                let handlers = CortexHandlers::with_db_path(db_path);
+                let tool_response = handlers.handle(&tool_call_request(
+                    170,
+                    "project.files.read",
+                    serde_json::json!({"path": "README.md"}),
+                ));
+
+                let tool_result = tool_response.result.unwrap();
+                let links = tool_result["resource_links"].as_array().unwrap();
+                assert!(
+                    links
+                        .iter()
+                        .any(|item| item["uri"].as_str().unwrap().starts_with("cortex://compact/tool-result/"))
+                );
+                assert!(
+                    links
+                        .iter()
+                        .any(|item| item["uri"].as_str().unwrap().starts_with("cortex://project/file-preview/"))
+                );
+                assert_eq!(tool_result["compact_ref"]["mode"], "snapshot");
+                assert!(tool_result["compact_ref"]["snapshot_uri"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("cortex://compact/tool-result/"));
+                assert!(tool_result["compact_ref"]["live_uri"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("cortex://project/file-preview/"));
+            });
+        }
+
+        #[test]
+        fn test_snapshot_resource_read_is_stable_after_file_change() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let handlers = CortexHandlers::with_db_path(db_path);
+            std::fs::write(
+                dir.path().join("README.md"),
+                "Original snapshot line\nsecond line\n",
+            )
+            .unwrap();
+
+            with_current_dir(dir.path(), || {
+                let tool_response = handlers.handle(&tool_call_request(
+                    171,
+                    "project.files.read",
+                    serde_json::json!({"path": "README.md"}),
+                ));
+                let tool_result = tool_response.result.unwrap();
+                let links = tool_result["resource_links"].as_array().unwrap();
+                let snapshot_uri = links
+                    .iter()
+                    .find_map(|item| {
+                        let uri = item["uri"].as_str()?;
+                        if uri.starts_with("cortex://compact/tool-result/") {
+                            Some(uri.to_string())
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap();
+                let live_uri = tool_result["compact_ref"]["live_uri"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+
+                let snapshot_before = handlers.handle(&resource_request(
+                    172,
+                    "resources/read",
+                    Some(snapshot_uri.as_str()),
+                ));
+                let snapshot_before_text = snapshot_before.result.unwrap()["contents"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+
+                std::fs::write(
+                    dir.path().join("README.md"),
+                    "UPDATED CONTENT AFTER SNAPSHOT\nnew line\nnew line\n",
+                )
+                .unwrap();
+
+                let snapshot_after = handlers.handle(&resource_request(
+                    173,
+                    "resources/read",
+                    Some(snapshot_uri.as_str()),
+                ));
+                let snapshot_after_text = snapshot_after.result.unwrap()["contents"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                assert_eq!(snapshot_before_text, snapshot_after_text);
+
+                let live_read = handlers.handle(&resource_request(
+                    174,
+                    "resources/read",
+                    Some(live_uri.as_str()),
+                ));
+                let live_payload: serde_json::Value = serde_json::from_str(
+                    live_read.result.unwrap()["contents"][0]["text"]
+                        .as_str()
+                        .unwrap(),
+                )
+                .unwrap();
+                assert_eq!(live_payload["compact_result"]["resource_mode"], "live");
+                assert!(
+                    live_payload["compact_result"]["preview_text"]
+                        .as_str()
+                        .unwrap()
+                        .contains("UPDATED CONTENT AFTER SNAPSHOT")
                 );
             });
         }
