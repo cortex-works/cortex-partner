@@ -62,19 +62,33 @@ else
   fail "step logs created"
 fi
 
+if [[ -f "$TMP_DIR/summary.json" ]]; then
+  pass "summary json file created"
+else
+  fail "summary json file created"
+fi
+
 if python3 - "$TMP_DIR/summary.json" <<'PY'
 import json
 import pathlib
 import sys
 
-payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+summary_path = pathlib.Path(sys.argv[1])
+payload = json.loads(summary_path.read_text(encoding='utf-8'))
 assert payload['status'] == 'PASS'
 assert payload['steps']
+for step in payload['steps']:
+    assert isinstance(step['label'], str) and step['label']
+    assert isinstance(step['status'], str) and step['status']
+    assert isinstance(step['elapsed_seconds'], (int, float))
+    log_path = pathlib.Path(step['log_path'])
+    assert step['log_path']
+    assert log_path.exists()
 PY
 then
-  pass "summary json created"
+  pass "summary json contents"
 else
-  fail "summary json created"
+  fail "summary json contents"
 fi
 
 echo "--- deliberate timeout ---"
