@@ -173,7 +173,46 @@ CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh
 
 # IDE MCP dogfood proof (context savings, safety checks, resource reads)
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-ide-dogfood-proof.sh --json
+
+# Snapshot dashboard API proof (status, recent, security)
+CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh
 ```
+
+### Dashboard Snapshot Store API
+
+The dashboard exposes read-only API endpoints for snapshot store operations. These endpoints are **local-only** and do not make live provider calls:
+
+- **GET /api/tools/snapshots/status** — Returns snapshot store status summary: total count, retention limit, byte metrics, oldest/newest timestamps.
+- **GET /api/tools/snapshots/recent?limit=N** — Returns array of recent snapshots (default 10, max 50). Each entry includes id, tool_id, created_at, byte counts, and read stability information.
+- **GET /api/tools/snapshots/read?id=<invocation-id>** — Returns a single snapshot by id, including compact JSON result. Returns 404 if not found.
+
+**Characteristics:**
+- All endpoints return JSON.
+- No raw full outputs; JSON is bounded and safe for browser display.
+- No API keys or environment variables exposed.
+- No provider calls or live recomputation.
+- All data read from local SQLite persistent storage.
+- Suitable for dashboard browser integration and local tooling.
+
+Example browser JavaScript:
+```typescript
+// Fetch snapshot status
+const status = await fetch('/api/tools/snapshots/status').then(r => r.json());
+console.log(`${status.total_snapshots} snapshots, ${status.total_compact_json_bytes} bytes`);
+
+// Fetch recent snapshots
+const recent = await fetch('/api/tools/snapshots/recent?limit=5').then(r => r.json());
+for (const snap of recent.snapshots) {
+  console.log(`${snap.tool_id} at ${snap.created_at}`);
+}
+
+// Fetch single snapshot
+const single = await fetch(`/api/tools/snapshots/read?id=${encodeURIComponent(id)}`).then(r => r.json());
+console.log(single.compact_result);
+```
+
+**Browser Snapshot Store Card:**
+The dashboard Compact Snapshot Store card displays live snapshot metrics fetched from these endpoints. The card always shows CLI command guidance and is updated asynchronously when the page loads. No browser prune endpoint exists yet; pruning remains CLI-confirmed only.
 
 ### Snapshot Size Safety Policy
 
