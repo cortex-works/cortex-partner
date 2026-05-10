@@ -1945,9 +1945,12 @@ describe("partner planner readiness panel", () => {
     const description = root.querySelector("[data-testid='partner-planner-workflow-description']");
 
     expect(section?.textContent).toContain("Partner Planner Readiness");
+    expect(section?.textContent).toContain("Planner Proof Status");
     expect(description?.textContent).toContain("Repository summary, status, high-level files.");
     expect(section?.textContent).toContain("read-only");
+    expect(section?.textContent).toContain("mocked browser proof");
     expect(section?.textContent).toContain("no live provider calls");
+    expect(section?.textContent).toContain("no release artifacts");
     expect(section?.textContent).toContain("dashboard real execution disabled");
     expect(section?.textContent).toContain("selected_provider");
     expect(section?.textContent).toContain("Omitted items");
@@ -1965,12 +1968,33 @@ describe("partner planner readiness panel", () => {
 
     expect(status?.textContent).toContain("Planner readiness loaded for repo summary.");
     expect(content?.querySelector("[data-testid='partner-planner-summary-card']")).toBeTruthy();
+    expect(content?.querySelector("[data-testid='partner-planner-proof-status-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-plan-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-budget-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-route-card']")).toBeTruthy();
     expect(content?.textContent).toContain("provider_recommendation");
     expect(content?.textContent).toContain("Omitted items");
     expect(content?.textContent).toContain("Fallback chain");
+  });
+
+  it("shows planner proof status labels and normal-mode command snippets", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const proofCard = root.querySelector("[data-testid='partner-planner-proof-status-card']");
+    const proofText = proofCard?.textContent ?? "";
+
+    expect(proofText).toContain("Partner command proof");
+    expect(proofText).toContain("Dashboard API proof");
+    expect(proofText).toContain("Browser planner proof");
+    expect(proofText).toContain("MCP resource proof");
+    expect(proofText).toContain("Normal verify");
+    expect(proofText).toContain("./scripts/normal-verify.sh --fast --serial-rust");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
+    expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
+    expect(proofText).not.toContain("Execute Real");
   });
 
   it("changing workflow calls plan, budget, and route endpoints and updates the workflow description", async () => {

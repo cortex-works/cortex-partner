@@ -1329,6 +1329,13 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   result.className = "routing-shell";
   result.setAttribute("data-testid", "partner-planner-content");
 
+  const proofCommands = [
+    "./scripts/normal-verify.sh --fast --serial-rust",
+    "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh",
+    "./scripts/dashboard-planner-browser-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh",
+  ];
+
   const createListSection = (title: string, items: string[], emptyText: string): HTMLElement => {
     const block = document.createElement("div");
     block.appendChild(createText("h4", `${title} (${items.length})`, "section-label"));
@@ -1599,6 +1606,32 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     ]), testId);
   };
 
+  const renderProofStatusCard = (): HTMLElement => {
+    const card = renderCard("Planner Proof Status", [
+      createText(
+        "p",
+        "Local proof commands for normal development. These checks stay read-only, avoid live providers, and do not create release artifacts on the normal path.",
+        "panel-note",
+      ),
+      createChipRow([
+        { label: "read-only", tone: "success" },
+        { label: "mocked browser proof", tone: "success" },
+        { label: "no live provider calls", tone: "success" },
+        { label: "no release artifacts", tone: "success" },
+      ]),
+      createInfoGrid([
+        ["Partner command proof", "available"],
+        ["Dashboard API proof", "available"],
+        ["Browser planner proof", "optional"],
+        ["MCP resource proof", "available"],
+        ["Normal verify", "fast/serial recommended"],
+      ]),
+      renderList(proofCommands, { emptyText: "No local proof commands." }),
+    ]);
+    card.setAttribute("data-testid", "partner-planner-proof-status-card");
+    return card;
+  };
+
   let summaryCopyFeedback = "";
 
   const renderReadiness = (
@@ -1693,6 +1726,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
     const cards = document.createElement("div");
     cards.className = "review-grid";
+    cards.appendChild(renderProofStatusCard());
     cards.appendChild(compactSummaryCard);
     cards.appendChild(renderPlanCard(sections.plan));
     cards.appendChild(renderBudgetCard(sections.budget));
