@@ -246,6 +246,14 @@ else
     log_fail "snapshot-list --json did not parse as array"
 fi
 
+# snapshot-list text output should include read tip
+LIST_TEXT=$("$CORTEX_BIN" tools snapshot-list 2>&1)
+if echo "$LIST_TEXT" | grep -q "Tip: read with cortex tools snapshot-read --id <snapshot-id> --json"; then
+    log_pass "snapshot-list text includes snapshot-read tip"
+else
+    log_fail "snapshot-list text missing snapshot-read tip"
+fi
+
 # snapshot-list should have at least one snapshot (we created them above via dynamic tool)
 SNAPSHOT_COUNT=$(echo "$LIST_JSON" | python3 -c "import sys, json; print(len(json.load(sys.stdin)))" 2>/dev/null)
 if [ "${SNAPSHOT_COUNT:-0}" -ge 1 ]; then
@@ -294,6 +302,14 @@ if [ -n "$FIRST_ID" ]; then
     else
         log_fail "snapshot-read result read_mode='$READ_MODE' (expected snapshot, got different mode)"
     fi
+
+    # read_stability_note must be present
+    READ_NOTE=$(echo "$READ_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('read_stability_note', ''))" 2>/dev/null)
+    if [ -n "$READ_NOTE" ]; then
+        log_pass "snapshot-read result includes read_stability_note"
+    else
+        log_fail "snapshot-read result missing read_stability_note"
+    fi
     
     # resource_mode may vary, but record it
     RESOURCE_MODE=$(echo "$READ_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('resource_mode', ''))" 2>/dev/null)
@@ -311,6 +327,13 @@ if [ -n "$FIRST_ID" ]; then
         log_pass "snapshot-read result contains compact_result"
     else
         log_fail "snapshot-read result missing compact_result"
+    fi
+
+    READ_TEXT=$("$CORTEX_BIN" tools snapshot-read --id "$FIRST_ID" 2>&1)
+    if echo "$READ_TEXT" | grep -q "read_stability_note:"; then
+        log_pass "snapshot-read text includes read_stability_note"
+    else
+        log_fail "snapshot-read text missing read_stability_note"
     fi
 else
     log_fail "could not get first snapshot id for snapshot-read test"

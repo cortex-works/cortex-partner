@@ -4819,6 +4819,7 @@ fn run() -> anyhow::Result<()> {
                             r.compact_result_json.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|| "-".to_string()),
                         );
                     }
+                    println!("Tip: read with cortex tools snapshot-read --id <snapshot-id> --json");
                 }
             }
             ToolAction::SnapshotRead { id, json } => {
@@ -4842,6 +4843,7 @@ fn run() -> anyhow::Result<()> {
                                     "tool_id": row.tool_id,
                                     "created_at": row.created_at,
                                     "read_mode": "snapshot",
+                                    "read_stability_note": "Read from persisted compact snapshot envelope; does not recompute live project state.",
                                     "resource_mode": row.resource_mode,
                                     "source_bytes": row.source_byte_count,
                                     "response_bytes": row.response_byte_count,
@@ -4856,6 +4858,7 @@ fn run() -> anyhow::Result<()> {
                             println!("tool_id:            {}", row.tool_id);
                             println!("created_at:         {}", row.created_at);
                             println!("read_mode:          snapshot");
+                            println!("read_stability_note: Read from persisted compact snapshot envelope; does not recompute live project state.");
                             println!("resource_mode:      {}", row.resource_mode.as_deref().unwrap_or("-"));
                             println!("source_bytes:       {}", row.source_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
                             println!("response_bytes:     {}", row.response_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
