@@ -72,6 +72,7 @@ impl McpResponse {
 pub mod cortex_handlers {
     use std::{
         collections::BTreeSet,
+        fmt::Write,
         path::Path,
         path::PathBuf,
         sync::mpsc::{self, SyncSender},
@@ -116,6 +117,7 @@ pub mod cortex_handlers {
     const RESOURCE_CLI_ENGINE_AUDIT_LIMIT: usize = 25;
     const BATCH_MAX_ITEMS: usize = 20;
     const BATCH_SUMMARY_LIMIT: usize = 20;
+    const DYNAMIC_RESOURCE_EXAMPLE_QUERY: &str = "compact";
 
     impl Default for CortexHandlers {
         fn default() -> Self {
@@ -472,6 +474,42 @@ pub mod cortex_handlers {
                     "description": "Recent CLI engine validation outcomes",
                     "mimeType": "application/json",
                 }));
+                resources.push(serde_json::json!({
+                    "uri": dynamic_project_file_preview_uri("README.md"),
+                    "name": "Project README preview",
+                    "description": "Safe capped preview for README.md",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
+                    "uri": dynamic_project_dir_list_uri("."),
+                    "name": "Project root directory list",
+                    "description": "Safe capped directory listing for the project root",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
+                    "uri": dynamic_project_search_uri(DYNAMIC_RESOURCE_EXAMPLE_QUERY),
+                    "name": "Project search example",
+                    "description": "Safe capped search preview for the query compact",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
+                    "uri": "cortex://git/status",
+                    "name": "Git status summary",
+                    "description": "Safe compact git status resource",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
+                    "uri": "cortex://git/diff-summary",
+                    "name": "Git diff summary",
+                    "description": "Safe compact git diff resource",
+                    "mimeType": "application/json",
+                }));
+                resources.push(serde_json::json!({
+                    "uri": "cortex://providers/health",
+                    "name": "Provider health summary",
+                    "description": "Safe compact provider health resource",
+                    "mimeType": "application/json",
+                }));
 
                 for engine_id in Self::configured_cli_engine_ids() {
                     resources.push(serde_json::json!({
@@ -576,6 +614,38 @@ pub mod cortex_handlers {
                 ResourceUri::JobEvents(job_id) => Self::read_job_events_resource(db, &job_id, uri),
                 ResourceUri::ProjectBrief(project_id) => {
                     Self::read_project_brief_resource(db, &project_id, uri)
+                }
+                ResourceUri::ProjectFilePreview(path) => {
+                    Self::read_dynamic_tool_resource(
+                        uri,
+                        "project.files.read",
+                        serde_json::json!({ "path": path }),
+                    )
+                }
+                ResourceUri::ProjectDirList(path) => {
+                    Self::read_dynamic_tool_resource(
+                        uri,
+                        "project.files.list",
+                        serde_json::json!({ "path": path }),
+                    )
+                }
+                ResourceUri::ProjectSearch(query) => {
+                    Self::read_dynamic_tool_resource(
+                        uri,
+                        "project.search_text",
+                        serde_json::json!({ "query": query }),
+                    )
+                }
+                ResourceUri::GitStatus => {
+                    Self::read_dynamic_tool_resource(uri, "project.git.status", serde_json::json!({}))
+                }
+                ResourceUri::GitDiffSummary => Self::read_dynamic_tool_resource(
+                    uri,
+                    "project.git.diff_summary",
+                    serde_json::json!({}),
+                ),
+                ResourceUri::ProviderHealth => {
+                    Self::read_dynamic_tool_resource(uri, "cortex.provider.health", serde_json::json!({}))
                 }
                 ResourceUri::CapabilitiesLocalReadonlyTools => {
                     Self::read_local_readonly_capabilities_resource(uri)
@@ -1476,6 +1546,30 @@ pub mod cortex_handlers {
                 return Some(ResourceUri::ProjectBrief(project_id.to_string()));
             }
 
+            if let Some(encoded_path) = uri.strip_prefix("cortex://project/file-preview/") {
+                return dynamic_resource_decode(encoded_path).map(ResourceUri::ProjectFilePreview);
+            }
+
+            if let Some(encoded_path) = uri.strip_prefix("cortex://project/dir-list/") {
+                return dynamic_resource_decode(encoded_path).map(ResourceUri::ProjectDirList);
+            }
+
+            if let Some(encoded_query) = uri.strip_prefix("cortex://project/search/") {
+                return dynamic_resource_decode(encoded_query).map(ResourceUri::ProjectSearch);
+            }
+
+            if uri == "cortex://git/status" {
+                return Some(ResourceUri::GitStatus);
+            }
+
+            if uri == "cortex://git/diff-summary" {
+                return Some(ResourceUri::GitDiffSummary);
+            }
+
+            if uri == "cortex://providers/health" {
+                return Some(ResourceUri::ProviderHealth);
+            }
+
             if uri == "cortex://capabilities/local-readonly-tools" {
                 return Some(ResourceUri::CapabilitiesLocalReadonlyTools);
             }
@@ -1571,6 +1665,57 @@ pub mod cortex_handlers {
                     "text": serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
                 }]
             }))
+        }
+
+        fn read_dynamic_tool_resource(
+            uri: &str,
+            tool_id: &str,
+            args: serde_json::Value,
+        ) -> Result<Value, String> {
+            let compact = execute_dynamic_tool_impl(tool_id, &args);
+            if compact
+                .get("status")
+                .and_then(|value| value.as_str())
+                .unwrap_or("error")
+                != "ok"
+            {
+                return Err(
+                    compact
+                        .get("summary")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("dynamic resource read failed")
+                        .to_string(),
+                );
+            }
+
+            let mut notes = Vec::new();
+            if compact
+                .get("truncated")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false)
+            {
+                notes.push("Preview capped to compact resource limits.".to_string());
+            }
+            if compact.to_string().contains("[REDACTED_SECRET_LINE]") {
+                notes.push("Secret-like content was redacted.".to_string());
+            }
+
+            let payload = serde_json::json!({
+                "uri": uri,
+                "compact_result": compact,
+                "notes": notes,
+            });
+            let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+            let mut content = serde_json::json!({
+                "uri": uri,
+                "mimeType": "application/json",
+                "text": text,
+            });
+            if let Some(size) = payload["compact_result"]["byte_count"].as_u64() {
+                content["size"] = serde_json::json!(size);
+            }
+
+            Ok(serde_json::json!({ "contents": [content] }))
         }
 
         fn read_tool_audit_recent_resource(db: &Database, uri: &str) -> Result<Value, String> {
@@ -2190,6 +2335,12 @@ pub mod cortex_handlers {
         JobResult(String),
         JobEvents(String),
         ProjectBrief(String),
+        ProjectFilePreview(String),
+        ProjectDirList(String),
+        ProjectSearch(String),
+        GitStatus,
+        GitDiffSummary,
+        ProviderHealth,
         CapabilitiesLocalReadonlyTools,
         ToolsCapabilities,
         ToolAuditRecent,
@@ -2214,6 +2365,61 @@ pub mod cortex_handlers {
                 )
             })
             .unwrap_or(true)
+    }
+
+    fn dynamic_resource_encode(value: &str) -> String {
+        let mut encoded = String::new();
+        for byte in value.as_bytes() {
+            let ch = *byte as char;
+            if ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-') {
+                encoded.push(ch);
+            } else {
+                let _ = write!(&mut encoded, "%{:02X}", byte);
+            }
+        }
+        encoded
+    }
+
+    fn dynamic_resource_decode(value: &str) -> Option<String> {
+        let bytes = value.as_bytes();
+        let mut decoded = Vec::with_capacity(bytes.len());
+        let mut index = 0usize;
+        while index < bytes.len() {
+            if bytes[index] == b'%' {
+                if index + 2 >= bytes.len() {
+                    return None;
+                }
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok()?;
+                decoded.push(u8::from_str_radix(hex, 16).ok()?);
+                index += 3;
+            } else {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+        String::from_utf8(decoded).ok()
+    }
+
+    fn dynamic_project_file_preview_uri(path: &str) -> String {
+        format!(
+            "cortex://project/file-preview/{}",
+            dynamic_resource_encode(path.trim())
+        )
+    }
+
+    fn dynamic_project_dir_list_uri(path: &str) -> String {
+        let trimmed = if path.trim().is_empty() { "." } else { path.trim() };
+        format!(
+            "cortex://project/dir-list/{}",
+            dynamic_resource_encode(trimmed)
+        )
+    }
+
+    fn dynamic_project_search_uri(query: &str) -> String {
+        format!(
+            "cortex://project/search/{}",
+            dynamic_resource_encode(query.trim())
+        )
     }
 
     fn dynamic_compact_output_schema() -> serde_json::Value {
@@ -2351,11 +2557,16 @@ pub mod cortex_handlers {
             .get("summary")
             .and_then(|value| value.as_str())
             .unwrap_or("compact tool result");
+        let backed_resource_uri = result
+            .get("resource_uri")
+            .and_then(|value| value.as_str())
+            .filter(|uri| CortexHandlers::parse_resource_uri(uri).is_some())
+            .map(str::to_string);
         let mut content = vec![serde_json::json!({
             "type": "text",
             "text": summary,
         })];
-        if let Some(uri) = result.get("resource_uri").and_then(|value| value.as_str()) {
+        if let Some(uri) = backed_resource_uri.as_deref() {
             content.push(serde_json::json!({
                 "type": "resource_link",
                 "uri": uri,
@@ -2371,9 +2582,8 @@ pub mod cortex_handlers {
             "type": "text",
             "text": compact_json,
         }));
-        let resource_links = result
-            .get("resource_uri")
-            .and_then(|value| value.as_str())
+        let resource_links = backed_resource_uri
+            .as_deref()
             .map(|uri| {
                 serde_json::json!([{
                     "uri": uri,
@@ -2383,6 +2593,17 @@ pub mod cortex_handlers {
                 }])
             })
             .unwrap_or_else(|| serde_json::json!([]));
+        let compact_ref = result
+            .get("resource_ref")
+            .and_then(|value| value.as_str())
+            .map(|reference| {
+                serde_json::json!({
+                    "name": reference,
+                    "uri": result.get("resource_uri").and_then(|value| value.as_str()),
+                    "readable": backed_resource_uri.is_some(),
+                })
+            })
+            .unwrap_or(serde_json::Value::Null);
         Some(McpResponse::success(
             id,
             serde_json::json!({
@@ -2390,6 +2611,7 @@ pub mod cortex_handlers {
                 "structuredContent": &result,
                 "compact_result": &result,
                 "resource_links": resource_links,
+                "compact_ref": compact_ref,
             }),
         ))
     }
@@ -2631,7 +2853,7 @@ pub mod cortex_handlers {
                             byte_count,
                             preview_truncated || omitted_count > 0 || secret_redacted,
                             Some(format!("project:{}", path)),
-                            Some(format!("cortex://project/files/{}", path)),
+                            Some(dynamic_project_file_preview_uri(path)),
                             serde_json::json!({
                                 "path": path,
                                 "line_count": line_count,
@@ -2680,7 +2902,7 @@ pub mod cortex_handlers {
                     entries.join("\n").len() as u64,
                     omitted_count > 0,
                     Some(format!("project:{}", path)),
-                    Some(format!("cortex://project/files/{}", path)),
+                    Some(dynamic_project_dir_list_uri(path)),
                     serde_json::json!({ "path": path, "entries": preview_entries, "count": entries.len() }),
                 )
             }
@@ -2739,10 +2961,7 @@ pub mod cortex_handlers {
                     scanned_bytes,
                     omitted_count > 0,
                     Some(format!("search:{}", query)),
-                    Some(format!(
-                        "cortex://project/search?query={}",
-                        query.replace(' ', "%20")
-                    )),
+                    Some(dynamic_project_search_uri(query)),
                     serde_json::json!({ "query": query, "hits": matches }),
                 )
             }
@@ -2879,6 +3098,15 @@ pub mod cortex_handlers {
             result
         }
 
+        fn with_current_dir<T>(path: &std::path::Path, f: impl FnOnce() -> T) -> T {
+            let _guard = env_lock().lock().unwrap();
+            let original = std::env::current_dir().unwrap();
+            std::env::set_current_dir(path).unwrap();
+            let result = f();
+            std::env::set_current_dir(original).unwrap();
+            result
+        }
+
         #[test]
         fn test_dynamic_tools_list_includes_compact_readonly_tools() {
             let handlers = CortexHandlers::new();
@@ -2984,6 +3212,7 @@ pub mod cortex_handlers {
                         && item["uri"] == compact["resource_uri"]
                         && item["mimeType"] == "application/json"
                 }));
+                assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
             });
         }
 
@@ -3035,6 +3264,160 @@ pub mod cortex_handlers {
                     item["type"] == "resource_link"
                         && item["uri"] == compact["resource_uri"]
                         && item["mimeType"] == "application/json"
+                }));
+                assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
+            });
+        }
+
+        #[test]
+        fn test_dynamic_file_resource_link_is_backed_by_resources_read() {
+            with_workspace_root(|| {
+                let dir = tempdir().unwrap();
+                let db_path = dir.path().join("cortex.db");
+                let handlers = CortexHandlers::with_db_path(db_path);
+                let tool_response = handlers.handle(&tool_call_request(
+                    15,
+                    "project.files.read",
+                    serde_json::json!({"path": "README.md"}),
+                ));
+
+                let tool_result = tool_response.result.unwrap();
+                let uri = tool_result["content"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["type"] == "resource_link")
+                    .and_then(|item| item["uri"].as_str())
+                    .unwrap()
+                    .to_string();
+
+                let read_response = handlers.handle(&resource_request(
+                    16,
+                    "resources/read",
+                    Some(&uri),
+                ));
+                assert!(read_response.error.is_none());
+                let content = &read_response.result.unwrap()["contents"][0];
+                assert_eq!(content["uri"], serde_json::json!(uri.clone()));
+                assert!(content["size"].as_u64().unwrap() > 0);
+
+                let payload: serde_json::Value =
+                    serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
+                assert_eq!(payload["uri"], serde_json::json!(uri));
+                assert_eq!(payload["compact_result"]["kind"], "file_preview");
+                assert!(payload["compact_result"]["summary"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Previewed"));
+            });
+        }
+
+        #[test]
+        fn test_dynamic_search_resource_link_is_backed_by_resources_read() {
+            with_workspace_root(|| {
+                let dir = tempdir().unwrap();
+                let db_path = dir.path().join("cortex.db");
+                let handlers = CortexHandlers::with_db_path(db_path);
+                let tool_response = handlers.handle(&tool_call_request(
+                    17,
+                    "project.search_text",
+                    serde_json::json!({"query": "compact"}),
+                ));
+
+                let tool_result = tool_response.result.unwrap();
+                let uri = tool_result["content"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["type"] == "resource_link")
+                    .and_then(|item| item["uri"].as_str())
+                    .unwrap()
+                    .to_string();
+
+                let read_response = handlers.handle(&resource_request(
+                    18,
+                    "resources/read",
+                    Some(&uri),
+                ));
+                assert!(read_response.error.is_none());
+                let content = &read_response.result.unwrap()["contents"][0];
+                let payload: serde_json::Value =
+                    serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
+
+                assert_eq!(payload["compact_result"]["kind"], "search_hits");
+                assert!(payload["compact_result"]["summary"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Found"));
+                assert!(!content["text"].as_str().unwrap().contains(SECRET_LITERAL));
+            });
+        }
+
+        #[test]
+        fn test_dynamic_resource_read_denies_sensitive_and_path_traversal() {
+            with_workspace_root(|| {
+                let dir = tempdir().unwrap();
+                let db_path = dir.path().join("cortex.db");
+                let handlers = CortexHandlers::with_db_path(db_path);
+
+                let denied_env = handlers.handle(&resource_request(
+                    19,
+                    "resources/read",
+                    Some(&dynamic_project_file_preview_uri(".env")),
+                ));
+                assert!(denied_env.result.is_none());
+                assert!(denied_env
+                    .error
+                    .as_ref()
+                    .unwrap()
+                    .message
+                    .to_ascii_lowercase()
+                    .contains("denied"));
+
+                let denied_traversal = handlers.handle(&resource_request(
+                    20,
+                    "resources/read",
+                    Some(&dynamic_project_file_preview_uri("../README.md")),
+                ));
+                assert!(denied_traversal.result.is_none());
+                assert!(denied_traversal
+                    .error
+                    .as_ref()
+                    .unwrap()
+                    .message
+                    .to_ascii_lowercase()
+                    .contains("denied"));
+            });
+        }
+
+        #[test]
+        fn test_dynamic_resource_read_reports_truncation_note_when_capped() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let long_body = (0..96)
+                .map(|index| format!("line {index} with a long compact resource preview body"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            std::fs::write(dir.path().join("notes.txt"), long_body).unwrap();
+
+            with_current_dir(dir.path(), || {
+                let handlers = CortexHandlers::with_db_path(db_path.clone());
+                let response = handlers.handle(&resource_request(
+                    21,
+                    "resources/read",
+                    Some(&dynamic_project_file_preview_uri("notes.txt")),
+                ));
+
+                assert!(response.error.is_none());
+                let content = &response.result.unwrap()["contents"][0];
+                let payload: serde_json::Value =
+                    serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
+                let notes = payload["notes"].as_array().unwrap();
+
+                assert_eq!(payload["compact_result"]["truncated"], serde_json::json!(true));
+                assert!(notes.iter().any(|note| {
+                    note.as_str()
+                        .is_some_and(|value| value.contains("Preview capped to compact resource limits."))
                 }));
             });
         }
@@ -3266,6 +3649,12 @@ pub mod cortex_handlers {
             assert!(uris.contains(&"cortex://tools/audit/recent".to_string()));
             assert!(uris.contains(&"cortex://cli-engines/configured".to_string()));
             assert!(uris.contains(&"cortex://cli-engines/audit/recent".to_string()));
+            assert!(uris.contains(&dynamic_project_file_preview_uri("README.md")));
+            assert!(uris.contains(&dynamic_project_dir_list_uri(".")));
+            assert!(uris.contains(&dynamic_project_search_uri(DYNAMIC_RESOURCE_EXAMPLE_QUERY)));
+            assert!(uris.contains(&"cortex://git/status".to_string()));
+            assert!(uris.contains(&"cortex://git/diff-summary".to_string()));
+            assert!(uris.contains(&"cortex://providers/health".to_string()));
 
             let result_response = handlers.handle(&resource_request(
                 3,
