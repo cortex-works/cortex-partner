@@ -385,7 +385,6 @@ pub mod cortex_handlers {
                     "capabilities": {
                         "tools": {},
                         "resources": {},
-                        "resourceTemplates": {},
                     },
                     "serverInfo": {
                         "name": "cortex-partner",

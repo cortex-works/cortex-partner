@@ -117,6 +117,47 @@ else
   fail "initialize advertises resources"
 fi
 
+echo "--- resources/templates/list ---"
+TEMPLATES_OUT="$(run_mcp '{"jsonrpc":"2.0","id":1,"method":"resources/templates/list","params":{}}')"
+record_output "$TEMPLATES_OUT"
+if printf '%s
+' "$TEMPLATES_OUT" | valid_json; then
+  pass "resources/templates/list JSON parses"
+else
+  fail "resources/templates/list JSON parses"
+fi
+if json_assert "$TEMPLATES_OUT" "assert 'resourceTemplates' in payload['result']; assert isinstance(payload['result']['resourceTemplates'], list); assert len(payload['result']['resourceTemplates']) >= 4"; then
+  pass "resources/templates/list returns resourceTemplates array"
+else
+  fail "resources/templates/list returns resourceTemplates array"
+fi
+if PROOF_JSON="$TEMPLATES_OUT" python3 - <<'PY'
+import json
+import os
+
+payload = json.loads(os.environ["PROOF_JSON"])
+templates = payload.get("result", {}).get("resourceTemplates", [])
+required_uris = [
+    "cortex://compact/tool-result/{invocation_id}",
+    "cortex://project/file-preview/{path}",
+    "cortex://project/dir-list/{path}",
+    "cortex://project/search/{query}",
+]
+found_uris = {t.get("uriTemplate") for t in templates}
+for uri in required_uris:
+    assert uri in found_uris, f"missing template: {uri}"
+for t in templates:
+    assert t.get("uriTemplate"), "template missing uriTemplate"
+    assert t.get("name"), f"{t.get('uriTemplate')}: missing name"
+    assert t.get("description"), f"{t.get('uriTemplate')}: missing description"
+    assert t.get("mimeType") == "application/json", f"{t.get('uriTemplate')}: mimeType must be application/json"
+PY
+then
+  pass "resources/templates/list templates have required fields"
+else
+  fail "resources/templates/list templates have required fields"
+fi
+
 echo "--- tools/list ---"
 TOOLS_OUT="$(run_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')"
 record_output "$TOOLS_OUT"

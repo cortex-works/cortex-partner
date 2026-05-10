@@ -287,12 +287,23 @@ if [ -n "$FIRST_ID" ]; then
         log_fail "snapshot-read --id <first-id> --json did not parse"
     fi
 
-    # resource_mode should be a known non-empty value
-    READ_MODE=$(echo "$READ_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('resource_mode', ''))" 2>/dev/null)
-    if [ "$READ_MODE" = "snapshot" ] || [ "$READ_MODE" = "live" ] || [ "$READ_MODE" = "metadata_only" ]; then
-        log_pass "snapshot-read result has valid resource_mode=$READ_MODE"
+    # read_mode must be snapshot (strict)
+    READ_MODE=$(echo "$READ_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('read_mode', ''))" 2>/dev/null)
+    if [ "$READ_MODE" = "snapshot" ]; then
+        log_pass "snapshot-read result read_mode=snapshot (strict)"
     else
-        log_fail "snapshot-read result resource_mode='$READ_MODE' (expected snapshot, live, or metadata_only)"
+        log_fail "snapshot-read result read_mode='$READ_MODE' (expected snapshot, got different mode)"
+    fi
+    
+    # resource_mode may vary, but record it
+    RESOURCE_MODE=$(echo "$READ_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('resource_mode', ''))" 2>/dev/null)
+    
+    # compact_json_bytes must be > 0 (proves it was persisted)
+    COMPACT_BYTES=$(echo "$READ_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('compact_json_bytes', 0))" 2>/dev/null)
+    if [ "${COMPACT_BYTES:-0}" -gt 0 ]; then
+        log_pass "snapshot-read compact_json_bytes=$COMPACT_BYTES > 0"
+    else
+        log_fail "snapshot-read compact_json_bytes must be > 0, got $COMPACT_BYTES"
     fi
 
     # compact_result should be present and non-null

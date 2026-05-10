@@ -4841,23 +4841,27 @@ fn run() -> anyhow::Result<()> {
                                     "id": row.invocation_id,
                                     "tool_id": row.tool_id,
                                     "created_at": row.created_at,
+                                    "read_mode": "snapshot",
                                     "resource_mode": row.resource_mode,
                                     "source_bytes": row.source_byte_count,
                                     "response_bytes": row.response_byte_count,
+                                    "compact_json_bytes": row.compact_result_json.as_ref().map(|s| s.len()),
                                     "snapshot_uri": row.snapshot_resource_uri,
                                     "live_uri": row.live_resource_uri,
                                     "compact_result": compact_val,
                                 }))?
                             );
                         } else {
-                            println!("id:             {}", row.invocation_id);
-                            println!("tool_id:        {}", row.tool_id);
-                            println!("created_at:     {}", row.created_at);
-                            println!("resource_mode:  {}", row.resource_mode.as_deref().unwrap_or("-"));
-                            println!("source_bytes:   {}", row.source_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
-                            println!("response_bytes: {}", row.response_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
-                            println!("snapshot_uri:   {}", row.snapshot_resource_uri.as_deref().unwrap_or("-"));
-                            println!("compact_result: {}", row.compact_result_json.as_deref().unwrap_or("-"));
+                            println!("id:                 {}", row.invocation_id);
+                            println!("tool_id:            {}", row.tool_id);
+                            println!("created_at:         {}", row.created_at);
+                            println!("read_mode:          snapshot");
+                            println!("resource_mode:      {}", row.resource_mode.as_deref().unwrap_or("-"));
+                            println!("source_bytes:       {}", row.source_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
+                            println!("response_bytes:     {}", row.response_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
+                            println!("compact_json_bytes: {}", row.compact_result_json.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|| "-".to_string()));
+                            println!("snapshot_uri:       {}", row.snapshot_resource_uri.as_deref().unwrap_or("-"));
+                            println!("compact_result:     {}", row.compact_result_json.as_deref().unwrap_or("-"));
                         }
                     }
                 }
