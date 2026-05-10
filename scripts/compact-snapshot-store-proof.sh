@@ -172,10 +172,18 @@ fi
 
 # Test valid confirmation
 PRUNE_OUTPUT=$("$CORTEX_BIN" tools snapshot-prune --confirm prune-compact-snapshots 2>&1)
-if echo "$PRUNE_OUTPUT" | grep -q "Pruned"; then
+if echo "$PRUNE_OUTPUT" | grep -q "Pruned compact snapshots:"; then
     log_pass "snapshot-prune executed successfully with correct confirmation"
 else
     log_fail "snapshot-prune output missing expected format"
+fi
+
+# Verify prune rejection message format
+PRUNE_ERR=$("$CORTEX_BIN" tools snapshot-prune 2>&1 || true)
+if echo "$PRUNE_ERR" | grep -q "Snapshot prune requires explicit confirmation"; then
+    log_pass "snapshot-prune shows explicit confirmation message"
+else
+    log_fail "snapshot-prune missing explicit confirmation message"
 fi
 
 echo ""
@@ -197,10 +205,10 @@ echo "=== Step 6: Verify text output format ==="
 
 # Get text format output
 TEXT_OUTPUT=$("$CORTEX_BIN" tools snapshot-status 2>&1)
-if echo "$TEXT_OUTPUT" | grep -q "Total snapshots:"; then
-    log_pass "text output includes 'Total snapshots' label"
+if echo "$TEXT_OUTPUT" | grep -q "Compact snapshots:"; then
+    log_pass "text output includes 'Compact snapshots' label"
 else
-    log_fail "text output missing 'Total snapshots' label"
+    log_fail "text output missing 'Compact snapshots' label"
 fi
 
 if echo "$TEXT_OUTPUT" | grep -q "Retention limit:"; then

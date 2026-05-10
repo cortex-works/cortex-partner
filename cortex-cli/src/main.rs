@@ -4746,26 +4746,26 @@ fn run() -> anyhow::Result<()> {
                         }))?
                     );
                 } else {
-                    println!("=== Compact Snapshot Store Status ===");
-                    println!("  Total snapshots: {}", summary.total_snapshots);
-                    println!("  Retention limit: {}", summary.retained_limit);
-                    println!("  Total source bytes: {}", summary.total_source_bytes);
-                    println!("  Total response bytes: {}", summary.total_response_bytes);
-                    println!("  Total compact JSON bytes: {}", summary.total_compact_json_bytes);
-                    if let Some(oldest) = &summary.oldest_created_at {
-                        println!("  Oldest: {}", oldest);
-                    }
-                    if let Some(newest) = &summary.newest_created_at {
-                        println!("  Newest: {}", newest);
-                    }
+                    println!("Compact snapshots: {}", summary.total_snapshots);
+                    println!("Retention limit: {}", summary.retained_limit);
+                    println!("Total source bytes: {}", summary.total_source_bytes);
+                    println!("Total response bytes: {}", summary.total_response_bytes);
+                    println!("Total compact JSON bytes: {}", summary.total_compact_json_bytes);
+                    println!(
+                        "Oldest snapshot: {}",
+                        summary.oldest_created_at.as_deref().unwrap_or("none")
+                    );
+                    println!(
+                        "Newest snapshot: {}",
+                        summary.newest_created_at.as_deref().unwrap_or("none")
+                    );
+                    println!("Tip: prune with cortex tools snapshot-prune --confirm prune-compact-snapshots");
                 }
             }
             ToolAction::SnapshotPrune { confirm } => {
                 if !matches!(confirm, Some(ref s) if s == "prune-compact-snapshots") {
-                    eprintln!("Error: missing or invalid confirmation string");
-                    eprintln!(
-                        "Usage: cortex tools snapshot-prune --confirm prune-compact-snapshots"
-                    );
+                    eprintln!("Snapshot prune requires explicit confirmation.");
+                    eprintln!("Run: cortex tools snapshot-prune --confirm prune-compact-snapshots");
                     std::process::exit(1);
                 }
                 let db_path = data_dir().join("cortex.db");
@@ -4777,10 +4777,10 @@ fn run() -> anyhow::Result<()> {
                     .filter(|&n| n > 0)
                     .unwrap_or(150);
                 let deleted = db.prune_dynamic_tool_snapshots(retention_limit)?;
-                println!(
-                    "Pruned {} snapshots (retention limit: {})",
-                    deleted, retention_limit
-                );
+                let remaining = db.count_dynamic_tool_snapshots()?;
+                println!("Pruned compact snapshots: {}", deleted);
+                println!("Retention limit: {}", retention_limit);
+                println!("Remaining compact snapshots: {}", remaining);
             }
         },
     }
