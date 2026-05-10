@@ -1607,6 +1607,32 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     ]), testId);
   };
 
+  const renderSnapshotStoreCard = (): HTMLElement => {
+    const card = renderCard("Compact Snapshot Store", [
+      createText(
+        "p",
+        "Read-only compact snapshot store commands. All operations are bounded, local SQLite only. Explicit prune confirmation required — cannot be weakened.",
+        "panel-note",
+      ),
+      createChipRow([
+        { label: "local SQLite", tone: "success" },
+        { label: "compact envelopes only", tone: "success" },
+        { label: "retention-limited", tone: "success" },
+        { label: "explicit prune confirmation", tone: "success" },
+        { label: "no raw full outputs", tone: "success" },
+        { label: "no live providers", tone: "success" },
+      ]),
+      createInfoGrid([
+        ["Status", "cortex tools snapshot-status --json"],
+        ["List", "cortex tools snapshot-list --json"],
+        ["Read", "cortex tools snapshot-read --id <snapshot-id> --json"],
+        ["Prune", "cortex tools snapshot-prune --confirm prune-compact-snapshots"],
+      ]),
+    ]);
+    card.setAttribute("data-testid", "compact-snapshot-store-card");
+    return card;
+  };
+
   const renderProofStatusCard = (): HTMLElement => {
     const card = renderCard("Planner Proof Status", [
       createText(
@@ -1728,6 +1754,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
     const cards = document.createElement("div");
     cards.className = "review-grid";
+    cards.appendChild(renderSnapshotStoreCard());
     cards.appendChild(renderProofStatusCard());
     cards.appendChild(compactSummaryCard);
     cards.appendChild(renderPlanCard(sections.plan));

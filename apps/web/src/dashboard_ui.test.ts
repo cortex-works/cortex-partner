@@ -2325,4 +2325,36 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent ?? "").not.toContain("sk-test_secretvalue1234567890");
     expect(section?.textContent ?? "").not.toContain("ghp_verysecretvalue1234567890");
   });
+
+  it("renders Compact Snapshot Store card in planner readiness", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const card = root.querySelector("[data-testid='compact-snapshot-store-card']");
+    expect(card).toBeTruthy();
+  });
+
+  it("renders snapshot-list and snapshot-read commands in snapshot store card", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const card = root.querySelector("[data-testid='compact-snapshot-store-card']");
+    const text = card?.textContent ?? "";
+    expect(text).toContain("snapshot-list --json");
+    expect(text).toContain("snapshot-read --id");
+    expect(text).toContain("snapshot-status --json");
+  });
+
+  it("renders explicit prune confirmation label in snapshot store card", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const card = root.querySelector("[data-testid='compact-snapshot-store-card']");
+    const text = card?.textContent ?? "";
+    expect(text).toContain("explicit prune confirmation");
+    expect(text).toContain("prune-compact-snapshots");
+  });
 });
