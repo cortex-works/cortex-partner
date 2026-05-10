@@ -170,6 +170,33 @@ Compact snapshots enforce size bounds based on resource kind:
 
 The `mcp-ide-dogfood-proof.sh` script validates this policy and reports `snapshot_size_policy` as "large_source_bounded", "metadata_allowed", or "mixed".
 
+### Snapshot Policy Enforcement
+
+Snapshot size policy is validated by **two** independent proofs:
+
+1. **mcp-resource-read-proof.sh**: Validates policy for each resource/read call. Enforces:
+  - `resource_mode == "snapshot"` for snapshot URIs
+  - `response_byte_count > 0` (non-empty)
+  - `source_byte_count >= 0`
+  - Large source bounded when source ≥ 1024 bytes
+  - Fails if any snapshot has `snapshot_size_policy == "unknown"`
+  - Output: `snapshot_size_policy_checked: PASS`
+
+2. **mcp-ide-dogfood-proof.sh**: Validates policy across all tool calls. Enforces:
+  - Same resource_mode, byte count, and size policy checks
+  - Collects policy types from all snapshots
+  - Reports `snapshot_size_policy` as one of: "large_source_bounded", "metadata_allowed", "mixed"
+  - **Rejects** if `snapshot_size_policy == "unknown"`
+  - Outputs `snapshot_policy_failures: []` when all checks pass
+  - JSON summary: `snapshot_size_policy_checked: true`, `snapshot_safety_passed: true`
+
+3. **compact-snapshot-store-proof.sh**: Validates tool IDs and retention:
+  - Verifies required tool IDs exist in catalog before use
+  - Changed `provider.health.check` → `cortex.provider.health` (correct ID)
+  - Tests confirmation requirement and prune count
+  - Validates all three byte count fields (source, response, compact JSON)
+  - Output: 29 assertions, all PASS when policy enforced
+
 ### Storage Model
 
 - Snapshots are stored in local SQLite (`~/.cortex/cortex.db` by default).
