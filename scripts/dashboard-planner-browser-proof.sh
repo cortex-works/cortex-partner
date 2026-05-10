@@ -163,7 +163,7 @@ print_snapshot_diff() {
   diff -u <(printf '%s\n' "$before") <(printf '%s\n' "$after") || true
 }
 
-print_unexpected_artifacts() {
+report_artifact_failure() {
   local release_before="$1"
   local release_after="$2"
   local screenshots_before="$3"
@@ -177,33 +177,33 @@ print_unexpected_artifacts() {
 
   echo "Unexpected browser artifacts" >&2
 
+  if [[ "$release_before" != "$release_after" ]]; then
+    echo "- release artifacts changed:" >&2
+    print_snapshot_diff "$release_before" "$release_after" >&2
+  fi
+
   if [[ "$screenshots_before" != "$screenshots_after" ]]; then
-    echo "screenshots changed:" >&2
+    echo "- screenshots changed:" >&2
     print_snapshot_diff "$screenshots_before" "$screenshots_after" >&2
   fi
 
   if [[ "$videos_before" != "$videos_after" ]]; then
-    echo "videos changed:" >&2
+    echo "- videos changed:" >&2
     print_snapshot_diff "$videos_before" "$videos_after" >&2
   fi
 
   if [[ "$traces_before" != "$traces_after" ]]; then
-    echo "trace zips changed:" >&2
+    echo "- trace zips changed:" >&2
     print_snapshot_diff "$traces_before" "$traces_after" >&2
   fi
 
   if [[ "$monitored_before" != "$monitored_after" ]]; then
-    echo "monitored state changed:" >&2
+    echo "- monitored state changed:" >&2
     print_snapshot_diff "$monitored_before" "$monitored_after" >&2
   fi
 
-  if [[ "$release_before" != "$release_after" ]]; then
-    echo "release artifacts changed:" >&2
-    print_snapshot_diff "$release_before" "$release_after" >&2
-  fi
-
-  echo "Hint: Check apps/web/playwright.config.ts screenshot/video/trace settings." >&2
-  echo "If this was intentional, this script is the wrong proof path; use release mode." >&2
+  echo "Check apps/web/playwright.config.ts screenshot/video/trace settings." >&2
+  echo "If screenshots/traces were intentional, this script is the wrong proof path; use release mode or a manual debug run." >&2
 }
 
 run_guard_self_test() {
@@ -315,7 +315,7 @@ if [[ "$BEFORE_RELEASE_ARTIFACTS" != "$AFTER_RELEASE_ARTIFACTS" ]] \
   || [[ "$BEFORE_VIDEOS" != "$AFTER_VIDEOS" ]] \
   || [[ "$BEFORE_TRACES" != "$AFTER_TRACES" ]] \
   || [[ "$BEFORE_MONITORED_STATE" != "$AFTER_MONITORED_STATE" ]]; then
-  print_unexpected_artifacts \
+  report_artifact_failure \
     "$BEFORE_RELEASE_ARTIFACTS" \
     "$AFTER_RELEASE_ARTIFACTS" \
     "$BEFORE_SCREENSHOTS" \
