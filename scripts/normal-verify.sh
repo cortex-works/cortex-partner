@@ -12,6 +12,7 @@ RUN_CLIPPY=false
 LOG_DIR=""
 SUMMARY_JSON=""
 GLOBAL_TIMEOUT=""
+RUST_TEST_THREADS_VALUE=""
 
 usage() {
   cat <<'EOF'
@@ -23,6 +24,9 @@ Options:
   --skip-proofs        Skip normal-mode proof scripts
   --full-rust          Include cargo test --all
   --clippy             Include cargo clippy --all-targets -- -D warnings
+  --serial-rust        Run Rust test steps with RUST_TEST_THREADS=1
+  --rust-test-threads N
+                       Run Rust test steps with RUST_TEST_THREADS=N
   --log-dir PATH       Write step logs under PATH instead of logs/normal-verify/<timestamp>
   --timeout SECONDS    Override the default timeout for each step
   --summary-json PATH  Write a JSON summary to PATH
@@ -46,6 +50,15 @@ while [[ $# -gt 0 ]]; do
       ;;
     --clippy)
       RUN_CLIPPY=true
+      ;;
+    --serial-rust)
+      RUST_TEST_THREADS_VALUE="1"
+      ;;
+    --rust-test-threads)
+      [[ $# -ge 2 ]] || { echo "missing value for --rust-test-threads" >&2; exit 2; }
+      [[ "$2" =~ ^[1-9][0-9]*$ ]] || { echo "--rust-test-threads requires a positive integer" >&2; exit 2; }
+      RUST_TEST_THREADS_VALUE="$2"
+      shift
       ;;
     --log-dir)
       [[ $# -ge 2 ]] || { echo "missing value for --log-dir" >&2; exit 2; }
@@ -97,6 +110,14 @@ LOG_ROOT="${LOG_DIR:-$ROOT/logs/normal-verify/$(timestamp)}"
 mkdir -p "$LOG_ROOT"
 SUMMARY_TSV="$(mktemp)"
 trap 'rm -f "$SUMMARY_TSV"' EXIT
+
+rust_test_threads_label() {
+  if [[ -n "$RUST_TEST_THREADS_VALUE" ]]; then
+    printf '%s' "$RUST_TEST_THREADS_VALUE"
+  else
+    printf 'default'
+  fi
+}
 
 TOTAL_STEPS=0
 CURRENT_STEP=0
@@ -220,7 +241,22 @@ PY
   fi
 }
 
+run_rust_test_step() {
+  local label="$1"
+  local default_timeout="$2"
+  local cwd="$3"
+  shift 3
+
+  if [[ -n "$RUST_TEST_THREADS_VALUE" ]]; then
+    run_step "$label" "$default_timeout" "$cwd" env "RUST_TEST_THREADS=$RUST_TEST_THREADS_VALUE" "$@"
+  else
+    run_step "$label" "$default_timeout" "$cwd" "$@"
+  fi
+}
+
 CORTEX_BIN_PATH="$ROOT/target/debug/cortex"
+
+echo "Rust test threads: $(rust_test_threads_label)"
 
 run_step "cargo check --workspace" 900 "$ROOT" cargo check --workspace
 if [[ "$FAST" != true ]]; then
@@ -237,14 +273,14 @@ if [[ "$RUN_CLIPPY" == true ]]; then
   run_step "cargo clippy --all-targets -- -D warnings" 1800 "$ROOT" cargo clippy --all-targets -- -D warnings
 fi
 
-run_step "cargo test -p cortex-cli partner_workflow" 900 "$ROOT" cargo test -p cortex-cli partner_workflow
+run_rust_test_step "cargo test -p cortex-cli partner_workflow" 900 "$ROOT" cargo test -p cortex-cli partner_workflow
 if [[ "$FAST" != true ]]; then
-  run_step "cargo test -p cortex-cli token_bench" 900 "$ROOT" cargo test -p cortex-cli token_bench
+  run_rust_test_step "cargo test -p cortex-cli token_bench" 900 "$ROOT" cargo test -p cortex-cli token_bench
 fi
 if [[ "$FULL_RUST" == true ]]; then
-  run_step "cargo test --all" 2400 "$ROOT" cargo test --all
+  run_rust_test_step "cargo test --all" 2400 "$ROOT" cargo test --all
 fi
-run_step "cargo test -p cortex-mcp" 900 "$ROOT" cargo test -p cortex-mcp
+run_rust_test_step "cargo test -p cortex-mcp" 900 "$ROOT" cargo test -p cortex-mcp
 
 if [[ "$SKIP_PROOFS" != true ]]; then
   run_step "partner-command-surface-proof.sh" 900 "$ROOT" env "CORTEX_BIN=$CORTEX_BIN_PATH" ./scripts/partner-command-surface-proof.sh
