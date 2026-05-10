@@ -1,4 +1,5 @@
 use std::{
+    fmt::Write,
     path::{Component, Path, PathBuf},
     process::Command,
     time::Instant,
@@ -398,18 +399,48 @@ fn preview_lines_from_text(
     (preview_lines.clone(), preview_lines.join("\n"), truncated)
 }
 
-fn relative_resource(path: &str) -> (String, String) {
+fn resource_encode(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.as_bytes() {
+        let ch = *byte as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-') {
+            encoded.push(ch);
+        } else {
+            let _ = write!(&mut encoded, "%{:02X}", byte);
+        }
+    }
+    encoded
+}
+
+fn project_file_preview_resource(path: &str) -> (String, String) {
+    let trimmed = if path.trim().is_empty() {
+        "README.md"
+    } else {
+        path.trim()
+    };
+    (
+        format!("project:file-preview:{}", trimmed),
+        format!("cortex://project/file-preview/{}", resource_encode(trimmed)),
+    )
+}
+
+fn project_dir_list_resource(path: &str) -> (String, String) {
     let trimmed = if path.trim().is_empty() {
         "."
     } else {
         path.trim()
     };
     (
-        format!("project:{}", trimmed),
-        format!(
-            "cortex://project/files/{}",
-            trimmed.trim_start_matches("./")
-        ),
+        format!("project:dir-list:{}", trimmed),
+        format!("cortex://project/dir-list/{}", resource_encode(trimmed)),
+    )
+}
+
+fn project_search_resource(query: &str) -> (String, String) {
+    let trimmed = query.trim();
+    (
+        format!("search:{}", trimmed),
+        format!("cortex://project/search/{}", resource_encode(trimmed)),
     )
 }
 
@@ -511,7 +542,7 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
             let item_count = entries.len() as u64;
             let preview_entries: Vec<String> = entries.iter().take(LIST_LIMIT).cloned().collect();
             let omitted_count = item_count.saturating_sub(preview_entries.len() as u64);
-            let (resource_ref, resource_uri) = relative_resource(subpath);
+            let (resource_ref, resource_uri) = project_dir_list_resource(subpath);
             let compact = build_compact_result(
                 tool_id,
                 "ok",
@@ -579,7 +610,7 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
             let (preview_lines, preview_text, preview_truncated) =
                 preview_lines_from_text(&redacted, FILE_PREVIEW_LINES, FILE_PREVIEW_CHARS);
             let omitted_count = line_count.saturating_sub(preview_lines.len() as u64);
-            let (resource_ref, resource_uri) = relative_resource(path);
+            let (resource_ref, resource_uri) = project_file_preview_resource(path);
             let compact = build_compact_result(
                 tool_id,
                 "ok",
@@ -684,11 +715,8 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 omitted_count,
                 scanned_bytes,
                 omitted_count > 0,
-                Some(format!("search:{}", query)),
-                Some(format!(
-                    "cortex://project/search?query={}",
-                    query.replace(' ', "%20")
-                )),
+                Some(project_search_resource(query).0),
+                Some(project_search_resource(query).1),
                 json!({
                     "query": query,
                     "hits": hits,
@@ -1009,6 +1037,31 @@ mod tests {
             assert!(result.compact.safety.read_only);
             assert!(result.compact.safety.secret_scanned);
             assert!(!result.compact.safety.raw_output_stored);
+        });
+    }
+
+    #[test]
+    fn dynamic_tools_emit_backed_resource_uris() {
+        with_temp_cwd(|| {
+            std::fs::write("README.md", "alpha\n").unwrap();
+            std::fs::write("notes.txt", "alpha\n").unwrap();
+
+            let file_read = execute_tool("project.files.read", &json!({"path": "README.md"})).unwrap();
+            let file_list = execute_tool("project.files.list", &json!({"path": "."})).unwrap();
+            let search = execute_tool("project.search_text", &json!({"query": "alpha"})).unwrap();
+
+            assert_eq!(
+                file_read.compact.resource_uri.as_deref(),
+                Some("cortex://project/file-preview/README.md")
+            );
+            assert_eq!(
+                file_list.compact.resource_uri.as_deref(),
+                Some("cortex://project/dir-list/.")
+            );
+            assert_eq!(
+                search.compact.resource_uri.as_deref(),
+                Some("cortex://project/search/alpha")
+            );
         });
     }
 }
