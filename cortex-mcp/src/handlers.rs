@@ -615,38 +615,36 @@ pub mod cortex_handlers {
                 ResourceUri::ProjectBrief(project_id) => {
                     Self::read_project_brief_resource(db, &project_id, uri)
                 }
-                ResourceUri::ProjectFilePreview(path) => {
-                    Self::read_dynamic_tool_resource(
-                        uri,
-                        "project.files.read",
-                        serde_json::json!({ "path": path }),
-                    )
-                }
-                ResourceUri::ProjectDirList(path) => {
-                    Self::read_dynamic_tool_resource(
-                        uri,
-                        "project.files.list",
-                        serde_json::json!({ "path": path }),
-                    )
-                }
-                ResourceUri::ProjectSearch(query) => {
-                    Self::read_dynamic_tool_resource(
-                        uri,
-                        "project.search_text",
-                        serde_json::json!({ "query": query }),
-                    )
-                }
-                ResourceUri::GitStatus => {
-                    Self::read_dynamic_tool_resource(uri, "project.git.status", serde_json::json!({}))
-                }
+                ResourceUri::ProjectFilePreview(path) => Self::read_dynamic_tool_resource(
+                    uri,
+                    "project.files.read",
+                    serde_json::json!({ "path": path }),
+                ),
+                ResourceUri::ProjectDirList(path) => Self::read_dynamic_tool_resource(
+                    uri,
+                    "project.files.list",
+                    serde_json::json!({ "path": path }),
+                ),
+                ResourceUri::ProjectSearch(query) => Self::read_dynamic_tool_resource(
+                    uri,
+                    "project.search_text",
+                    serde_json::json!({ "query": query }),
+                ),
+                ResourceUri::GitStatus => Self::read_dynamic_tool_resource(
+                    uri,
+                    "project.git.status",
+                    serde_json::json!({}),
+                ),
                 ResourceUri::GitDiffSummary => Self::read_dynamic_tool_resource(
                     uri,
                     "project.git.diff_summary",
                     serde_json::json!({}),
                 ),
-                ResourceUri::ProviderHealth => {
-                    Self::read_dynamic_tool_resource(uri, "cortex.provider.health", serde_json::json!({}))
-                }
+                ResourceUri::ProviderHealth => Self::read_dynamic_tool_resource(
+                    uri,
+                    "cortex.provider.health",
+                    serde_json::json!({}),
+                ),
                 ResourceUri::CapabilitiesLocalReadonlyTools => {
                     Self::read_local_readonly_capabilities_resource(uri)
                 }
@@ -1679,13 +1677,11 @@ pub mod cortex_handlers {
                 .unwrap_or("error")
                 != "ok"
             {
-                return Err(
-                    compact
-                        .get("summary")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or("dynamic resource read failed")
-                        .to_string(),
-                );
+                return Err(compact
+                    .get("summary")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("dynamic resource read failed")
+                    .to_string());
             }
 
             let mut notes = Vec::new();
@@ -2408,7 +2404,11 @@ pub mod cortex_handlers {
     }
 
     fn dynamic_project_dir_list_uri(path: &str) -> String {
-        let trimmed = if path.trim().is_empty() { "." } else { path.trim() };
+        let trimmed = if path.trim().is_empty() {
+            "."
+        } else {
+            path.trim()
+        };
         format!(
             "cortex://project/dir-list/{}",
             dynamic_resource_encode(trimmed)
@@ -3291,11 +3291,8 @@ pub mod cortex_handlers {
                     .unwrap()
                     .to_string();
 
-                let read_response = handlers.handle(&resource_request(
-                    16,
-                    "resources/read",
-                    Some(&uri),
-                ));
+                let read_response =
+                    handlers.handle(&resource_request(16, "resources/read", Some(&uri)));
                 assert!(read_response.error.is_none());
                 let content = &read_response.result.unwrap()["contents"][0];
                 assert_eq!(content["uri"], serde_json::json!(uri.clone()));
@@ -3305,10 +3302,12 @@ pub mod cortex_handlers {
                     serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
                 assert_eq!(payload["uri"], serde_json::json!(uri));
                 assert_eq!(payload["compact_result"]["kind"], "file_preview");
-                assert!(payload["compact_result"]["summary"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Previewed"));
+                assert!(
+                    payload["compact_result"]["summary"]
+                        .as_str()
+                        .unwrap()
+                        .contains("Previewed")
+                );
             });
         }
 
@@ -3334,21 +3333,20 @@ pub mod cortex_handlers {
                     .unwrap()
                     .to_string();
 
-                let read_response = handlers.handle(&resource_request(
-                    18,
-                    "resources/read",
-                    Some(&uri),
-                ));
+                let read_response =
+                    handlers.handle(&resource_request(18, "resources/read", Some(&uri)));
                 assert!(read_response.error.is_none());
                 let content = &read_response.result.unwrap()["contents"][0];
                 let payload: serde_json::Value =
                     serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
 
                 assert_eq!(payload["compact_result"]["kind"], "search_hits");
-                assert!(payload["compact_result"]["summary"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Found"));
+                assert!(
+                    payload["compact_result"]["summary"]
+                        .as_str()
+                        .unwrap()
+                        .contains("Found")
+                );
                 assert!(!content["text"].as_str().unwrap().contains(SECRET_LITERAL));
             });
         }
@@ -3366,13 +3364,15 @@ pub mod cortex_handlers {
                     Some(&dynamic_project_file_preview_uri(".env")),
                 ));
                 assert!(denied_env.result.is_none());
-                assert!(denied_env
-                    .error
-                    .as_ref()
-                    .unwrap()
-                    .message
-                    .to_ascii_lowercase()
-                    .contains("denied"));
+                assert!(
+                    denied_env
+                        .error
+                        .as_ref()
+                        .unwrap()
+                        .message
+                        .to_ascii_lowercase()
+                        .contains("denied")
+                );
 
                 let denied_traversal = handlers.handle(&resource_request(
                     20,
@@ -3380,13 +3380,15 @@ pub mod cortex_handlers {
                     Some(&dynamic_project_file_preview_uri("../README.md")),
                 ));
                 assert!(denied_traversal.result.is_none());
-                assert!(denied_traversal
-                    .error
-                    .as_ref()
-                    .unwrap()
-                    .message
-                    .to_ascii_lowercase()
-                    .contains("denied"));
+                assert!(
+                    denied_traversal
+                        .error
+                        .as_ref()
+                        .unwrap()
+                        .message
+                        .to_ascii_lowercase()
+                        .contains("denied")
+                );
             });
         }
 
@@ -3414,10 +3416,14 @@ pub mod cortex_handlers {
                     serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
                 let notes = payload["notes"].as_array().unwrap();
 
-                assert_eq!(payload["compact_result"]["truncated"], serde_json::json!(true));
+                assert_eq!(
+                    payload["compact_result"]["truncated"],
+                    serde_json::json!(true)
+                );
                 assert!(notes.iter().any(|note| {
-                    note.as_str()
-                        .is_some_and(|value| value.contains("Preview capped to compact resource limits."))
+                    note.as_str().is_some_and(|value| {
+                        value.contains("Preview capped to compact resource limits.")
+                    })
                 }));
             });
         }
