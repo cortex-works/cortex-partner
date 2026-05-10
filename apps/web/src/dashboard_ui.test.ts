@@ -1989,13 +1989,13 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Dashboard API proof");
     expect(proofText).toContain("Browser planner proof");
     expect(proofText).toContain("MCP resource proof");
-      expect(proofText).toContain("Compact snapshot store proof");
+    expect(proofText).toContain("Compact snapshot store proof");
     expect(proofText).toContain("Normal verify");
     expect(proofText).toContain("./scripts/normal-verify.sh --fast --serial-rust");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
     expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
-      expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh");
     expect(proofText).not.toContain("Execute Real");
   });
 
