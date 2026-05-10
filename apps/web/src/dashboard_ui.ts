@@ -25,6 +25,7 @@ import type {
   SetupProvidersResponse,
   StatusResponse,
   TokenReportData,
+  WorkflowId,
 } from "./types";
 import { WORKFLOW_IDS } from "./types";
 import type * as apiModule from "./api";
@@ -138,7 +139,10 @@ interface TimelineEntry {
   details?: string;
 }
 
+type PartnerPlannerSectionStatus = "loading" | "success" | "error";
+
 interface PartnerPlannerSectionState<T> {
+  status: PartnerPlannerSectionStatus;
   data?: T;
   error?: string;
 }
@@ -472,6 +476,23 @@ function yesNo(value: boolean | undefined): string {
 
 function humanizeWorkflowId(value: string): string {
   return value.replace(/_/g, " ");
+}
+
+const PARTNER_WORKFLOW_PRESET_DESCRIPTIONS: Record<WorkflowId, string> = {
+  repo_summary: "Repository summary, status, high-level files.",
+  diff_triage: "Current diff summary and risk notes.",
+  bug_investigation_readonly: "Search and explain likely bug surfaces.",
+  failing_test_triage: "Read-only failing test triage; no command execution.",
+  code_search_and_explain: "Search code and explain matches.",
+  provider_health_report: "Provider readiness and fallback summary.",
+  release_readiness_check: "Local release checklist summary.",
+  docs_consistency_check: "Docs and README consistency review.",
+  dependency_surface_review: "Dependency/config surface overview.",
+  mcp_tool_audit: "Read-only MCP tool availability and safety audit.",
+};
+
+function describePartnerWorkflow(value: string): string {
+  return PARTNER_WORKFLOW_PRESET_DESCRIPTIONS[value as WorkflowId] ?? "Read-only workflow summary.";
 }
 
 function formatPercent(value: number | undefined): string {
@@ -1267,6 +1288,12 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
 }
 
 function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): void {
+  type PartnerPlannerSections = {
+    plan: PartnerPlannerSectionState<PartnerPlan>;
+    budget: PartnerPlannerSectionState<PartnerBudget>;
+    route: PartnerPlannerSectionState<PartnerRoute>;
+  };
+
   const controls = document.createElement("div");
   controls.className = "routing-controls";
   controls.setAttribute("data-testid", "partner-planner-controls");
@@ -1285,6 +1312,9 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   }
   workflowLabel.appendChild(workflow);
   controls.appendChild(workflowLabel);
+
+  const workflowDescription = createText("p", describePartnerWorkflow(WORKFLOW_IDS[0]), "panel-note");
+  workflowDescription.setAttribute("data-testid", "partner-planner-workflow-description");
 
   const refreshButton = document.createElement("button");
   refreshButton.type = "button";
@@ -1346,6 +1376,14 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     return block;
   };
 
+  const createLoadingSection = <T,>(): PartnerPlannerSectionState<T> => ({ status: "loading" });
+
+  const createLoadingSections = (): PartnerPlannerSections => ({
+    plan: createLoadingSection<PartnerPlan>(),
+    budget: createLoadingSection<PartnerBudget>(),
+    route: createLoadingSection<PartnerRoute>(),
+  });
+
   const formatPlannerError = (error: unknown): string => {
     const message = typeof error === "string"
       ? error
@@ -1356,21 +1394,63 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     return capText(redactSecretLikeText(trimmed), 220);
   };
 
-  const settleSection = <TResponse, TData>(
+  const resolveSection = <TResponse, TData>(
     title: string,
-    result: PromiseSettledResult<TResponse>,
+    response: TResponse,
     pickData: (response: TResponse) => TData | undefined,
   ): PartnerPlannerSectionState<TData> => {
-    if (result.status === "rejected") {
-      return { error: formatPlannerError(result.reason) };
-    }
-
-    const data = pickData(result.value);
+    const data = pickData(response);
     if (data == null) {
-      return { error: `${title} endpoint returned no data.` };
+      return { status: "error", error: `${title} endpoint returned no data.` };
     }
 
-    return { data };
+    return { status: "success", data };
+  };
+
+  const errorPlaceholder = (state: PartnerPlannerSectionState<unknown>): string => {
+    return state.status === "error" ? "error" : "loading";
+  };
+
+  const summaryValue = (value: string): string => capText(redactSecretLikeText(value), 120);
+
+  const buildCompactSummary = (
+    selectedWorkflow: string,
+    sections: PartnerPlannerSections,
+  ): Array<[string, string]> => {
+    const plan = sections.plan.data;
+    const budget = sections.budget.data;
+    const route = sections.route.data;
+    const budgetUsed = budget?.budget_decision.used_tokens ?? route?.budget_decision.used_tokens;
+    const budgetCap = budget?.context_budget.tool_context_budget ?? route?.budget_decision.tool_context_budget;
+
+    return [
+      ["workflow", summaryValue(humanizeWorkflowId(selectedWorkflow))],
+      ["mode", summaryValue(plan?.mode ?? route?.selected_mode ?? errorPlaceholder(sections.plan))],
+      [
+        "selected provider / model",
+        summaryValue(route ? `${route.selected_provider} / ${route.selected_model}` : errorPlaceholder(sections.route)),
+      ],
+      ["selected tools count", summaryValue(plan ? String(plan.selected_tools.length) : errorPlaceholder(sections.plan))],
+      [
+        "budget used / cap",
+        summaryValue(
+          budgetUsed !== undefined && budgetCap !== undefined
+            ? `${budgetUsed} / ${budgetCap}`
+            : errorPlaceholder(sections.budget),
+        ),
+      ],
+      ["omitted items count", summaryValue(budget ? String(budget.budget_decision.omitted_items.length) : errorPlaceholder(sections.budget))],
+      ["fallback count", summaryValue(route ? String(route.fallback_chain.length) : errorPlaceholder(sections.route))],
+    ];
+  };
+
+  const buildCompactSummaryText = (
+    selectedWorkflow: string,
+    sections: PartnerPlannerSections,
+  ): string => {
+    return buildCompactSummary(selectedWorkflow, sections)
+      .map(([label, value]) => `${label.replace(/_/g, " ")}: ${value}`)
+      .join("\n");
   };
 
   const renderSectionErrorCard = (title: string, error: string): HTMLElement => {
@@ -1380,7 +1460,17 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     ]);
   };
 
+  const renderSectionLoadingCard = (title: string): HTMLElement => {
+    return renderCard(title, [
+      createBadgeRow([{ label: "loading", tone: "neutral", chip: true }]),
+      createText("p", `${title} loading...`, "callout"),
+    ]);
+  };
+
   const renderPlanCard = (state: PartnerPlannerSectionState<PartnerPlan>): HTMLElement => {
+    if (state.status === "loading") {
+      return renderSectionLoadingCard("Plan");
+    }
     if (state.error) {
       return renderSectionErrorCard("Plan", state.error);
     }
@@ -1414,6 +1504,9 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   };
 
   const renderBudgetCard = (state: PartnerPlannerSectionState<PartnerBudget>): HTMLElement => {
+    if (state.status === "loading") {
+      return renderSectionLoadingCard("Budget");
+    }
     if (state.error) {
       return renderSectionErrorCard("Budget", state.error);
     }
@@ -1450,6 +1543,9 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   };
 
   const renderRouteCard = (state: PartnerPlannerSectionState<PartnerRoute>): HTMLElement => {
+    if (state.status === "loading") {
+      return renderSectionLoadingCard("Route");
+    }
     if (state.error) {
       return renderSectionErrorCard("Route", state.error);
     }
@@ -1490,41 +1586,52 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     ]);
   };
 
-  const renderLoading = (workflowId: string): void => {
-    clearAndAppend(
-      result,
-      createText("p", `Loading partner planner readiness for ${humanizeWorkflowId(workflowId)}...`, "callout"),
-    );
-  };
-
-  const renderEmpty = (workflowId: string): void => {
-    clearAndAppend(
-      result,
-      createText("p", `No planner, budget, or route data is available for ${humanizeWorkflowId(workflowId)}.`, "callout"),
-    );
-  };
-
-  const renderError = (message: string): void => {
-    clearAndAppend(result, createText("p", message, "callout"));
-  };
+  let summaryCopyFeedback = "";
 
   const renderReadiness = (
     selectedWorkflow: string,
-    sections: {
-      plan: PartnerPlannerSectionState<PartnerPlan>;
-      budget: PartnerPlannerSectionState<PartnerBudget>;
-      route: PartnerPlannerSectionState<PartnerRoute>;
-    },
+    sections: PartnerPlannerSections,
   ): void => {
-    const sectionStates = [sections.plan, sections.budget, sections.route];
-    if (sectionStates.every((section) => section.data === undefined && section.error === undefined)) {
-      renderEmpty(selectedWorkflow);
-      return;
-    }
-
     const plan = sections.plan.data;
     const budget = sections.budget.data;
     const route = sections.route.data;
+    const summaryPairs = buildCompactSummary(selectedWorkflow, sections);
+
+    const compactSummaryCard = renderCard("Compact Summary", [
+      createText("p", "Short local summary for review. Copy stays read-only and never triggers provider execution.", "panel-note"),
+      createInfoGrid(summaryPairs),
+    ]);
+    compactSummaryCard.setAttribute("data-testid", "partner-planner-summary");
+
+    const summaryActions = document.createElement("div");
+    summaryActions.className = "button-row";
+
+    const copySummaryButton = document.createElement("button");
+    copySummaryButton.type = "button";
+    copySummaryButton.textContent = "Copy Compact Summary";
+    copySummaryButton.setAttribute("data-testid", "partner-planner-summary-copy");
+
+    const copySummaryStatus = createStatusLine();
+    copySummaryStatus.setAttribute("data-testid", "partner-planner-summary-copy-status");
+    if (summaryCopyFeedback) {
+      setStatusLine(
+        copySummaryStatus,
+        summaryCopyFeedback,
+        summaryCopyFeedback.startsWith("Copied") ? "success" : "warning",
+      );
+    }
+
+    copySummaryButton.addEventListener("click", () => {
+      const copied = copyTextSafe(buildCompactSummaryText(selectedWorkflow, sections));
+      summaryCopyFeedback = copied
+        ? "Copied compact planner summary"
+        : "Clipboard not available — use visible summary instead";
+      setStatusLine(copySummaryStatus, summaryCopyFeedback, copied ? "success" : "warning");
+    });
+
+    summaryActions.appendChild(copySummaryButton);
+    summaryActions.appendChild(copySummaryStatus);
+    compactSummaryCard.appendChild(summaryActions);
 
     const overview = document.createElement("div");
     overview.className = "metric-grid";
@@ -1532,35 +1639,78 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     overview.appendChild(
       createMetricCard(
         "Planner",
-        plan ? "ready" : "error",
-        plan ? (plan.provider_recommendation ?? "No provider recommendation") : (sections.plan.error ?? "Plan response missing"),
-        plan ? "success" : "danger",
+        sections.plan.status === "success" ? "ready" : sections.plan.status,
+        plan
+          ? (plan.provider_recommendation ?? "No provider recommendation")
+          : (sections.plan.status === "loading" ? "Plan loading..." : (sections.plan.error ?? "Plan response missing")),
+        sections.plan.status === "success" ? "success" : (sections.plan.status === "error" ? "danger" : "neutral"),
       ),
     );
     overview.appendChild(
       createMetricCard(
         "Budget",
-        budget ? "ready" : "error",
-        budget ? `${budget.budget_decision.omitted_items.length} omitted item(s)` : (sections.budget.error ?? "Budget response missing"),
-        budget ? "success" : "danger",
+        sections.budget.status === "success" ? "ready" : sections.budget.status,
+        budget
+          ? `${budget.budget_decision.omitted_items.length} omitted item(s)`
+          : (sections.budget.status === "loading" ? "Budget loading..." : (sections.budget.error ?? "Budget response missing")),
+        sections.budget.status === "success" ? "success" : (sections.budget.status === "error" ? "danger" : "neutral"),
       ),
     );
     overview.appendChild(
       createMetricCard(
         "Route",
-        route ? "ready" : "error",
-        route ? `${route.selected_provider} / ${route.selected_model}` : (sections.route.error ?? "Route response missing"),
-        route ? "success" : "danger",
+        sections.route.status === "success" ? "ready" : sections.route.status,
+        route
+          ? `${route.selected_provider} / ${route.selected_model}`
+          : (sections.route.status === "loading" ? "Route loading..." : (sections.route.error ?? "Route response missing")),
+        sections.route.status === "success" ? "success" : (sections.route.status === "error" ? "danger" : "neutral"),
       ),
     );
 
     const cards = document.createElement("div");
     cards.className = "review-grid";
+    cards.appendChild(compactSummaryCard);
     cards.appendChild(renderPlanCard(sections.plan));
     cards.appendChild(renderBudgetCard(sections.budget));
     cards.appendChild(renderRouteCard(sections.route));
 
     clearAndAppend(result, overview, cards);
+  };
+
+  const updatePlannerStatus = (selectedWorkflow: string, sections: PartnerPlannerSections): void => {
+    const sectionStates = [sections.plan, sections.budget, sections.route];
+    const readyCount = sectionStates.filter((section) => section.status === "success").length;
+    const errorCount = sectionStates.filter((section) => section.status === "error").length;
+    const loadingCount = sectionStates.filter((section) => section.status === "loading").length;
+
+    if (loadingCount > 0) {
+      setStatusLine(
+        status,
+        `Loading partner planner readiness for ${humanizeWorkflowId(selectedWorkflow)}. ${readyCount} ready, ${errorCount} error, ${loadingCount} loading.`,
+        errorCount > 0 ? "warning" : "neutral",
+      );
+      return;
+    }
+
+    if (readyCount === 3) {
+      setStatusLine(status, `Partner planner readiness loaded for ${humanizeWorkflowId(selectedWorkflow)}.`, "success");
+      return;
+    }
+
+    if (readyCount > 0) {
+      setStatusLine(
+        status,
+        `Partner planner readiness partially loaded for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
+        "warning",
+      );
+      return;
+    }
+
+    setStatusLine(
+      status,
+      `Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
+      "danger",
+    );
   };
 
   clearAndAppend(
@@ -1572,6 +1722,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       { label: "dashboard real execution disabled", tone: "warning" },
     ]),
     controls,
+    workflowDescription,
     status,
     result,
   );
@@ -1581,64 +1732,78 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   const load = () => {
     const selectedWorkflow = workflow.value;
     const currentLoad = ++loadVersion;
-    setStatusLine(status, `Loading partner planner readiness for ${humanizeWorkflowId(selectedWorkflow)}...`, "neutral");
-    renderLoading(selectedWorkflow);
+    const sections = createLoadingSections();
+    summaryCopyFeedback = "";
+    safeSetText(workflowDescription, describePartnerWorkflow(selectedWorkflow), 220);
 
-    Promise.allSettled([
-      api.getPartnerPlan(selectedWorkflow),
-      api.getPartnerBudget(selectedWorkflow),
-      api.getPartnerRoute(selectedWorkflow),
-    ])
-      .then(([planResult, budgetResult, routeResult]) => {
-        if (currentLoad !== loadVersion) {
-          return;
-        }
+    const renderCurrentState = () => {
+      if (currentLoad !== loadVersion) {
+        return;
+      }
+      updatePlannerStatus(selectedWorkflow, sections);
+      renderReadiness(selectedWorkflow, sections);
+    };
 
-        const sections = {
-          plan: settleSection("Plan", planResult, (response) => response.plan),
-          budget: settleSection("Budget", budgetResult, (response) => response.budget),
-          route: settleSection("Route", routeResult, (response) => response.route),
-        };
-        const sectionStates = [sections.plan, sections.budget, sections.route];
-        const availableCount = sectionStates.filter((section) => section.data !== undefined).length;
-        const errorCount = sectionStates.filter((section) => section.error !== undefined).length;
+    const handleSectionSuccess = <TResponse, TData>(
+      title: string,
+      update: (state: PartnerPlannerSectionState<TData>) => void,
+      response: TResponse,
+      pickData: (value: TResponse) => TData | undefined,
+    ) => {
+      if (currentLoad !== loadVersion) {
+        return;
+      }
+      update(resolveSection(title, response, pickData));
+      renderCurrentState();
+    };
 
-        if (availableCount === 3) {
-          setStatusLine(status, `Partner planner readiness loaded for ${humanizeWorkflowId(selectedWorkflow)}.`, "success");
-          renderReadiness(selectedWorkflow, sections);
-          return;
-        }
+    const handleSectionError = <TData,>(
+      update: (state: PartnerPlannerSectionState<TData>) => void,
+      error: unknown,
+    ) => {
+      if (currentLoad !== loadVersion) {
+        return;
+      }
+      update({ status: "error", error: formatPlannerError(error) });
+      renderCurrentState();
+    };
 
-        if (availableCount > 0) {
-          setStatusLine(
-            status,
-            `Partner planner readiness partially loaded for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
-            "warning",
-          );
-          renderReadiness(selectedWorkflow, sections);
-          return;
-        }
+    renderCurrentState();
 
-        if (errorCount > 0) {
-          setStatusLine(
-            status,
-            `Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${errorCount} endpoint${errorCount === 1 ? "" : "s"} failed.`,
-            "danger",
-          );
-          renderReadiness(selectedWorkflow, sections);
-          return;
-        }
-
-        setStatusLine(status, `No partner planner readiness data for ${humanizeWorkflowId(selectedWorkflow)}.`, "warning");
-        renderEmpty(selectedWorkflow);
+    void api.getPartnerPlan(selectedWorkflow)
+      .then((response) => {
+        handleSectionSuccess("Plan", (state: PartnerPlannerSectionState<PartnerPlan>) => {
+          sections.plan = state;
+        }, response, (value) => value.plan);
       })
       .catch((error) => {
-        if (currentLoad !== loadVersion) {
-          return;
-        }
-        const message = formatPlannerError(error);
-        setStatusLine(status, `Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${message}`, "danger");
-        renderError(`Partner planner readiness unavailable for ${humanizeWorkflowId(selectedWorkflow)}. ${message}`);
+        handleSectionError((state: PartnerPlannerSectionState<PartnerPlan>) => {
+          sections.plan = state;
+        }, error);
+      });
+
+    void api.getPartnerBudget(selectedWorkflow)
+      .then((response) => {
+        handleSectionSuccess("Budget", (state: PartnerPlannerSectionState<PartnerBudget>) => {
+          sections.budget = state;
+        }, response, (value) => value.budget);
+      })
+      .catch((error) => {
+        handleSectionError((state: PartnerPlannerSectionState<PartnerBudget>) => {
+          sections.budget = state;
+        }, error);
+      });
+
+    void api.getPartnerRoute(selectedWorkflow)
+      .then((response) => {
+        handleSectionSuccess("Route", (state: PartnerPlannerSectionState<PartnerRoute>) => {
+          sections.route = state;
+        }, response, (value) => value.route);
+      })
+      .catch((error) => {
+        handleSectionError((state: PartnerPlannerSectionState<PartnerRoute>) => {
+          sections.route = state;
+        }, error);
       });
   };
 
