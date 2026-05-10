@@ -1046,7 +1046,8 @@ mod tests {
             std::fs::write("README.md", "alpha\n").unwrap();
             std::fs::write("notes.txt", "alpha\n").unwrap();
 
-            let file_read = execute_tool("project.files.read", &json!({"path": "README.md"})).unwrap();
+            let file_read =
+                execute_tool("project.files.read", &json!({"path": "README.md"})).unwrap();
             let file_list = execute_tool("project.files.list", &json!({"path": "."})).unwrap();
             let search = execute_tool("project.search_text", &json!({"query": "alpha"})).unwrap();
 
