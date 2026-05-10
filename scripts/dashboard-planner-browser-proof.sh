@@ -112,12 +112,30 @@ print_monitored_counts() {
   done
 }
 
+file_signature() {
+  local file="$1"
+  if stat -f '%N|%z|%m' "$file" >/dev/null 2>&1; then
+    stat -f '%N|%z|%m' "$file"
+  elif stat -c '%n|%s|%Y' "$file" >/dev/null 2>&1; then
+    stat -c '%n|%s|%Y' "$file"
+  else
+    python3 - "$file" <<'PY'
+import os
+import sys
+
+path = sys.argv[1]
+st = os.stat(path)
+print(f"{path}|{st.st_size}|{int(st.st_mtime)}")
+PY
+  fi
+}
+
 snapshot_monitored_state() {
   for dir in "${MONITORED_ARTIFACT_DIRS[@]}"; do
     [[ -d "$dir" ]] || continue
     find_monitored_files "$dir" | while IFS= read -r file; do
       [[ -n "$file" ]] || continue
-      stat -f '%N|%z|%m' "$file"
+      file_signature "$file"
     done
   done | sort
 }
