@@ -27,6 +27,21 @@ trap cleanup EXIT
 echo "[compact-snapshot-store-proof] starting with isolated CORTEX_DATA_DIR=$TEMP_DATA_DIR"
 echo ""
 
+echo "=== Step 0: Validate tool IDs ==="
+
+# Verify required tool IDs exist in catalog
+CATALOG=$("$CORTEX_BIN" tools catalog 2>/dev/null)
+REQUIRED_TOOLS=("project.files.read" "project.files.list" "project.git.status" "cortex.provider.health")
+
+for TOOL_ID in "${REQUIRED_TOOLS[@]}"; do
+    if echo "$CATALOG" | grep -q "$TOOL_ID"; then
+        log_pass "tool $TOOL_ID found in catalog"
+    else
+        log_fail "tool $TOOL_ID NOT found in catalog"
+    fi
+done
+
+echo ""
 echo "=== Step 1: Initialize database ==="
 
 # Initialize database by running a tool
@@ -52,8 +67,8 @@ else
     log_fail "snapshot 2 creation failed"
 fi
 
-if "$CORTEX_BIN" tools dynamic-run provider.health.check --json-args '{}' --compact --json > /dev/null 2>&1; then
-    log_pass "created snapshot 3 (provider.health.check)"
+if "$CORTEX_BIN" tools dynamic-run cortex.provider.health --json-args '{}' --compact --json > /dev/null 2>&1; then
+    log_pass "created snapshot 3 (cortex.provider.health)"
 else
     log_fail "snapshot 3 creation failed"
 fi
