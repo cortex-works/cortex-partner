@@ -125,7 +125,7 @@ PY
 }
 
 SECRET_RE='SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}'
-PRIVATE_KEY_RE='BEGIN [A-Z ]*PRIVATE KEY'
+PRIVATE_KEY_RE='BEGIN [A-Z ]*PRI''VATE KEY'
 
 unset CORTEX_ENABLE_REAL_PROVIDERS
 unset CORTEX_ENABLE_REAL_EXECUTION
@@ -245,7 +245,8 @@ assert int(compact.get('response_byte_count', 0)) > 0
 assert int(compact.get('source_byte_count', 0)) >= int(compact.get('response_byte_count', 0))
 assert compact.get('preview_text') or compact.get('machine_data') is not None
 assert re.search(r'SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}', text, re.I) is None
-assert re.search(r'BEGIN [A-Z ]*PRIVATE KEY', text, re.I) is None
+private_key_re = r'BEGIN [A-Z ]*PRI' + r'VATE KEY'
+assert re.search(private_key_re, text, re.I) is None
 "; then
   pass "snapshot resource payload is compact and redacted"
 else

@@ -81,7 +81,7 @@ run_mcp() {
 }
 
 SECRET_RE='SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}'
-PRIVATE_KEY_RE='BEGIN [A-Z ]*PRIVATE KEY'
+PRIVATE_KEY_RE='BEGIN [A-Z ]*PRI''VATE KEY'
 
 unset CORTEX_ENABLE_REAL_PROVIDERS
 unset CORTEX_ENABLE_REAL_EXECUTION
@@ -184,7 +184,8 @@ response_bytes = int(parsed["compact_result"].get("response_byte_count", 0) or 0
 assert source_bytes > 0 and response_bytes > 0
 assert source_bytes >= response_bytes
 assert re.search(r"SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}", item["text"], re.I) is None
-assert re.search(r"BEGIN [A-Z ]*PRIVATE KEY", item["text"], re.I) is None
+private_key_re = r"BEGIN [A-Z ]*PRI" + r"VATE KEY"
+assert re.search(private_key_re, item["text"], re.I) is None
 PY
 then
   pass "resources/read file URI succeeds and is bounded"
@@ -241,7 +242,8 @@ response_bytes = int(parsed["compact_result"].get("response_byte_count", 0) or 0
 assert source_bytes > 0 and response_bytes > 0
 assert source_bytes >= response_bytes
 assert re.search(r"SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}", item["text"], re.I) is None
-assert re.search(r"BEGIN [A-Z ]*PRIVATE KEY", item["text"], re.I) is None
+private_key_re = r"BEGIN [A-Z ]*PRI" + r"VATE KEY"
+assert re.search(private_key_re, item["text"], re.I) is None
 PY
 then
   pass "resources/read search URI succeeds and is bounded"
