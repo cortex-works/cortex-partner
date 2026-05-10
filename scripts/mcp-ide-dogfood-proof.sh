@@ -369,6 +369,7 @@ summary = {
     "write_tools_used": False,
     "live_provider_flags_disabled": live_provider_flags_disabled,
     "snapshot_safety_passed": True,
+    "snapshot_size_policy_checked": True,
     "tool_names": [name for name, _ in calls],
 }
 print(json.dumps(summary, sort_keys=True))
