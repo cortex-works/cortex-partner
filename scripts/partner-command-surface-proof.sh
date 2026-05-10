@@ -2,10 +2,21 @@
 # Partner Command Surface Proof
 set -euo pipefail
 
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
+cd "$ROOT"
+
 PASS=0
 FAIL=0
 WARN=0
-BIN=(cargo run --quiet --bin cortex --)
+
+if [[ -n "${CORTEX_BIN:-}" && -x "${CORTEX_BIN}" ]]; then
+  BIN=("${CORTEX_BIN}")
+  BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN}"
+else
+  BIN=(cargo run --quiet --bin cortex --)
+  BIN_MODE="cargo-run mode: cargo run --quiet --bin cortex --"
+fi
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -45,6 +56,7 @@ unset CORTEX_RELEASE_MODE
 BEFORE_RELEASE_ARTIFACTS="$(snapshot_release_artifacts)"
 
 echo "=== Partner Command Surface Proof ==="
+echo "$BIN_MODE"
 
 echo "--- partner plan ---"
 PLAN_REPO=""

@@ -6,7 +6,16 @@ PASS=0
 FAIL=0
 WARN=0
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-BIN=(cargo run --quiet --bin cortex --)
+ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
+cd "$ROOT"
+
+if [[ -n "${CORTEX_BIN:-}" && -x "${CORTEX_BIN}" ]]; then
+  BIN=("${CORTEX_BIN}")
+  BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN}"
+else
+  BIN=(cargo run --quiet --bin cortex --)
+  BIN_MODE="cargo-run mode: cargo run --quiet --bin cortex --"
+fi
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -50,6 +59,7 @@ MCP_COMPACT_STATUS=FAIL
 COMMAND_SURFACE_STATUS=FAIL
 
 echo "=== Partner Context Budget Proof ==="
+echo "$BIN_MODE"
 
 echo "--- command surface baseline ---"
 COMMAND_SURFACE_OUT=""
