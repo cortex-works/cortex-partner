@@ -10,11 +10,12 @@ Normal development should not use this guide by default. For normal work, run a 
 
 - Run `./scripts/normal-verify.sh`
 - Run `./scripts/normal-verify.sh --fast` when you want a lighter targeted pass
-- Run `./scripts/normal-verify.sh --clippy --full-rust` only when you intentionally want the heavier non-release path
+- Run `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier non-release path with flaky Rust tests guarded
+- Run `./scripts/normal-verify.sh --full-rust --serial-rust` when only the Rust flake guard is needed
 - Run `./scripts/package-code-review-bundle.sh --self-test` when review-bundle completeness changes
-- Run `./scripts/partner-command-surface-proof.sh` when partner CLI command wiring or JSON output changes
-- Run `./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact/resource-link behavior changes
-- Run `./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
+- Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh` when partner CLI command wiring or JSON output changes
+- Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact/resource-link behavior changes
+- Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Run `./scripts/normal-verify-self-test.sh` when the timeout runner or normal verification harness changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
 - Do not use one giant redirected `&&` chain for normal verification; `./scripts/normal-verify.sh` already provides per-step progress, timeouts, and log files.
@@ -71,6 +72,7 @@ Release mode only:
 - Dynamic and MCP tool results stay summary-first, capped, secret-scanned, and read-only.
 - MCP compact `tools/call` responses should keep summary text first, add `resource_link` content when a source URI exists, and keep `structuredContent == compact_result`.
 - `./scripts/normal-verify.sh` should be the default normal-mode verification entrypoint; per-step logs live under `logs/normal-verify/` unless a custom log dir is supplied.
+- Standalone proof scripts should normally reuse `CORTEX_BIN=target/debug/cortex` after `cargo build --bin cortex` so normal mode does not pay repeated `cargo run` startup costs.
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
 - Write tools remain disabled.

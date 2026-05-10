@@ -13,7 +13,7 @@ Normal development should produce a small changed-files review bundle, while ful
 - Default deliverable is `cortex-partner-code-review-<sha>.zip` from `./scripts/package-code-review-bundle.sh`.
 - Large changed text files over `250KB` stay reviewable in that zip through redacted patch hunks under `git_truth/large_file_patches/`.
 - Default validation is `./scripts/normal-verify.sh`, not a giant chained shell command.
-- Use `./scripts/normal-verify.sh --fast` for a lighter targeted pass and `./scripts/normal-verify.sh --clippy --full-rust` only when you intentionally want the heavier path.
+- Use `./scripts/normal-verify.sh --fast` for a lighter targeted pass and `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier path with the Rust flake guard enabled.
 - Each normal-verify step has a visible label, timeout, and dedicated log file; proof steps reuse `CORTEX_BIN=target/debug/cortex` when the binary is available.
 - Do not generate full source archives, screenshot bundles, review artifacts, or release proofs unless explicitly requested.
 - Do not run live provider dogfood unless explicitly requested.
@@ -45,6 +45,7 @@ Compact partner workflow facts:
 - `cortex partner budget --workflow repo_summary --json` returns `ContextBudget`, `ContextBudgetDecision`, and `ContextPack` data with selected/omitted item ids and no raw full output.
 - `cortex partner route --workflow repo_summary --json` returns selected provider/model/mode, `tools_first`, reason, fallback chain, rejected candidates, and the budget decision.
 - `./scripts/partner-command-surface-proof.sh` validates `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces in normal mode with no live provider requirement.
+- Standalone proof speed pattern: `cargo build --bin cortex`, then `CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh`, `CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh`, and `CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh`.
 - `./scripts/run-with-timeout.py --self-test` validates the cross-platform timeout helper used by `./scripts/normal-verify.sh`.
 - `./scripts/normal-verify-self-test.sh` validates the harness fast path, per-step logs, timeout exit `124`, and summary output.
 - `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` includes `compact_tools_used`, `compact_tool_results`, `estimated_context_tokens`, `raw_tool_tokens_avoided`, `final_summary`, and `safety_status`.
@@ -53,7 +54,7 @@ Compact partner workflow facts:
 - Safety flags should remain `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`.
 - MCP dynamic `tools/call` returns concise summary text, an optional `resource_link` content item when a source URI exists, compact JSON text, `structuredContent`, `compact_result`, and compatibility `resource_links`. Dynamic tools in `tools/list` advertise compact `outputSchema` metadata.
 - `./scripts/partner-context-budget-proof.sh` now runs the command-surface baseline, proves the `diff_triage --max-input-tokens 2000` override, checks routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and confirms MCP compact `resource_link` output.
-- Avoid redirected `&&` mega-commands for normal verification; the canonical replacement is `./scripts/normal-verify.sh --clippy --full-rust` when you intentionally want the heavier non-release path.
+- Avoid redirected `&&` mega-commands for normal verification; the canonical replacement is `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier non-release path.
 - Token reduction proof is estimated unless provider-reported usage exists.
 - Current normal-mode proof names: `command_surface_proof`, `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
 

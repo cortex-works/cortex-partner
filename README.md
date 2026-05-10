@@ -59,8 +59,8 @@ Default mode for everyday work.
 # faster targeted normal verification
 ./scripts/normal-verify.sh --fast
 
-# include clippy and the heavier full Rust suite only when needed
-./scripts/normal-verify.sh --clippy --full-rust
+# include clippy, the heavier full Rust suite, and serial tests when needed
+./scripts/normal-verify.sh --clippy --full-rust --serial-rust
 
 # default deliverable for review
 ./scripts/package-code-review-bundle.sh
@@ -69,6 +69,7 @@ Default mode for everyday work.
 - Default deliverable for normal work is `cortex-partner-code-review-<sha>.zip`, not a full source archive.
 - Do not use giant chained normal-verification commands with one redirected log; use `./scripts/normal-verify.sh` so every step has visible progress, a timeout, and its own log file.
 - `./scripts/normal-verify.sh` stays targeted by default and does not run strict release proof, release packaging, live providers, or `cargo test --all` unless you ask for `--full-rust`.
+- If Rust test flake isolation is needed, use `./scripts/normal-verify.sh --full-rust --serial-rust` or set `./scripts/normal-verify.sh --rust-test-threads N`.
 - Proof steps reuse `CORTEX_BIN=target/debug/cortex` when available so normal mode does not repeatedly invoke `cargo run --bin cortex`.
 - Normal work should avoid strict proof, screenshots, full review artifacts, source archives, tag checks, and live provider dogfood unless they are explicitly requested.
 - Normal-work blockers should stay limited to secret exposure, data-loss risk, broken builds, or failing targeted validation.
@@ -127,7 +128,13 @@ MCP dynamic tools now advertise compact `outputSchema` metadata and return `stru
 # hang-proof normal verification harness
 ./scripts/normal-verify.sh
 ./scripts/normal-verify.sh --fast
-./scripts/normal-verify.sh --clippy --full-rust
+./scripts/normal-verify.sh --clippy --full-rust --serial-rust
+
+# standalone proof scripts using the prebuilt cortex binary
+cargo build --bin cortex
+CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh
 
 # cheap completeness check for bundle coverage
 ./scripts/package-code-review-bundle.sh --self-test

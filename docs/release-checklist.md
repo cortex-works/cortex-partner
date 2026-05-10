@@ -8,8 +8,15 @@ Normal-mode replacements:
 
 - `./scripts/normal-verify.sh`
 - `./scripts/normal-verify.sh --fast`
-- `./scripts/normal-verify.sh --clippy --full-rust`
+- `./scripts/normal-verify.sh --clippy --full-rust --serial-rust`
 - `./scripts/package-code-review-bundle.sh`
+
+Standalone normal-mode proof pattern:
+
+- `cargo build --bin cortex`
+- `CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh`
+- `CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh`
+- `CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh`
 
 Each normal-verify step has its own timeout and log file, and proof steps reuse `CORTEX_BIN=target/debug/cortex` when available. Strict release proof and release archives remain release-mode only.
 
