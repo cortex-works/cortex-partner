@@ -196,6 +196,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - Default code-review artifact: `cortex-partner-code-review-<sha>.zip`
 - Changed text files above `120000` bytes are patch-only by default in the code-review bundle; their redacted patch hunks stay included under `git_truth/large_file_patches/` so review coverage stays complete.
 - Allowlisted changed text files may still be copied in full when they stay at or below the `250KB` hard cap; larger files remain patch-only.
+- `./scripts/package-code-review-bundle.sh` now prints head/base refs, changed-path counts, full vs patch-only counts, `full_file_max_bytes`, zip size, and the largest copied vs patch-only files, and writes the same bundle summary into `REVIEW_MANIFEST.md`.
 - `./scripts/normal-verify.sh` writes one log per step under `logs/normal-verify/<timestamp>/` by default and stops immediately on the first failed or timed-out step.
 - `./scripts/partner-command-surface-proof.sh` proves the `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces without live providers.
 - `./scripts/partner-context-budget-proof.sh` now reuses that baseline, proves the `--max-input-tokens 2000` override, validates routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and checks MCP compact `resource_link` output.

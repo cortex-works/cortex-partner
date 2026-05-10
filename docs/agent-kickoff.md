@@ -13,6 +13,7 @@ Normal development should produce a small changed-files review bundle, while ful
 - Default deliverable is `cortex-partner-code-review-<sha>.zip` from `./scripts/package-code-review-bundle.sh`.
 - Changed text files above `120000` bytes are patch-only by default in that zip and stay reviewable through redacted patch hunks under `git_truth/large_file_patches/`.
 - Allowlisted changed text files may still be copied in full when they stay at or below the `250KB` hard cap.
+- The bundle command now prints head/base refs, changed-path counts, largest copied vs patch-only files, and writes the same bundle summary into `REVIEW_MANIFEST.md`.
 - Default validation is `./scripts/normal-verify.sh`, not a giant chained shell command.
 - Use `./scripts/normal-verify.sh --fast` for a lighter targeted pass and `./scripts/normal-verify.sh --clippy --full-rust --serial-rust` when you intentionally want the heavier path with the Rust flake guard enabled.
 - Each normal-verify step has a visible label, timeout, and dedicated log file; proof steps reuse `CORTEX_BIN=target/debug/cortex` when the binary is available.

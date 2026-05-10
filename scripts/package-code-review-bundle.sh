@@ -157,6 +157,16 @@ file_size_bytes() {
   wc -c < "$1" | tr -d '[:space:]'
 }
 
+format_file_stat() {
+  local path="$1"
+  local size_bytes="$2"
+  if [ -z "$path" ]; then
+    printf '%s' "none"
+    return
+  fi
+  printf '%s (%s)' "$path" "$(human_size "$size_bytes")"
+}
+
 should_package_patch_only() {
   local path="$1"
   local size_bytes="$2"
@@ -351,6 +361,10 @@ REVIEW_DIFF_FILES=()
 PATCH_SCAN_FILES=()
 COVERAGE_LINES=()
 COVERAGE_ERRORS=()
+LARGEST_COPIED_FILE=""
+LARGEST_COPIED_FILE_BYTES=0
+LARGEST_PATCH_ONLY_FILE=""
+LARGEST_PATCH_ONLY_FILE_BYTES=0
 for path in "${CHANGED_ALL[@]}"; do
   if is_excluded_path "$path"; then
     METADATA_ONLY_FILES+=("$path")
@@ -388,6 +402,10 @@ for path in "${CHANGED_ALL[@]}"; do
     if patch_has_diff_content "$patch_abs" && ! patch_is_binary_only "$patch_abs"; then
       PATCH_ONLY_FILES+=("$path")
       PATCH_SCAN_FILES+=("$patch_abs")
+      if [ "$size_bytes" -ge "$LARGEST_PATCH_ONLY_FILE_BYTES" ]; then
+        LARGEST_PATCH_ONLY_FILE="$path"
+        LARGEST_PATCH_ONLY_FILE_BYTES="$size_bytes"
+      fi
       COVERAGE_LINES+=("$(manifest_entry "$path" false true true file_exceeds_review_full_copy_threshold "$size_bytes" "$patch_rel")")
     else
       rm -f "$patch_abs"
@@ -399,10 +417,17 @@ for path in "${CHANGED_ALL[@]}"; do
   fi
 
   INCLUDED_FILES+=("$path")
+  if [ "$size_bytes" -ge "$LARGEST_COPIED_FILE_BYTES" ]; then
+    LARGEST_COPIED_FILE="$path"
+    LARGEST_COPIED_FILE_BYTES="$size_bytes"
+  fi
   COVERAGE_LINES+=("$(manifest_entry "$path" true false true full_file_included "$size_bytes" "git_truth/diff.patch")")
   mkdir -p "$STAGE_DIR/changed_files/$(dirname "$path")"
   cp "$path" "$STAGE_DIR/changed_files/$path"
 done
+
+LARGEST_COPIED_FILE_DISPLAY="$(format_file_stat "$LARGEST_COPIED_FILE" "$LARGEST_COPIED_FILE_BYTES")"
+LARGEST_PATCH_ONLY_FILE_DISPLAY="$(format_file_stat "$LARGEST_PATCH_ONLY_FILE" "$LARGEST_PATCH_ONLY_FILE_BYTES")"
 
 printf '%s\n' "$HEAD_SHA" > "$STAGE_DIR/git_truth/head.txt"
 printf '%s\n' "$BASE_REF_LABEL" > "$STAGE_DIR/git_truth/base_ref.txt"
@@ -452,6 +477,18 @@ fi
   echo "- full_file_hard_max_bytes: $FULL_FILE_HARD_MAX_BYTES"
   echo "- patch_only_threshold_applied=true"
   echo "- Output zip: $(basename "$OUT_PATH")"
+  echo ""
+  echo "## Bundle Summary"
+  echo "- head: $HEAD_SHA"
+  echo "- base_ref: $BASE_REF_LABEL"
+  echo "- changed_paths: ${#REVIEW_DIFF_FILES[@]}"
+  echo "- full_files_copied: ${#INCLUDED_FILES[@]}"
+  echo "- patch_only_files: ${#PATCH_ONLY_FILES[@]}"
+  echo "- metadata_only_files: ${#METADATA_ONLY_FILES[@]}"
+  echo "- full_file_max_bytes: $FULL_FILE_MAX_BYTES"
+  echo "- largest_copied_file: $LARGEST_COPIED_FILE_DISPLAY"
+  echo "- largest_patch_only_file: $LARGEST_PATCH_ONLY_FILE_DISPLAY"
+  echo "- Patch-only files are review-covered by git_truth/large_file_patches."
   echo ""
   echo "## Included Full Files"
   if [ "${#INCLUDED_FILES[@]}" -eq 0 ]; then
@@ -540,8 +577,13 @@ case "$OUT_PATH" in
 esac
 
 note "Code review bundle: $OUT_PATH"
+note "Head: $HEAD_SHA"
+note "Base ref: $BASE_REF_LABEL"
 note "Review-covered changed paths: ${#REVIEW_DIFF_FILES[@]}"
 note "Full files copied: $manifest_count"
 note "Patch-only files: ${#PATCH_ONLY_FILES[@]}"
 note "Metadata-only files: ${#METADATA_ONLY_FILES[@]}"
+note "full_file_max_bytes: $FULL_FILE_MAX_BYTES"
+note "Largest copied file: $LARGEST_COPIED_FILE_DISPLAY"
+note "Largest patch-only file: $LARGEST_PATCH_ONLY_FILE_DISPLAY"
 note "Bundle size: $ZIP_SIZE"
