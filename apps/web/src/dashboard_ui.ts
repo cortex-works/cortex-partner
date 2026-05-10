@@ -81,6 +81,9 @@ export type DashboardApi = Pick<
   | "getPartnerRoute"
   | "getTokenReport"
   | "getProviderParity"
+  | "getSnapshotStatus"
+  | "getSnapshotRecent"
+  | "getSnapshotRead"
 >;
 
 interface DashboardElements {
@@ -1622,14 +1625,77 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         { label: "no raw full outputs", tone: "success" },
         { label: "no live providers", tone: "success" },
       ]),
+    ]);
+    card.setAttribute("data-testid", "compact-snapshot-store-card");
+
+    // Create container for dynamic content
+    const dynamicContainer = document.createElement("div");
+    dynamicContainer.setAttribute("data-testid", "snapshot-store-dynamic");
+
+    // Add placeholder for status
+    const statusPlaceholder = createText("p", "Loading snapshot status...", "panel-note");
+    dynamicContainer.appendChild(statusPlaceholder);
+
+    card.appendChild(dynamicContainer);
+
+    // Always add command grid
+    card.appendChild(
       createInfoGrid([
         ["Status", "cortex tools snapshot-status --json"],
         ["List", "cortex tools snapshot-list --json"],
         ["Read", "cortex tools snapshot-read --id <snapshot-id> --json"],
         ["Prune", "cortex tools snapshot-prune --confirm prune-compact-snapshots"],
       ]),
-    ]);
-    card.setAttribute("data-testid", "compact-snapshot-store-card");
+    );
+
+    // Fetch snapshot data asynchronously
+    api.getSnapshotStatus()
+      .then((status) => {
+        dynamicContainer.replaceChildren();
+
+        // Add status info grid
+        const statusGrid = createInfoGrid([
+          ["Total snapshots", String(status.total_snapshots)],
+          ["Retention limit", String(status.retained_limit)],
+          ["Total source bytes", String(status.total_source_bytes)],
+          ["Total response bytes", String(status.total_response_bytes)],
+          ["Total compact JSON bytes", String(status.total_compact_json_bytes)],
+          ["Oldest", status.oldest_created_at || "N/A"],
+          ["Newest", status.newest_created_at || "N/A"],
+        ]);
+        dynamicContainer.appendChild(statusGrid);
+
+        // Fetch and display recent snapshots
+        return api.getSnapshotRecent(5);
+      })
+      .then((recent) => {
+        if (recent.snapshots && recent.snapshots.length > 0) {
+          const recentLabel = createText("h4", "Recent Snapshots (last 5)");
+          dynamicContainer.appendChild(recentLabel);
+
+          const recentList = document.createElement("ul");
+          recentList.className = "snapshot-list";
+          for (const snap of recent.snapshots) {
+            const item = document.createElement("li");
+            item.className = "snapshot-item";
+            const timestamp = new Date(snap.created_at).toLocaleString();
+            const size = snap.compact_json_bytes ? `${snap.compact_json_bytes} bytes` : "0 bytes";
+            item.textContent = `${snap.tool_id} (${timestamp}) - ${size}`;
+            item.setAttribute("data-testid", `snapshot-item-${snap.id}`);
+            recentList.appendChild(item);
+          }
+          dynamicContainer.appendChild(recentList);
+        }
+      })
+      .catch((error) => {
+        dynamicContainer.replaceChildren();
+        const errorMsg =
+          error instanceof Error ? error.message : String(error);
+        dynamicContainer.appendChild(
+          createText("p", `Failed to load snapshot data: ${errorMsg}`, "panel-note"),
+        );
+      });
+
     return card;
   };
 
