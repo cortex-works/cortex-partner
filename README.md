@@ -100,6 +100,53 @@ Dynamic tools now return compact result envelopes for normal partner workflows a
 - Large-context workflows should use compact tools; small tasks may skip tools in hybrid mode when extra context would cost more than it saves.
 - File reads, search hits, git status/diff summaries, and provider health reports are capped and secret-scanned by default. Safe compact URIs can be read back through MCP `resources/read`; `.env`, traversal, and out-of-project paths remain denied. Write tools remain disabled.
 
+## Compact Snapshot Storage
+
+Compact tool results can be persisted as local snapshots in the cortex SQLite database for IDE workflows and offline reference. Snapshots are stored alongside execution history, not as raw full file/search outputs.
+
+### Snapshot Retention Policy
+
+By default, compact snapshots are retention-limited to 150 most-recent results. Configure the retention limit via environment variable:
+
+```bash
+export CORTEX_COMPACT_SNAPSHOT_RETENTION=200
+
+# Query snapshot store status
+cortex tools snapshot-status --json
+
+# Prune snapshots to retention limit
+cortex tools snapshot-prune --confirm prune-compact-snapshots
+```
+
+### Snapshot Commands
+
+- `cortex tools snapshot-status [--json]` — Report total snapshots, bytes, retention limit, and age range.
+- `cortex tools snapshot-prune --confirm prune-compact-snapshots` — Delete old snapshots, keeping only the most recent N (default 150).
+
+### Proof Scripts
+
+IDE dogfood and MCP proofs validate that snapshot reads are working safely:
+
+```bash
+# Compact MCP resource proof (all tool types)
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh
+
+# Compact snapshot store proof (retention and CLI commands)
+CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh
+
+# IDE MCP dogfood proof (context savings, safety checks, resource reads)
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-ide-dogfood-proof.sh --json
+```
+
+### Storage Model
+
+- Snapshots are stored in local SQLite (`~/.cortex/cortex.db` by default).
+- Snapshots are compact envelopes, not raw full file contents or outputs.
+- Snapshot URIs are in the form `cortex://compact/tool-result/<invocation-id>`.
+- Snapshots are read-only and cannot be written via MCP tools.
+- `.env`, traversal, and sensitive paths are denied at the tool level and never appear in snapshots.
+- Snapshots include byte counts, safety flags, and resource stability notes but omit raw output.
+
 ## Coding Sidecar Workflows
 
 Cortex Partner now exposes a deterministic coding-sidecar layer for IDEs and agents that need to reduce context before model calls. It classifies tasks into ten read-only workflows, chooses safe dynamic tools, builds a budgeted context pack, and routes the final prompt through AUTO/HYBRID provider selection.
