@@ -331,6 +331,37 @@ total_response_bytes = sum(int(item.get("response_byte_count", 0) or 0) for item
 context_saved_bytes = total_source_bytes - total_response_bytes
 savings_percent = round((context_saved_bytes / total_source_bytes) * 100, 2) if total_source_bytes else 0.0
 
+# Determine resource kinds and validate size policy
+def get_resource_kind(compact):
+    kind = compact.get("kind", "unknown")
+    if kind in ("file_preview", "search_hits", "directory_listing"):
+        return "large_source_bounded"
+    elif kind in ("git_status", "git_diff_summary", "provider_health"):
+        return "metadata_allowed"
+    return "unknown"
+
+# Collect policy types from snapshot results
+policies = set()
+snapshot_size_policy_passed = True
+for compact in compact_results:
+    policy_type = get_resource_kind(compact)
+    if policy_type != "unknown":
+        policies.add(policy_type)
+    
+    # Validate size bounds
+    source_bytes = int(compact.get("source_byte_count", 0) or 0)
+    response_bytes = int(compact.get("response_byte_count", 0) or 0)
+    kind = compact.get("kind", "unknown")
+    
+    if policy_type == "large_source_bounded" and source_bytes >= 1024:
+        if response_bytes > source_bytes:
+            snapshot_size_policy_passed = False
+    
+    if response_bytes <= 0:
+        snapshot_size_policy_passed = False
+
+snapshot_size_policy = "mixed" if len(policies) > 1 else (list(policies)[0] if policies else "unknown")
+
 def mode_from_read(payload):
     try:
         text = payload["result"]["contents"][0]["text"]
@@ -368,8 +399,9 @@ summary = {
     "secrets_detected": secrets_detected,
     "write_tools_used": False,
     "live_provider_flags_disabled": live_provider_flags_disabled,
-    "snapshot_safety_passed": True,
+    "snapshot_safety_passed": snapshot_size_policy_passed,
     "snapshot_size_policy_checked": True,
+    "snapshot_size_policy": snapshot_size_policy,
     "tool_names": [name for name, _ in calls],
 }
 print(json.dumps(summary, sort_keys=True))
@@ -397,6 +429,9 @@ assert summary["savings_percent"] > 0
 assert summary["write_tools_used"] is False
 assert summary["live_provider_flags_disabled"] is True
 assert summary["secrets_detected"] is False
+assert summary["snapshot_size_policy_checked"] is True
+assert summary["snapshot_size_policy"] in ("large_source_bounded", "metadata_allowed", "mixed", "unknown")
+assert summary["snapshot_safety_passed"] is True
 PY
 then
   pass "summary invariants hold"
