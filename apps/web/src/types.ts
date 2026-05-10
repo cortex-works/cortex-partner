@@ -747,3 +747,50 @@ export interface ParityEntry {
 }
 
 export interface ParityResponse { ok: boolean; entries?: ParityEntry[]; }
+
+export interface SnapshotStoreStatus {
+  total_snapshots: number;
+  retained_limit: number;
+  total_source_bytes: number;
+  total_response_bytes: number;
+  total_compact_json_bytes: number;
+  oldest_created_at: string | null;
+  newest_created_at: string | null;
+  generated_at: string;
+}
+
+export interface SnapshotListEntry {
+  id: string;
+  tool_id: string;
+  created_at: string;
+  resource_mode: string | null;
+  source_bytes: number;
+  response_bytes: number;
+  compact_json_bytes: number;
+  snapshot_uri: string | null;
+  live_uri: string | null;
+  read_mode: string;
+  read_stability_note: string;
+}
+
+export interface SnapshotRecentResponse {
+  ok: boolean;
+  snapshots: SnapshotListEntry[];
+  count: number;
+}
+
+export interface SnapshotReadResult {
+  id: string;
+  tool_id: string;
+  created_at: string;
+  read_mode: string;
+  read_stability_note: string;
+  resource_mode: string | null;
+  source_bytes: number;
+  response_bytes: number;
+  compact_json_bytes: number;
+  snapshot_uri: string | null;
+  live_uri: string | null;
+  compact_result: unknown;
+}
+

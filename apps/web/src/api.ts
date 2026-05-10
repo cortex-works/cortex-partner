@@ -40,6 +40,9 @@ import type {
   RoutingPlanResponse,
   TokenReportResponse,
   ParityResponse,
+  SnapshotStoreStatus,
+  SnapshotRecentResponse,
+  SnapshotReadResult,
   WorkflowId,
 } from "./types";
 import { capText, redactSecretLikeText } from "./safety";
@@ -329,4 +332,17 @@ export function getTokenReport(): Promise<TokenReportResponse> {
 }
 export function getProviderParity(): Promise<ParityResponse> {
   return requestJson<ParityResponse>("/api/partner/provider-parity").catch(() => ({ ok: true }));
+}
+
+export function getSnapshotStatus(): Promise<SnapshotStoreStatus> {
+  return requestJson<SnapshotStoreStatus>("/api/tools/snapshots/status");
+}
+
+export function getSnapshotRecent(limit?: number): Promise<SnapshotRecentResponse> {
+  const q = limit !== undefined ? `?limit=${encodeURIComponent(limit)}` : "";
+  return requestJson<SnapshotRecentResponse>(`/api/tools/snapshots/recent${q}`);
+}
+
+export function getSnapshotRead(id: string): Promise<SnapshotReadResult> {
+  return requestJson<SnapshotReadResult>(`/api/tools/snapshots/read?id=${encodeURIComponent(id)}`);
 }

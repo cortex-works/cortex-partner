@@ -5,6 +5,9 @@ import {
   getPartnerBudget,
   getPartnerPlan,
   getPartnerRoute,
+  getSnapshotStatus,
+  getSnapshotRecent,
+  getSnapshotRead,
   getStatus,
   postCacheRefresh,
 } from "./api";
@@ -139,6 +142,112 @@ describe("dashboard api client error handling", () => {
       name: "DashboardApiError",
       message: "partner route failed",
       status: 500,
+    });
+  });
+
+  it("calls snapshot status endpoint", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(
+        JSON.stringify({
+          total_snapshots: 5,
+          retained_limit: 150,
+          total_source_bytes: 1000,
+          total_response_bytes: 2000,
+          total_compact_json_bytes: 500,
+          oldest_created_at: "2026-05-01T00:00:00Z",
+          newest_created_at: "2026-05-10T00:00:00Z",
+          generated_at: "2026-05-10T10:00:00Z",
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+
+    const result = await getSnapshotStatus();
+    expect(result.total_snapshots).toBe(5);
+    expect(fetchSpy).toHaveBeenCalledWith("/api/tools/snapshots/status", expect.any(Object));
+  });
+
+  it("calls snapshot recent endpoint with default limit", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          snapshots: [],
+          count: 0,
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+
+    await getSnapshotRecent();
+    expect(fetchSpy).toHaveBeenCalledWith("/api/tools/snapshots/recent", expect.any(Object));
+  });
+
+  it("calls snapshot recent endpoint with specified limit", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          snapshots: [],
+          count: 0,
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+
+    await getSnapshotRecent(5);
+    expect(fetchSpy).toHaveBeenCalledWith("/api/tools/snapshots/recent?limit=5", expect.any(Object));
+  });
+
+  it("calls snapshot read endpoint with URL-encoded id", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(
+        JSON.stringify({
+          id: "abc/123",
+          tool_id: "tool1",
+          created_at: "2026-05-10T10:00:00Z",
+          read_mode: "snapshot",
+          read_stability_note: "snapshot note",
+          resource_mode: "snapshot",
+          source_bytes: 100,
+          response_bytes: 200,
+          compact_json_bytes: 150,
+          snapshot_uri: "uri",
+          live_uri: "live_uri",
+          compact_result: {},
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+
+    await getSnapshotRead("abc/123");
+    expect(fetchSpy).toHaveBeenCalledWith("/api/tools/snapshots/read?id=abc%2F123", expect.any(Object));
+  });
+
+  it("surfaces snapshot read errors for missing id", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "snapshot not found" }), {
+        status: 404,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await expect(getSnapshotRead("missing-id")).rejects.toMatchObject({
+      name: "DashboardApiError",
+      message: "snapshot not found",
+      status: 404,
     });
   });
 });
