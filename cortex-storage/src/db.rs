@@ -178,9 +178,7 @@ impl Database {
         ] {
             if !existing.iter().any(|name| name == column) {
                 self.conn.execute(
-                    &format!(
-                        "ALTER TABLE dynamic_tool_invocations ADD COLUMN {column} {sql_type}"
-                    ),
+                    &format!("ALTER TABLE dynamic_tool_invocations ADD COLUMN {column} {sql_type}"),
                     [],
                 )?;
             }

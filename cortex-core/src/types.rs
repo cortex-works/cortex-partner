@@ -246,7 +246,9 @@ impl CompactToolResult {
             resource_ref: None,
             resource_uri: None,
             resource_mode: CompactResourceMode::MetadataOnly,
-            resource_stability_note: CompactResourceMode::MetadataOnly.stability_note().to_string(),
+            resource_stability_note: CompactResourceMode::MetadataOnly
+                .stability_note()
+                .to_string(),
             safety: ToolResultSafety::default(),
             compression: ToolResultCompression::default(),
             machine_data: serde_json::json!({}),

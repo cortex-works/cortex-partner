@@ -2638,9 +2638,8 @@ pub mod cortex_handlers {
         let snapshot_uri = dynamic_snapshot_resource_uri(&invocation_id);
         let mut snapshot_result = live_result.clone();
         snapshot_result["resource_mode"] = serde_json::json!("snapshot");
-        snapshot_result["resource_stability_note"] = serde_json::json!(
-            cortex_core::types::CompactResourceMode::Snapshot.stability_note()
-        );
+        snapshot_result["resource_stability_note"] =
+            serde_json::json!(cortex_core::types::CompactResourceMode::Snapshot.stability_note());
         snapshot_result["resource_ref"] =
             serde_json::json!(format!("snapshot:tool-result:{}", invocation_id));
         snapshot_result["resource_uri"] = serde_json::json!(snapshot_uri.clone());
@@ -2677,7 +2676,10 @@ pub mod cortex_handlers {
             Some(&hash_input(&compact_json)),
             Some(&ContextFitter::compact_result(summary_preview, 240)),
             Some((args_json.len() as i64 / 4).max(1)),
-            live_result.get("token_estimate").and_then(|v| v.as_u64()).map(|v| v as i64),
+            live_result
+                .get("token_estimate")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as i64),
             None,
             live_result
                 .get("truncated")
@@ -2744,16 +2746,14 @@ pub mod cortex_handlers {
             if let Some(parent) = resolved_db_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            Database::open(&resolved_db_path)
-                .ok()
-                .and_then(|db| {
-                    if db.migrate().is_err() {
-                        return None;
-                    }
-                    persist_dynamic_snapshot(&db, name, args, &result)
-                        .ok()
-                        .map(|(uri, _)| uri)
-                })
+            Database::open(&resolved_db_path).ok().and_then(|db| {
+                if db.migrate().is_err() {
+                    return None;
+                }
+                persist_dynamic_snapshot(&db, name, args, &result)
+                    .ok()
+                    .map(|(uri, _)| uri)
+            })
         });
         let mut content = vec![serde_json::json!({
             "type": "text",
@@ -3444,10 +3444,12 @@ pub mod cortex_handlers {
                 assert_eq!(compact["safety"]["raw_output_stored"], false);
                 assert_eq!(result["structuredContent"], result["compact_result"]);
                 assert_eq!(compact["resource_mode"], serde_json::json!("live"));
-                assert!(compact["resource_stability_note"]
-                    .as_str()
-                    .unwrap()
-                    .contains("recomputes from current safe state"));
+                assert!(
+                    compact["resource_stability_note"]
+                        .as_str()
+                        .unwrap()
+                        .contains("recomputes from current safe state")
+                );
                 assert!(compact["source_byte_count"].as_u64().unwrap() > 0);
                 assert!(compact["response_byte_count"].as_u64().unwrap() > 0);
                 assert!(content.iter().any(|item| {
@@ -3463,10 +3465,12 @@ pub mod cortex_handlers {
                 }));
                 assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
                 assert_eq!(result["compact_ref"]["mode"], serde_json::json!("snapshot"));
-                assert!(result["compact_ref"]["snapshot_uri"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("cortex://compact/tool-result/"));
+                assert!(
+                    result["compact_ref"]["snapshot_uri"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("cortex://compact/tool-result/")
+                );
                 assert_eq!(result["compact_ref"]["live_uri"], compact["resource_uri"]);
             });
         }
@@ -3489,10 +3493,12 @@ pub mod cortex_handlers {
                 assert_eq!(compact["kind"], "error");
                 assert_eq!(compact["safety"]["raw_output_stored"], false);
                 assert_eq!(compact["resource_mode"], serde_json::json!("metadata_only"));
-                assert!(compact["resource_stability_note"]
-                    .as_str()
-                    .unwrap()
-                    .contains("No readable resource"));
+                assert!(
+                    compact["resource_stability_note"]
+                        .as_str()
+                        .unwrap()
+                        .contains("No readable resource")
+                );
                 assert_eq!(result["compact_ref"]["readable"], serde_json::json!(false));
                 assert_eq!(
                     result["compact_ref"]["mode"],
@@ -3527,10 +3533,12 @@ pub mod cortex_handlers {
                 assert!(json_text.len() < 20_000);
                 assert!(!json_text.contains(SECRET_LITERAL));
                 assert_eq!(compact["resource_mode"], serde_json::json!("live"));
-                assert!(compact["resource_stability_note"]
-                    .as_str()
-                    .unwrap()
-                    .contains("recomputes from current safe state"));
+                assert!(
+                    compact["resource_stability_note"]
+                        .as_str()
+                        .unwrap()
+                        .contains("recomputes from current safe state")
+                );
                 assert!(content.iter().any(|item| {
                     item["type"] == "resource_link"
                         && item["uri"] == compact["resource_uri"]
@@ -3538,10 +3546,12 @@ pub mod cortex_handlers {
                 }));
                 assert_eq!(result["compact_ref"]["readable"], serde_json::json!(true));
                 assert_eq!(result["compact_ref"]["mode"], serde_json::json!("snapshot"));
-                assert!(result["compact_ref"]["snapshot_uri"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("cortex://compact/tool-result/"));
+                assert!(
+                    result["compact_ref"]["snapshot_uri"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("cortex://compact/tool-result/")
+                );
                 assert_eq!(result["compact_ref"]["live_uri"], compact["resource_uri"]);
             });
         }
@@ -3606,25 +3616,31 @@ pub mod cortex_handlers {
 
                 let tool_result = tool_response.result.unwrap();
                 let links = tool_result["resource_links"].as_array().unwrap();
-                assert!(
-                    links
-                        .iter()
-                        .any(|item| item["uri"].as_str().unwrap().starts_with("cortex://compact/tool-result/"))
-                );
-                assert!(
-                    links
-                        .iter()
-                        .any(|item| item["uri"].as_str().unwrap().starts_with("cortex://project/file-preview/"))
-                );
+                assert!(links.iter().any(|item| {
+                    item["uri"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("cortex://compact/tool-result/")
+                }));
+                assert!(links.iter().any(|item| {
+                    item["uri"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("cortex://project/file-preview/")
+                }));
                 assert_eq!(tool_result["compact_ref"]["mode"], "snapshot");
-                assert!(tool_result["compact_ref"]["snapshot_uri"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("cortex://compact/tool-result/"));
-                assert!(tool_result["compact_ref"]["live_uri"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("cortex://project/file-preview/"));
+                assert!(
+                    tool_result["compact_ref"]["snapshot_uri"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("cortex://compact/tool-result/")
+                );
+                assert!(
+                    tool_result["compact_ref"]["live_uri"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("cortex://project/file-preview/")
+                );
             });
         }
 
