@@ -160,6 +160,16 @@ CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-ide-dogfood-proof.sh --json
 ```
 
+### Snapshot Size Safety Policy
+
+Compact snapshots enforce size bounds based on resource kind:
+
+- **Large source bounded** (file_preview, search_hits, directory_listing): If source ≥ 1024 bytes, response must not exceed source bytes. This prevents inflation of compact results.
+- **Metadata allowed** (git_status, git_diff_summary, provider_health): No strict bounds, as metadata is inherently small.
+- **Response validation**: All snapshots must have response_byte_count > 0 (non-empty).
+
+The `mcp-ide-dogfood-proof.sh` script validates this policy and reports `snapshot_size_policy` as "large_source_bounded", "metadata_allowed", or "mixed".
+
 ### Storage Model
 
 - Snapshots are stored in local SQLite (`~/.cortex/cortex.db` by default).
