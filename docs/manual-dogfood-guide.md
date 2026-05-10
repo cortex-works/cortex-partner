@@ -8,14 +8,16 @@ Normal development should not use this guide by default. For normal work, run a 
 
 ## Normal Development Default
 
-- Run `cargo check --workspace`
-- Run `cd apps/web && npm run typecheck`
-- Run targeted tests for the touched area only
+- Run `./scripts/normal-verify.sh`
+- Run `./scripts/normal-verify.sh --fast` when you want a lighter targeted pass
+- Run `./scripts/normal-verify.sh --clippy --full-rust` only when you intentionally want the heavier non-release path
 - Run `./scripts/package-code-review-bundle.sh --self-test` when review-bundle completeness changes
 - Run `./scripts/partner-command-surface-proof.sh` when partner CLI command wiring or JSON output changes
 - Run `./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact/resource-link behavior changes
 - Run `./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
+- Run `./scripts/normal-verify-self-test.sh` when the timeout runner or normal verification harness changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
+- Do not use one giant redirected `&&` chain for normal verification; `./scripts/normal-verify.sh` already provides per-step progress, timeouts, and log files.
 - Large changed text files over `250KB` should be patch-only in `git_truth/large_file_patches/`; they should not disappear from review coverage.
 - Use compact dynamic tool results for partner workflow checks; do not paste raw full file/search output into review context
 - Treat full review artifacts, source archives, screenshots, and phase logs as release-mode only unless explicitly requested
@@ -68,6 +70,7 @@ Release mode only:
 - No raw prompt or full output dumps in release artifacts.
 - Dynamic and MCP tool results stay summary-first, capped, secret-scanned, and read-only.
 - MCP compact `tools/call` responses should keep summary text first, add `resource_link` content when a source URI exists, and keep `structuredContent == compact_result`.
+- `./scripts/normal-verify.sh` should be the default normal-mode verification entrypoint; per-step logs live under `logs/normal-verify/` unless a custom log dir is supplied.
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
 - Write tools remain disabled.

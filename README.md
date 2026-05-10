@@ -53,17 +53,23 @@ apps/web/         — Browser dashboard (Vite + TypeScript)
 Default mode for everyday work.
 
 ```bash
-# light baseline
-cargo check --workspace
-cd apps/web && npm run typecheck && cd ../..
+# default hang-proof normal verification
+./scripts/normal-verify.sh
 
-# add targeted tests only for the area you touched
+# faster targeted normal verification
+./scripts/normal-verify.sh --fast
+
+# include clippy and the heavier full Rust suite only when needed
+./scripts/normal-verify.sh --clippy --full-rust
 
 # default deliverable for review
 ./scripts/package-code-review-bundle.sh
 ```
 
 - Default deliverable for normal work is `cortex-partner-code-review-<sha>.zip`, not a full source archive.
+- Do not use giant chained normal-verification commands with one redirected log; use `./scripts/normal-verify.sh` so every step has visible progress, a timeout, and its own log file.
+- `./scripts/normal-verify.sh` stays targeted by default and does not run strict release proof, release packaging, live providers, or `cargo test --all` unless you ask for `--full-rust`.
+- Proof steps reuse `CORTEX_BIN=target/debug/cortex` when available so normal mode does not repeatedly invoke `cargo run --bin cortex`.
 - Normal work should avoid strict proof, screenshots, full review artifacts, source archives, tag checks, and live provider dogfood unless they are explicitly requested.
 - Normal-work blockers should stay limited to secret exposure, data-loss risk, broken builds, or failing targeted validation.
 
@@ -118,8 +124,16 @@ MCP dynamic tools now advertise compact `outputSchema` metadata and return `stru
 # default review artifact for normal work
 ./scripts/package-code-review-bundle.sh
 
+# hang-proof normal verification harness
+./scripts/normal-verify.sh
+./scripts/normal-verify.sh --fast
+./scripts/normal-verify.sh --clippy --full-rust
+
 # cheap completeness check for bundle coverage
 ./scripts/package-code-review-bundle.sh --self-test
+
+# cross-platform timeout helper used by normal-verify
+python3 scripts/run-with-timeout.py --self-test
 
 # normal-mode command surface proof
 ./scripts/partner-command-surface-proof.sh
@@ -171,9 +185,11 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 
 - Default code-review artifact: `cortex-partner-code-review-<sha>.zip`
 - Large changed text files over `250KB` are not copied into `changed_files/`, but their redacted patch hunks are still included under `git_truth/large_file_patches/` so review coverage stays complete.
+- `./scripts/normal-verify.sh` writes one log per step under `logs/normal-verify/<timestamp>/` by default and stops immediately on the first failed or timed-out step.
 - `./scripts/partner-command-surface-proof.sh` proves the `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces without live providers.
 - `./scripts/partner-context-budget-proof.sh` now reuses that baseline, proves the `--max-input-tokens 2000` override, validates routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and checks MCP compact `resource_link` output.
 - `./scripts/token-optimization-proof.sh` mirrors the budget-aware route and override checks while proving large-context compact workflow savings.
+- `./scripts/normal-verify-self-test.sh` proves that the timeout helper and normal verification harness fail fast, create per-step logs, and print a summary without running release-mode checks.
 - Screenshot manifest: `artifacts/ui-overview/screenshot-manifest.json` (release mode only)
 - Review artifact: `cortex-partner-v0.1.0-alpha.2-review-artifacts.zip` (release mode only)
 - Source archive: `cortex-partner-v0.1.0-alpha.2-source.zip` (release mode only)

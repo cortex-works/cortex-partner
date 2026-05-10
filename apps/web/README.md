@@ -16,6 +16,8 @@ npm run e2e:screenshots  # Programmatic screenshot capture helper
 
 The dashboard consumes local API routes under `/api/*` from `cortex dashboard serve`.
 
+For repo-level normal verification, use `./scripts/normal-verify.sh` from the repository root instead of building one giant chained command around `npm run typecheck`; the harness already gives the web step its own timeout and log file.
+
 ## Release Polish
 
 - Home, Provider Models, Dynamic Tools, Partner Routing, Token Reduction, Provider Tool Parity, and Local Data now render as review-friendly cards for Local Alpha screenshots.

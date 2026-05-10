@@ -2,7 +2,16 @@
 
 ## Before Release
 
-Normal work should stop before this checklist and use `./scripts/package-code-review-bundle.sh` instead of release archives.
+Normal work should stop before this checklist and use `./scripts/normal-verify.sh` plus `./scripts/package-code-review-bundle.sh` instead of giant chained commands, release archives, or strict release proof.
+
+Normal-mode replacements:
+
+- `./scripts/normal-verify.sh`
+- `./scripts/normal-verify.sh --fast`
+- `./scripts/normal-verify.sh --clippy --full-rust`
+- `./scripts/package-code-review-bundle.sh`
+
+Each normal-verify step has its own timeout and log file, and proof steps reuse `CORTEX_BIN=target/debug/cortex` when available. Strict release proof and release archives remain release-mode only.
 
 - [ ] Export `CORTEX_RELEASE_MODE=true`
 
