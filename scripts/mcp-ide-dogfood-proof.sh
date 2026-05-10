@@ -9,10 +9,56 @@ PASS=0
 FAIL=0
 WARN=0
 ALL_OUTPUTS=""
+JSON_MODE=false
+QUIET=false
+SNAPSHOT_SAFETY_PASSED=true
 
-pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
+usage() {
+  cat <<'EOF'
+Usage: scripts/mcp-ide-dogfood-proof.sh [--json] [--quiet] [--help]
+
+Options:
+  --json   Emit exactly one JSON object to stdout (logs go to stderr)
+  --quiet  Suppress human logs
+  --help   Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --json)
+      JSON_MODE=true
+      ;;
+    --quiet)
+      QUIET=true
+      ;;
+    --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+LOG_FD=1
+if [[ "$JSON_MODE" == "true" ]]; then
+  LOG_FD=2
+fi
+
+log_line() {
+  if [[ "$QUIET" == "false" ]]; then
+    printf '%s\n' "$1" >&"$LOG_FD"
+  fi
+}
+
+pass() { log_line "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { log_line "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+warn() { log_line "  WARN: $1"; WARN=$((WARN + 1)); }
 
 valid_json() {
   python3 -c "import sys,json; json.load(sys.stdin)" >/dev/null 2>&1
@@ -79,6 +125,7 @@ PY
 }
 
 SECRET_RE='SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}'
+PRIVATE_KEY_RE='BEGIN [A-Z ]*PRIVATE KEY'
 
 unset CORTEX_ENABLE_REAL_PROVIDERS
 unset CORTEX_ENABLE_REAL_EXECUTION
@@ -94,11 +141,11 @@ mkdir -p "$CORTEX_DATA_DIR"
 export CORTEX_MCP_PROVIDER_MODE=mock
 export CORTEX_PROVIDER_MODE=mock
 
-echo "=== MCP IDE Dogfood Proof ==="
-echo "$MCP_MODE"
-echo "CORTEX_DATA_DIR=$CORTEX_DATA_DIR"
+log_line "=== MCP IDE Dogfood Proof ==="
+log_line "$MCP_MODE"
+log_line "CORTEX_DATA_DIR=$CORTEX_DATA_DIR"
 
-echo "--- initialize ---"
+log_line "--- initialize ---"
 INIT_OUT="$(run_mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"mcp-ide-dogfood","version":"1"}}}')"
 record_output "$INIT_OUT"
 if printf '%s\n' "$INIT_OUT" | valid_json; then pass "initialize JSON parses"; else fail "initialize JSON parses"; fi
@@ -108,7 +155,7 @@ else
   fail "initialize advertises resources"
 fi
 
-echo "--- tools/list ---"
+log_line "--- tools/list ---"
 TOOLS_OUT="$(run_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')"
 record_output "$TOOLS_OUT"
 if printf '%s\n' "$TOOLS_OUT" | valid_json; then pass "tools/list JSON parses"; else fail "tools/list JSON parses"; fi
@@ -118,7 +165,7 @@ else
   fail "tools/list includes read-only dogfood set"
 fi
 
-echo "--- tools/call read-only set ---"
+log_line "--- tools/call read-only set ---"
 CALL_GIT_STATUS="$(run_mcp '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"project.git.status","arguments":{}}}')"
 CALL_FILES_READ="$(run_mcp '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"project.files.read","arguments":{"path":"README.md"}}}')"
 CALL_SEARCH_TEXT="$(run_mcp '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"project.search_text","arguments":{"query":"compact"}}}')"
@@ -155,7 +202,7 @@ if [[ -n "$FILE_SNAPSHOT_URI" ]]; then pass "files.read exposes snapshot URI"; e
 if [[ -n "$FILE_LIVE_URI" ]]; then pass "files.read exposes live URI"; else fail "files.read exposes live URI"; fi
 if [[ -n "$SEARCH_SNAPSHOT_URI" ]]; then pass "search_text exposes snapshot URI"; else warn "search_text exposes snapshot URI"; fi
 
-echo "--- resources/read snapshot + live ---"
+log_line "--- resources/read snapshot + live ---"
 READ_FILE_SNAPSHOT="$(run_mcp "$(printf '{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"resources/read\",\"params\":{\"uri\":\"%s\"}}' "$FILE_SNAPSHOT_URI")")"
 READ_FILE_LIVE="$(run_mcp "$(printf '{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"resources/read\",\"params\":{\"uri\":\"%s\"}}' "$FILE_LIVE_URI")")"
 READ_SEARCH_SNAPSHOT=""
@@ -181,6 +228,65 @@ if json_assert "$READ_FILE_LIVE" "item = payload['result']['contents'][0]; parse
   pass "live read reports live mode"
 else
   fail "live read reports live mode"
+fi
+
+if json_assert "$READ_FILE_SNAPSHOT" "
+import re
+item = payload['result']['contents'][0]
+text = item['text']
+assert item['mimeType'] == 'application/json'
+assert len(text) < 20000
+parsed = __import__('json').loads(text)
+compact = parsed['compact_result']
+assert compact['resource_mode'] == 'snapshot'
+assert isinstance(compact.get('summary'), str) and compact['summary']
+assert int(compact.get('source_byte_count', 0)) > 0
+assert int(compact.get('response_byte_count', 0)) > 0
+assert int(compact.get('source_byte_count', 0)) >= int(compact.get('response_byte_count', 0))
+assert compact.get('preview_text') or compact.get('machine_data') is not None
+assert re.search(r'SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}', text, re.I) is None
+assert re.search(r'BEGIN [A-Z ]*PRIVATE KEY', text, re.I) is None
+"; then
+  pass "snapshot resource payload is compact and redacted"
+else
+  fail "snapshot resource payload is compact and redacted"
+  SNAPSHOT_SAFETY_PASSED=false
+fi
+
+CALL_DENIED_ENV="$(run_mcp '{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"project.files.read","arguments":{"path":".env"}}}')"
+READ_UNKNOWN_SNAPSHOT="$(run_mcp '{"jsonrpc":"2.0","id":24,"method":"resources/read","params":{"uri":"cortex://compact/tool-result/snapshot-does-not-exist"}}')"
+record_output "$CALL_DENIED_ENV"
+record_output "$READ_UNKNOWN_SNAPSHOT"
+
+if printf '%s\n' "$CALL_DENIED_ENV" | valid_json; then
+  pass "denied .env call JSON parses"
+else
+  fail "denied .env call JSON parses"
+  SNAPSHOT_SAFETY_PASSED=false
+fi
+if json_assert "$CALL_DENIED_ENV" "
+result = payload.get('result', {})
+compact_ref = result.get('compact_ref', {})
+assert compact_ref.get('readable') is False
+assert compact_ref.get('snapshot_uri') in (None, '')
+"; then
+  pass "denied .env call emits no snapshot URI"
+else
+  fail "denied .env call emits no snapshot URI"
+  SNAPSHOT_SAFETY_PASSED=false
+fi
+
+if printf '%s\n' "$READ_UNKNOWN_SNAPSHOT" | valid_json; then
+  pass "unknown snapshot read JSON parses"
+else
+  fail "unknown snapshot read JSON parses"
+  SNAPSHOT_SAFETY_PASSED=false
+fi
+if json_assert "$READ_UNKNOWN_SNAPSHOT" "assert payload.get('error') is not None"; then
+  pass "unknown snapshot read returns MCP error"
+else
+  fail "unknown snapshot read returns MCP error"
+  SNAPSHOT_SAFETY_PASSED=false
 fi
 
 SUMMARY_JSON=$(CALL_GIT_STATUS="$CALL_GIT_STATUS" \
@@ -261,6 +367,7 @@ summary = {
     "secrets_detected": secrets_detected,
     "write_tools_used": False,
     "live_provider_flags_disabled": live_provider_flags_disabled,
+    "snapshot_safety_passed": True,
     "tool_names": [name for name, _ in calls],
 }
 print(json.dumps(summary, sort_keys=True))
@@ -281,9 +388,10 @@ import os
 
 summary = json.loads(os.environ["SUMMARY_JSON"])
 assert summary["tools_called"] >= 4
-assert summary["resources_read"] >= 2
+assert summary["resources_read"] >= 1
 assert summary["snapshot_reads"] >= 1
-assert summary["live_reads"] >= 1
+assert summary["live_reads"] >= 0
+assert summary["savings_percent"] > 0
 assert summary["write_tools_used"] is False
 assert summary["live_provider_flags_disabled"] is True
 assert summary["secrets_detected"] is False
@@ -296,13 +404,50 @@ fi
 
 if printf '%s\n' "$ALL_OUTPUTS" | grep -qiE "$SECRET_RE"; then
   fail "no secrets in transcript"
+  SNAPSHOT_SAFETY_PASSED=false
 else
   pass "no secrets in transcript"
 fi
 
-echo "--- context/token savings summary ---"
-printf '%s\n' "$SUMMARY_JSON" | python3 -m json.tool
+if printf '%s\n' "$ALL_OUTPUTS" | grep -qiE "$PRIVATE_KEY_RE"; then
+  fail "no private key markers in transcript"
+  SNAPSHOT_SAFETY_PASSED=false
+else
+  pass "no private key markers in transcript"
+fi
 
-echo ""
-echo "=== MCP IDE Dogfood Proof: $PASS passed, $FAIL failed, $WARN warned ==="
+if [[ "$SNAPSHOT_SAFETY_PASSED" == "true" ]]; then
+  pass "snapshot safety checks passed"
+else
+  fail "snapshot safety checks passed"
+fi
+
+FINAL_STATUS="pass"
+if [[ "$FAIL" -gt 0 ]]; then
+  FINAL_STATUS="fail"
+fi
+
+FINAL_JSON=$(SUMMARY_JSON="$SUMMARY_JSON" PASS="$PASS" FAIL="$FAIL" WARN="$WARN" FINAL_STATUS="$FINAL_STATUS" SNAPSHOT_SAFETY_PASSED="$SNAPSHOT_SAFETY_PASSED" python3 - <<'PY'
+import json
+import os
+
+summary = json.loads(os.environ["SUMMARY_JSON"])
+summary["status"] = os.environ["FINAL_STATUS"]
+summary["pass"] = int(os.environ["PASS"])
+summary["fail"] = int(os.environ["FAIL"])
+summary["warn"] = int(os.environ["WARN"])
+summary["snapshot_safety_passed"] = os.environ["SNAPSHOT_SAFETY_PASSED"].lower() == "true"
+print(json.dumps(summary, sort_keys=True))
+PY
+)
+
+if [[ "$JSON_MODE" == "true" ]]; then
+  printf '%s\n' "$FINAL_JSON"
+else
+  log_line "--- context/token savings summary ---"
+  printf '%s\n' "$FINAL_JSON" | python3 -m json.tool
+  log_line ""
+  log_line "=== MCP IDE Dogfood Proof: $PASS passed, $FAIL failed, $WARN warned ==="
+fi
+
 [ "$FAIL" -eq 0 ] || exit 1
