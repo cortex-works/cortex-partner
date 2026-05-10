@@ -33,9 +33,12 @@ The preferred browser-safe repo command is `./scripts/normal-verify.sh --fast --
 - The browser still does not expose any `Execute Real` control.
 - `Partner Planner Readiness` is read-only and uses the existing planner, budget, and route API surfaces for the same 10 workflows shown by the CLI.
 - The planner panel shows omitted items, selected items, provider decisions, and fallback chains without live provider calls or real task execution.
+- The planner cards now update progressively as plan, budget, and route responses settle, so one successful section does not wait for the others to render.
+- Workflow preset help text explains what each of the 10 read-only workflows is meant to inspect.
+- `Copy Compact Summary` copies a short local planner summary and falls back to a visible message when the clipboard API is unavailable.
 - If one of the planner, budget, or route requests fails, the successful cards still render and the failed card shows a concise endpoint-specific error.
 - Backend partner planner, budget, route, dynamic tool, and MCP results are compact, capped, read-only summaries; the dashboard should not expose raw full file/search output.
-- Repo-level code-review bundles now treat changed text files above `120000` bytes as patch-only by default; those files remain reviewable through `git_truth/large_file_patches`.
+- Repo-level code-review bundles now treat changed text files above `120000` bytes as patch-only by default, keep those files reviewable through `git_truth/large_file_patches`, and print bundle summary stats including the largest copied and patch-only files.
 - MCP dynamic tools expose compact output schemas and return summary-first content, `resource_link` content when a source URI is available, plus `structuredContent` and `compact_result` for clients that need machine-readable sidecar context.
 - Phase dogfood log summaries are currently packaged as review artifacts rather than shown in a dedicated dashboard panel.
 - `v0.1.0-alpha.1` remains on its original tag; this README tracks the refreshed alpha.2 packaging from current `HEAD`.

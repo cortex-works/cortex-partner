@@ -22,6 +22,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Do not use one giant redirected `&&` chain for normal verification; `./scripts/normal-verify.sh` already provides per-step progress, timeouts, and log files.
 - Changed text files above `120000` bytes should be patch-only by default in `git_truth/large_file_patches/`; they should not disappear from review coverage.
 - Allowlisted changed text files may still be copied in full only when they stay at or below the `250KB` hard cap.
+- The bundle command should print summary stats including head/base refs, changed-path counts, largest copied file, and largest patch-only file.
 - Use compact dynamic tool results for partner workflow checks; do not paste raw full file/search output into review context
 - Treat full review artifacts, source archives, screenshots, and phase logs as release-mode only unless explicitly requested
 
@@ -41,7 +42,8 @@ Release mode only:
 - [ ] Confirm no Execute Real control appears anywhere in the browser UI.
 - [ ] Confirm Provider Models shows env var names only, never key values.
 - [ ] Confirm Dynamic Tools remain read-only and browser toggles never expose shell access.
-- [ ] Confirm Partner Planner Readiness renders plan, budget, and route data for the workflow selector, still shows `read-only`, `no live provider calls`, and `dashboard real execution disabled`, and keeps successful cards visible with endpoint-specific errors when one of plan/budget/route fails.
+- [ ] Confirm Partner Planner Readiness renders plan, budget, and route data for the workflow selector, still shows `read-only`, `no live provider calls`, and `dashboard real execution disabled`, progressively updates cards as each endpoint settles, shows workflow preset help text, and keeps successful cards visible with endpoint-specific errors when one of plan/budget/route fails.
+- [ ] Confirm `Copy Compact Summary` stays local/read-only and shows a clipboard fallback message instead of attempting execution when clipboard access is unavailable.
 - [ ] Confirm Partner Routing, Token Reduction, Provider Tool Parity, and Local Data all render.
 - [ ] Run `./scripts/normal-verify.sh --fast --serial-rust`.
 - [ ] Run `./scripts/partner-command-surface-proof.sh` and confirm `partner plan`, `partner budget`, `partner route`, and `partner workflow` all report PASS without live providers.
@@ -80,7 +82,8 @@ Release mode only:
 - Standalone proof scripts should normally reuse `CORTEX_BIN=target/debug/cortex` after `cargo build --bin cortex` so normal mode does not pay repeated `cargo run` startup costs.
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
-- Dashboard Partner Planner Readiness remains read-only, never triggers live providers, and can partially render successful planner cards when one endpoint fails.
+- Dashboard Partner Planner Readiness remains read-only, never triggers live providers, progressively updates planner cards, and can partially render successful planner cards when one endpoint fails.
+- Copying the compact planner summary remains a local clipboard convenience only; it does not invoke providers or execution flows.
 - Write tools remain disabled.
 - Real provider runs stay env-gated.
 - Dashboard dogfood log visibility remains a future UI enhancement rather than an active release blocker.
