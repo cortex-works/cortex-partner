@@ -236,7 +236,84 @@ else
 fi
 
 echo ""
-echo "=== Step 7: Secret scan proof output ==="
+echo "=== Step 7: snapshot-list and snapshot-read ==="
+
+# snapshot-list --json should parse as array
+LIST_JSON=$("$CORTEX_BIN" tools snapshot-list --json 2>&1)
+if echo "$LIST_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); assert isinstance(d, list)" 2>/dev/null; then
+    log_pass "snapshot-list --json parses as array"
+else
+    log_fail "snapshot-list --json did not parse as array"
+fi
+
+# snapshot-list should have at least one snapshot (we created them above via dynamic tool)
+SNAPSHOT_COUNT=$(echo "$LIST_JSON" | python3 -c "import sys, json; print(len(json.load(sys.stdin)))" 2>/dev/null)
+if [ "${SNAPSHOT_COUNT:-0}" -ge 1 ]; then
+    log_pass "snapshot-list has at least 1 snapshot after proof creates them (count=$SNAPSHOT_COUNT)"
+else
+    log_fail "snapshot-list has no snapshots (expected >=1)"
+fi
+
+# snapshot-list --limit 1 should return <=1
+LIST_LIMIT_JSON=$("$CORTEX_BIN" tools snapshot-list --limit 1 --json 2>&1)
+LIMIT_COUNT=$(echo "$LIST_LIMIT_JSON" | python3 -c "import sys, json; print(len(json.load(sys.stdin)))" 2>/dev/null)
+if [ "${LIMIT_COUNT:-99}" -le 1 ]; then
+    log_pass "snapshot-list --limit 1 returns <=1 result"
+else
+    log_fail "snapshot-list --limit 1 returned more than 1 result"
+fi
+
+# snapshot-list items have expected fields
+if PROOF_LIST="$LIST_JSON" python3 -c "
+import sys, json, os
+items = json.loads(os.environ['PROOF_LIST'])
+assert len(items) >= 1, 'list is empty'
+item = items[0]
+for field in ('id', 'tool_id', 'created_at', 'resource_mode'):
+    assert field in item, f'missing field: {field}'
+" 2>/dev/null; then
+    log_pass "snapshot-list items contain required fields"
+else
+    log_fail "snapshot-list items missing required fields"
+fi
+
+# snapshot-read by first id
+FIRST_ID=$(echo "$LIST_JSON" | python3 -c "import sys, json; items=json.load(sys.stdin); print(items[0]['id'] if items else '')" 2>/dev/null)
+if [ -n "$FIRST_ID" ]; then
+    READ_JSON=$("$CORTEX_BIN" tools snapshot-read --id "$FIRST_ID" --json 2>&1)
+    if echo "$READ_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); assert d.get('id')" 2>/dev/null; then
+        log_pass "snapshot-read --id <first-id> --json parses"
+    else
+        log_fail "snapshot-read --id <first-id> --json did not parse"
+    fi
+
+    # resource_mode should be a known non-empty value
+    READ_MODE=$(echo "$READ_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('resource_mode', ''))" 2>/dev/null)
+    if [ "$READ_MODE" = "snapshot" ] || [ "$READ_MODE" = "live" ] || [ "$READ_MODE" = "metadata_only" ]; then
+        log_pass "snapshot-read result has valid resource_mode=$READ_MODE"
+    else
+        log_fail "snapshot-read result resource_mode='$READ_MODE' (expected snapshot, live, or metadata_only)"
+    fi
+
+    # compact_result should be present and non-null
+    if echo "$READ_JSON" | python3 -c "import sys, json; d=json.load(sys.stdin); assert d.get('compact_result') is not None" 2>/dev/null; then
+        log_pass "snapshot-read result contains compact_result"
+    else
+        log_fail "snapshot-read result missing compact_result"
+    fi
+else
+    log_fail "could not get first snapshot id for snapshot-read test"
+fi
+
+# snapshot-read unknown id should fail with exit code 1
+if ! "$CORTEX_BIN" tools snapshot-read --id "nonexistent-id-zzzz" > /dev/null 2>&1; then
+    log_pass "snapshot-read unknown id exits non-zero"
+else
+    log_fail "snapshot-read unknown id did not fail"
+fi
+
+echo ""
+echo "=== Step 8: Secret scan proof output ==="
 
 # Ensure no secrets in text or JSON output
 if echo "$TEXT_OUTPUT" | grep -iE "SECRET|API_KEY|sk-|AIza|private.*key" > /dev/null 2>&1; then
@@ -249,6 +326,12 @@ if echo "$STATUS_JSON_AFTER" | grep -iE "SECRET|API_KEY|sk-|AIza|private.*key" >
     log_fail "found potential secrets in JSON output"
 else
     log_pass "no secrets found in JSON output"
+fi
+
+if echo "$LIST_JSON" | grep -iE "SECRET|API_KEY|sk-|AIza|private.*key" > /dev/null 2>&1; then
+    log_fail "found potential secrets in snapshot-list output"
+else
+    log_pass "no secrets in snapshot-list output"
 fi
 
 echo ""
