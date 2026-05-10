@@ -1964,6 +1964,10 @@ describe("partner planner readiness panel", () => {
     const content = root.querySelector("[data-testid='partner-planner-content']");
 
     expect(status?.textContent).toContain("Partner planner readiness loaded for repo summary");
+    expect(content?.querySelector("[data-testid='partner-planner-summary-card']")).toBeTruthy();
+    expect(content?.querySelector("[data-testid='partner-planner-plan-card']")).toBeTruthy();
+    expect(content?.querySelector("[data-testid='partner-planner-budget-card']")).toBeTruthy();
+    expect(content?.querySelector("[data-testid='partner-planner-route-card']")).toBeTruthy();
     expect(content?.textContent).toContain("provider_recommendation");
     expect(content?.textContent).toContain("Omitted items");
     expect(content?.textContent).toContain("Fallback chain");
@@ -2033,6 +2037,9 @@ describe("partner planner readiness panel", () => {
     const status = root.querySelector("[data-testid='partner-planner-status']");
 
     expect(status?.textContent ?? "").toContain("Loading partner planner readiness for repo summary");
+  expect(content?.querySelector("[data-testid='partner-planner-plan-card']")?.textContent).toContain("Plan loading...");
+  expect(content?.querySelector("[data-testid='partner-planner-budget-card']")?.textContent).toContain("Budget loading...");
+  expect(content?.querySelector("[data-testid='partner-planner-route-card']")?.textContent).toContain("Route loading...");
     expect(content?.textContent).toContain("Plan loading...");
     expect(content?.textContent).toContain("Budget loading...");
     expect(content?.textContent).toContain("Route loading...");
@@ -2089,7 +2096,7 @@ describe("partner planner readiness panel", () => {
     await mountDashboard(root, mockApi());
     await new Promise((r) => setTimeout(r, 50));
 
-    const summary = root.querySelector("[data-testid='partner-planner-summary']");
+    const summary = root.querySelector("[data-testid='partner-planner-summary-card']");
     expect(summary?.textContent).toContain("selected tools count");
     expect(summary?.textContent).toContain(String(plan.selected_tools.length));
     expect(summary?.textContent).toContain("fallback count");
@@ -2123,9 +2130,10 @@ describe("partner planner readiness panel", () => {
     await mountDashboard(root, api);
     await new Promise((r) => setTimeout(r, 50));
 
-    const summary = root.querySelector("[data-testid='partner-planner-summary']");
-    const copyButton = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-summary-copy']");
-    const copyStatus = root.querySelector("[data-testid='partner-planner-summary-copy-status']");
+    const summary = root.querySelector("[data-testid='partner-planner-summary-card']");
+    const copyButton = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-copy-summary']");
+    const copyStatus = root.querySelector("[data-testid='partner-planner-copy-feedback']");
+    expect(copyButton?.textContent).toBe("Copy Compact Summary");
     copyButton?.click();
     await new Promise((r) => setTimeout(r, 80));
 
@@ -2137,7 +2145,7 @@ describe("partner planner readiness panel", () => {
     expect(capturedText).toContain("fallback count: 1");
     expect(capturedText).toContain("[REDACTED]");
     expect(capturedText).not.toContain("sk-test_secretvalue1234567890");
-    expect(copyStatus?.textContent).toContain("Copied compact planner summary");
+    expect(copyStatus?.textContent).toContain("Copied compact summary.");
 
     Object.defineProperty(navigator, "clipboard", { value: undefined, writable: true, configurable: true });
   });
@@ -2153,12 +2161,36 @@ describe("partner planner readiness panel", () => {
     await mountDashboard(root, mockApi());
     await new Promise((r) => setTimeout(r, 50));
 
-    const copyButton = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-summary-copy']");
-    const copyStatus = root.querySelector("[data-testid='partner-planner-summary-copy-status']");
+    const copyButton = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-copy-summary']");
+    const copyStatus = root.querySelector("[data-testid='partner-planner-copy-feedback']");
     copyButton?.click();
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(copyStatus?.textContent).toContain("Clipboard not available");
+    expect(copyStatus?.textContent).toContain("Clipboard not available — use visible summary instead.");
+    Object.defineProperty(navigator, "clipboard", { value: undefined, writable: true, configurable: true });
+  });
+
+  it("copy compact summary shows unable feedback when clipboard write fails", async () => {
+    const root = document.createElement("div");
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async () => {
+          throw new Error("copy denied");
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const copyButton = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-copy-summary']");
+    const copyStatus = root.querySelector("[data-testid='partner-planner-copy-feedback']");
+    copyButton?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(copyStatus?.textContent).toContain("Unable to copy compact summary.");
     Object.defineProperty(navigator, "clipboard", { value: undefined, writable: true, configurable: true });
   });
 

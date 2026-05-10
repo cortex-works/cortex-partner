@@ -1413,6 +1413,11 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
   const summaryValue = (value: string): string => capText(redactSecretLikeText(value), 120);
 
+  const withTestId = <T extends HTMLElement>(element: T, testId: string): T => {
+    element.setAttribute("data-testid", testId);
+    return element;
+  };
+
   const buildCompactSummary = (
     selectedWorkflow: string,
     sections: PartnerPlannerSections,
@@ -1458,31 +1463,32 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     return lines.join("\n");
   };
 
-  const renderSectionErrorCard = (title: string, error: string): HTMLElement => {
-    return renderCard(title, [
+  const renderSectionErrorCard = (title: string, error: string, testId: string): HTMLElement => {
+    return withTestId(renderCard(title, [
       createBadgeRow([{ label: "error", tone: "danger", chip: true }]),
       createText("p", `${title} error: ${error}`, "callout"),
-    ]);
+    ]), testId);
   };
 
-  const renderSectionLoadingCard = (title: string): HTMLElement => {
-    return renderCard(title, [
+  const renderSectionLoadingCard = (title: string, testId: string): HTMLElement => {
+    return withTestId(renderCard(title, [
       createBadgeRow([{ label: "loading", tone: "neutral", chip: true }]),
       createText("p", `${title} loading...`, "callout"),
-    ]);
+    ]), testId);
   };
 
   const renderPlanCard = (state: PartnerPlannerSectionState<PartnerPlan>): HTMLElement => {
+    const testId = "partner-planner-plan-card";
     if (state.status === "loading") {
-      return renderSectionLoadingCard("Plan");
+      return renderSectionLoadingCard("Plan", testId);
     }
     if (state.error) {
-      return renderSectionErrorCard("Plan", state.error);
+      return renderSectionErrorCard("Plan", state.error, testId);
     }
 
     const plan = state.data;
     if (!plan) {
-      return renderSectionErrorCard("Plan", "Plan endpoint returned no data.");
+      return renderSectionErrorCard("Plan", "Plan endpoint returned no data.", testId);
     }
 
     const metrics = document.createElement("div");
@@ -1491,7 +1497,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     metrics.appendChild(createMetricCard("Estimated input", String(plan.estimated_input_tokens), "Compact prompt estimate", "neutral"));
     metrics.appendChild(createMetricCard("Expected savings", String(plan.expected_savings_tokens), "Tokens avoided before routing", plan.expected_savings_tokens > 0 ? "success" : "neutral"));
 
-    return renderCard("Plan", [
+    return withTestId(renderCard("Plan", [
       createInfoGrid([
         ["workflow_id", plan.workflow_id],
         ["task_classification", plan.task_classification],
@@ -1505,20 +1511,21 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       createListSection("Safety notes", plan.safety_notes ?? [], "No safety notes recorded."),
       createListSection("Next actions", plan.next_actions ?? [], "No next actions recorded."),
       createReasonCallout("Reason", plan.reason || "No planner rationale recorded."),
-    ]);
+    ]), testId);
   };
 
   const renderBudgetCard = (state: PartnerPlannerSectionState<PartnerBudget>): HTMLElement => {
+    const testId = "partner-planner-budget-card";
     if (state.status === "loading") {
-      return renderSectionLoadingCard("Budget");
+      return renderSectionLoadingCard("Budget", testId);
     }
     if (state.error) {
-      return renderSectionErrorCard("Budget", state.error);
+      return renderSectionErrorCard("Budget", state.error, testId);
     }
 
     const budget = state.data;
     if (!budget) {
-      return renderSectionErrorCard("Budget", "Budget endpoint returned no data.");
+      return renderSectionErrorCard("Budget", "Budget endpoint returned no data.", testId);
     }
 
     const decision = budget.budget_decision;
@@ -1531,7 +1538,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     metrics.appendChild(createMetricCard("Omitted tokens", String(decision.omitted_tokens), "Tokens removed from raw context", decision.omitted_tokens > 0 ? "warning" : "neutral"));
     metrics.appendChild(createMetricCard("Compression ratio", formatRatio(decision.compression_ratio), "Lower is smaller context", "success"));
 
-    return renderCard("Budget", [
+    return withTestId(renderCard("Budget", [
       createInfoGrid([
         ["workflow_id", budget.workflow_id],
         ["safety_status", budget.compact_context_pack.safety_status],
@@ -1544,20 +1551,21 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       createListSection("Selected items", decision.selected_items ?? [], "No compact items selected."),
       createListSection("Omitted items", decision.omitted_items ?? [], "No compact items omitted."),
       createReasonCallout("Budget decision", decision.reason || "No budget rationale recorded."),
-    ]);
+    ]), testId);
   };
 
   const renderRouteCard = (state: PartnerPlannerSectionState<PartnerRoute>): HTMLElement => {
+    const testId = "partner-planner-route-card";
     if (state.status === "loading") {
-      return renderSectionLoadingCard("Route");
+      return renderSectionLoadingCard("Route", testId);
     }
     if (state.error) {
-      return renderSectionErrorCard("Route", state.error);
+      return renderSectionErrorCard("Route", state.error, testId);
     }
 
     const route = state.data;
     if (!route) {
-      return renderSectionErrorCard("Route", "Route endpoint returned no data.");
+      return renderSectionErrorCard("Route", "Route endpoint returned no data.", testId);
     }
 
     const decision = route.budget_decision;
@@ -1570,7 +1578,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     metrics.appendChild(createMetricCard("Fallback chain", String((route.fallback_chain ?? []).length), "Additional candidate routes", (route.fallback_chain ?? []).length > 0 ? "success" : "neutral"));
     metrics.appendChild(createMetricCard("Rejected candidates", String((route.rejected_candidates ?? []).length), "Candidates excluded by policy or readiness", (route.rejected_candidates ?? []).length > 0 ? "warning" : "neutral"));
 
-    return renderCard("Route", [
+    return withTestId(renderCard("Route", [
       createInfoGrid([
         ["workflow_id", route.workflow_id],
         ["selected_provider", route.selected_provider],
@@ -1588,7 +1596,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["budget.tool_context_budget", String(decision.tool_context_budget)],
         ["budget.compression_ratio", formatRatio(decision.compression_ratio)],
       ]),
-    ]);
+    ]), testId);
   };
 
   let summaryCopyFeedback = "";
@@ -1606,7 +1614,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       createText("p", "Short local summary for review. Copy stays read-only and never triggers provider execution.", "panel-note"),
       createInfoGrid(summaryPairs),
     ]);
-    compactSummaryCard.setAttribute("data-testid", "partner-planner-summary");
+    compactSummaryCard.setAttribute("data-testid", "partner-planner-summary-card");
 
     const summaryActions = document.createElement("div");
     summaryActions.className = "button-row";
@@ -1614,10 +1622,10 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     const copySummaryButton = document.createElement("button");
     copySummaryButton.type = "button";
     copySummaryButton.textContent = "Copy Compact Summary";
-    copySummaryButton.setAttribute("data-testid", "partner-planner-summary-copy");
+    copySummaryButton.setAttribute("data-testid", "partner-planner-copy-summary");
 
     const copySummaryStatus = createStatusLine();
-    copySummaryStatus.setAttribute("data-testid", "partner-planner-summary-copy-status");
+    copySummaryStatus.setAttribute("data-testid", "partner-planner-copy-feedback");
     if (summaryCopyFeedback) {
       setStatusLine(
         copySummaryStatus,
@@ -1627,11 +1635,22 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     }
 
     copySummaryButton.addEventListener("click", () => {
-      const copied = copyTextSafe(buildCompactSummaryText(selectedWorkflow, sections));
-      summaryCopyFeedback = copied
-        ? "Copied compact planner summary"
-        : "Clipboard not available — use visible summary instead";
-      setStatusLine(copySummaryStatus, summaryCopyFeedback, copied ? "success" : "warning");
+      const clipboard = navigator.clipboard;
+      if (!clipboard?.writeText) {
+        summaryCopyFeedback = "Clipboard not available — use visible summary instead.";
+        setStatusLine(copySummaryStatus, summaryCopyFeedback, "warning");
+        return;
+      }
+
+      void clipboard.writeText(buildCompactSummaryText(selectedWorkflow, sections))
+        .then(() => {
+          summaryCopyFeedback = "Copied compact summary.";
+          setStatusLine(copySummaryStatus, summaryCopyFeedback, "success");
+        })
+        .catch(() => {
+          summaryCopyFeedback = "Unable to copy compact summary.";
+          setStatusLine(copySummaryStatus, summaryCopyFeedback, "warning");
+        });
     });
 
     summaryActions.appendChild(copySummaryButton);
