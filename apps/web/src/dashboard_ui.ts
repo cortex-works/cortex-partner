@@ -1334,6 +1334,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh",
     "./scripts/dashboard-planner-browser-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh",
   ];
 
   const createListSection = (title: string, items: string[], emptyText: string): HTMLElement => {
@@ -1624,6 +1625,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["Dashboard API proof", "available"],
         ["Browser planner proof", "optional"],
         ["MCP resource proof", "available"],
+        ["Compact snapshot store proof", "available"],
         ["Normal verify", "fast/serial recommended"],
       ]),
       renderList(proofCommands, { emptyText: "No local proof commands." }),
