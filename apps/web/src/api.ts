@@ -40,6 +40,7 @@ import type {
   RoutingPlanResponse,
   TokenReportResponse,
   ParityResponse,
+  WorkflowId,
 } from "./types";
 import { capText, redactSecretLikeText } from "./safety";
 
@@ -314,14 +315,14 @@ export function getDynamicTools(): Promise<DynamicToolsResponse> {
 export function getRoutingPlan(params: string): Promise<RoutingPlanResponse> {
   return requestJson<RoutingPlanResponse>(`/api/partner/${params}`).catch(() => ({ ok: true }));
 }
-export function getPartnerPlan(workflow: string): Promise<PartnerPlanResponse> {
-  return requestJson<PartnerPlanResponse>(`/api/partner/plan?workflow=${encodeURIComponent(workflow)}`).catch(() => ({ ok: true }));
+export function getPartnerPlan(workflow: WorkflowId | string): Promise<PartnerPlanResponse> {
+  return requestJson<PartnerPlanResponse>(`/api/partner/plan?workflow=${encodeURIComponent(workflow)}`);
 }
-export function getPartnerBudget(workflow: string): Promise<PartnerBudgetResponse> {
-  return requestJson<PartnerBudgetResponse>(`/api/partner/budget?workflow=${encodeURIComponent(workflow)}`).catch(() => ({ ok: true }));
+export function getPartnerBudget(workflow: WorkflowId | string): Promise<PartnerBudgetResponse> {
+  return requestJson<PartnerBudgetResponse>(`/api/partner/budget?workflow=${encodeURIComponent(workflow)}`);
 }
-export function getPartnerRoute(workflow: string): Promise<PartnerRouteResponse> {
-  return requestJson<PartnerRouteResponse>(`/api/partner/route?workflow=${encodeURIComponent(workflow)}`).catch(() => ({ ok: true }));
+export function getPartnerRoute(workflow: WorkflowId | string): Promise<PartnerRouteResponse> {
+  return requestJson<PartnerRouteResponse>(`/api/partner/route?workflow=${encodeURIComponent(workflow)}`);
 }
 export function getTokenReport(): Promise<TokenReportResponse> {
   return requestJson<TokenReportResponse>("/api/partner/token-report").catch(() => ({ ok: true }));

@@ -8,6 +8,7 @@ import {
   getStatus,
   postCacheRefresh,
 } from "./api";
+import type { WorkflowId } from "./types";
 
 describe("dashboard api client error handling", () => {
   afterEach(() => {
@@ -87,7 +88,7 @@ describe("dashboard api client error handling", () => {
   });
 
   it("requests partner readiness endpoints with workflow query", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       new Response(JSON.stringify({ ok: true }), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -103,5 +104,41 @@ describe("dashboard api client error handling", () => {
       "/api/partner/budget?workflow=repo_summary",
       "/api/partner/route?workflow=repo_summary",
     ]);
+  });
+
+  it("encodes partner workflow query values", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const weirdWorkflow = "docs consistency/check" as unknown as WorkflowId;
+
+    await getPartnerPlan(weirdWorkflow);
+    await getPartnerBudget(weirdWorkflow);
+    await getPartnerRoute(weirdWorkflow);
+
+    expect(fetchSpy.mock.calls.map(([path]) => path)).toEqual([
+      "/api/partner/plan?workflow=docs%20consistency%2Fcheck",
+      "/api/partner/budget?workflow=docs%20consistency%2Fcheck",
+      "/api/partner/route?workflow=docs%20consistency%2Fcheck",
+    ]);
+  });
+
+  it("surfaces partner readiness request errors", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "partner route failed" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await expect(getPartnerRoute("repo_summary")).rejects.toMatchObject({
+      name: "DashboardApiError",
+      message: "partner route failed",
+      status: 500,
+    });
   });
 });
