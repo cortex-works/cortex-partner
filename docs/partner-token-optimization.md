@@ -14,7 +14,7 @@ Each compact tool result includes:
 - compact `machine_data` for top hits/counts/status rows
 - safety flags: `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`
 
-Raw full file contents are not included by default. File reads cap previews, search returns top hits with capped snippets, git status/diff are summarized, and provider health is represented as compact metadata. `.env`, key material, and outside-project paths remain denied.
+Raw full file contents are not included by default. File reads cap previews, search returns top hits with capped snippets, git status/diff are summarized, and provider health is represented as compact metadata. Safe compact resource URIs can be read back through MCP `resources/read`; `.env`, key material, traversal, and outside-project paths remain denied.
 
 ## Workflow Behavior
 
@@ -81,7 +81,7 @@ cargo run --bin cortex -- partner route --workflow provider_health_report --json
 
 Repository-heavy workflows prefer `ollama/qwen3.5:4b` when usable, with Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence says `rate_limited`, `model_not_found`, `unsupported_tools`, missing key, or unstable `openrouter/free`.
 
-The browser dashboard mirrors this planner, budget, and route data in a read-only `Partner Planner Readiness` panel so you can inspect omitted items, compact budgets, selected providers, and fallback chains without running live providers or real tasks.
+The browser dashboard mirrors this planner, budget, and route data in a read-only `Partner Planner Readiness` panel so you can inspect omitted items, compact budgets, selected providers, and fallback chains without running live providers or real tasks. The panel also includes a `Planner Proof Status` card with the normal-mode proof commands for planner/API/browser/MCP readiness.
 
 ## Benchmark Truth
 
@@ -131,6 +131,8 @@ Current normal-mode proof checks both `repo_summary_large` and `diff_triage_larg
 
 For the dashboard-side view of the same data, use `./scripts/normal-verify.sh --fast --serial-rust` or the standalone proof `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`. Both keep the planner panel read-only and avoid live provider calls.
 
+For safe compact MCP readback, use `CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh`. It validates that returned compact `resource_link` URIs can be read through `resources/read`, remain bounded/redacted, and still deny `.env` plus traversal paths.
+
 `./scripts/partner-context-budget-proof.sh` now starts from the command-surface baseline, proves the `diff_triage --max-input-tokens 2000` override, checks routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and confirms MCP compact `resource_link` output. `./scripts/token-optimization-proof.sh` mirrors the budget override and three-route checks while benchmarking large scenarios.
 
 ## MCP Behavior
@@ -138,12 +140,12 @@ For the dashboard-side view of the same data, use `./scripts/normal-verify.sh --
 MCP dynamic `tools/call` responses return compact outputs by default:
 
 - first content item: concise summary text
-- second content item: `resource_link` when a larger source URI is available
+- second content item: `resource_link` only when a larger source URI has safe `resources/read` backing
 - final text content item: compact JSON envelope
 - `structuredContent`: compact machine-readable envelope
 - `compact_result`: machine-readable envelope
 - optional `resource_links` for referenced larger context
 
-Dynamic tools in `tools/list` also advertise compact `outputSchema` metadata so clients can consume the bounded result shape directly.
+Dynamic tools in `tools/list` also advertise compact `outputSchema` metadata so clients can consume the bounded result shape directly. Safe backed URIs now cover file previews, directory listings, search results, git status, git diff summary, and provider health.
 
 MCP dynamic tools remain read-only and capped. Write tools, shell execution, raw full file dumps, dashboard Execute Real, and API key exposure remain disabled.

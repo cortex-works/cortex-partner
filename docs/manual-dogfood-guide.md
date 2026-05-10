@@ -17,6 +17,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact/resource-link behavior changes
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` when dashboard planner, budget, route, or frontend client wiring changes
+- Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh` when compact MCP resource refs or `resources/read` behavior changes
 - Run `./scripts/dashboard-planner-browser-proof.sh` when planner panel browser interactions change; it runs only the mocked planner Playwright spec, validates `Copy Compact Summary`, uses a cross-platform artifact guard, and creates no screenshots/videos/traces/release artifacts on pass
 - Run `./scripts/dashboard-planner-browser-proof.sh --self-test` when the browser-proof guard helpers change and you want to run the cheap non-Playwright self-test
 - Run `./scripts/normal-verify-self-test.sh` when the timeout runner or normal verification harness changes
@@ -44,13 +45,14 @@ Release mode only:
 - [ ] Confirm no Execute Real control appears anywhere in the browser UI.
 - [ ] Confirm Provider Models shows env var names only, never key values.
 - [ ] Confirm Dynamic Tools remain read-only and browser toggles never expose shell access.
-- [ ] Confirm Partner Planner Readiness renders plan, budget, and route data for the workflow selector, still shows `read-only`, `no live provider calls`, and `dashboard real execution disabled`, progressively updates cards as each endpoint settles, shows workflow preset help text, and keeps successful cards visible with endpoint-specific errors when one of plan/budget/route fails.
+- [ ] Confirm Partner Planner Readiness renders plan, budget, and route data for the workflow selector, still shows `read-only`, `no live provider calls`, and `dashboard real execution disabled`, progressively updates cards as each endpoint settles, shows workflow preset help text, exposes the `Planner Proof Status` card with normal-mode proof commands plus `mocked browser proof` and `no release artifacts` labels, and keeps successful cards visible with endpoint-specific errors when one of plan/budget/route fails.
 - [ ] Confirm `Copy Compact Summary` stays local/read-only and shows a clipboard fallback message instead of attempting execution when clipboard access is unavailable.
 - [ ] Confirm Partner Routing, Token Reduction, Provider Tool Parity, and Local Data all render.
 - [ ] Run `./scripts/normal-verify.sh --fast --serial-rust`.
 - [ ] Run `./scripts/partner-command-surface-proof.sh` and confirm `partner plan`, `partner budget`, `partner route`, and `partner workflow` all report PASS without live providers.
 - [ ] Run `./scripts/partner-context-budget-proof.sh` and confirm all 10 planner workflows, budget packs, routes, and the MCP compact call pass.
 - [ ] Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh` and confirm all 10 workflows pass with no real execution.
+- [ ] Run `cargo build --bin cortex && CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh` and confirm safe compact MCP resource refs read back through `resources/read` while `.env` and traversal stay denied.
 - [ ] Run `./scripts/token-optimization-proof.sh` and confirm it reports `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
 - [ ] Run `./scripts/live-provider-dogfood.sh` and confirm it exits safe-by-default without cloud calls.
 - [ ] Run `./scripts/live-partner-workflow-dogfood.sh` and confirm current workflow aliases plus AUTO/HYBRID/provider recommendation checks pass.
@@ -79,9 +81,10 @@ Release mode only:
 - API keys stay in env vars only.
 - No raw prompt or full output dumps in release artifacts.
 - Dynamic and MCP tool results stay summary-first, capped, secret-scanned, and read-only.
-- MCP compact `tools/call` responses should keep summary text first, add `resource_link` content when a source URI exists, and keep `structuredContent == compact_result`.
+- MCP compact `tools/call` responses should keep summary text first, add `resource_link` content only when a source URI has safe `resources/read` backing, and keep `structuredContent == compact_result`.
 - `./scripts/normal-verify.sh` should be the default normal-mode verification entrypoint; per-step logs live under `logs/normal-verify/` unless a custom log dir is supplied.
 - Standalone proof scripts should normally reuse `CORTEX_BIN=target/debug/cortex` after `cargo build --bin cortex` so normal mode does not pay repeated `cargo run` startup costs.
+- `./scripts/mcp-resource-read-proof.sh` should pass without live providers and confirm bounded readback plus `.env` and traversal denial for safe compact MCP refs.
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
 - Dashboard Partner Planner Readiness remains read-only, never triggers live providers, progressively updates planner cards, and can partially render successful planner cards when one endpoint fails.

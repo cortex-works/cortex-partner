@@ -96,9 +96,9 @@ Dynamic tools now return compact result envelopes for normal partner workflows a
 
 - `cortex tools dynamic-run <tool_id> --json-args '{}' --compact --json` prints the compact envelope.
 - `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` passes compact envelopes into the workflow planner instead of raw file/search output.
-- MCP dynamic `tools/call` responses return concise summary text first, then a `resource_link` content item when a compact result points at a larger source URI, then the machine-readable compact envelope.
+- MCP dynamic `tools/call` responses return concise summary text first, then a `resource_link` content item only when the referenced URI has a safe `resources/read` backing, then the machine-readable compact envelope.
 - Large-context workflows should use compact tools; small tasks may skip tools in hybrid mode when extra context would cost more than it saves.
-- File reads, search hits, git status/diff summaries, and provider health reports are capped and secret-scanned by default. Write tools remain disabled.
+- File reads, search hits, git status/diff summaries, and provider health reports are capped and secret-scanned by default. Safe compact URIs can be read back through MCP `resources/read`; `.env`, traversal, and out-of-project paths remain denied. Write tools remain disabled.
 
 ## Coding Sidecar Workflows
 
@@ -117,9 +117,9 @@ Supported workflows: `repo_summary`, `diff_triage`, `bug_investigation_readonly`
 
 Planner JSON includes `workflow_id`, `task_classification`, `mode`, selected/skipped tools, provider/model recommendation, context budget, estimated input tokens, expected savings, safety notes, reason, and next actions. Budget JSON includes a `compact_context_pack` and `budget_decision`; workflow JSON includes context item counts, omitted item counts, raw context avoided tokens, compact context tokens, final prompt estimate, savings estimate percent, and `workflow_ready_for_model`.
 
-The browser dashboard now exposes the same planner, budget, and route surfaces in a read-only `Partner Planner Readiness` panel. It lets you switch between all 10 workflows, review omitted items and fallback chains, refresh the data without live provider calls or real task execution, progressively update the plan, budget, and route cards as each endpoint settles, show workflow preset help text, and use `Copy Compact Summary` to copy a short local summary without triggering execution.
+The browser dashboard now exposes the same planner, budget, and route surfaces in a read-only `Partner Planner Readiness` panel. It lets you switch between all 10 workflows, review omitted items and fallback chains, refresh the data without live provider calls or real task execution, progressively update the plan, budget, and route cards as each endpoint settles, show workflow preset help text, use `Copy Compact Summary` to copy a short local summary without triggering execution, and show a `Planner Proof Status` card with the normal-mode proof commands and safety labels for planner review readiness.
 
-MCP dynamic tools now advertise compact `outputSchema` metadata and return `structuredContent` equal to `compact_result`, while preserving summary-first `content`, MCP-spec-friendly `resource_link` content items, and `resource_links` compatibility fields.
+MCP dynamic tools now advertise compact `outputSchema` metadata and return `structuredContent` equal to `compact_result`, while preserving summary-first `content`, MCP-spec-friendly `resource_link` content items, and `resource_links` compatibility fields. Safe compact resource refs for file previews, directory listings, search hits, git summaries, and provider health are backed by `resources/read` and remain capped/redacted on readback.
 
 ## Proof and Artifacts
 
@@ -137,6 +137,7 @@ cargo build --bin cortex
 CORTEX_BIN=target/debug/cortex ./scripts/partner-command-surface-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh
 
 # optional normal-mode browser proof for the planner panel; mocked endpoints, copy check, cross-platform artifact guard, no screenshots/videos/traces/release artifacts on pass
@@ -208,6 +209,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - `./scripts/partner-command-surface-proof.sh` proves the `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces without live providers.
 - `./scripts/partner-context-budget-proof.sh` now reuses that baseline, proves the `--max-input-tokens 2000` override, validates routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and checks MCP compact `resource_link` output.
 - `./scripts/dashboard-partner-api-proof.sh` now checks all 10 workflows by default and keeps the dashboard planner, budget, route, and web type surfaces read-only and drift-resistant.
+- `./scripts/mcp-resource-read-proof.sh` proves that safe compact MCP `resource_link` URIs can be read back through `resources/read`, stay bounded/redacted, and still deny `.env` plus traversal paths.
 - `./scripts/dashboard-planner-browser-proof.sh` is an optional targeted browser proof for `Partner Planner Readiness`; it uses mocked planner endpoints, validates `Copy Compact Summary`, stays headless by default, uses a cross-platform artifact guard, checks that passing runs do not create screenshots/videos/traces/release artifacts, and is not part of default `./scripts/normal-verify.sh --fast --serial-rust`.
 - `./scripts/dashboard-planner-browser-proof.sh --self-test` runs the browser-proof guard helper self-test without Playwright.
 - `--headed` and `--debug` are local debugging options only; if you intentionally want screenshots or traces, this is the wrong normal-mode proof path and you should use release mode or a manual debug run instead.
