@@ -354,6 +354,7 @@ pub mod cortex_handlers {
                 "tools/call" => self.handle_tools_call(request),
                 "resources/list" => self.handle_resources_list(request),
                 "resources/read" => self.handle_resources_read(request),
+                "resources/templates/list" => self.handle_resource_templates_list(request),
                 _ => McpResponse::error(
                     request.id.clone(),
                     -32601,
@@ -384,6 +385,7 @@ pub mod cortex_handlers {
                     "capabilities": {
                         "tools": {},
                         "resources": {},
+                        "resourceTemplates": {},
                     },
                     "serverInfo": {
                         "name": "cortex-partner",
@@ -398,6 +400,40 @@ pub mod cortex_handlers {
                 mcp_tools().iter().map(|t| t.to_mcp_tool()).collect();
             tools.extend(dynamic_mcp_tools());
             McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
+        }
+
+        fn handle_resource_templates_list(&self, request: &McpRequest) -> McpResponse {
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "resourceTemplates": [
+                        {
+                            "uriTemplate": "cortex://compact/tool-result/{invocation_id}",
+                            "name": "Compact snapshot result",
+                            "description": "Read compact JSON envelope for a dynamic tool snapshot by invocation_id. Safe, read-only, capped. No raw full outputs.",
+                            "mimeType": "application/json",
+                        },
+                        {
+                            "uriTemplate": "cortex://project/file-preview/{path}",
+                            "name": "Project file preview",
+                            "description": "Safe capped file preview. Bounded by source byte count. No secrets.",
+                            "mimeType": "application/json",
+                        },
+                        {
+                            "uriTemplate": "cortex://project/dir-list/{path}",
+                            "name": "Project directory listing",
+                            "description": "Safe capped directory listing.",
+                            "mimeType": "application/json",
+                        },
+                        {
+                            "uriTemplate": "cortex://project/search/{query}",
+                            "name": "Project text search",
+                            "description": "Safe capped text search result.",
+                            "mimeType": "application/json",
+                        },
+                    ]
+                }),
+            )
         }
 
         fn handle_resources_list(&self, request: &McpRequest) -> McpResponse {
@@ -512,15 +548,9 @@ pub mod cortex_handlers {
                 }));
 
                 let snapshots = db
-                    .list_dynamic_tool_invocations(8)
+                    .list_dynamic_tool_snapshots(8)
                     .map_err(|e| e.to_string())?;
                 for row in snapshots {
-                    if row.status != "ok" {
-                        continue;
-                    }
-                    if row.compact_result_json.is_none() {
-                        continue;
-                    }
                     let snapshot_uri = row
                         .snapshot_resource_uri
                         .clone()
