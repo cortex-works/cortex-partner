@@ -139,7 +139,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/partner-context-budget-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/token-optimization-proof.sh
 
-# optional normal-mode browser proof for the planner panel; no screenshots or release artifacts
+# optional normal-mode browser proof for the planner panel; mocked endpoints, copy check, no screenshots/videos/release artifacts on pass
 ./scripts/dashboard-planner-browser-proof.sh
 
 # cheap completeness check for bundle coverage
@@ -205,7 +205,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - `./scripts/partner-command-surface-proof.sh` proves the `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces without live providers.
 - `./scripts/partner-context-budget-proof.sh` now reuses that baseline, proves the `--max-input-tokens 2000` override, validates routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and checks MCP compact `resource_link` output.
 - `./scripts/dashboard-partner-api-proof.sh` now checks all 10 workflows by default and keeps the dashboard planner, budget, route, and web type surfaces read-only and drift-resistant.
-- `./scripts/dashboard-planner-browser-proof.sh` is an optional targeted browser proof for `Partner Planner Readiness`; it runs only the planner Playwright spec, creates no screenshots or release artifacts, and does not require live provider keys.
+- `./scripts/dashboard-planner-browser-proof.sh` is an optional targeted browser proof for `Partner Planner Readiness`; it uses mocked planner endpoints, validates `Copy Compact Summary`, stays headless by default, checks that passing runs do not create screenshots/videos/release artifacts, and is not part of default `./scripts/normal-verify.sh --fast --serial-rust`.
 - `./scripts/token-optimization-proof.sh` mirrors the budget-aware route and override checks while proving large-context compact workflow savings.
 - `./scripts/normal-verify-self-test.sh` proves that the timeout helper and normal verification harness fail fast, create per-step logs, and print a summary without running release-mode checks.
 - `./scripts/normal-verify.sh --fast --serial-rust` remains the preferred normal-mode verification path and includes the dashboard partner API proof step.

@@ -14,6 +14,7 @@ export default defineConfig({
   use: {
     baseURL,
     screenshot: "off",
+    trace: "off",
     video: "off",
   },
   webServer: {

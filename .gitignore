@@ -23,6 +23,7 @@ apps/web/node_modules/
 apps/web/dist/
 .playwright-mcp/
 apps/web/test-results/
+apps/web/playwright-report/
 artifacts/
 artifacts/ui-overview/
 cortex-partner-phase*-review-artifacts.zip
