@@ -4764,7 +4764,10 @@ fn run() -> anyhow::Result<()> {
                     println!("Retention limit: {}", summary.retained_limit);
                     println!("Total source bytes: {}", summary.total_source_bytes);
                     println!("Total response bytes: {}", summary.total_response_bytes);
-                    println!("Total compact JSON bytes: {}", summary.total_compact_json_bytes);
+                    println!(
+                        "Total compact JSON bytes: {}",
+                        summary.total_compact_json_bytes
+                    );
                     println!(
                         "Oldest snapshot: {}",
                         summary.oldest_created_at.as_deref().unwrap_or("none")
@@ -4773,7 +4776,9 @@ fn run() -> anyhow::Result<()> {
                         "Newest snapshot: {}",
                         summary.newest_created_at.as_deref().unwrap_or("none")
                     );
-                    println!("Tip: prune with cortex tools snapshot-prune --confirm prune-compact-snapshots");
+                    println!(
+                        "Tip: prune with cortex tools snapshot-prune --confirm prune-compact-snapshots"
+                    );
                 }
             }
             ToolAction::SnapshotList { limit, json } => {
@@ -4805,7 +4810,13 @@ fn run() -> anyhow::Result<()> {
                 } else {
                     println!(
                         "{:<36}  {:<32}  {:<26}  {:<10}  {:>10}  {:>10}  {:>12}",
-                        "id", "tool_id", "created_at", "mode", "src bytes", "rsp bytes", "json bytes"
+                        "id",
+                        "tool_id",
+                        "created_at",
+                        "mode",
+                        "src bytes",
+                        "rsp bytes",
+                        "json bytes"
                     );
                     for r in &rows {
                         println!(
@@ -4814,9 +4825,16 @@ fn run() -> anyhow::Result<()> {
                             r.tool_id,
                             r.created_at,
                             r.resource_mode.as_deref().unwrap_or("-"),
-                            r.source_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()),
-                            r.response_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()),
-                            r.compact_result_json.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|| "-".to_string()),
+                            r.source_byte_count
+                                .map(|n| n.to_string())
+                                .unwrap_or_else(|| "-".to_string()),
+                            r.response_byte_count
+                                .map(|n| n.to_string())
+                                .unwrap_or_else(|| "-".to_string()),
+                            r.compact_result_json
+                                .as_ref()
+                                .map(|s| s.len().to_string())
+                                .unwrap_or_else(|| "-".to_string()),
                         );
                     }
                     println!("Tip: read with cortex tools snapshot-read --id <snapshot-id> --json");
@@ -4833,7 +4851,8 @@ fn run() -> anyhow::Result<()> {
                     }
                     Some(row) => {
                         if json {
-                            let compact_val = row.compact_result_json
+                            let compact_val = row
+                                .compact_result_json
                                 .as_deref()
                                 .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
                             println!(
@@ -4858,13 +4877,40 @@ fn run() -> anyhow::Result<()> {
                             println!("tool_id:            {}", row.tool_id);
                             println!("created_at:         {}", row.created_at);
                             println!("read_mode:          snapshot");
-                            println!("read_stability_note: Read from persisted compact snapshot envelope; does not recompute live project state.");
-                            println!("resource_mode:      {}", row.resource_mode.as_deref().unwrap_or("-"));
-                            println!("source_bytes:       {}", row.source_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
-                            println!("response_bytes:     {}", row.response_byte_count.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()));
-                            println!("compact_json_bytes: {}", row.compact_result_json.as_ref().map(|s| s.len().to_string()).unwrap_or_else(|| "-".to_string()));
-                            println!("snapshot_uri:       {}", row.snapshot_resource_uri.as_deref().unwrap_or("-"));
-                            println!("compact_result:     {}", row.compact_result_json.as_deref().unwrap_or("-"));
+                            println!(
+                                "read_stability_note: Read from persisted compact snapshot envelope; does not recompute live project state."
+                            );
+                            println!(
+                                "resource_mode:      {}",
+                                row.resource_mode.as_deref().unwrap_or("-")
+                            );
+                            println!(
+                                "source_bytes:       {}",
+                                row.source_byte_count
+                                    .map(|n| n.to_string())
+                                    .unwrap_or_else(|| "-".to_string())
+                            );
+                            println!(
+                                "response_bytes:     {}",
+                                row.response_byte_count
+                                    .map(|n| n.to_string())
+                                    .unwrap_or_else(|| "-".to_string())
+                            );
+                            println!(
+                                "compact_json_bytes: {}",
+                                row.compact_result_json
+                                    .as_ref()
+                                    .map(|s| s.len().to_string())
+                                    .unwrap_or_else(|| "-".to_string())
+                            );
+                            println!(
+                                "snapshot_uri:       {}",
+                                row.snapshot_resource_uri.as_deref().unwrap_or("-")
+                            );
+                            println!(
+                                "compact_result:     {}",
+                                row.compact_result_json.as_deref().unwrap_or("-")
+                            );
                         }
                     }
                 }

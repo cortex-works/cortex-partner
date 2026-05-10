@@ -1059,16 +1059,21 @@ impl Database {
              WHERE compact_result_json IS NOT NULL",
         )?;
 
-        let (total_source_bytes, total_response_bytes, total_compact_json_bytes, oldest_created_at, newest_created_at) =
-            stmt.query_row([], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                ))
-            })?;
+        let (
+            total_source_bytes,
+            total_response_bytes,
+            total_compact_json_bytes,
+            oldest_created_at,
+            newest_created_at,
+        ) = stmt.query_row([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+            ))
+        })?;
 
         Ok(SnapshotStorageSummary {
             total_snapshots,

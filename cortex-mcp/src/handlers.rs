@@ -4120,10 +4120,16 @@ pub mod cortex_handlers {
 
             let uri_templates: Vec<String> = templates
                 .iter()
-                .filter_map(|item| item.get("uriTemplate").and_then(|v| v.as_str()).map(str::to_string))
+                .filter_map(|item| {
+                    item.get("uriTemplate")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                })
                 .collect();
 
-            assert!(uri_templates.contains(&"cortex://compact/tool-result/{invocation_id}".to_string()));
+            assert!(
+                uri_templates.contains(&"cortex://compact/tool-result/{invocation_id}".to_string())
+            );
             assert!(uri_templates.contains(&"cortex://project/file-preview/{path}".to_string()));
             assert!(uri_templates.contains(&"cortex://project/dir-list/{path}".to_string()));
             assert!(uri_templates.contains(&"cortex://project/search/{query}".to_string()));
