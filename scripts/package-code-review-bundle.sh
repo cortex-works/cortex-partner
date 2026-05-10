@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-MAX_FILE_BYTES=$((250 * 1024))
+DEFAULT_FULL_FILE_MAX_BYTES=120000
+FULL_FILE_MAX_BYTES="${REVIEW_FULL_FILE_MAX_BYTES:-$DEFAULT_FULL_FILE_MAX_BYTES}"
+FULL_FILE_HARD_MAX_BYTES=$((250 * 1024))
 WARN_ZIP_BYTES=$((200 * 1024))
 FAIL_ZIP_BYTES=$((500 * 1024))
 HEAD_SHA="$(git rev-parse HEAD)"
@@ -155,6 +157,23 @@ file_size_bytes() {
   wc -c < "$1" | tr -d '[:space:]'
 }
 
+should_package_patch_only() {
+  local path="$1"
+  local size_bytes="$2"
+
+  if [ "$size_bytes" -gt "$FULL_FILE_HARD_MAX_BYTES" ]; then
+    return 0
+  fi
+  if [ "$size_bytes" -le "$FULL_FILE_MAX_BYTES" ]; then
+    return 1
+  fi
+  if is_allowlisted_large_file "$path"; then
+    return 1
+  fi
+
+  return 0
+}
+
 write_list_file() {
   local output="$1"
   shift
@@ -258,7 +277,7 @@ run_self_test() {
       continue
     fi
     size_bytes="$(file_size_bytes "$path")"
-    if [ "$size_bytes" -gt "$MAX_FILE_BYTES" ] && ! is_allowlisted_large_file "$path"; then
+    if should_package_patch_only "$path" "$size_bytes"; then
       large_paths+=("$path")
     fi
   done < <(git diff --name-only -z "$BASE_REF_RESOLVED..HEAD")
@@ -268,7 +287,7 @@ run_self_test() {
   for path in "${large_paths[@]}"; do
     printf '%s\n' "$diff_listing" | rg -F "git_truth/large_file_patches/$path.patch" >/dev/null \
       || die "self-test: missing patch-only entry for large file $path"
-    unzip -p "$self_zip" REVIEW_MANIFEST.md | rg -F "$path | included_full_file=false | omitted_full_file=true | patch_included=true | reason=file_exceeds_250KB" >/dev/null \
+    unzip -p "$self_zip" REVIEW_MANIFEST.md | rg -F "$path | included_full_file=false | omitted_full_file=true | patch_included=true | reason=file_exceeds_review_full_copy_threshold" >/dev/null \
       || die "self-test: manifest missing patch coverage note for $path"
   done
 
@@ -280,6 +299,18 @@ ensure_cmd zip
 ensure_cmd unzip
 ensure_cmd rg
 ensure_cmd python3
+
+case "$FULL_FILE_MAX_BYTES" in
+  ''|*[!0-9]*)
+    die "REVIEW_FULL_FILE_MAX_BYTES must be a positive integer byte count"
+    ;;
+esac
+if [ "$FULL_FILE_MAX_BYTES" -le 0 ]; then
+  die "REVIEW_FULL_FILE_MAX_BYTES must be greater than zero"
+fi
+if [ "$FULL_FILE_MAX_BYTES" -gt "$FULL_FILE_HARD_MAX_BYTES" ]; then
+  die "REVIEW_FULL_FILE_MAX_BYTES must be <= $FULL_FILE_HARD_MAX_BYTES"
+fi
 
 SECRET_PATTERN="$(secret_marker_pattern)"
 
@@ -344,25 +375,26 @@ for path in "${CHANGED_ALL[@]}"; do
     continue
   fi
 
-  if [ "$size_bytes" -gt "$MAX_FILE_BYTES" ] && ! is_allowlisted_large_file "$path"; then
+  if ! is_text_file "$path"; then
+    METADATA_ONLY_FILES+=("$path")
+    COVERAGE_LINES+=("$(manifest_entry "$path" false true false binary_or_non_text_file "$size_bytes" "")")
+    continue
+  fi
+
+  if should_package_patch_only "$path" "$size_bytes"; then
     patch_rel="git_truth/large_file_patches/$path.patch"
     patch_abs="$STAGE_DIR/$patch_rel"
     write_redacted_patch_for_path "$path" "$patch_abs"
     if patch_has_diff_content "$patch_abs" && ! patch_is_binary_only "$patch_abs"; then
       PATCH_ONLY_FILES+=("$path")
       PATCH_SCAN_FILES+=("$patch_abs")
-      COVERAGE_LINES+=("$(manifest_entry "$path" false true true file_exceeds_250KB "$size_bytes" "$patch_rel")")
+      COVERAGE_LINES+=("$(manifest_entry "$path" false true true file_exceeds_review_full_copy_threshold "$size_bytes" "$patch_rel")")
     else
       rm -f "$patch_abs"
       METADATA_ONLY_FILES+=("$path")
-      COVERAGE_LINES+=("$(manifest_entry "$path" false true false file_exceeds_250KB "$size_bytes" "")")
-      COVERAGE_ERRORS+=("$path | changed text file exceeds 250KB but no patch representation was packaged")
+      COVERAGE_LINES+=("$(manifest_entry "$path" false true false file_exceeds_review_full_copy_threshold "$size_bytes" "")")
+      COVERAGE_ERRORS+=("$path | changed text file exceeds review full-copy threshold but no patch representation was packaged")
     fi
-    continue
-  fi
-  if ! is_text_file "$path"; then
-    METADATA_ONLY_FILES+=("$path")
-    COVERAGE_LINES+=("$(manifest_entry "$path" false true false binary_or_non_text_file "$size_bytes" "")")
     continue
   fi
 
@@ -416,6 +448,9 @@ fi
   echo "- Patch-only files: ${#PATCH_ONLY_FILES[@]}"
   echo "- Metadata-only files: ${#METADATA_ONLY_FILES[@]}"
   echo "- Total changed paths in git diff: ${#CHANGED_ALL[@]}"
+  echo "- full_file_max_bytes: $FULL_FILE_MAX_BYTES"
+  echo "- full_file_hard_max_bytes: $FULL_FILE_HARD_MAX_BYTES"
+  echo "- patch_only_threshold_applied=true"
   echo "- Output zip: $(basename "$OUT_PATH")"
   echo ""
   echo "## Included Full Files"
@@ -455,9 +490,10 @@ fi
   fi
   echo ""
   echo "## Bundle Rules"
-  echo "- Excludes artifacts, screenshots, logs, zips, build outputs, env files, and key material; changed large text files over 250KB are packaged as patch-only entries unless explicitly allowlisted."
+  echo "- Excludes artifacts, screenshots, logs, zips, build outputs, env files, and key material; changed text files above full_file_max_bytes are patch-only by default."
+  echo "- Allowlisted changed text files may still be copied in full only when they stay at or below full_file_hard_max_bytes; otherwise they are patch-only."
   echo "- git_truth/diff.patch keeps the full safe review diff for tracked non-excluded changes and redacts only secret-like marker shapes before packaging."
-  echo "- Any changed text file omitted from changed_files must still have patch representation in the bundle, or packaging fails."
+  echo "- Patch-only files remain reviewable through git_truth/large_file_patches/*.patch and any changed text file omitted from changed_files must still have patch representation in the bundle, or packaging fails."
   echo "- Default output is a code-review-only zip for normal development work."
 } > "$STAGE_DIR/REVIEW_MANIFEST.md"
 
