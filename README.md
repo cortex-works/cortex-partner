@@ -114,14 +114,35 @@ export CORTEX_COMPACT_SNAPSHOT_RETENTION=200
 # Query snapshot store status
 cortex tools snapshot-status --json
 
-# Prune snapshots to retention limit
+# Prune snapshots (requires explicit confirmation to prevent accidental deletion)
 cortex tools snapshot-prune --confirm prune-compact-snapshots
 ```
 
 ### Snapshot Commands
 
-- `cortex tools snapshot-status [--json]` — Report total snapshots, bytes, retention limit, and age range.
-- `cortex tools snapshot-prune --confirm prune-compact-snapshots` — Delete old snapshots, keeping only the most recent N (default 150).
+- `cortex tools snapshot-status [--json]` — Report total snapshots, retention limit, and byte counts (source, response, compact JSON).
+- `cortex tools snapshot-prune --confirm prune-compact-snapshots` — **Requires explicit confirmation string.** Deletes old snapshots, keeping only the most recent N (default 150). Without `--confirm` or with an incorrect string, the command fails safely.
+
+**Safety**: The `--confirm` flag has no default value. Running `cortex tools snapshot-prune` without the confirmation argument will fail. This prevents accidental pruning.
+
+### Snapshot Metrics
+
+`snapshot-status` reports three separate byte counts:
+- **total_source_bytes** — Original byte size of inputs (files, search results, etc.).
+- **total_response_bytes** — Byte size of tool response before compaction.
+- **total_compact_json_bytes** — Byte size of final compact JSON envelope stored in SQLite.
+
+Example text output:
+```
+=== Compact Snapshot Store Status ===
+  Total snapshots: 42
+  Retention limit: 150
+  Total source bytes: 524288
+  Total response bytes: 262144
+  Total compact JSON bytes: 98304
+  Oldest: 2026-05-10T12:34:56.789Z
+  Newest: 2026-05-10T15:23:45.123Z
+```
 
 ### Proof Scripts
 
@@ -131,7 +152,8 @@ IDE dogfood and MCP proofs validate that snapshot reads are working safely:
 # Compact MCP resource proof (all tool types)
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh
 
-# Compact snapshot store proof (retention and CLI commands)
+# Compact snapshot store proof (retention, pruning, byte metrics)
+# Uses isolated temp database and small retention limit to test overflow behavior
 CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh
 
 # IDE MCP dogfood proof (context savings, safety checks, resource reads)
@@ -144,6 +166,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-ide-dogfood-proof.sh --json
 - Snapshots are compact envelopes, not raw full file contents or outputs.
 - Snapshot URIs are in the form `cortex://compact/tool-result/<invocation-id>`.
 - Snapshots are read-only and cannot be written via MCP tools.
+- Pruning is automatic after each snapshot insertion and respects the retention limit.
 - `.env`, traversal, and sensitive paths are denied at the tool level and never appear in snapshots.
 - Snapshots include byte counts, safety flags, and resource stability notes but omit raw output.
 
