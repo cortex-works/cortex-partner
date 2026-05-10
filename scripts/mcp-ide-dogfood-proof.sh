@@ -340,27 +340,55 @@ def get_resource_kind(compact):
         return "metadata_allowed"
     return "unknown"
 
-# Collect policy types from snapshot results
+# Collect policy types from snapshot results and validate each snapshot
 policies = set()
 snapshot_size_policy_passed = True
+snapshot_policy_failures = []
+
 for compact in compact_results:
     policy_type = get_resource_kind(compact)
-    if policy_type != "unknown":
-        policies.add(policy_type)
-    
-    # Validate size bounds
+    resource_mode = compact.get("resource_mode", "unknown")
     source_bytes = int(compact.get("source_byte_count", 0) or 0)
     response_bytes = int(compact.get("response_byte_count", 0) or 0)
     kind = compact.get("kind", "unknown")
     
-    if policy_type == "large_source_bounded" and source_bytes >= 1024:
-        if response_bytes > source_bytes:
+    # For snapshots read from MCP, validate resource_mode
+    if "cortex://compact" in compact.get("live_resource_uri", "") or "cortex://compact" in compact.get("snapshot_resource_uri", ""):
+        if resource_mode != "snapshot":
             snapshot_size_policy_passed = False
+            snapshot_policy_failures.append(f"compact result has resource_mode={resource_mode}, expected 'snapshot'")
     
+    # Response must be non-empty
     if response_bytes <= 0:
         snapshot_size_policy_passed = False
+        snapshot_policy_failures.append(f"response_byte_count must be > 0, got {response_bytes}")
+    
+    # Source must be non-negative
+    if source_bytes < 0:
+        snapshot_size_policy_passed = False
+        snapshot_policy_failures.append(f"source_byte_count must be >= 0, got {source_bytes}")
+    
+    # Apply policy-based validation
+    if policy_type == "unknown":
+        # Unknown kinds are only allowed if we can infer metadata_allowed as fallback
+        # For now, unknown kinds without explicit proof are errors
+        snapshot_size_policy_passed = False
+        snapshot_policy_failures.append(f"unknown resource kind: {kind}")
+    elif policy_type == "large_source_bounded" and source_bytes >= 1024:
+        if response_bytes > source_bytes:
+            snapshot_size_policy_passed = False
+            snapshot_policy_failures.append(f"large_source_bounded violation: response={response_bytes} > source={source_bytes}")
+    
+    if policy_type != "unknown":
+        policies.add(policy_type)
 
 snapshot_size_policy = "mixed" if len(policies) > 1 else (list(policies)[0] if policies else "unknown")
+
+# If snapshot_size_policy is unknown, the proof fails
+if snapshot_size_policy == "unknown":
+    snapshot_size_policy_passed = False
+    if not snapshot_policy_failures:
+        snapshot_policy_failures.append("no valid snapshot policies detected")
 
 def mode_from_read(payload):
     try:
@@ -402,6 +430,7 @@ summary = {
     "snapshot_safety_passed": snapshot_size_policy_passed,
     "snapshot_size_policy_checked": True,
     "snapshot_size_policy": snapshot_size_policy,
+    "snapshot_policy_failures": snapshot_policy_failures,
     "tool_names": [name for name, _ in calls],
 }
 print(json.dumps(summary, sort_keys=True))
@@ -430,8 +459,12 @@ assert summary["write_tools_used"] is False
 assert summary["live_provider_flags_disabled"] is True
 assert summary["secrets_detected"] is False
 assert summary["snapshot_size_policy_checked"] is True
-assert summary["snapshot_size_policy"] in ("large_source_bounded", "metadata_allowed", "mixed", "unknown")
-assert summary["snapshot_safety_passed"] is True
+assert summary["snapshot_size_policy"] in ("large_source_bounded", "metadata_allowed", "mixed"), \
+    f"snapshot_size_policy must be one of (large_source_bounded, metadata_allowed, mixed), got {summary['snapshot_size_policy']}"
+assert summary["snapshot_safety_passed"] is True, \
+    f"snapshot_safety_passed must be True; failures: {summary.get('snapshot_policy_failures', [])}"
+assert summary.get("snapshot_policy_failures", []) == [], \
+    f"snapshot_policy_failures must be empty, got {summary.get('snapshot_policy_failures', [])}"
 PY
 then
   pass "summary invariants hold"
