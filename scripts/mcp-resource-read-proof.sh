@@ -116,6 +116,12 @@ if json_assert "$INIT_OUT" "assert payload['result']['serverInfo']['name'] == 'c
 else
   fail "initialize advertises resources"
 fi
+if json_assert "$INIT_OUT" "caps = payload['result']['capabilities']; assert 'resources' in caps; assert 'tools' in caps; assert 'resourceTemplates' not in caps"; then
+  pass "initialize capability shape is spec-aligned"
+  echo "initialize_capabilities_checked: PASS"
+else
+  fail "initialize capability shape is spec-aligned"
+fi
 
 echo "--- resources/templates/list ---"
 TEMPLATES_OUT="$(run_mcp '{"jsonrpc":"2.0","id":1,"method":"resources/templates/list","params":{}}')"
@@ -154,6 +160,7 @@ for t in templates:
 PY
 then
   pass "resources/templates/list templates have required fields"
+  echo "resource_templates_discovered_by_method: PASS"
 else
   fail "resources/templates/list templates have required fields"
 fi
