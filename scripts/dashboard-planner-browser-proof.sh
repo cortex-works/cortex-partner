@@ -7,7 +7,7 @@ WEB_DIR="$ROOT/apps/web"
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/dashboard-planner-browser-proof.sh [--headed] [--debug]
+Usage: ./scripts/dashboard-planner-browser-proof.sh [--headed] [--debug] [--self-test]
 
 Runs the cheap normal-mode Playwright proof for the Partner Planner Readiness panel.
 It runs only apps/web/e2e/planner-readiness.spec.ts through:
@@ -19,10 +19,12 @@ and it does not require live provider keys.
 Options:
   --headed   Run the planner proof in headed mode for local debugging.
   --debug    Run the planner proof with Playwright debug mode.
+  --self-test  Exercise the artifact guard helpers without running Playwright.
 EOF
 }
 
 PLAYWRIGHT_ARGS=()
+SELF_TEST=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -35,6 +37,9 @@ while [[ $# -gt 0 ]]; do
       ;;
     --debug)
       PLAYWRIGHT_ARGS+=("--debug")
+      ;;
+    --self-test)
+      SELF_TEST=true
       ;;
     *)
       echo "unknown option: $1" >&2
@@ -52,21 +57,23 @@ unset CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD
 unset CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF
 unset CORTEX_RELEASE_MODE
 
-if [[ ! -d "$WEB_DIR/node_modules" || ! -x "$WEB_DIR/node_modules/.bin/playwright" ]]; then
-  echo "Playwright dependencies are not installed." >&2
-  echo "Run: cd apps/web && npm install" >&2
-  exit 2
-fi
+if [[ "$SELF_TEST" != true ]]; then
+  if [[ ! -d "$WEB_DIR/node_modules" || ! -x "$WEB_DIR/node_modules/.bin/playwright" ]]; then
+    echo "Playwright dependencies are not installed." >&2
+    echo "Run: cd apps/web && npm install" >&2
+    exit 2
+  fi
 
-if ! (cd "$WEB_DIR" && node --input-type=commonjs <<'NODE'
+  if ! (cd "$WEB_DIR" && node --input-type=commonjs <<'NODE'
 const { chromium } = require("@playwright/test");
 const fs = require("node:fs");
 process.exit(fs.existsSync(chromium.executablePath()) ? 0 : 1);
 NODE
-); then
-  echo "Playwright chromium is not installed." >&2
-  echo "Run: cd apps/web && npx playwright install chromium" >&2
-  exit 2
+  ); then
+    echo "Playwright chromium is not installed." >&2
+    echo "Run: cd apps/web && npx playwright install chromium" >&2
+    exit 2
+  fi
 fi
 
 snapshot_release_artifacts() {
@@ -154,6 +161,82 @@ print_snapshot_diff() {
   local after="$2"
   diff -u <(printf '%s\n' "$before") <(printf '%s\n' "$after") || true
 }
+
+run_guard_self_test() {
+  local tmp_root
+  tmp_root="$(mktemp -d)"
+  trap 'rm -rf "$tmp_root"' RETURN
+
+  local -a MONITORED_ARTIFACT_DIRS=(
+    "$tmp_root/test-results"
+    "$tmp_root/playwright-report"
+    "$tmp_root/ui-overview"
+  )
+
+  mkdir -p "${MONITORED_ARTIFACT_DIRS[@]}"
+  printf '{"status":"ok"}\n' > "$tmp_root/test-results/.last-run.json"
+  printf 'example\n' > "$tmp_root/test-results/example.txt"
+  printf '<html>report</html>\n' > "$tmp_root/playwright-report/report.html"
+  printf 'png\n' > "$tmp_root/test-results/capture.png"
+  printf 'webm\n' > "$tmp_root/playwright-report/run.webm"
+  printf 'zip\n' > "$tmp_root/test-results/trace.zip"
+
+  local signature
+  signature="$(file_signature "$tmp_root/test-results/example.txt")"
+  [[ -n "$signature" ]] || {
+    echo "FAIL: file_signature returned empty output" >&2
+    exit 1
+  }
+
+  local snapshot_before
+  snapshot_before="$(snapshot_monitored_state)"
+  [[ "$snapshot_before" == *"example.txt"* ]] || {
+    echo "FAIL: snapshot did not include example.txt" >&2
+    exit 1
+  }
+  [[ "$snapshot_before" != *".last-run.json"* ]] || {
+    echo "FAIL: snapshot included ignored .last-run.json" >&2
+    exit 1
+  }
+
+  local screenshots videos traces
+  screenshots="$(snapshot_matching_files '*.png' "${MONITORED_ARTIFACT_DIRS[@]}")"
+  videos="$(snapshot_matching_files '*.webm' "$tmp_root/test-results" "$tmp_root/playwright-report")"
+  traces="$(snapshot_matching_files '*.zip' "$tmp_root/test-results" "$tmp_root/playwright-report")"
+
+  [[ "$screenshots" == *"capture.png"* ]] || {
+    echo "FAIL: screenshot matching did not detect capture.png" >&2
+    exit 1
+  }
+  [[ "$videos" == *"run.webm"* ]] || {
+    echo "FAIL: video matching did not detect run.webm" >&2
+    exit 1
+  }
+  [[ "$traces" == *"trace.zip"* ]] || {
+    echo "FAIL: trace matching did not detect trace.zip" >&2
+    exit 1
+  }
+
+  printf 'changed\n' >> "$tmp_root/test-results/example.txt"
+  local snapshot_after
+  snapshot_after="$(snapshot_monitored_state)"
+  [[ "$snapshot_before" != "$snapshot_after" ]] || {
+    echo "FAIL: snapshot diff did not detect the changed file" >&2
+    exit 1
+  }
+
+  if diff -u <(printf '%s\n' "$snapshot_before") <(printf '%s\n' "$snapshot_after") >/dev/null; then
+    echo "FAIL: diff output did not detect the changed snapshot" >&2
+    exit 1
+  fi
+
+  echo "dashboard_planner_browser_guard_self_test: PASS"
+}
+
+if [[ "$SELF_TEST" == true ]]; then
+  run_guard_self_test
+  exit 0
+fi
 
 BEFORE_RELEASE_ARTIFACTS="$(snapshot_release_artifacts)"
 BEFORE_MONITORED_STATE="$(snapshot_monitored_state)"
