@@ -162,6 +162,49 @@ print_snapshot_diff() {
   diff -u <(printf '%s\n' "$before") <(printf '%s\n' "$after") || true
 }
 
+print_unexpected_artifacts() {
+  local release_before="$1"
+  local release_after="$2"
+  local screenshots_before="$3"
+  local screenshots_after="$4"
+  local videos_before="$5"
+  local videos_after="$6"
+  local traces_before="$7"
+  local traces_after="$8"
+  local monitored_before="$9"
+  local monitored_after="${10}"
+
+  echo "Unexpected browser artifacts" >&2
+
+  if [[ "$screenshots_before" != "$screenshots_after" ]]; then
+    echo "screenshots changed:" >&2
+    print_snapshot_diff "$screenshots_before" "$screenshots_after" >&2
+  fi
+
+  if [[ "$videos_before" != "$videos_after" ]]; then
+    echo "videos changed:" >&2
+    print_snapshot_diff "$videos_before" "$videos_after" >&2
+  fi
+
+  if [[ "$traces_before" != "$traces_after" ]]; then
+    echo "trace zips changed:" >&2
+    print_snapshot_diff "$traces_before" "$traces_after" >&2
+  fi
+
+  if [[ "$monitored_before" != "$monitored_after" ]]; then
+    echo "monitored state changed:" >&2
+    print_snapshot_diff "$monitored_before" "$monitored_after" >&2
+  fi
+
+  if [[ "$release_before" != "$release_after" ]]; then
+    echo "release artifacts changed:" >&2
+    print_snapshot_diff "$release_before" "$release_after" >&2
+  fi
+
+  echo "Hint: Check apps/web/playwright.config.ts screenshot/video/trace settings." >&2
+  echo "If this was intentional, this script is the wrong proof path; use release mode." >&2
+}
+
 run_guard_self_test() {
   local tmp_root
   tmp_root="$(mktemp -d)"
@@ -263,34 +306,25 @@ AFTER_MONITORED_STATE="$(snapshot_monitored_state)"
 AFTER_SCREENSHOTS="$(snapshot_matching_files '*.png' "${MONITORED_ARTIFACT_DIRS[@]}")"
 AFTER_VIDEOS="$(snapshot_matching_files '*.webm' "$WEB_DIR/test-results" "$WEB_DIR/playwright-report")"
 AFTER_TRACES="$(snapshot_matching_files '*.zip' "$WEB_DIR/test-results" "$WEB_DIR/playwright-report")"
+AFTER_RELEASE_ARTIFACTS="$(snapshot_release_artifacts)"
 print_monitored_counts "Artifact counts after run:"
 
-if [[ "$(snapshot_release_artifacts)" != "$BEFORE_RELEASE_ARTIFACTS" ]]; then
-  echo "FAIL: release artifacts changed during planner browser proof" >&2
-  exit 1
-fi
-
-if [[ "$BEFORE_SCREENSHOTS" != "$AFTER_SCREENSHOTS" ]]; then
-  echo "FAIL: screenshot artifacts changed during planner browser proof" >&2
-  print_snapshot_diff "$BEFORE_SCREENSHOTS" "$AFTER_SCREENSHOTS" >&2
-  exit 1
-fi
-
-if [[ "$BEFORE_VIDEOS" != "$AFTER_VIDEOS" ]]; then
-  echo "FAIL: video artifacts changed during planner browser proof" >&2
-  print_snapshot_diff "$BEFORE_VIDEOS" "$AFTER_VIDEOS" >&2
-  exit 1
-fi
-
-if [[ "$BEFORE_TRACES" != "$AFTER_TRACES" ]]; then
-  echo "FAIL: trace zip artifacts changed during planner browser proof" >&2
-  print_snapshot_diff "$BEFORE_TRACES" "$AFTER_TRACES" >&2
-  exit 1
-fi
-
-if [[ "$BEFORE_MONITORED_STATE" != "$AFTER_MONITORED_STATE" ]]; then
-  echo "FAIL: monitored browser artifact files changed during planner browser proof" >&2
-  print_snapshot_diff "$BEFORE_MONITORED_STATE" "$AFTER_MONITORED_STATE" >&2
+if [[ "$BEFORE_RELEASE_ARTIFACTS" != "$AFTER_RELEASE_ARTIFACTS" ]] \
+  || [[ "$BEFORE_SCREENSHOTS" != "$AFTER_SCREENSHOTS" ]] \
+  || [[ "$BEFORE_VIDEOS" != "$AFTER_VIDEOS" ]] \
+  || [[ "$BEFORE_TRACES" != "$AFTER_TRACES" ]] \
+  || [[ "$BEFORE_MONITORED_STATE" != "$AFTER_MONITORED_STATE" ]]; then
+  print_unexpected_artifacts \
+    "$BEFORE_RELEASE_ARTIFACTS" \
+    "$AFTER_RELEASE_ARTIFACTS" \
+    "$BEFORE_SCREENSHOTS" \
+    "$AFTER_SCREENSHOTS" \
+    "$BEFORE_VIDEOS" \
+    "$AFTER_VIDEOS" \
+    "$BEFORE_TRACES" \
+    "$AFTER_TRACES" \
+    "$BEFORE_MONITORED_STATE" \
+    "$AFTER_MONITORED_STATE"
   exit 1
 fi
 
