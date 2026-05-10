@@ -2709,6 +2709,14 @@ pub mod cortex_handlers {
         )
         .map_err(|e| e.to_string())?;
 
+        // Prune snapshots if we exceed retention limit
+        let retention_limit = std::env::var("CORTEX_COMPACT_SNAPSHOT_RETENTION")
+            .ok()
+            .and_then(|s| s.parse::<i64>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(150);
+        let _ = db.prune_dynamic_tool_snapshots(retention_limit);
+
         Ok((snapshot_uri, snapshot_result))
     }
 

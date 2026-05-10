@@ -4641,6 +4641,13 @@ fn run() -> anyhow::Result<()> {
                     None,
                     &chrono::Utc::now().to_rfc3339(),
                 );
+                // Prune snapshots if we exceed retention limit
+                let retention_limit = std::env::var("CORTEX_COMPACT_SNAPSHOT_RETENTION")
+                    .ok()
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .filter(|&n| n > 0)
+                    .unwrap_or(150);
+                let _ = db.prune_dynamic_tool_snapshots(retention_limit);
                 if compact {
                     println!("{}", serde_json::to_string_pretty(&result.compact)?);
                 } else if raw && !json {

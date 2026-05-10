@@ -6,6 +6,25 @@ use cortex_core::{
 };
 use rusqlite::{Connection, params};
 
+const DEFAULT_SNAPSHOT_RETENTION: i64 = 150;
+
+fn snapshot_retention_limit() -> i64 {
+    std::env::var("CORTEX_COMPACT_SNAPSHOT_RETENTION")
+        .ok()
+        .and_then(|s| s.parse::<i64>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(DEFAULT_SNAPSHOT_RETENTION)
+}
+
+#[derive(Debug, Clone)]
+pub struct SnapshotStorageSummary {
+    pub total_snapshots: i64,
+    pub retained_limit: i64,
+    pub total_compact_bytes: i64,
+    pub oldest_created_at: Option<String>,
+    pub newest_created_at: Option<String>,
+}
+
 pub struct Database {
     conn: Connection,
 }
@@ -1012,6 +1031,66 @@ impl Database {
             Some(Err(e)) => Err(e),
             None => Ok(None),
         }
+    }
+
+    pub fn count_dynamic_tool_snapshots(&self) -> Result<i64, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT COUNT(*) FROM dynamic_tool_invocations WHERE compact_result_json IS NOT NULL",
+        )?;
+        let count: i64 = stmt.query_row([], |row| row.get(0))?;
+        Ok(count)
+    }
+
+    pub fn dynamic_tool_snapshot_storage_summary(
+        &self,
+    ) -> Result<SnapshotStorageSummary, rusqlite::Error> {
+        let total_snapshots = self.count_dynamic_tool_snapshots()?;
+        let retained_limit = snapshot_retention_limit();
+
+        let mut stmt = self.conn.prepare(
+            "SELECT COALESCE(SUM(source_byte_count), 0) as total_bytes,
+                    MIN(created_at) as oldest,
+                    MAX(created_at) as newest
+             FROM dynamic_tool_invocations
+             WHERE compact_result_json IS NOT NULL",
+        )?;
+
+        let (total_compact_bytes, oldest_created_at, newest_created_at) =
+            stmt.query_row([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })?;
+
+        Ok(SnapshotStorageSummary {
+            total_snapshots,
+            retained_limit,
+            total_compact_bytes,
+            oldest_created_at,
+            newest_created_at,
+        })
+    }
+
+    pub fn prune_dynamic_tool_snapshots(&self, retention: i64) -> Result<i64, rusqlite::Error> {
+        if retention <= 0 {
+            return Ok(0);
+        }
+
+        let mut stmt = self.conn.prepare(
+            "DELETE FROM dynamic_tool_invocations
+             WHERE compact_result_json IS NOT NULL
+             AND rowid NOT IN (
+                 SELECT rowid FROM dynamic_tool_invocations
+                 WHERE compact_result_json IS NOT NULL
+                 ORDER BY created_at DESC
+                 LIMIT ?1
+             )",
+        )?;
+
+        stmt.execute(params![retention])?;
+        Ok(self.conn.total_changes() as i64)
     }
 }
 
@@ -5921,5 +6000,205 @@ mod tests {
 
         let row = store.get_mixed_mode_plan("mmp-inv").unwrap().unwrap();
         assert_eq!(row.status, mixed_mode_status::PLANNED);
+    }
+
+    #[test]
+    fn test_count_dynamic_tool_snapshots_empty() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let count = db.count_dynamic_tool_snapshots().unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn test_count_dynamic_tool_snapshots_after_insert() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        db.insert_dynamic_tool_invocation(
+            "inv-1",
+            "tool-1",
+            "success",
+            "mcp",
+            Some("hash1"),
+            Some("preview1"),
+            Some("hash1"),
+            Some("summary1"),
+            Some(100),
+            Some(50),
+            Some(100),
+            false,
+            None,
+            Some("{\"compact\":true}"),
+            Some(1000),
+            Some(500),
+            Some("snapshot"),
+            Some("stable"),
+            None,
+            Some("cortex://compact/tool-result/inv-1"),
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        let count = db.count_dynamic_tool_snapshots().unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn test_prune_dynamic_tool_snapshots_keeps_retention() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        // Insert 5 snapshots
+        for i in 0..5 {
+            db.insert_dynamic_tool_invocation(
+                &format!("inv-{}", i),
+                "tool-1",
+                "success",
+                "mcp",
+                Some(&format!("hash{}", i)),
+                Some(&format!("preview{}", i)),
+                Some(&format!("hash{}", i)),
+                Some(&format!("summary{}", i)),
+                Some(100),
+                Some(50),
+                Some(100),
+                false,
+                None,
+                Some("{\"compact\":true}"),
+                Some(1000),
+                Some(500),
+                Some("snapshot"),
+                Some("stable"),
+                None,
+                Some(&format!("cortex://compact/tool-result/inv-{}", i)),
+                &chrono::Utc::now().to_rfc3339(),
+            )
+            .unwrap();
+        }
+
+        let initial_count = db.count_dynamic_tool_snapshots().unwrap();
+        assert_eq!(initial_count, 5);
+
+        // Prune to keep only 3
+        db.prune_dynamic_tool_snapshots(3).unwrap();
+
+        let final_count = db.count_dynamic_tool_snapshots().unwrap();
+        assert_eq!(final_count, 3);
+    }
+
+    #[test]
+    fn test_dynamic_tool_snapshot_storage_summary() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        db.insert_dynamic_tool_invocation(
+            "inv-1",
+            "tool-1",
+            "success",
+            "mcp",
+            Some("hash1"),
+            Some("preview1"),
+            Some("hash1"),
+            Some("summary1"),
+            Some(100),
+            Some(50),
+            Some(100),
+            false,
+            None,
+            Some("{\"compact\":true}"),
+            Some(2000),
+            Some(1500),
+            Some("snapshot"),
+            Some("stable"),
+            None,
+            Some("cortex://compact/tool-result/inv-1"),
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        let summary = db.dynamic_tool_snapshot_storage_summary().unwrap();
+        assert_eq!(summary.total_snapshots, 1);
+        assert_eq!(summary.retained_limit, 150); // default
+        assert_eq!(summary.total_compact_bytes, 2000);
+        assert!(summary.oldest_created_at.is_some());
+        assert!(summary.newest_created_at.is_some());
+    }
+
+    #[test]
+    fn test_prune_zero_retention_no_op() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        db.insert_dynamic_tool_invocation(
+            "inv-1",
+            "tool-1",
+            "success",
+            "mcp",
+            Some("hash1"),
+            Some("preview1"),
+            Some("hash1"),
+            Some("summary1"),
+            Some(100),
+            Some(50),
+            Some(100),
+            false,
+            None,
+            Some("{\"compact\":true}"),
+            Some(1000),
+            Some(500),
+            Some("snapshot"),
+            Some("stable"),
+            None,
+            Some("cortex://compact/tool-result/inv-1"),
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        // Prune with 0 should be no-op
+        let deleted = db.prune_dynamic_tool_snapshots(0).unwrap();
+        assert_eq!(deleted, 0);
+
+        let count = db.count_dynamic_tool_snapshots().unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn test_prune_does_not_delete_non_snapshot_rows() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        // Insert a row without compact_result_json (non-snapshot)
+        db.insert_dynamic_tool_invocation(
+            "inv-1",
+            "tool-1",
+            "success",
+            "mcp",
+            Some("hash1"),
+            Some("preview1"),
+            Some("hash1"),
+            Some("summary1"),
+            Some(100),
+            Some(50),
+            Some(100),
+            false,
+            None,
+            None, // no compact_result_json
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &chrono::Utc::now().to_rfc3339(),
+        )
+        .unwrap();
+
+        // Prune all snapshots
+        db.prune_dynamic_tool_snapshots(0).unwrap();
+
+        // The non-snapshot row should still be there
+        let invocation = db.get_dynamic_tool_invocation("inv-1").unwrap();
+        assert!(invocation.is_some());
     }
 }
