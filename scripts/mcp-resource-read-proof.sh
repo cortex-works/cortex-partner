@@ -306,79 +306,111 @@ fi
 
 echo "--- Snapshot Size Policy Validation ---"
 
-# Validate snapshot policy from file and search reads
-if ALL_OUTPUTS="$ALL_OUTPUTS" python3 - <<'PY'
+# Validate snapshot policy deterministically from named resource/read payloads.
+# Parse failures are hard errors; no silent skip on malformed JSON.
+validate_snapshot_policy() {
+  local label="$1"
+  local payload_json="$2"
+  PROOF_JSON="$payload_json" LABEL="$label" python3 - <<'PYEOF'
 import json
-import re
 import os
+import sys
 
-all_outputs = os.environ["ALL_OUTPUTS"]
-
-# Extract snapshot compact results from resource reads
-snapshot_size_policy_passed = True
-policy_failures = []
-
-def get_resource_kind(kind):
+def get_policy(kind):
     if kind in ("file_preview", "search_hits", "directory_listing"):
         return "large_source_bounded"
     elif kind in ("git_status", "git_diff_summary", "provider_health"):
         return "metadata_allowed"
     return "unknown"
 
-# Parse all outputs to find resource/read responses with snapshot mode
-lines = all_outputs.split('\n')
-for line in lines:
-    try:
-        payload = json.loads(line.strip())
-        result = payload.get("result", {})
-        contents = result.get("contents", [])
-        for item in contents:
-            if item.get("mimeType") == "application/json":
-                parsed = json.loads(item.get("text", "{}"))
-                compact = parsed.get("compact_result", {})
-                if compact:
-                    resource_mode = compact.get("resource_mode", "unknown")
-                    kind = compact.get("kind", "unknown")
-                    source_bytes = int(compact.get("source_byte_count", 0) or 0)
-                    response_bytes = int(compact.get("response_byte_count", 0) or 0)
-                    
-                    # For snapshot reads, enforce policy
-                    if resource_mode == "snapshot":
-                        policy_type = get_resource_kind(kind)
-                        
-                        # Response must be non-empty
-                        if response_bytes <= 0:
-                            snapshot_size_policy_passed = False
-                            policy_failures.append(f"snapshot response_byte_count must be > 0, got {response_bytes}")
-                        
-                        # Source must be non-negative
-                        if source_bytes < 0:
-                            snapshot_size_policy_passed = False
-                            policy_failures.append(f"snapshot source_byte_count must be >= 0, got {source_bytes}")
-                        
-                        # Apply policy-based validation
-                        if policy_type == "unknown":
-                            snapshot_size_policy_passed = False
-                            policy_failures.append(f"snapshot has unknown resource kind: {kind}")
-                        elif policy_type == "large_source_bounded" and source_bytes >= 1024:
-                            if response_bytes > source_bytes:
-                                snapshot_size_policy_passed = False
-                                policy_failures.append(f"large_source_bounded violation: response={response_bytes} > source={source_bytes}")
-    except (json.JSONDecodeError, TypeError, KeyError):
-        pass
+label = os.environ["LABEL"]
+try:
+    payload = json.loads(os.environ["PROOF_JSON"])
+except json.JSONDecodeError as e:
+    print(f"snapshot_size_policy_checked: FAIL - {label}: JSON parse error: {e}")
+    sys.exit(1)
 
-if snapshot_size_policy_passed:
-    print("snapshot_size_policy_checked: PASS")
-else:
-    print(f"snapshot_size_policy_checked: FAIL - {policy_failures}")
-    raise AssertionError(f"snapshot_size_policy failed: {policy_failures}")
-PY
-then
-  pass "snapshot size policy enforcement validated"
+result = payload.get("result") or {}
+contents = result.get("contents") or []
+if not contents:
+    print(f"snapshot_size_policy_checked: FAIL - {label}: no contents in result")
+    sys.exit(1)
+
+item = contents[0]
+if item.get("mimeType") != "application/json":
+    print(f"snapshot_size_policy_checked: FAIL - {label}: mimeType is not application/json")
+    sys.exit(1)
+
+try:
+    parsed = json.loads(item.get("text", ""))
+except json.JSONDecodeError as e:
+    print(f"snapshot_size_policy_checked: FAIL - {label}: inner text is not JSON: {e}")
+    sys.exit(1)
+
+compact = parsed.get("compact_result") or {}
+resource_mode = compact.get("resource_mode", "unknown")
+kind = compact.get("kind", "unknown")
+source_bytes = int(compact.get("source_byte_count", 0) or 0)
+response_bytes = int(compact.get("response_byte_count", 0) or 0)
+
+if resource_mode != "snapshot":
+    print(f"snapshot_size_policy_checked: FAIL - {label}: resource_mode={resource_mode}, expected 'snapshot'")
+    sys.exit(1)
+
+if response_bytes <= 0:
+    print(f"snapshot_size_policy_checked: FAIL - {label}: response_byte_count={response_bytes} must be > 0")
+    sys.exit(1)
+
+if source_bytes < 0:
+    print(f"snapshot_size_policy_checked: FAIL - {label}: source_byte_count={source_bytes} must be >= 0")
+    sys.exit(1)
+
+policy = get_policy(kind)
+if policy == "unknown":
+    print(f"snapshot_size_policy_checked: FAIL - {label}: unknown resource kind: {kind}")
+    sys.exit(1)
+
+if policy == "large_source_bounded" and source_bytes >= 1024:
+    if response_bytes > source_bytes:
+        print(f"snapshot_size_policy_checked: FAIL - {label}: large_source_bounded violation: response={response_bytes} > source={source_bytes}")
+        sys.exit(1)
+
+print(f"snapshot_size_policy_checked: PASS ({label}: kind={kind}, policy={policy}, source={source_bytes}, response={response_bytes})")
+PYEOF
+}
+
+POLICY_VALIDATED=0
+
+# Validate file snapshot read (FILE_READ_OUT captured above)
+if [[ -n "${FILE_READ_OUT:-}" ]]; then
+  if validate_snapshot_policy "file_snapshot" "$FILE_READ_OUT"; then
+    pass "snapshot policy: file_snapshot validated"
+    POLICY_VALIDATED=$((POLICY_VALIDATED + 1))
+  else
+    fail "snapshot policy: file_snapshot validated"
+  fi
 else
-  fail "snapshot size policy enforcement validated"
+  fail "snapshot policy: FILE_READ_OUT missing"
 fi
 
+# Validate search snapshot read (SEARCH_READ_OUT captured above)
+if [[ -n "${SEARCH_READ_OUT:-}" ]]; then
+  if validate_snapshot_policy "search_snapshot" "$SEARCH_READ_OUT"; then
+    pass "snapshot policy: search_snapshot validated"
+    POLICY_VALIDATED=$((POLICY_VALIDATED + 1))
+  else
+    fail "snapshot policy: search_snapshot validated"
+  fi
+else
+  fail "snapshot policy: SEARCH_READ_OUT missing"
+fi
+
+if [[ "$POLICY_VALIDATED" -ge 1 ]]; then
+  echo "snapshot_policy_payloads_validated: $POLICY_VALIDATED"
+  pass "at least 1 snapshot payload validated for policy"
+else
+  fail "at least 1 snapshot payload validated for policy"
+fi
 if printf '%s\n' "$ALL_OUTPUTS" | grep -qiE "$SECRET_RE"; then
   fail "no secrets"
 else
