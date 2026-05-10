@@ -26,7 +26,8 @@ use handlers::{
     get_matchmaker_plans, get_models, get_partner_auto_select, get_partner_budget,
     get_partner_hybrid_plan, get_partner_parity, get_partner_plan, get_partner_route,
     get_partner_token_report, get_partners, get_providers, get_setup_cli_engines,
-    get_setup_providers, get_status, get_tools, not_found, post_alpha_clear_demo_data,
+    get_setup_providers, get_status, get_tools, get_snapshot_status, get_snapshot_recent,
+    get_snapshot_read, not_found, post_alpha_clear_demo_data,
     post_alpha_demo_flow_create_plan, post_alpha_demo_flow_execute_mock,
     post_alpha_demo_flow_preview, post_alpha_seed_demo_data, post_benchmark_recommend,
     post_cache_refresh, post_cli_engine_probe, post_config_validate,
@@ -185,6 +186,9 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/partner/hybrid-plan", get(get_partner_hybrid_plan))
         .route("/api/partner/token-report", get(get_partner_token_report))
         .route("/api/partner/provider-parity", get(get_partner_parity))
+        .route("/api/tools/snapshots/status", get(get_snapshot_status))
+        .route("/api/tools/snapshots/recent", get(get_snapshot_recent))
+        .route("/api/tools/snapshots/read", get(get_snapshot_read))
         .fallback(not_found)
         .layer(cors_layer())
         .with_state(state)
@@ -757,7 +761,7 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 42);
+        assert_eq!(registered_routes().len(), 45);
     }
 
     #[test]

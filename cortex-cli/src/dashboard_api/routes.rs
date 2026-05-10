@@ -175,6 +175,18 @@ const ROUTES: &[DashboardRoute] = &[
         method: "POST",
         path: "/api/alpha/demo-flow/execute-mock",
     },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/tools/snapshots/status",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/tools/snapshots/recent",
+    },
+    DashboardRoute {
+        method: "GET",
+        path: "/api/tools/snapshots/read",
+    },
 ];
 
 #[derive(Debug, Serialize)]

@@ -3541,6 +3541,126 @@ pub async fn post_models_refresh() -> Result<Json<serde_json::Value>, ApiError> 
     ))
 }
 
+#[derive(Deserialize)]
+pub struct SnapshotRecentQuery {
+    limit: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct SnapshotReadQuery {
+    id: Option<String>,
+}
+
+pub async fn get_snapshot_status(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = state.open_db().map_err(|error| ApiError::internal(
+        format!("failed to open database: {error}")
+    ))?;
+    
+    let summary = db
+        .dynamic_tool_snapshot_storage_summary()
+        .map_err(|error| ApiError::internal(format!("failed to get snapshot summary: {error}")))?;
+    
+    Ok(Json(serde_json::json!({
+        "total_snapshots": summary.total_snapshots,
+        "retained_limit": summary.retained_limit,
+        "total_source_bytes": summary.total_source_bytes,
+        "total_response_bytes": summary.total_response_bytes,
+        "total_compact_json_bytes": summary.total_compact_json_bytes,
+        "oldest_created_at": summary.oldest_created_at,
+        "newest_created_at": summary.newest_created_at,
+        "generated_at": Utc::now().to_rfc3339(),
+    })))
+}
+
+pub async fn get_snapshot_recent(
+    State(state): State<DashboardState>,
+    Query(params): Query<SnapshotRecentQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let limit = params.limit.unwrap_or(10).max(1).min(50) as usize;
+    
+    let db = state.open_db().map_err(|error| ApiError::internal(
+        format!("failed to open database: {error}")
+    ))?;
+    
+    let rows = db
+        .list_dynamic_tool_snapshots(limit)
+        .map_err(|error| ApiError::internal(format!("failed to list snapshots: {error}")))?;
+    
+    let items: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "id": row.invocation_id,
+                "tool_id": row.tool_id,
+                "created_at": row.created_at,
+                "resource_mode": row.resource_mode,
+                "source_bytes": row.source_byte_count.unwrap_or(0),
+                "response_bytes": row.response_byte_count.unwrap_or(0),
+                "compact_json_bytes": row
+                    .compact_result_json
+                    .as_ref()
+                    .map(|j| j.len() as i64)
+                    .unwrap_or(0),
+                "snapshot_uri": row.snapshot_resource_uri,
+                "live_uri": row.live_resource_uri,
+                "read_mode": "snapshot",
+                "read_stability_note": "Read from persisted compact snapshot envelope; does not recompute live project state.",
+            })
+        })
+        .collect();
+    
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "snapshots": items,
+        "count": items.len(),
+    })))
+}
+
+pub async fn get_snapshot_read(
+    State(state): State<DashboardState>,
+    Query(params): Query<SnapshotReadQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let id = params
+        .id
+        .ok_or_else(|| ApiError::bad_request("missing id query parameter"))?;
+    
+    let db = state.open_db().map_err(|error| ApiError::internal(
+        format!("failed to open database: {error}")
+    ))?;
+    
+    let row = db
+        .get_dynamic_tool_snapshot(&id)
+        .map_err(|error| ApiError::internal(format!("failed to get snapshot: {error}")))?
+        .ok_or_else(|| ApiError::not_found("snapshot not found"))?;
+    
+    let compact_json = row
+        .compact_result_json
+        .as_ref()
+        .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+        .unwrap_or(serde_json::json!({}));
+    
+    Ok(Json(serde_json::json!({
+        "id": row.invocation_id,
+        "tool_id": row.tool_id,
+        "created_at": row.created_at,
+        "read_mode": "snapshot",
+        "read_stability_note": "Read from persisted compact snapshot envelope; does not recompute live project state.",
+        "resource_mode": row.resource_mode,
+        "source_bytes": row.source_byte_count.unwrap_or(0),
+        "response_bytes": row.response_byte_count.unwrap_or(0),
+        "compact_json_bytes": row
+            .compact_result_json
+            .as_ref()
+            .map(|j| j.len() as i64)
+            .unwrap_or(0),
+        "snapshot_uri": row.snapshot_resource_uri,
+        "live_uri": row.live_resource_uri,
+        "compact_result": compact_json,
+    })))
+}
+
 fn cap_text_safe(text: &str, max: usize) -> String {
     if text.len() <= max {
         text.to_string()
