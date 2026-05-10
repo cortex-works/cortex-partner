@@ -2352,12 +2352,8 @@ enum ToolAction {
     },
     #[command(about = "Prune compact snapshots to retention limit")]
     SnapshotPrune {
-        #[arg(
-            long,
-            default_value = "prune-compact-snapshots",
-            help = "confirmation string required"
-        )]
-        confirm: String,
+        #[arg(long, help = "confirmation string required")]
+        confirm: Option<String>,
     },
 }
 
@@ -4742,7 +4738,9 @@ fn run() -> anyhow::Result<()> {
                         serde_json::to_string(&serde_json::json!({
                             "total_snapshots": summary.total_snapshots,
                             "retained_limit": summary.retained_limit,
-                            "total_compact_bytes": summary.total_compact_bytes,
+                            "total_source_bytes": summary.total_source_bytes,
+                            "total_response_bytes": summary.total_response_bytes,
+                            "total_compact_json_bytes": summary.total_compact_json_bytes,
                             "oldest_created_at": summary.oldest_created_at,
                             "newest_created_at": summary.newest_created_at,
                         }))?
@@ -4751,7 +4749,9 @@ fn run() -> anyhow::Result<()> {
                     println!("=== Compact Snapshot Store Status ===");
                     println!("  Total snapshots: {}", summary.total_snapshots);
                     println!("  Retention limit: {}", summary.retained_limit);
-                    println!("  Total bytes: {}", summary.total_compact_bytes);
+                    println!("  Total source bytes: {}", summary.total_source_bytes);
+                    println!("  Total response bytes: {}", summary.total_response_bytes);
+                    println!("  Total compact JSON bytes: {}", summary.total_compact_json_bytes);
                     if let Some(oldest) = &summary.oldest_created_at {
                         println!("  Oldest: {}", oldest);
                     }
@@ -4761,8 +4761,8 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             ToolAction::SnapshotPrune { confirm } => {
-                if confirm != "prune-compact-snapshots" {
-                    eprintln!("Error: invalid confirmation string");
+                if !matches!(confirm, Some(ref s) if s == "prune-compact-snapshots") {
+                    eprintln!("Error: missing or invalid confirmation string");
                     eprintln!(
                         "Usage: cortex tools snapshot-prune --confirm prune-compact-snapshots"
                     );

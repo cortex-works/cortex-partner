@@ -20,7 +20,9 @@ fn snapshot_retention_limit() -> i64 {
 pub struct SnapshotStorageSummary {
     pub total_snapshots: i64,
     pub retained_limit: i64,
-    pub total_compact_bytes: i64,
+    pub total_source_bytes: i64,
+    pub total_response_bytes: i64,
+    pub total_compact_json_bytes: i64,
     pub oldest_created_at: Option<String>,
     pub newest_created_at: Option<String>,
 }
@@ -1048,26 +1050,32 @@ impl Database {
         let retained_limit = snapshot_retention_limit();
 
         let mut stmt = self.conn.prepare(
-            "SELECT COALESCE(SUM(source_byte_count), 0) as total_bytes,
+            "SELECT COALESCE(SUM(source_byte_count), 0) as source_bytes,
+                    COALESCE(SUM(response_byte_count), 0) as response_bytes,
+                    COALESCE(SUM(CAST(LENGTH(compact_result_json) AS INTEGER)), 0) as json_bytes,
                     MIN(created_at) as oldest,
                     MAX(created_at) as newest
              FROM dynamic_tool_invocations
              WHERE compact_result_json IS NOT NULL",
         )?;
 
-        let (total_compact_bytes, oldest_created_at, newest_created_at) =
+        let (total_source_bytes, total_response_bytes, total_compact_json_bytes, oldest_created_at, newest_created_at) =
             stmt.query_row([], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             })?;
 
         Ok(SnapshotStorageSummary {
             total_snapshots,
             retained_limit,
-            total_compact_bytes,
+            total_source_bytes,
+            total_response_bytes,
+            total_compact_json_bytes,
             oldest_created_at,
             newest_created_at,
         })
@@ -1090,7 +1098,7 @@ impl Database {
         )?;
 
         stmt.execute(params![retention])?;
-        Ok(self.conn.total_changes() as i64)
+        Ok(self.conn.changes() as i64)
     }
 }
 
@@ -6120,7 +6128,9 @@ mod tests {
         let summary = db.dynamic_tool_snapshot_storage_summary().unwrap();
         assert_eq!(summary.total_snapshots, 1);
         assert_eq!(summary.retained_limit, 150); // default
-        assert_eq!(summary.total_compact_bytes, 2000);
+        assert_eq!(summary.total_source_bytes, 2000);
+        assert_eq!(summary.total_response_bytes, 1500);
+        assert!(summary.total_compact_json_bytes > 0);
         assert!(summary.oldest_created_at.is_some());
         assert!(summary.newest_created_at.is_some());
     }
