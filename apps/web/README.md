@@ -28,7 +28,7 @@ The dashboard consumes local API routes under `/api/*` from `cortex dashboard se
 - Provider parity, AUTO, and HYBRID views remain runtime-derived from the Rust backend.
 - The browser still does not expose any `Execute Real` control.
 - Backend partner planner, budget, route, dynamic tool, and MCP results are compact, capped, read-only summaries; the dashboard should not expose raw full file/search output.
-- MCP dynamic tools expose compact output schemas and return `structuredContent` plus `compact_result` for clients that need machine-readable sidecar context.
+- MCP dynamic tools expose compact output schemas and return summary-first content, `resource_link` content when a source URI is available, plus `structuredContent` and `compact_result` for clients that need machine-readable sidecar context.
 - Phase dogfood log summaries are currently packaged as review artifacts rather than shown in a dedicated dashboard panel.
 - `v0.1.0-alpha.1` remains on its original tag; this README tracks the refreshed alpha.2 packaging from current `HEAD`.
 - Surfacing those dogfood summaries in the UI is deferred as a future enhancement, not a blocker for the safe RC proof.

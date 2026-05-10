@@ -39,19 +39,33 @@ Common tool plans:
 
 ## Budget-Aware Route
 
-The newer `route` command combines workflow classification, compact context budgeting, and provider selection into one AUTO/HYBRID result:
+The newer `plan`, `budget`, and `route` commands expose the deterministic partner sidecar surface directly.
+
+Use `plan` to inspect workflow/tool selection before any context pack is built:
+
+```bash
+cargo run --bin cortex -- partner plan --workflow repo_summary --json
+cargo run --bin cortex -- partner plan --workflow diff_triage --json
+```
+
+Use `budget` to inspect the compact context pack independently, including explicit input caps:
+
+```bash
+cargo run --bin cortex -- partner budget --workflow repo_summary --json
+cargo run --bin cortex -- partner budget --workflow diff_triage --max-input-tokens 2000 --json
+```
+
+`route` combines workflow classification, compact context budgeting, and provider selection into one AUTO/HYBRID result:
 
 ```bash
 cargo run --bin cortex -- partner route --workflow repo_summary --json
+cargo run --bin cortex -- partner route --workflow diff_triage --json
+cargo run --bin cortex -- partner route --workflow provider_health_report --json
 ```
 
 Route output includes `selected_provider`, `selected_model`, `selected_mode`, `tools_first`, `reason`, `fallback_chain`, `rejected_candidates`, and `budget_decision`. Repository-heavy workflows prefer local Ollama when usable, then Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence reports `rate_limited`, `model_not_found`, `unsupported_tools`, missing API keys, or unstable `openrouter/free`.
 
-Use `partner budget` to inspect the compact context pack independently:
-
-```bash
-cargo run --bin cortex -- partner budget --workflow diff_triage --max-input-tokens 2000 --json
-```
+`./scripts/partner-command-surface-proof.sh` is the normal-mode CLI proof for these surfaces. `./scripts/partner-context-budget-proof.sh` and `./scripts/token-optimization-proof.sh` extend that baseline with route, override, and compact-token checks.
 
 ## Native Tool Loops
 

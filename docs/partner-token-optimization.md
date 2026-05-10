@@ -75,6 +75,8 @@ AUTO/HYBRID routing now considers the compact context budget before recommending
 
 ```bash
 cargo run --bin cortex -- partner route --workflow repo_summary --json
+cargo run --bin cortex -- partner route --workflow diff_triage --json
+cargo run --bin cortex -- partner route --workflow provider_health_report --json
 ```
 
 Repository-heavy workflows prefer `ollama/qwen3.5:4b` when usable, with Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence says `rate_limited`, `model_not_found`, `unsupported_tools`, missing key, or unstable `openrouter/free`.
@@ -111,6 +113,8 @@ Token values are estimates based on local character-count heuristics and compact
 
 ## Current Proof Status
 
+`./scripts/partner-command-surface-proof.sh` validates the `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces with no live provider requirement.
+
 `./scripts/token-optimization-proof.sh` now expects:
 
 - `compact_workflow_proof: PASS`
@@ -123,12 +127,15 @@ Token values are estimates based on local character-count heuristics and compact
 
 Current normal-mode proof checks both `repo_summary_large` and `diff_triage_large` on local estimates. `./scripts/partner-context-budget-proof.sh` also validates all ten planner workflows, budgeted context packs, budget-aware routes, and one cheap MCP compact call.
 
+`./scripts/partner-context-budget-proof.sh` now starts from the command-surface baseline, proves the `diff_triage --max-input-tokens 2000` override, checks routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and confirms MCP compact `resource_link` output. `./scripts/token-optimization-proof.sh` mirrors the budget override and three-route checks while benchmarking large scenarios.
+
 ## MCP Behavior
 
 MCP dynamic `tools/call` responses return compact outputs by default:
 
 - first content item: concise summary text
-- second content item: compact JSON envelope
+- second content item: `resource_link` when a larger source URI is available
+- final text content item: compact JSON envelope
 - `structuredContent`: compact machine-readable envelope
 - `compact_result`: machine-readable envelope
 - optional `resource_links` for referenced larger context

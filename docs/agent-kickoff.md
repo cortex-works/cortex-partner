@@ -11,6 +11,7 @@ Normal development should produce a small changed-files review bundle, while ful
 ### Normal Development Mode
 
 - Default deliverable is `cortex-partner-code-review-<sha>.zip` from `./scripts/package-code-review-bundle.sh`.
+- Large changed text files over `250KB` stay reviewable in that zip through redacted patch hunks under `git_truth/large_file_patches/`.
 - Default validation is light: `cargo check --workspace`, `cd apps/web && npm run typecheck`, plus targeted tests for touched areas.
 - Do not generate full source archives, screenshot bundles, review artifacts, or release proofs unless explicitly requested.
 - Do not run live provider dogfood unless explicitly requested.
@@ -41,13 +42,15 @@ Compact partner workflow facts:
 - `cortex partner plan --workflow diff_triage --json` returns deterministic workflow id, task classification, mode, selected/skipped tools, provider/model recommendation, budget, safety notes, reason, and next actions.
 - `cortex partner budget --workflow repo_summary --json` returns `ContextBudget`, `ContextBudgetDecision`, and `ContextPack` data with selected/omitted item ids and no raw full output.
 - `cortex partner route --workflow repo_summary --json` returns selected provider/model/mode, `tools_first`, reason, fallback chain, rejected candidates, and the budget decision.
+- `./scripts/partner-command-surface-proof.sh` validates `partner plan`, `partner budget`, `partner route`, and `partner workflow` JSON surfaces in normal mode with no live provider requirement.
 - `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` includes `compact_tools_used`, `compact_tool_results`, `estimated_context_tokens`, `raw_tool_tokens_avoided`, `final_summary`, and `safety_status`.
 - `cortex partner workflow --all --mock-tools --json` covers 10 workflows: `repo_summary`, `diff_triage`, `bug_investigation_readonly`, `failing_test_triage`, `code_search_and_explain`, `provider_health_report`, `release_readiness_check`, `docs_consistency_check`, `dependency_surface_review`, `mcp_tool_audit`.
 - Compact envelopes are summary-first and include capped previews, counts, omitted counts, byte counts, token estimates, resource refs, compact machine data, and safety flags.
 - Safety flags should remain `read_only=true`, `secret_scanned=true`, `raw_output_stored=false`.
-- MCP dynamic `tools/call` returns concise text content, `structuredContent`, `compact_result`, and optional `resource_links` by default. Dynamic tools in `tools/list` advertise compact `outputSchema` metadata.
+- MCP dynamic `tools/call` returns concise summary text, an optional `resource_link` content item when a source URI exists, compact JSON text, `structuredContent`, `compact_result`, and compatibility `resource_links`. Dynamic tools in `tools/list` advertise compact `outputSchema` metadata.
+- `./scripts/partner-context-budget-proof.sh` now runs the command-surface baseline, proves the `diff_triage --max-input-tokens 2000` override, checks routes for `repo_summary`, `diff_triage`, and `provider_health_report`, and confirms MCP compact `resource_link` output.
 - Token reduction proof is estimated unless provider-reported usage exists.
-- Current normal-mode proof names: `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
+- Current normal-mode proof names: `command_surface_proof`, `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
 
 Phase 1.70 closure facts for release mode:
 - `./scripts/live-provider-dogfood.sh` now emits classified JSON instead of binary pass/fail live output.

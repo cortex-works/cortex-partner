@@ -13,7 +13,7 @@ Normal development should not use this guide by default. For normal work, run a 
 - Run targeted tests for the touched area only
 - Run `./scripts/package-code-review-bundle.sh --self-test` when review-bundle completeness changes
 - Run `./scripts/partner-command-surface-proof.sh` when partner CLI command wiring or JSON output changes
-- Run `./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact behavior changes
+- Run `./scripts/partner-context-budget-proof.sh` when planner, budget, route, or MCP compact/resource-link behavior changes
 - Run `./scripts/token-optimization-proof.sh` when token/context compaction behavior changes
 - Create a changed-files review zip with `./scripts/package-code-review-bundle.sh`
 - Large changed text files over `250KB` should be patch-only in `git_truth/large_file_patches/`; they should not disappear from review coverage.
@@ -37,6 +37,7 @@ Release mode only:
 - [ ] Confirm Provider Models shows env var names only, never key values.
 - [ ] Confirm Dynamic Tools remain read-only and browser toggles never expose shell access.
 - [ ] Confirm Partner Routing, Token Reduction, Provider Tool Parity, and Local Data all render.
+- [ ] Run `./scripts/partner-command-surface-proof.sh` and confirm `partner plan`, `partner budget`, `partner route`, and `partner workflow` all report PASS without live providers.
 - [ ] Run `./scripts/partner-context-budget-proof.sh` and confirm all 10 planner workflows, budget packs, routes, and the MCP compact call pass.
 - [ ] Run `./scripts/token-optimization-proof.sh` and confirm it reports `compact_workflow_proof`, `context_budget_proof`, `mcp_compact_result_proof`, `repo_summary_large_proof`, and `diff_triage_large_proof`.
 - [ ] Run `./scripts/live-provider-dogfood.sh` and confirm it exits safe-by-default without cloud calls.
@@ -66,6 +67,7 @@ Release mode only:
 - API keys stay in env vars only.
 - No raw prompt or full output dumps in release artifacts.
 - Dynamic and MCP tool results stay summary-first, capped, secret-scanned, and read-only.
+- MCP compact `tools/call` responses should keep summary text first, add `resource_link` content when a source URI exists, and keep `structuredContent == compact_result`.
 - Token reduction proof values are local estimates unless provider-reported usage exists.
 - Dashboard Execute Real remains unavailable.
 - Write tools remain disabled.
