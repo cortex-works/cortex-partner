@@ -302,6 +302,13 @@ pub struct WritePlanOperation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePlanSandboxRootPolicy {
+    TempDirProjectMirrorOnly,
+    BlockedUnsafePath,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WritePlan {
     pub plan_id: String,
     pub created_at: String,
@@ -313,6 +320,12 @@ pub struct WritePlan {
     pub execution_enabled: bool,
     pub blocked_reason: Option<String>,
     pub write_tools_enabled: bool,
+    pub sandbox_eligible: bool,
+    pub sandbox_reason: String,
+    pub sandbox_required: bool,
+    pub sandbox_root_policy: WritePlanSandboxRootPolicy,
+    pub sandbox_execution_enabled: bool,
+    pub production_execution_enabled: bool,
     pub path_policy: WritePlanPathPolicy,
     pub safety_report: WritePlanSafetyReport,
     pub approval_request: WriteApprovalRequest,
@@ -379,6 +392,12 @@ impl Default for WritePlan {
             execution_enabled: false,
             blocked_reason: Some("dry-run only".to_string()),
             write_tools_enabled: false,
+            sandbox_eligible: false,
+            sandbox_reason: "sandbox execution is disabled in this batch".to_string(),
+            sandbox_required: false,
+            sandbox_root_policy: WritePlanSandboxRootPolicy::BlockedUnsafePath,
+            sandbox_execution_enabled: false,
+            production_execution_enabled: false,
             path_policy: WritePlanPathPolicy {
                 status: WritePlanPathPolicyStatus::BlockedInvalidPath,
                 normalized_relative_path: None,
@@ -493,6 +512,7 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         summary,
         safety_report: safety_report.clone(),
     };
+    let sandbox_eligibility = build_sandbox_eligibility(&path_policy, &operation);
 
     let plan_id = Uuid::new_v4().to_string();
     let approval_request = build_write_approval_request(&plan_id, &approval_required, 1);
@@ -516,11 +536,90 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         execution_enabled: false,
         blocked_reason,
         write_tools_enabled: false,
+        sandbox_eligible: sandbox_eligibility.eligible,
+        sandbox_reason: sandbox_eligibility.reason,
+        sandbox_required: sandbox_eligibility.required,
+        sandbox_root_policy: sandbox_eligibility.root_policy,
+        sandbox_execution_enabled: false,
+        production_execution_enabled: false,
         path_policy,
         safety_report,
         approval_request,
         rollback_manifest,
         audit_summary,
+    }
+}
+
+struct WritePlanSandboxEligibility {
+    eligible: bool,
+    reason: String,
+    required: bool,
+    root_policy: WritePlanSandboxRootPolicy,
+}
+
+fn build_sandbox_eligibility(
+    path_policy: &WritePlanPathPolicy,
+    operation: &WritePlanOperation,
+) -> WritePlanSandboxEligibility {
+    let required = matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed);
+    let root_policy = if required {
+        WritePlanSandboxRootPolicy::TempDirProjectMirrorOnly
+    } else {
+        WritePlanSandboxRootPolicy::BlockedUnsafePath
+    };
+
+    if !required {
+        return WritePlanSandboxEligibility {
+            eligible: false,
+            reason: path_policy.blocked_reason.clone().unwrap_or_else(|| {
+                "sandbox preview is ineligible because the path policy blocked this target"
+                    .to_string()
+            }),
+            required: false,
+            root_policy,
+        };
+    }
+
+    if matches!(
+        operation.safety_report.secret_scan_status,
+        WritePlanSecretScanStatus::BlockedSecretContent
+    ) {
+        return WritePlanSandboxEligibility {
+            eligible: false,
+            reason:
+                "sandbox preview is ineligible because proposed content matched the centralized secret scan policy"
+                    .to_string(),
+            required,
+            root_policy,
+        };
+    }
+
+    match operation.preview_mode {
+        WritePlanPreviewMode::ReplacePreview | WritePlanPreviewMode::CreatePreview => {
+            WritePlanSandboxEligibility {
+                eligible: true,
+                reason:
+                    "eligible for temp-dir sandbox preview only; production execution remains disabled"
+                        .to_string(),
+                required,
+                root_policy,
+            }
+        }
+        WritePlanPreviewMode::NonTextTarget => WritePlanSandboxEligibility {
+            eligible: false,
+            reason:
+                "sandbox preview is ineligible because the current target is not UTF-8 text"
+                    .to_string(),
+            required,
+            root_policy,
+        },
+        _ => WritePlanSandboxEligibility {
+            eligible: false,
+            reason: "sandbox preview is ineligible until a safe text preview can be generated"
+                .to_string(),
+            required,
+            root_policy,
+        },
     }
 }
 

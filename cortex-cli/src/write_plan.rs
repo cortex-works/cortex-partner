@@ -205,6 +205,12 @@ fn print_text_dashboard(plan: &WritePlan) {
     println!("requested_by={}", plan.requested_by);
     println!("execution_enabled={}", plan.execution_enabled);
     println!("write_tools_enabled={}", plan.write_tools_enabled);
+    println!("sandbox_eligible={}", plan.sandbox_eligible);
+    println!("sandbox_reason={}", plan.sandbox_reason);
+    println!("sandbox_required={}", plan.sandbox_required);
+    println!("sandbox_root_policy={:?}", plan.sandbox_root_policy);
+    println!("sandbox_execution_enabled={}", plan.sandbox_execution_enabled);
+    println!("production_execution_enabled={}", plan.production_execution_enabled);
     println!("approval_required={:?}", plan.approval_required);
     println!("approval_scope={:?}", plan.approval_request.approval_scope);
     println!("approval_status={:?}", plan.approval_request.status);
@@ -282,6 +288,7 @@ mod tests {
         write_plan::{
             WriteApprovalScope, WriteApprovalStatus, WritePlanAuditKind,
             WritePlanParentPolicyStatus, WritePlanSymlinkBoundaryStatus,
+            WritePlanSandboxRootPolicy,
         },
     };
 
@@ -302,6 +309,91 @@ mod tests {
         );
         assert!(!plan.execution_enabled);
         assert!(!plan.write_tools_enabled);
+    }
+
+    #[test]
+    fn write_plan_sandbox_marks_safe_text_plan_eligible() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        assert!(plan.sandbox_eligible);
+        assert!(plan.sandbox_required);
+        assert_eq!(
+            plan.sandbox_root_policy,
+            WritePlanSandboxRootPolicy::TempDirProjectMirrorOnly
+        );
+        assert!(!plan.sandbox_execution_enabled);
+        assert!(!plan.production_execution_enabled);
+    }
+
+    #[test]
+    fn write_plan_sandbox_marks_blocked_path_ineligible() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: ".env".to_string(),
+                summary: "blocked env write".to_string(),
+                proposed_text: None,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        assert!(!plan.sandbox_eligible);
+        assert!(!plan.sandbox_required);
+        assert_eq!(
+            plan.sandbox_root_policy,
+            WritePlanSandboxRootPolicy::BlockedUnsafePath
+        );
+        assert!(plan.sandbox_reason.to_ascii_lowercase().contains("sensitive"));
+        assert!(!plan.sandbox_execution_enabled);
+        assert!(!plan.production_execution_enabled);
+    }
+
+    #[test]
+    fn write_plan_sandbox_requires_safe_path_even_without_preview() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "missing preview".to_string(),
+                proposed_text: None,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        assert!(!plan.sandbox_eligible);
+        assert!(plan.sandbox_required);
+        assert_eq!(
+            plan.sandbox_root_policy,
+            WritePlanSandboxRootPolicy::TempDirProjectMirrorOnly
+        );
+        assert!(plan.sandbox_reason.contains("safe text preview"));
+        assert!(!plan.sandbox_execution_enabled);
+        assert!(!plan.production_execution_enabled);
     }
 
     #[test]
