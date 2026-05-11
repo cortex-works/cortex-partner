@@ -144,6 +144,12 @@ else
     fail "snapshot recent: count missing or not a number"
   fi
 
+  if echo "$RECENT_RESP" | jq -e '.snapshots | all(.read_mode == "snapshot" and (.read_stability_note | type == "string") and (.compact_json_bytes | type == "number") and (.snapshot_uri | type == "string"))' >/dev/null 2>&1; then
+    pass "snapshot recent: persisted snapshot fields are present"
+  else
+    fail "snapshot recent: persisted snapshot fields missing"
+  fi
+
   no_secrets "$RECENT_RESP" "snapshot recent"
 fi
 

@@ -3551,6 +3551,10 @@ pub struct SnapshotReadQuery {
     id: Option<String>,
 }
 
+fn compact_snapshot_uri(invocation_id: &str) -> String {
+    format!("cortex://compact/tool-result/{invocation_id}")
+}
+
 pub async fn get_snapshot_status(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
@@ -3591,6 +3595,10 @@ pub async fn get_snapshot_recent(
     let items: Vec<serde_json::Value> = rows
         .into_iter()
         .map(|row| {
+            let snapshot_uri = row
+                .snapshot_resource_uri
+                .clone()
+                .unwrap_or_else(|| compact_snapshot_uri(&row.invocation_id));
             serde_json::json!({
                 "id": row.invocation_id,
                 "tool_id": row.tool_id,
@@ -3603,7 +3611,7 @@ pub async fn get_snapshot_recent(
                     .as_ref()
                     .map(|j| j.len() as i64)
                     .unwrap_or(0),
-                "snapshot_uri": row.snapshot_resource_uri,
+                "snapshot_uri": snapshot_uri,
                 "live_uri": row.live_resource_uri,
                 "read_mode": "snapshot",
                 "read_stability_note": "Read from persisted compact snapshot envelope; does not recompute live project state.",
@@ -3640,6 +3648,10 @@ pub async fn get_snapshot_read(
         .as_ref()
         .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
         .unwrap_or(serde_json::json!({}));
+    let snapshot_uri = row
+        .snapshot_resource_uri
+        .clone()
+        .unwrap_or_else(|| compact_snapshot_uri(&row.invocation_id));
 
     Ok(Json(serde_json::json!({
         "id": row.invocation_id,
@@ -3655,7 +3667,7 @@ pub async fn get_snapshot_read(
             .as_ref()
             .map(|j| j.len() as i64)
             .unwrap_or(0),
-        "snapshot_uri": row.snapshot_resource_uri,
+        "snapshot_uri": snapshot_uri,
         "live_uri": row.live_resource_uri,
         "compact_result": compact_json,
     })))

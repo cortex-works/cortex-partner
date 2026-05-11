@@ -411,6 +411,10 @@ fn snapshot_git_status(project_root: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&status.stdout).to_string())
 }
 
+fn compact_snapshot_uri(invocation_id: &str) -> String {
+    format!("cortex://compact/tool-result/{invocation_id}")
+}
+
 fn run_cli_engine_with_audit(
     db: &Database,
     config: &CliEngineConfig,
@@ -4638,8 +4642,10 @@ fn run() -> anyhow::Result<()> {
                     "raw_output_stored": result.compact.safety.raw_output_stored,
                 })
                 .to_string();
+                let invocation_id = uuid::Uuid::new_v4().to_string();
+                let snapshot_uri = compact_snapshot_uri(&invocation_id);
                 let _ = db.insert_dynamic_tool_invocation(
-                    &uuid::Uuid::new_v4().to_string(),
+                    &invocation_id,
                     &tool_id,
                     &result.status,
                     "cli",
@@ -4662,7 +4668,7 @@ fn run() -> anyhow::Result<()> {
                     }),
                     Some(&result.compact.resource_stability_note),
                     result.compact.resource_uri.as_deref(),
-                    None,
+                    Some(&snapshot_uri),
                     &chrono::Utc::now().to_rfc3339(),
                 );
                 // Prune snapshots if we exceed retention limit
@@ -4791,15 +4797,21 @@ fn run() -> anyhow::Result<()> {
                     let items: Vec<_> = rows
                         .iter()
                         .map(|r| {
+                            let snapshot_uri = r
+                                .snapshot_resource_uri
+                                .clone()
+                                .unwrap_or_else(|| compact_snapshot_uri(&r.invocation_id));
                             serde_json::json!({
                                 "id": r.invocation_id,
                                 "tool_id": r.tool_id,
                                 "created_at": r.created_at,
+                                "read_mode": "snapshot",
+                                "read_stability_note": "Read from persisted compact snapshot envelope; does not recompute live project state.",
                                 "resource_mode": r.resource_mode,
-                                "source_bytes": r.source_byte_count,
-                                "response_bytes": r.response_byte_count,
-                                "compact_json_bytes": r.compact_result_json.as_ref().map(|s| s.len()),
-                                "snapshot_uri": r.snapshot_resource_uri,
+                                "source_bytes": r.source_byte_count.unwrap_or(0),
+                                "response_bytes": r.response_byte_count.unwrap_or(0),
+                                "compact_json_bytes": r.compact_result_json.as_ref().map(|s| s.len()).unwrap_or(0),
+                                "snapshot_uri": snapshot_uri,
                                 "live_uri": r.live_resource_uri,
                             })
                         })
@@ -4850,6 +4862,10 @@ fn run() -> anyhow::Result<()> {
                         std::process::exit(1);
                     }
                     Some(row) => {
+                        let snapshot_uri = row
+                            .snapshot_resource_uri
+                            .clone()
+                            .unwrap_or_else(|| compact_snapshot_uri(&row.invocation_id));
                         if json {
                             let compact_val = row
                                 .compact_result_json
@@ -4867,7 +4883,7 @@ fn run() -> anyhow::Result<()> {
                                     "source_bytes": row.source_byte_count,
                                     "response_bytes": row.response_byte_count,
                                     "compact_json_bytes": row.compact_result_json.as_ref().map(|s| s.len()),
-                                    "snapshot_uri": row.snapshot_resource_uri,
+                                    "snapshot_uri": snapshot_uri,
                                     "live_uri": row.live_resource_uri,
                                     "compact_result": compact_val,
                                 }))?
@@ -4903,9 +4919,10 @@ fn run() -> anyhow::Result<()> {
                                     .map(|s| s.len().to_string())
                                     .unwrap_or_else(|| "-".to_string())
                             );
+                            println!("snapshot_uri:       {}", snapshot_uri);
                             println!(
-                                "snapshot_uri:       {}",
-                                row.snapshot_resource_uri.as_deref().unwrap_or("-")
+                                "live_uri:           {}",
+                                row.live_resource_uri.as_deref().unwrap_or("-")
                             );
                             println!(
                                 "compact_result:     {}",

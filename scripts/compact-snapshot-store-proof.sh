@@ -290,12 +290,15 @@ import sys, json, os
 items = json.loads(os.environ['PROOF_LIST'])
 assert len(items) >= 1, 'list is empty'
 item = items[0]
-for field in ('id', 'tool_id', 'created_at', 'resource_mode'):
+for field in ('id', 'tool_id', 'created_at', 'read_mode', 'read_stability_note', 'resource_mode', 'compact_json_bytes', 'snapshot_uri', 'live_uri'):
     assert field in item, f'missing field: {field}'
+assert item['read_mode'] == 'snapshot'
+assert item['compact_json_bytes'] > 0
+assert item['snapshot_uri'].startswith('cortex://compact/')
 " 2>/dev/null; then
-    log_pass "snapshot-list items contain required fields"
+    log_pass "snapshot-list items contain required persisted snapshot fields"
 else
-    log_fail "snapshot-list items missing required fields"
+    log_fail "snapshot-list items missing required persisted snapshot fields"
 fi
 
 # snapshot-read by first id
@@ -347,6 +350,12 @@ if [ -n "$FIRST_ID" ]; then
         log_pass "snapshot-read text includes read_stability_note"
     else
         log_fail "snapshot-read text missing read_stability_note"
+    fi
+
+    if echo "$READ_TEXT" | grep -q "live_uri:"; then
+        log_pass "snapshot-read text includes live_uri"
+    else
+        log_fail "snapshot-read text missing live_uri"
     fi
 else
     log_fail "could not get first snapshot id for snapshot-read test"

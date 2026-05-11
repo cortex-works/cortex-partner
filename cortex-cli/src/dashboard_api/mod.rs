@@ -3191,8 +3191,8 @@ mod tests {
             Some(1024),
             Some("snapshot"),
             Some("read_mode=snapshot, persisted compact envelope"),
-            None,
-            Some(&format!("snapshot://tools/{tool_id}/{invocation_id}")),
+            Some("cortex://project/file-preview/README.md"),
+            Some(&format!("cortex://compact/tool-result/{invocation_id}")),
             "2026-05-10T12:00:00Z",
         )
         .unwrap();
@@ -3337,6 +3337,26 @@ mod tests {
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0]["id"], "inv-abc-001");
         assert_eq!(snapshots[0]["tool_id"], "project.files.read");
+        assert_eq!(snapshots[0]["read_mode"], "snapshot");
+        assert!(
+            snapshots[0]["read_stability_note"]
+                .as_str()
+                .unwrap()
+                .contains("persisted compact snapshot envelope")
+        );
+        assert!(snapshots[0]["compact_json_bytes"].as_i64().unwrap_or(0) > 0);
+        assert!(
+            snapshots[0]["snapshot_uri"]
+                .as_str()
+                .unwrap()
+                .starts_with("cortex://compact/")
+        );
+        assert!(
+            snapshots[0]["live_uri"]
+                .as_str()
+                .unwrap()
+                .starts_with("cortex://project/")
+        );
         assert_eq!(json["count"], 1);
     }
 

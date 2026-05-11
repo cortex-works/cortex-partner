@@ -1803,11 +1803,23 @@ pub mod cortex_handlers {
                 .ok_or_else(|| format!("snapshot payload missing: {}", invocation_id))?;
             let compact: serde_json::Value =
                 serde_json::from_str(&compact_json).map_err(|e| e.to_string())?;
+            let snapshot_uri = row
+                .snapshot_resource_uri
+                .clone()
+                .unwrap_or_else(|| uri.to_string());
 
             let payload = serde_json::json!({
                 "uri": uri,
                 "invocation_id": invocation_id,
                 "snapshot": true,
+                "read_mode": "snapshot",
+                "read_stability_note": "Read from persisted compact snapshot envelope; does not recompute live project state.",
+                "resource_mode": row.resource_mode,
+                "source_bytes": row.source_byte_count.unwrap_or(0),
+                "response_bytes": row.response_byte_count.unwrap_or(0),
+                "compact_json_bytes": compact_json.len(),
+                "snapshot_uri": snapshot_uri,
+                "live_uri": row.live_resource_uri,
                 "compact_result": compact,
                 "notes": [
                     "Snapshot compact resource is stable and reflects tools/call capture time."
@@ -3729,6 +3741,19 @@ pub mod cortex_handlers {
                     .as_str()
                     .unwrap()
                     .to_string();
+                let snapshot_payload: serde_json::Value =
+                    serde_json::from_str(&snapshot_before_text).unwrap();
+                assert_eq!(snapshot_payload["read_mode"], "snapshot");
+                assert_eq!(snapshot_payload["resource_mode"], "snapshot");
+                assert_eq!(snapshot_payload["snapshot_uri"], snapshot_uri);
+                assert_eq!(snapshot_payload["live_uri"], live_uri);
+                assert!(
+                    snapshot_payload["read_stability_note"]
+                        .as_str()
+                        .unwrap()
+                        .contains("persisted compact snapshot envelope")
+                );
+                assert!(snapshot_payload["compact_json_bytes"].as_u64().unwrap() > 0);
 
                 std::fs::write(
                     dir.path().join("README.md"),

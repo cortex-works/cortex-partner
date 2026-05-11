@@ -396,6 +396,18 @@ except json.JSONDecodeError as e:
     sys.exit(1)
 
 compact = parsed.get("compact_result") or {}
+if parsed.get("read_mode") != "snapshot":
+    print(f"snapshot_size_policy_checked: FAIL - {label}: read_mode={parsed.get('read_mode')}, expected 'snapshot'")
+    sys.exit(1)
+if not str(parsed.get("read_stability_note", "")).strip():
+    print(f"snapshot_size_policy_checked: FAIL - {label}: missing read_stability_note")
+    sys.exit(1)
+if int(parsed.get("compact_json_bytes", 0) or 0) <= 0:
+    print(f"snapshot_size_policy_checked: FAIL - {label}: compact_json_bytes must be > 0")
+    sys.exit(1)
+if not str(parsed.get("snapshot_uri", "")).startswith("cortex://compact/"):
+    print(f"snapshot_size_policy_checked: FAIL - {label}: snapshot_uri is missing or invalid")
+    sys.exit(1)
 resource_mode = compact.get("resource_mode", "unknown")
 kind = compact.get("kind", "unknown")
 source_bytes = int(compact.get("source_byte_count", 0) or 0)
