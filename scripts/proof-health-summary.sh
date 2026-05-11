@@ -75,9 +75,14 @@ def fake_result(full_mode):
         "live_providers_called": False,
         "write_tools_enabled": False,
         "write_execution_available": False,
+        "production_execution_enabled": False,
+        "sandbox_preview_available": True,
         "approval_model_present": True,
         "rollback_model_present": True,
         "audit_model_present": True,
+        "rollback_preview_available": True,
+        "approval_issue_preview_available": True,
+        "audit_ledger_preview_available": True,
         "diff_preview_present": True,
         "registered_write_tools": ["cortex.write_plan_dry_run"],
         "published_release_verifier_available": True,
@@ -97,8 +102,12 @@ def fake_result(full_mode):
         "full_check_results": {
             "normal_verify_fast": "pass",
             "write_plan_dry_run_proof": "pass",
+            "write_sandbox_preview_proof": "pass",
+            "write_rollback_preview_proof": "pass",
             "write_approval_model_proof": "pass",
+            "write_approval_issue_proof": "pass",
             "write_plan_audit_proof": "pass",
+            "write_audit_ledger_proof": "pass",
             "mcp_write_plan_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
@@ -132,10 +141,13 @@ def evaluate_dashboard_write_safety():
     required_dashboard_strings = [
         "write tools disabled",
         "dry-run write planning available",
-        "diff preview visible",
-        "rollback schema-only",
-        "approval schema-only",
-        "audit schema-only",
+        "diff preview: available",
+        "sandbox preview: available, temp-dir only",
+        "rollback preview: available, temp-dir only",
+        "approval issuer: preview-only",
+        "audit ledger: preview-only",
+        "production execution: disabled",
+        "Execute Real: unavailable",
         "docs/write-tool-safety-model.md",
         "release_mode_blocked / dry_run_plan only",
         "./scripts/write-plan-dry-run-proof.sh",
@@ -146,10 +158,13 @@ def evaluate_dashboard_write_safety():
     required_test_strings = [
         "write tools disabled",
         "dry-run write planning available",
-        "diff preview visible",
-        "rollback schema-only",
-        "approval schema-only",
-        "audit schema-only",
+        "diff preview: available",
+        "sandbox preview: available, temp-dir only",
+        "rollback preview: available, temp-dir only",
+        "approval issuer: preview-only",
+        "audit ledger: preview-only",
+        "production execution: disabled",
+        "Execute Real: unavailable",
         "docs/write-tool-safety-model.md",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh",
@@ -189,23 +204,48 @@ def evaluate_write_tool_state():
 def evaluate_write_safety_models():
     core_path = os.path.join(ROOT, "cortex-core", "src", "write_plan.rs")
     required_scripts = {
+        "write_sandbox_preview_proof": os.path.join(ROOT, "scripts", "write-sandbox-preview-proof.sh"),
+        "write_rollback_preview_proof": os.path.join(ROOT, "scripts", "write-rollback-preview-proof.sh"),
         "write_approval_model_proof": os.path.join(ROOT, "scripts", "write-approval-model-proof.sh"),
+        "write_approval_issue_proof": os.path.join(ROOT, "scripts", "write-approval-issue-proof.sh"),
         "write_plan_audit_proof": os.path.join(ROOT, "scripts", "write-plan-audit-proof.sh"),
+        "write_audit_ledger_proof": os.path.join(ROOT, "scripts", "write-audit-ledger-proof.sh"),
     }
     try:
         core_text = open(core_path, "r", encoding="utf-8").read()
     except OSError:
-        return False, False, False, False
+        return False, False, False, False, False, False, False, False
 
     diff_preview_present = all(item in core_text for item in ("diff_preview", "WritePlanPreviewMode"))
+    sandbox_preview_available = all(item in core_text for item in ("SandboxWriteSimulation", "sandbox_eligible")) and os.path.exists(
+        required_scripts["write_sandbox_preview_proof"]
+    )
     rollback_model_present = all(item in core_text for item in ("RollbackManifest", "rollback_manifest"))
+    rollback_preview_available = all(item in core_text for item in ("SandboxRollbackPreview", "rollback_result")) and os.path.exists(
+        required_scripts["write_rollback_preview_proof"]
+    )
     approval_model_present = all(
         item in core_text for item in ("WriteApprovalToken", "approval_request", "WriteApprovalPreview")
     ) and os.path.exists(required_scripts["write_approval_model_proof"])
+    approval_issue_preview_available = all(
+        item in core_text for item in ("build_write_approval_issue_preview", "ApprovalIssuePreviewed")
+    ) and os.path.exists(required_scripts["write_approval_issue_proof"])
     audit_model_present = all(item in core_text for item in ("WritePlanAuditSummary", "audit_summary")) and os.path.exists(
         required_scripts["write_plan_audit_proof"]
     )
-    return diff_preview_present, rollback_model_present, approval_model_present, audit_model_present
+    audit_ledger_preview_available = all(item in core_text for item in ("WriteAuditLedgerPreview", "ledger_hash")) and os.path.exists(
+        required_scripts["write_audit_ledger_proof"]
+    )
+    return (
+        diff_preview_present,
+        sandbox_preview_available,
+        rollback_model_present,
+        rollback_preview_available,
+        approval_model_present,
+        approval_issue_preview_available,
+        audit_model_present,
+        audit_ledger_preview_available,
+    )
 
 
 def run_fast_checks():
@@ -254,7 +294,16 @@ def run_fast_checks():
     write_tools_enabled, registered_write_tools = evaluate_write_tool_state()
     results["write_tools_disabled"] = "pass" if not write_tools_enabled else "fail"
 
-    diff_preview_present, rollback_model_present, approval_model_present, audit_model_present = evaluate_write_safety_models()
+    (
+        diff_preview_present,
+        sandbox_preview_available,
+        rollback_model_present,
+        rollback_preview_available,
+        approval_model_present,
+        approval_issue_preview_available,
+        audit_model_present,
+        audit_ledger_preview_available,
+    ) = evaluate_write_safety_models()
 
     completed = run_command(["./scripts/release-mode-approval-check.sh", "--json"])
     release_payload = parse_json_output(completed)
@@ -291,9 +340,14 @@ def run_fast_checks():
         "dashboard_write_safety_status": dashboard_write_safety_status,
         "write_tools_enabled": write_tools_enabled,
         "write_execution_available": False,
+        "production_execution_enabled": False,
+        "sandbox_preview_available": sandbox_preview_available,
         "approval_model_present": approval_model_present,
         "rollback_model_present": rollback_model_present,
         "audit_model_present": audit_model_present,
+        "rollback_preview_available": rollback_preview_available,
+        "approval_issue_preview_available": approval_issue_preview_available,
+        "audit_ledger_preview_available": audit_ledger_preview_available,
         "diff_preview_present": diff_preview_present,
         "registered_write_tools": registered_write_tools,
         "published_release_verifier_available": published_release_verifier_available,
@@ -316,14 +370,38 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "write_sandbox_preview_proof",
+            ["./scripts/write-sandbox-preview-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_rollback_preview_proof",
+            ["./scripts/write-rollback-preview-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "write_approval_model_proof",
             ["./scripts/write-approval-model-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "write_approval_issue_proof",
+            ["./scripts/write-approval-issue-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "write_plan_audit_proof",
             ["./scripts/write-plan-audit-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_audit_ledger_proof",
+            ["./scripts/write-audit-ledger-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -405,9 +483,14 @@ def build_result(full_mode):
         "live_providers_called": fast["live_providers_called"],
         "write_tools_enabled": fast["write_tools_enabled"],
         "write_execution_available": fast["write_execution_available"],
+        "production_execution_enabled": fast["production_execution_enabled"],
+        "sandbox_preview_available": fast["sandbox_preview_available"],
         "approval_model_present": fast["approval_model_present"],
         "rollback_model_present": fast["rollback_model_present"],
         "audit_model_present": fast["audit_model_present"],
+        "rollback_preview_available": fast["rollback_preview_available"],
+        "approval_issue_preview_available": fast["approval_issue_preview_available"],
+        "audit_ledger_preview_available": fast["audit_ledger_preview_available"],
         "diff_preview_present": fast["diff_preview_present"],
         "registered_write_tools": fast["registered_write_tools"],
         "published_release_verifier_available": fast["published_release_verifier_available"],
@@ -490,25 +573,50 @@ def build_overview_sections(result):
     else:
         fail_items.append("write execution is available")
 
+    if not result["production_execution_enabled"]:
+        pass_items.append("production write execution remains disabled")
+    else:
+        fail_items.append("production write execution is enabled")
+
     if result["diff_preview_present"]:
         pass_items.append("diff preview model is present")
     else:
         fail_items.append("diff preview model is missing")
+
+    if result["sandbox_preview_available"]:
+        pass_items.append("sandbox preview is available")
+    else:
+        fail_items.append("sandbox preview is missing")
 
     if result["rollback_model_present"]:
         pass_items.append("rollback manifest model is present")
     else:
         fail_items.append("rollback manifest model is missing")
 
+    if result["rollback_preview_available"]:
+        pass_items.append("rollback preview is available")
+    else:
+        fail_items.append("rollback preview is missing")
+
     if result["approval_model_present"]:
         pass_items.append("approval token model is present")
     else:
         fail_items.append("approval token model is missing")
 
+    if result["approval_issue_preview_available"]:
+        pass_items.append("approval issue preview is available")
+    else:
+        fail_items.append("approval issue preview is missing")
+
     if result["audit_model_present"]:
         pass_items.append("audit model is present")
     else:
         fail_items.append("audit model is missing")
+
+    if result["audit_ledger_preview_available"]:
+        pass_items.append("audit ledger preview is available")
+    else:
+        fail_items.append("audit ledger preview is missing")
 
     if result["dashboard_write_safety_status"] == "pass":
         pass_items.append("dashboard write safety status is visible")
@@ -561,10 +669,15 @@ def print_compact(result):
         f"live_providers_called={bool_text(result['live_providers_called'])} "
         f"write_tools_enabled={bool_text(result['write_tools_enabled'])} "
         f"write_execution_available={bool_text(result['write_execution_available'])} "
+        f"production_execution_enabled={bool_text(result['production_execution_enabled'])} "
         f"diff_preview_present={bool_text(result['diff_preview_present'])} "
+        f"sandbox_preview_available={bool_text(result['sandbox_preview_available'])} "
         f"rollback_model_present={bool_text(result['rollback_model_present'])} "
+        f"rollback_preview_available={bool_text(result['rollback_preview_available'])} "
         f"approval_model_present={bool_text(result['approval_model_present'])} "
+        f"approval_issue_preview_available={bool_text(result['approval_issue_preview_available'])} "
         f"audit_model_present={bool_text(result['audit_model_present'])} "
+        f"audit_ledger_preview_available={bool_text(result['audit_ledger_preview_available'])} "
         f"dashboard_write_safety_status={result['dashboard_write_safety_status']}"
     )
     print_section("PASS", pass_items)
@@ -597,10 +710,15 @@ def print_text(result):
     print(f"- live provider reason: {result['live_provider_reason']}")
     print(f"- write tools enabled: {bool_text(result['write_tools_enabled'])}")
     print(f"- write execution available: {bool_text(result['write_execution_available'])}")
+    print(f"- production execution enabled: {bool_text(result['production_execution_enabled'])}")
     print(f"- diff preview present: {bool_text(result['diff_preview_present'])}")
+    print(f"- sandbox preview available: {bool_text(result['sandbox_preview_available'])}")
     print(f"- rollback model present: {bool_text(result['rollback_model_present'])}")
+    print(f"- rollback preview available: {bool_text(result['rollback_preview_available'])}")
     print(f"- approval model present: {bool_text(result['approval_model_present'])}")
+    print(f"- approval issue preview available: {bool_text(result['approval_issue_preview_available'])}")
     print(f"- audit model present: {bool_text(result['audit_model_present'])}")
+    print(f"- audit ledger preview available: {bool_text(result['audit_ledger_preview_available'])}")
     print(f"- registered write tools: {', '.join(result['registered_write_tools']) if result['registered_write_tools'] else 'none'}")
     print(f"- dashboard write safety status: {uppercase_status(result['dashboard_write_safety_status'])}")
     print_section("PASS", pass_items)
@@ -654,10 +772,15 @@ def run_self_test():
     record(payload.get("live_providers_callable") is False, "fixture mode reports live providers are not callable")
     record(payload.get("write_tools_enabled") is False, "fixture mode reports write tools disabled")
     record(payload.get("write_execution_available") is False, "fixture mode reports write execution unavailable")
+    record(payload.get("production_execution_enabled") is False, "fixture mode reports production execution disabled")
     record(payload.get("diff_preview_present") is True, "fixture mode reports diff preview present")
+    record(payload.get("sandbox_preview_available") is True, "fixture mode reports sandbox preview available")
     record(payload.get("rollback_model_present") is True, "fixture mode reports rollback model present")
+    record(payload.get("rollback_preview_available") is True, "fixture mode reports rollback preview available")
     record(payload.get("approval_model_present") is True, "fixture mode reports approval model present")
+    record(payload.get("approval_issue_preview_available") is True, "fixture mode reports approval issue preview available")
     record(payload.get("audit_model_present") is True, "fixture mode reports audit model present")
+    record(payload.get("audit_ledger_preview_available") is True, "fixture mode reports audit ledger preview available")
     record(payload.get("dashboard_write_safety_status") == "pass", "fixture mode reports dashboard write safety visible")
 
     completed = subprocess.run([script_path, "--full", "--json"], cwd=ROOT, capture_output=True, text=True, env=fixture_env)
