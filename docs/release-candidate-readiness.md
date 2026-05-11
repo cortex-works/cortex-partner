@@ -65,6 +65,8 @@ Without all gates plus `--run-live`, checklist status must remain `skipped`.
 ## Release-Mode Prerequisites
 
 - Explicit user approval is required before any strict release proof, release artifact generation, tag operations, or publish actions.
+- Release-mode approval envs must be explicit: `CORTEX_RELEASE_MODE_APPROVED=true`, `CORTEX_STRICT_PROOF_APPROVED=true`, `CORTEX_RELEASE_ARTIFACTS_APPROVED=true`, `CORTEX_TAG_APPROVED=true`, and `CORTEX_PUBLISH_APPROVED=true`.
+- `./scripts/release-mode-approval-check.sh` is validation only; it must not run strict proof, generate artifacts, tag, publish, or call providers.
 - Until that approval, remain in normal development mode.
 
 ## Artifact Rule in Normal Mode

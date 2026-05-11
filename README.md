@@ -85,6 +85,16 @@ Run the approval gate sanity check before any release-mode action:
 ./scripts/release-mode-approval-check.sh --json | python3 -m json.tool
 ```
 
+Required approval envs are explicit and all must be `true` before any release-mode action is authorized:
+
+```bash
+export CORTEX_RELEASE_MODE_APPROVED=true
+export CORTEX_STRICT_PROOF_APPROVED=true
+export CORTEX_RELEASE_ARTIFACTS_APPROVED=true
+export CORTEX_TAG_APPROVED=true
+export CORTEX_PUBLISH_APPROVED=true
+```
+
 ```bash
 export CORTEX_RELEASE_MODE=true
 
@@ -96,7 +106,7 @@ git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD
 
 - Only produce full source archives and screenshot/log-backed review artifacts when release mode is explicitly requested.
 - Release mode may include strict proof, screenshots, phase logs, tag checks, and optional env-gated live dogfood when a release task asks for them.
-- `./scripts/release-mode-approval-check.sh` validates approval env gates only; it never runs strict proof, generates artifacts, tags, or publishes.
+- `./scripts/release-mode-approval-check.sh` validates approval env gates only; it never runs strict proof, generates artifacts, tags, publishes, or calls providers.
 
 ## Compact Tool Results
 

@@ -73,5 +73,7 @@ For the explicit no-publish decision state and required approvals, see `docs/pub
 - Explicit user approval to enter release mode
 - Explicit user approval for strict proof and release artifacts
 - Explicit user approval for tag operations and publish actions
+- Required approval envs: `CORTEX_RELEASE_MODE_APPROVED=true`, `CORTEX_STRICT_PROOF_APPROVED=true`, `CORTEX_RELEASE_ARTIFACTS_APPROVED=true`, `CORTEX_TAG_APPROVED=true`, `CORTEX_PUBLISH_APPROVED=true`
+- `./scripts/release-mode-approval-check.sh` validates those approvals only and does not run strict proof, generate artifacts, tag, publish, or call providers.
 
 Until approvals are given, this draft remains unpublished and no tag actions are permitted.

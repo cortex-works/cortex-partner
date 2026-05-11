@@ -35,6 +35,7 @@ if [[ -n "$UNKNOWN_OPTION" ]]; then
   "artifact_generation_allowed": false,
   "tag_allowed": false,
   "publish_allowed": false,
+  "provider_calls_made": false,
   "exit_code": 2
 }
 JSON
@@ -65,6 +66,7 @@ print_json() {
   "tag_allowed": $tag_approved,
   "publish_allowed": $publish_approved,
   "actions_executed": false,
+  "provider_calls_made": false,
   "exit_code": 0
 }
 JSON
@@ -79,10 +81,11 @@ print_text() {
   echo "tag_allowed=$tag_approved"
   echo "publish_allowed=$publish_approved"
   echo "actions_executed=false"
+  echo "provider_calls_made=false"
   if [[ "$status" == "approved" ]]; then
-    echo "Approval env validation passed. No strict proof, tag, or publish actions were executed."
+    echo "Approval env validation passed. No strict proof, artifact generation, tag, publish, or provider-call actions were executed."
   else
-    echo "Release mode remains blocked. No strict proof, tag, or publish actions were executed."
+    echo "Release mode remains blocked. No strict proof, artifact generation, tag, publish, or provider-call actions were executed."
   fi
 }
 

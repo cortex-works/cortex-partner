@@ -32,6 +32,7 @@ Normal development should produce a small changed-files review bundle, while ful
 ### Release Mode
 
 - Release mode is explicit: `CORTEX_RELEASE_MODE=true`.
+- Before any release-mode action, require `CORTEX_RELEASE_MODE_APPROVED=true`, `CORTEX_STRICT_PROOF_APPROVED=true`, `CORTEX_RELEASE_ARTIFACTS_APPROVED=true`, `CORTEX_TAG_APPROVED=true`, and `CORTEX_PUBLISH_APPROVED=true`, then run `./scripts/release-mode-approval-check.sh` as a validation-only sanity check.
 - Release mode may run strict proof, screenshot capture, phase log generation, full review artifacts, source archives, tag checks, and optional env-gated live provider evidence.
 - Release-mode scripts should tell the operator to use `scripts/package-code-review-bundle.sh` for normal review work.
 
