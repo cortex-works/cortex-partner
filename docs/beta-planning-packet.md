@@ -25,6 +25,7 @@ Last updated: 2026-05-11
 - Compact snapshot, dashboard, MCP, token, and context-budget proof scripts are stable normal-mode surfaces
 - `docs/write-tool-safety-model.md` is the policy anchor for any future write-tool work
 - Dry-run write planning is now proof-covered in both CLI and MCP while real mutation remains disabled
+- Diff previews, rollback manifests, approval previews, and audit summaries now share one non-executable schema across CLI and MCP
 - `verify-published-release.sh` is the read-only source of truth for published alpha.3 state
 - `proof-health-summary.sh` is the preferred summary front door for normal-mode health
 - Changed-files review bundle packaging is the default review artifact path
@@ -66,17 +67,18 @@ Lower risk:
 
 ## 7. Suggested Batching Strategy
 
-1. Beta Batch A is now closed: the safety model, dry-run CLI/MCP planning surfaces, dashboard write-safety visibility, and proof-health integration are in place without enabling mutation. See `docs/beta-batch-a-write-safety-closure.md`.
-2. Follow with Beta Batch B to prototype the `Execute Real` UX behind a disabled flag, with no provider activation.
-3. Use Beta Batch C to settle token telemetry architecture before expanding any operator-facing execution UX.
-4. Defer Beta Batch D until the design surfaces above are stable; live-provider stabilization is expensive and environment-dependent.
-5. Run Beta Batch E after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
+1. Beta Batch A is closed: the safety model, dry-run CLI/MCP planning surfaces, dashboard write-safety visibility, and proof-health integration are in place without enabling mutation. See `docs/beta-batch-a-write-safety-closure.md`.
+2. Beta Batch B is closed: the write-planning system now includes bounded diff previews, rollback manifests, approval previews, audit summaries, MCP parity, dashboard visibility, and proof-health signals while execution stays disabled. See `docs/beta-batch-b-write-planning-closure.md`.
+3. Follow with Beta Batch C to prototype the disabled `Execute Real` UX against this planning baseline, with no provider activation.
+4. Use Beta Batch D to settle token telemetry architecture before expanding any operator-facing execution UX.
+5. Defer Beta Batch E until the design surfaces above are stable; live-provider stabilization is expensive and environment-dependent.
+6. Run Beta Batch F after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
 
 ## 8. Recommended Future Prompts
 
-- Prompt for Batch B:
-  - "Continue from the published alpha.3 post-release baseline and the beta planning packet. Normal mode only. Prototype the dashboard `Execute Real` UX behind a disabled flag with no provider calls and no change to the current read-only guarantees."
 - Prompt for Batch C:
+  - "Continue from the published alpha.3 post-release baseline and the beta planning packet. Normal mode only. Prototype the dashboard `Execute Real` UX behind a disabled flag with no provider calls and no change to the current read-only guarantees."
+- Prompt for Batch D:
   - "Continue from the verified alpha.3 baseline. Normal mode only. Define provider token telemetry architecture and storage semantics so future billing-accurate accounting can replace the current heuristic estimates without weakening the compact-result safety model."
 
 Archived closure note:

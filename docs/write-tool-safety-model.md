@@ -12,7 +12,7 @@ Last updated: 2026-05-11
 - No live-provider execution.
 - No dashboard button or endpoint that can mutate the repository.
 
-Beta Batch A is design and proof groundwork only. Every surface added in this batch must remain `read_only` or `dry_run_plan`.
+Beta Batch A is design and proof groundwork only. Beta Batch B extends that groundwork with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries. Every surface added in these batches must remain `read_only` or `dry_run_plan`, and `execution_enabled=false` must stay the default.
 
 ## 2. Explicitly Forbidden Actions
 
@@ -52,12 +52,17 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Every plan must state `is_executable=false` or an equivalent blocked execution state.
 - Unsafe requests must return a blocked plan with `blocked_reason` and `safety_findings`, not a thrown-away empty response.
 - Safe requests may return a plan preview, but still must not write the target file.
+- Diff previews may be generated from proposed text in memory only.
+- If proposed text is absent, preview state should remain explicitly unavailable rather than implying a hidden write path.
+- Secret-like proposed text must be rejected or redacted before preview content is surfaced.
 
 ## 6. Snapshot And Backup Expectations
 
 - Future real writes must define pre-write snapshot behavior before execution is allowed.
 - Snapshot expectations must be explicit per operation kind.
 - Dry-run plans should include rollback and backup hints even when no write occurs.
+- Batch B exposes rollback manifests as schema-only metadata and must keep `rollback_execution_enabled=false`.
+- A missing original content hash keeps rollback unavailable even when a future strategy label exists.
 - Release artifacts, screenshots, or ad hoc backup zips are not acceptable substitutes for bounded write snapshots.
 
 ## 7. Human Confirmation Expectations
@@ -67,6 +72,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - A dry-run plan preview is required before any future execution path.
 - Multi-file or destructive operations require stronger confirmation than single-file edits.
 - Approval must never be inferred from MCP transport, dashboard presence, or previous release approval envs.
+- Batch B approval tokens may be previewed for scope, expiry, and plan matching, but they cannot authorize execution.
 
 ## 8. MCP Exposure Boundaries
 
@@ -75,6 +81,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - The MCP surface must never expose a write-capable tool in Beta Batch A.
 - Plan responses must include `execution_enabled=false`, `approval_required`, and safety findings.
 - Unsafe paths must return a blocked plan, not a mutation attempt.
+- Batch B MCP planning may accept proposed text and preview limits, but it must still return `execution_enabled=false` and no write-capable tool name.
 
 ## 9. Dashboard Exposure Boundaries
 
@@ -90,6 +97,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Future execution must capture who requested the action, when, what paths were targeted, what approval level was required, and why the action was allowed.
 - Secret-like values must be redacted from audit previews.
 - Audit logs must distinguish blocked plans from approved previews.
+- Batch B audit summaries are metadata-only and non-persistent; they must not mutate production SQLite history.
 
 ## 11. Rollback Expectations
 
@@ -97,6 +105,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Future execution must define whether rollback is automatic, manual, or unsupported.
 - Destructive operations without a credible rollback story must remain blocked.
 - Generated outputs must identify the authoritative source used to regenerate them.
+- Batch B rollback manifests may describe future-only delete or snapshot-restore strategies, but `rollback_available` remains false until a future execution path captures the required snapshot data.
 
 ## 12. Secret Handling Rules
 

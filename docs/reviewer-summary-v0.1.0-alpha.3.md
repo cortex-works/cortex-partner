@@ -4,7 +4,7 @@ Last updated: 2026-05-11
 
 ## 1. Executive Summary
 
-`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch. Beta Batch A then used that baseline to land design-only write-safety groundwork: a write-tool safety model, shared dry-run planning schema, CLI/MCP dry-run proofs, dashboard write-safety status, and proof-health signals, all without enabling real file mutation.
+`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch. Beta Batch A then landed the initial design-only write-safety groundwork, and Beta Batch B extended that baseline into a beta-grade dry-run planning system with diff previews, rollback manifests, approval previews, audit summaries, MCP parity, dashboard visibility, and proof-health signals, all without enabling real file mutation.
 
 ## 2. Published Release Facts
 
@@ -16,7 +16,7 @@ Last updated: 2026-05-11
   - `cortex-partner-phase1.70-review-artifacts.zip`
   - `cortex-partner-code-review-04362ba.zip`
 - Current verifier result: `./scripts/verify-published-release.sh --json` returns `status=pass`
-- Current proof-health result: `./scripts/proof-health-summary.sh --json` returns `status=pass`, `release_mode_blocked_by_default=true`, and `live_providers_called=false`
+- Current proof-health result: `./scripts/proof-health-summary.sh --json` returns `status=pass`, `release_mode_blocked=true`, `write_execution_available=false`, `diff_preview_present=true`, `approval_model_present=true`, `rollback_model_present=true`, `audit_model_present=true`, and `live_providers_called=false`
 
 ## 3. What Changed After Publish
 
@@ -43,6 +43,14 @@ Last updated: 2026-05-11
   - Purpose: prove the CLI write-plan preview stays dry-run only, blocks unsafe paths, and leaves files untouched
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
   - Mutation profile: none
+- `./scripts/write-approval-model-proof.sh`
+  - Purpose: prove approval previews stay preview-only, block missing or invalid approval tokens, and never enable execution
+  - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
+  - Mutation profile: none
+- `./scripts/write-plan-audit-proof.sh`
+  - Purpose: prove write-plan and approval-preview audit summaries stay metadata-only, non-persistent, and free of raw proposed content
+  - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
+  - Mutation profile: none
 - `./scripts/mcp-write-plan-proof.sh`
   - Purpose: prove the MCP dry-run write planner stays non-executable, blocks unsafe paths, and leaves files untouched
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
@@ -59,6 +67,8 @@ Fast path, safe by default:
 Heavier normal-mode path behind `--full`:
 - `normal-verify.sh --fast --serial-rust`
 - `write-plan-dry-run-proof.sh`
+- `write-approval-model-proof.sh`
+- `write-plan-audit-proof.sh`
 - `mcp-write-plan-proof.sh`
 - `dashboard-partner-api-proof.sh`
 - `dashboard-snapshot-api-proof.sh`
@@ -74,6 +84,11 @@ Current reviewer-facing state:
 - Live providers callable in current mode: `no`
 - Live providers called in current mode: `no`
 - Write tools enabled: `no`
+- Write execution available: `no`
+- Diff preview present: `yes`
+- Rollback model present: `yes`
+- Approval model present: `yes`
+- Audit model present: `yes`
 - Dashboard write safety status: `pass`
 
 ## 6. Artifact Verification Status
@@ -88,6 +103,8 @@ Current reviewer-facing state:
 
 - Real write execution is still intentionally disabled; only dry-run planning is available.
 - Dashboard `Execute Real` is still unavailable.
+- No write executor, approval issuer, or persistent rollback snapshot store exists yet.
+- Audit summaries are still non-persistent metadata rather than a production audit ledger.
 - Live-provider execution remains explicit, env-gated, and non-default.
 - Token accounting is still heuristic when provider telemetry is unavailable.
 - Snapshot storage is still local SQLite only.
@@ -96,11 +113,12 @@ Current reviewer-facing state:
 
 ## 8. Recommended Beta Roadmap Order
 
-1. Beta Batch A: complete; design-only write-safety groundwork is in place.
-2. Beta Batch B: `Execute Real` UX prototype behind a disabled flag.
-3. Beta Batch C: provider token telemetry architecture and storage design.
-4. Beta Batch D: live-provider dogfood stabilization and evidence cleanup.
-5. Beta Batch E: snapshot maintenance UX, including prune/status ergonomics.
+1. Beta Batch A: complete; initial design-only write-safety groundwork is in place.
+2. Beta Batch B: complete; richer dry-run write planning is in place.
+3. Beta Batch C: disabled `Execute Real` UX prototype.
+4. Beta Batch D: provider token telemetry architecture and storage design.
+5. Beta Batch E: live-provider dogfood stabilization and evidence cleanup.
+6. Beta Batch F: snapshot maintenance UX, including prune/status ergonomics.
 
 ## 9. Safe/Non-Safe Execution Boundaries
 
@@ -152,6 +170,15 @@ Approval-bound or intentionally excluded from this batch:
   - `0d8bbb4` `feat: add mcp dry-run write planner`
   - `2a83018` `feat: surface write safety in dashboard`
   - `ca29748` `feat: add write safety proof health`
+- Beta Batch B write planning:
+  - `bb25dcc` `feat: add dry-run write plan diff previews`
+  - `d95dc1f` `test: prove write plan diff preview cli`
+  - `1119258` `feat: add rollback manifest schema for write plans`
+  - `cb89f1c` `test: add write approval model proof`
+  - `ace5ce7` `test: add write plan audit proof`
+  - `f66417b` `test: prove mcp write planning remains dry run`
+  - `8fc62c9` `feat: expand dashboard write safety visibility`
+  - `e500087` `test: extend proof health for beta write safety`
 - Beta roadmap:
   - `bac18ac` `docs: add beta readiness roadmap`
 - Post-release docs reconciliation:

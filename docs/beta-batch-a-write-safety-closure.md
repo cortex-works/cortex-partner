@@ -44,4 +44,4 @@ Last updated: 2026-05-11
 
 ## 6. Next Batch
 
-Beta Batch B can prototype the disabled `Execute Real` UX against this proof-covered dry-run baseline, but write tools should remain disabled until that batch explicitly introduces a separately reviewed enablement boundary.
+Beta Batch B is now closed as a richer dry-run write-planning batch with diff previews, rollback manifests, approval previews, and audit summaries. See `docs/beta-batch-b-write-planning-closure.md`. A future batch may prototype a disabled `Execute Real` UX, but write tools should remain disabled until that work introduces a separately reviewed enablement boundary.
