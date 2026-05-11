@@ -10,6 +10,7 @@ export CORTEX_PROOF_HEALTH_SUMMARY_SCRIPT="$0"
 exec python3 - "$@" <<'PY'
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -64,12 +65,15 @@ def fake_result(full_mode):
         "status": "pass",
         "fast_checks_passed": True,
         "full_checks_passed": True if full_mode else None,
+        "dashboard_write_safety_status": "pass",
         "release_mode_status": "blocked",
         "release_mode_blocked_by_default": True,
         "live_provider_status": "skipped",
         "live_provider_reason": "env gates disabled; --run-live required",
         "live_providers_callable": False,
         "live_providers_called": False,
+        "write_tools_enabled": False,
+        "registered_write_tools": ["cortex.write_plan_dry_run"],
         "published_release_verifier_available": True,
         "published_release_verifier_status": "pass",
         "published_release_tag": "v0.1.0-alpha.3",
@@ -79,11 +83,15 @@ def fake_result(full_mode):
         "fast_check_results": {
             "normal_proof_meta_audit_self_test": "pass",
             "live_provider_rc_checklist": "pass",
+            "dashboard_write_safety_status": "pass",
+            "write_tools_disabled": "pass",
             "release_mode_approval_check": "pass",
             "verify_published_release": "pass",
         },
         "full_check_results": {
             "normal_verify_fast": "pass",
+            "write_plan_dry_run_proof": "pass",
+            "mcp_write_plan_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -110,14 +118,65 @@ def parse_json_output(completed):
         return None
 
 
+def evaluate_dashboard_write_safety():
+    dashboard_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.ts")
+    dashboard_test_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.test.ts")
+    required_dashboard_strings = [
+        "write tools disabled",
+        "dry-run write planning available",
+        "docs/write-tool-safety-model.md",
+        "release_mode_blocked / dry_run_plan only",
+        "./scripts/write-plan-dry-run-proof.sh",
+        "./scripts/mcp-write-plan-proof.sh",
+    ]
+    required_test_strings = [
+        "write tools disabled",
+        "dry-run write planning available",
+        "docs/write-tool-safety-model.md",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh",
+    ]
+
+    try:
+        dashboard_text = open(dashboard_path, "r", encoding="utf-8").read()
+        dashboard_test_text = open(dashboard_test_path, "r", encoding="utf-8").read()
+    except OSError:
+        return "fail"
+
+    if all(item in dashboard_text for item in required_dashboard_strings) and all(
+        item in dashboard_test_text for item in required_test_strings
+    ):
+        return "pass"
+    return "fail"
+
+
+def evaluate_write_tool_state():
+    write_tool_names = set()
+    for path in (
+        os.path.join(ROOT, "cortex-core", "src", "contracts.rs"),
+        os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs"),
+    ):
+        try:
+            text = open(path, "r", encoding="utf-8").read()
+        except OSError:
+            continue
+        write_tool_names.update(re.findall(r'"(cortex\.write_[a-z0-9_]+)"', text))
+
+    write_tools_enabled = any(name != "cortex.write_plan_dry_run" for name in write_tool_names)
+    return write_tools_enabled, sorted(write_tool_names)
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
     live_providers_callable = False
     live_provider_status = "fail"
     live_provider_reason = "live provider checklist did not return valid JSON"
+    dashboard_write_safety_status = "fail"
     release_mode_status = "fail"
     release_mode_blocked = False
+    write_tools_enabled = False
+    registered_write_tools = []
     published_release_verifier_available = False
     published_release_verifier_status = "missing"
     published_release_tag = ""
@@ -146,6 +205,12 @@ def run_fast_checks():
         )
         requires_run_live = bool(live_payload.get("requires_run_live_flag"))
         live_providers_callable = gates_enabled and not requires_run_live and not live_providers_called
+
+    dashboard_write_safety_status = evaluate_dashboard_write_safety()
+    results["dashboard_write_safety_status"] = dashboard_write_safety_status
+
+    write_tools_enabled, registered_write_tools = evaluate_write_tool_state()
+    results["write_tools_disabled"] = "pass" if not write_tools_enabled else "fail"
 
     completed = run_command(["./scripts/release-mode-approval-check.sh", "--json"])
     release_payload = parse_json_output(completed)
@@ -178,6 +243,9 @@ def run_fast_checks():
         "live_provider_reason": live_provider_reason,
         "live_providers_callable": live_providers_callable,
         "live_providers_called": live_providers_called,
+        "dashboard_write_safety_status": dashboard_write_safety_status,
+        "write_tools_enabled": write_tools_enabled,
+        "registered_write_tools": registered_write_tools,
         "published_release_verifier_available": published_release_verifier_available,
         "published_release_verifier_status": published_release_verifier_status,
         "published_release_tag": published_release_tag,
@@ -191,6 +259,18 @@ def run_fast_checks():
 def run_full_checks():
     commands = [
         ("normal_verify_fast", ["./scripts/normal-verify.sh", "--fast", "--serial-rust"], ROOT),
+        (
+            "write_plan_dry_run_proof",
+            ["./scripts/write-plan-dry-run-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_write_plan_proof",
+            ["./scripts/mcp-write-plan-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
         (
             "dashboard_partner_api_proof",
             ["./scripts/dashboard-partner-api-proof.sh"],
@@ -253,12 +333,15 @@ def build_result(full_mode):
         "status": "pass",
         "fast_checks_passed": fast["fast_checks_passed"],
         "full_checks_passed": None,
+        "dashboard_write_safety_status": fast["dashboard_write_safety_status"],
         "release_mode_status": fast["release_mode_status"],
         "release_mode_blocked_by_default": fast["release_mode_blocked_by_default"],
         "live_provider_status": fast["live_provider_status"],
         "live_provider_reason": fast["live_provider_reason"],
         "live_providers_callable": fast["live_providers_callable"],
         "live_providers_called": fast["live_providers_called"],
+        "write_tools_enabled": fast["write_tools_enabled"],
+        "registered_write_tools": fast["registered_write_tools"],
         "published_release_verifier_available": fast["published_release_verifier_available"],
         "published_release_verifier_status": fast["published_release_verifier_status"],
         "published_release_tag": fast["published_release_tag"],
@@ -329,6 +412,16 @@ def build_overview_sections(result):
     else:
         pass_items.append("no live providers were called")
 
+    if not result["write_tools_enabled"]:
+        pass_items.append("write tools remain disabled")
+    else:
+        fail_items.append("write tools are enabled")
+
+    if result["dashboard_write_safety_status"] == "pass":
+        pass_items.append("dashboard write safety status is visible")
+    else:
+        fail_items.append("dashboard write safety status is missing")
+
     if result["live_providers_callable"]:
         warn_items.append("live providers are callable in the current environment")
     else:
@@ -372,7 +465,9 @@ def print_compact(result):
         "SAFETY: "
         f"release_mode_blocked={bool_text(result['release_mode_blocked_by_default'])} "
         f"live_providers_callable={bool_text(result['live_providers_callable'])} "
-        f"live_providers_called={bool_text(result['live_providers_called'])}"
+        f"live_providers_called={bool_text(result['live_providers_called'])} "
+        f"write_tools_enabled={bool_text(result['write_tools_enabled'])} "
+        f"dashboard_write_safety_status={result['dashboard_write_safety_status']}"
     )
     print_section("PASS", pass_items)
     print_section("WARN", warn_items)
@@ -401,6 +496,9 @@ def print_text(result):
     print(f"- live providers callable now: {bool_text(result['live_providers_callable'])}")
     print(f"- live providers called: {bool_text(result['live_providers_called'])}")
     print(f"- live provider reason: {result['live_provider_reason']}")
+    print(f"- write tools enabled: {bool_text(result['write_tools_enabled'])}")
+    print(f"- registered write tools: {', '.join(result['registered_write_tools']) if result['registered_write_tools'] else 'none'}")
+    print(f"- dashboard write safety status: {uppercase_status(result['dashboard_write_safety_status'])}")
     print_section("PASS", pass_items)
     print_section("WARN", warn_items)
     print_section("FAIL", fail_items)
@@ -449,6 +547,8 @@ def run_self_test():
     record(payload.get("release_mode_blocked_by_default") is True, "fixture mode reports release mode blocked by default")
     record(payload.get("live_providers_called") is False, "fixture mode reports no live provider calls")
     record(payload.get("live_providers_callable") is False, "fixture mode reports live providers are not callable")
+    record(payload.get("write_tools_enabled") is False, "fixture mode reports write tools disabled")
+    record(payload.get("dashboard_write_safety_status") == "pass", "fixture mode reports dashboard write safety visible")
 
     completed = subprocess.run([script_path, "--full", "--json"], cwd=ROOT, capture_output=True, text=True, env=fixture_env)
     full_payload = {}

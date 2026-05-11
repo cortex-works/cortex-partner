@@ -19,6 +19,8 @@ fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
 
 key_scripts=(
+  scripts/write-plan-dry-run-proof.sh
+  scripts/mcp-write-plan-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/dashboard-planner-browser-proof.sh
@@ -34,6 +36,8 @@ key_scripts=(
 )
 
 cortex_bin_scripts=(
+  scripts/write-plan-dry-run-proof.sh
+  scripts/mcp-write-plan-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/mcp-resource-read-proof.sh
@@ -46,6 +50,8 @@ cortex_bin_scripts=(
 )
 
 json_scripts=(
+  scripts/write-plan-dry-run-proof.sh
+  scripts/mcp-write-plan-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/mcp-resource-read-proof.sh
@@ -58,6 +64,8 @@ json_scripts=(
 )
 
 local_only_scripts=(
+  scripts/write-plan-dry-run-proof.sh
+  scripts/mcp-write-plan-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/dashboard-planner-browser-proof.sh
