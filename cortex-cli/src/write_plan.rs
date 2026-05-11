@@ -113,6 +113,7 @@ fn print_approval_preview(preview: &WriteApprovalPreview) {
     println!("approved_by={}", preview.approval_token.approved_by.as_deref().unwrap_or("none"));
     println!("expires_at={}", preview.approval_token.expires_at.as_deref().unwrap_or("none"));
     println!("execution_enabled={}", preview.approval_token.execution_enabled);
+    println!("audit_event_count={}", preview.audit_summary.event_count);
     println!(
         "blocked_reason={}",
         preview
@@ -224,6 +225,9 @@ fn print_text_dashboard(plan: &WritePlan) {
     println!("approval_scope={:?}", plan.approval_request.approval_scope);
     println!("approval_status={:?}", plan.approval_request.status);
     println!("risk_level={:?}", plan.risk_level);
+    println!("audit_event_count={}", plan.audit_summary.event_count);
+    println!("audit_redaction_status={:?}", plan.audit_summary.redaction_status);
+    println!("audit_persistence_enabled={}", plan.audit_summary.persistence_enabled);
     println!(
         "path_policy_status={:?}",
         plan.path_policy.status
@@ -291,7 +295,7 @@ mod tests {
     use super::*;
     use cortex_core::{
         valve::hash_input,
-        write_plan::{WriteApprovalScope, WriteApprovalStatus},
+        write_plan::{WriteApprovalScope, WriteApprovalStatus, WritePlanAuditKind},
     };
 
     #[test]
@@ -789,5 +793,122 @@ mod tests {
             WriteApprovalStatus::PreviewOnlySatisfied
         );
         assert!(!preview.approval_token.execution_enabled);
+    }
+
+    #[test]
+    fn write_plan_audit_summary_tracks_expected_events() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "audit README".to_string(),
+                proposed_text: Some("AUDIT_MARKER_123\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let kinds = plan
+            .audit_summary
+            .events
+            .iter()
+            .map(|event| event.kind.clone())
+            .collect::<Vec<_>>();
+
+        assert!(kinds.contains(&WritePlanAuditKind::PlanCreated));
+        assert!(kinds.contains(&WritePlanAuditKind::DiffPreviewGenerated));
+        assert!(kinds.contains(&WritePlanAuditKind::ApprovalRequired));
+        assert!(kinds.contains(&WritePlanAuditKind::RollbackManifestCreated));
+        assert!(kinds.contains(&WritePlanAuditKind::ExecutionBlocked));
+        assert_eq!(plan.audit_summary.event_count, plan.audit_summary.events.len());
+        assert!(!plan.audit_summary.persistence_enabled);
+        assert!(!plan.audit_summary.production_history_mutated);
+        assert!(!plan.audit_summary.raw_secret_present);
+    }
+
+    #[test]
+    fn write_plan_audit_summary_redacts_raw_content() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "audit README".to_string(),
+                proposed_text: Some("AUDIT_MARKER_123\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let audit_json = serde_json::to_string(&plan.audit_summary).unwrap();
+        assert!(!audit_json.contains("AUDIT_MARKER_123"));
+    }
+
+    #[test]
+    fn write_plan_audit_summary_flags_unsafe_path_blocking() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "../secret.txt".to_string(),
+                summary: "unsafe preview".to_string(),
+                proposed_text: Some("blocked".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let kinds = plan
+            .audit_summary
+            .events
+            .iter()
+            .map(|event| event.kind.clone())
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&WritePlanAuditKind::UnsafePathBlocked));
+    }
+
+    #[test]
+    fn write_approval_audit_summary_marks_preview_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "audit README".to_string(),
+                proposed_text: Some("AUDIT_MARKER_123\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preview = build_write_approval_preview(
+            &plan,
+            Some(plan.plan_id.as_str()),
+            Some(WriteApprovalScope::DryRunPlan),
+            Some("2999-01-01T00:00:00Z"),
+            Some("reviewer"),
+        )
+        .unwrap();
+
+        let kinds = preview
+            .audit_summary
+            .events
+            .iter()
+            .map(|event| event.kind.clone())
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&WritePlanAuditKind::ApprovalPreviewed));
+        assert!(kinds.contains(&WritePlanAuditKind::ExecutionBlocked));
+        assert!(!preview.audit_summary.persistence_enabled);
+        assert!(!preview.audit_summary.production_history_mutated);
+        assert!(!preview.audit_summary.raw_secret_present);
     }
 }

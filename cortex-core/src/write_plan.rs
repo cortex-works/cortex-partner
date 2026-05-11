@@ -163,6 +163,47 @@ pub struct WriteApprovalToken {
 pub struct WriteApprovalPreview {
     pub approval_request: WriteApprovalRequest,
     pub approval_token: WriteApprovalToken,
+    pub audit_summary: WritePlanAuditSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePlanAuditKind {
+    PlanCreated,
+    UnsafePathBlocked,
+    DiffPreviewGenerated,
+    ApprovalRequired,
+    ApprovalPreviewed,
+    ExecutionBlocked,
+    RollbackManifestCreated,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePlanAuditRedactionStatus {
+    MetadataOnly,
+    RedactedSensitiveContent,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WritePlanAuditEvent {
+    pub event_id: String,
+    pub plan_id: String,
+    pub kind: WritePlanAuditKind,
+    pub created_at: String,
+    pub redaction_status: WritePlanAuditRedactionStatus,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WritePlanAuditSummary {
+    pub plan_id: String,
+    pub event_count: usize,
+    pub redaction_status: WritePlanAuditRedactionStatus,
+    pub persistence_enabled: bool,
+    pub production_history_mutated: bool,
+    pub raw_secret_present: bool,
+    pub events: Vec<WritePlanAuditEvent>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -250,6 +291,7 @@ pub struct WritePlan {
     pub safety_report: WritePlanSafetyReport,
     pub approval_request: WriteApprovalRequest,
     pub rollback_manifest: RollbackManifest,
+    pub audit_summary: WritePlanAuditSummary,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -319,6 +361,7 @@ impl Default for WritePlan {
             safety_report,
             approval_request: default_approval_request(&plan_id),
             rollback_manifest: default_rollback_manifest(&plan_id),
+            audit_summary: default_audit_summary(&plan_id),
         }
     }
 }
@@ -402,6 +445,13 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
     let plan_id = Uuid::new_v4().to_string();
     let approval_request = build_write_approval_request(&plan_id, &approval_required, 1);
     let rollback_manifest = build_rollback_manifest(&plan_id, &operation, &path_policy);
+    let audit_summary = build_plan_audit_summary(
+        &plan_id,
+        &operation,
+        &path_policy,
+        &approval_request,
+        &rollback_manifest,
+    );
 
     WritePlan {
         plan_id,
@@ -418,6 +468,7 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         safety_report,
         approval_request,
         rollback_manifest,
+        audit_summary,
     }
 }
 
@@ -519,9 +570,12 @@ pub fn build_write_approval_preview(
         blocked_reason,
     };
 
+    let audit_summary = build_approval_preview_audit_summary(&plan.plan_id, &approval_token);
+
     Ok(WriteApprovalPreview {
         approval_request,
         approval_token,
+        audit_summary,
     })
 }
 
@@ -549,6 +603,120 @@ fn approval_scope_rank(scope: &WriteApprovalScope) -> usize {
         WriteApprovalScope::SingleFile => 1,
         WriteApprovalScope::MultiFile => 2,
         WriteApprovalScope::RepoOwner => 3,
+    }
+}
+
+fn default_audit_summary(plan_id: &str) -> WritePlanAuditSummary {
+    WritePlanAuditSummary {
+        plan_id: plan_id.to_string(),
+        event_count: 0,
+        redaction_status: WritePlanAuditRedactionStatus::MetadataOnly,
+        persistence_enabled: false,
+        production_history_mutated: false,
+        raw_secret_present: false,
+        events: Vec::new(),
+    }
+}
+
+fn build_plan_audit_summary(
+    plan_id: &str,
+    operation: &WritePlanOperation,
+    path_policy: &WritePlanPathPolicy,
+    approval_request: &WriteApprovalRequest,
+    rollback_manifest: &RollbackManifest,
+) -> WritePlanAuditSummary {
+    let mut events = vec![audit_event(
+        plan_id,
+        WritePlanAuditKind::PlanCreated,
+        "Dry-run write plan created without mutating the filesystem or provider state.",
+    )];
+
+    if !matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed) {
+        events.push(audit_event(
+            plan_id,
+            WritePlanAuditKind::UnsafePathBlocked,
+            "Unsafe target path was blocked before any write could be attempted.",
+        ));
+    }
+    if operation.diff_preview.is_some() {
+        events.push(audit_event(
+            plan_id,
+            WritePlanAuditKind::DiffPreviewGenerated,
+            "Diff preview metadata was generated in memory only; no raw content was copied into audit events.",
+        ));
+    }
+    events.push(audit_event(
+        plan_id,
+        WritePlanAuditKind::ApprovalRequired,
+        &format!(
+            "Approval scope {:?} is required and remains preview-only.",
+            approval_request.approval_scope
+        ),
+    ));
+    events.push(audit_event(
+        plan_id,
+        WritePlanAuditKind::RollbackManifestCreated,
+        &format!(
+            "Rollback strategy {:?} captured as metadata only.",
+            rollback_manifest.strategy
+        ),
+    ));
+    events.push(audit_event(
+        plan_id,
+        WritePlanAuditKind::ExecutionBlocked,
+        "Execution remains disabled; no write, rollback, or approval action can run.",
+    ));
+
+    build_audit_summary(plan_id, events, WritePlanAuditRedactionStatus::MetadataOnly)
+}
+
+fn build_approval_preview_audit_summary(
+    plan_id: &str,
+    approval_token: &WriteApprovalToken,
+) -> WritePlanAuditSummary {
+    let events = vec![
+        audit_event(
+            plan_id,
+            WritePlanAuditKind::ApprovalPreviewed,
+            &format!(
+                "Approval preview evaluated scope {:?} with status {:?}.",
+                approval_token.approval_scope, approval_token.status
+            ),
+        ),
+        audit_event(
+            plan_id,
+            WritePlanAuditKind::ExecutionBlocked,
+            "Execution remains disabled; approval previews cannot authorize any write.",
+        ),
+    ];
+
+    build_audit_summary(plan_id, events, WritePlanAuditRedactionStatus::MetadataOnly)
+}
+
+fn build_audit_summary(
+    plan_id: &str,
+    events: Vec<WritePlanAuditEvent>,
+    redaction_status: WritePlanAuditRedactionStatus,
+) -> WritePlanAuditSummary {
+    WritePlanAuditSummary {
+        plan_id: plan_id.to_string(),
+        event_count: events.len(),
+        redaction_status,
+        persistence_enabled: false,
+        production_history_mutated: false,
+        raw_secret_present: false,
+        events,
+    }
+}
+
+fn audit_event(plan_id: &str, kind: WritePlanAuditKind, detail: &str) -> WritePlanAuditEvent {
+    WritePlanAuditEvent {
+        event_id: Uuid::new_v4().to_string(),
+        plan_id: plan_id.to_string(),
+        kind,
+        created_at: Utc::now().to_rfc3339(),
+        redaction_status: WritePlanAuditRedactionStatus::MetadataOnly,
+        detail: detail.to_string(),
     }
 }
 
