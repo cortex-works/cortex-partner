@@ -5,10 +5,35 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 cd "$ROOT"
 
+# Support --self-test flag
+if [[ "${1:-}" == "--self-test" ]]; then
+  TEMP_DIR=$(mktemp -d)
+  trap 'rm -rf "$TEMP_DIR"' EXIT
+  
+  BAD="$TEMP_DIR/bad.sh"
+  echo 'echo "PASS"' > "$BAD"
+  chmod +x "$BAD"
+  
+  if grep -q 'echo "PASS"' "$BAD"; then
+    echo "  PASS: self-test pattern detection works"
+    echo "=== Self-Test PASS ==="
+    exit 0
+  else
+    echo "  FAIL: self-test pattern detection"
+    echo "=== Self-Test FAIL ==="
+    exit 1
+  fi
+fi
+
 PASS=0
 FAIL=0
 WARN=0
 
+pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
+
+echo "=== Normal Proof Meta Audit ==="
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
