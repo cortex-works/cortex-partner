@@ -22,6 +22,7 @@ class ArgError(Exception):
 
 def parse_args(argv):
     json_output = False
+    compact_mode = False
     full_mode = False
     self_test = False
     index = 0
@@ -29,6 +30,8 @@ def parse_args(argv):
         arg = argv[index]
         if arg == "--json":
             json_output = True
+        elif arg == "--compact":
+            compact_mode = True
         elif arg == "--full":
             full_mode = True
         elif arg == "--self-test":
@@ -36,11 +39,24 @@ def parse_args(argv):
         else:
             raise ArgError(f"unknown option: {arg}")
         index += 1
-    return json_output, full_mode, self_test
+    return json_output, compact_mode, full_mode, self_test
 
 
-def run_command(args, cwd=ROOT):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+def run_command(args, cwd=ROOT, env=None):
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, env=env)
+
+
+def bool_text(value):
+    return "yes" if value else "no"
+
+
+def uppercase_status(value):
+    return str(value).upper()
+
+
+def normalize_reason(reason, fallback):
+    text = str(reason or "").strip()
+    return text if text else fallback
 
 
 def fake_result(full_mode):
@@ -48,9 +64,18 @@ def fake_result(full_mode):
         "status": "pass",
         "fast_checks_passed": True,
         "full_checks_passed": True if full_mode else None,
+        "release_mode_status": "blocked",
         "release_mode_blocked_by_default": True,
+        "live_provider_status": "skipped",
+        "live_provider_reason": "env gates disabled; --run-live required",
+        "live_providers_callable": False,
         "live_providers_called": False,
+        "published_release_verifier_available": True,
         "published_release_verifier_status": "pass",
+        "published_release_tag": "v0.1.0-alpha.3",
+        "published_release_exists": True,
+        "published_release_prerelease": True,
+        "published_release_url": "https://example.invalid/releases/v0.1.0-alpha.3",
         "fast_check_results": {
             "normal_proof_meta_audit_self_test": "pass",
             "live_provider_rc_checklist": "pass",
@@ -88,8 +113,17 @@ def parse_json_output(completed):
 def run_fast_checks():
     results = {}
     live_providers_called = False
+    live_providers_callable = False
+    live_provider_status = "fail"
+    live_provider_reason = "live provider checklist did not return valid JSON"
+    release_mode_status = "fail"
     release_mode_blocked = False
+    published_release_verifier_available = False
     published_release_verifier_status = "missing"
+    published_release_tag = ""
+    published_release_exists = False
+    published_release_prerelease = False
+    published_release_url = ""
 
     completed = run_command(["./scripts/normal-proof-meta-audit.sh", "--self-test"])
     results["normal_proof_meta_audit_self_test"] = "pass" if completed.returncode == 0 else "fail"
@@ -99,29 +133,57 @@ def run_fast_checks():
     live_ok = bool(live_payload) and live_payload.get("providers_not_called") is True
     results["live_provider_rc_checklist"] = "pass" if live_ok else "fail"
     if live_payload:
+        live_provider_status = str(live_payload.get("status", "unknown"))
+        live_provider_reason = normalize_reason(live_payload.get("reason", ""), "live-provider checklist returned no reason")
         live_providers_called = not bool(live_payload.get("providers_not_called"))
+        gates_enabled = all(
+            str(live_payload.get(name, "false")).lower() == "true"
+            for name in (
+                "gate_cortex_enable_real_providers",
+                "gate_cortex_enable_real_execution",
+                "gate_cortex_enable_live_provider_dogfood",
+            )
+        )
+        requires_run_live = bool(live_payload.get("requires_run_live_flag"))
+        live_providers_callable = gates_enabled and not requires_run_live and not live_providers_called
 
     completed = run_command(["./scripts/release-mode-approval-check.sh", "--json"])
     release_payload = parse_json_output(completed)
     release_mode_blocked = bool(release_payload) and release_payload.get("status") == "blocked"
     results["release_mode_approval_check"] = "pass" if release_mode_blocked else "fail"
+    if release_payload:
+        release_mode_status = str(release_payload.get("status", "unknown"))
 
     if os.path.exists(os.path.join(ROOT, "scripts", "verify-published-release.sh")):
+        published_release_verifier_available = True
         completed = run_command(["./scripts/verify-published-release.sh", "--json"])
         verify_payload = parse_json_output(completed)
         verifier_ok = bool(verify_payload) and verify_payload.get("status") == "pass"
         results["verify_published_release"] = "pass" if verifier_ok else "fail"
         if verify_payload:
             published_release_verifier_status = str(verify_payload.get("status", "fail"))
+            published_release_tag = str(verify_payload.get("tag", ""))
+            published_release_exists = bool(verify_payload.get("release_exists"))
+            published_release_prerelease = bool(verify_payload.get("prerelease"))
+            published_release_url = str(verify_payload.get("release_url", ""))
     else:
         results["verify_published_release"] = "skip"
 
     fast_pass = all(value in {"pass", "skip"} for value in results.values())
     return {
         "fast_checks_passed": fast_pass,
+        "release_mode_status": release_mode_status,
         "release_mode_blocked_by_default": release_mode_blocked,
+        "live_provider_status": live_provider_status,
+        "live_provider_reason": live_provider_reason,
+        "live_providers_callable": live_providers_callable,
         "live_providers_called": live_providers_called,
+        "published_release_verifier_available": published_release_verifier_available,
         "published_release_verifier_status": published_release_verifier_status,
+        "published_release_tag": published_release_tag,
+        "published_release_exists": published_release_exists,
+        "published_release_prerelease": published_release_prerelease,
+        "published_release_url": published_release_url,
         "fast_check_results": results,
     }
 
@@ -191,9 +253,18 @@ def build_result(full_mode):
         "status": "pass",
         "fast_checks_passed": fast["fast_checks_passed"],
         "full_checks_passed": None,
+        "release_mode_status": fast["release_mode_status"],
         "release_mode_blocked_by_default": fast["release_mode_blocked_by_default"],
+        "live_provider_status": fast["live_provider_status"],
+        "live_provider_reason": fast["live_provider_reason"],
+        "live_providers_callable": fast["live_providers_callable"],
         "live_providers_called": fast["live_providers_called"],
+        "published_release_verifier_available": fast["published_release_verifier_available"],
         "published_release_verifier_status": fast["published_release_verifier_status"],
+        "published_release_tag": fast["published_release_tag"],
+        "published_release_exists": fast["published_release_exists"],
+        "published_release_prerelease": fast["published_release_prerelease"],
+        "published_release_url": fast["published_release_url"],
         "fast_check_results": fast["fast_check_results"],
         "full_check_results": {},
         "recommended_next_action": "run ./scripts/proof-health-summary.sh --full for the heavier normal-mode proof set",
@@ -216,19 +287,125 @@ def build_result(full_mode):
     return result
 
 
-def print_text(result):
-    print("=== Proof Health Summary ===")
-    print(f"status={result['status']}")
-    print(f"fast_checks_passed={str(result['fast_checks_passed']).lower()}")
-    full_value = result['full_checks_passed']
-    if full_value is None:
-        print("full_checks_passed=not_run")
+def build_overview_sections(result):
+    pass_items = []
+    warn_items = []
+    fail_items = []
+
+    if result["published_release_verifier_available"]:
+        release_text = f"published release verifier: {uppercase_status(result['published_release_verifier_status'])}"
+        if result["published_release_tag"]:
+            release_text += f" for {result['published_release_tag']}"
+        if result["published_release_prerelease"]:
+            release_text += " prerelease"
+        if result["published_release_verifier_status"] == "pass":
+            pass_items.append(release_text)
+        elif result["published_release_verifier_status"] == "skip":
+            warn_items.append(release_text)
+        else:
+            fail_items.append(release_text)
     else:
-        print(f"full_checks_passed={str(full_value).lower()}")
-    print(f"release_mode_blocked_by_default={str(result['release_mode_blocked_by_default']).lower()}")
-    print(f"live_providers_called={str(result['live_providers_called']).lower()}")
-    print(f"published_release_verifier_status={result['published_release_verifier_status']}")
-    print(f"recommended_next_action={result['recommended_next_action']}")
+        warn_items.append("published release verifier script not present")
+
+    if result["fast_checks_passed"]:
+        pass_items.append("fast safety checks passed")
+    else:
+        fail_items.append("one or more fast safety checks failed")
+
+    if result["full_checks_passed"] is True:
+        pass_items.append("full normal-mode proof slice passed")
+    elif result["full_checks_passed"] is False:
+        fail_items.append("full normal-mode proof slice failed")
+    else:
+        warn_items.append("full normal-mode proof slice not run")
+
+    if result["release_mode_blocked_by_default"]:
+        pass_items.append("release mode is blocked by default")
+    else:
+        fail_items.append("release mode is not blocked by default")
+
+    if result["live_providers_called"]:
+        fail_items.append("live providers were called")
+    else:
+        pass_items.append("no live providers were called")
+
+    if result["live_providers_callable"]:
+        warn_items.append("live providers are callable in the current environment")
+    else:
+        warn_items.append(f"live providers are not callable now ({result['live_provider_reason']})")
+
+    return pass_items, warn_items, fail_items
+
+
+def print_section(title, items):
+    print(title)
+    if items:
+        for item in items:
+            print(f"- {item}")
+    else:
+        print("- none")
+
+
+def print_check_map(title, values):
+    print(title)
+    if not values:
+        print("- not run")
+        return
+    for name, value in values.items():
+        print(f"- {name}: {uppercase_status(value)}")
+
+
+def print_compact(result):
+    pass_items, warn_items, fail_items = build_overview_sections(result)
+    release_summary = "missing"
+    if result["published_release_verifier_available"]:
+        release_summary = uppercase_status(result["published_release_verifier_status"])
+        if result["published_release_tag"]:
+            release_summary += f" {result['published_release_tag']}"
+        if result["published_release_prerelease"]:
+            release_summary += " prerelease"
+
+    print("=== Proof Health Compact ===")
+    print(f"OVERALL: {uppercase_status(result['status'])}")
+    print(f"RELEASE: {release_summary}")
+    print(
+        "SAFETY: "
+        f"release_mode_blocked={bool_text(result['release_mode_blocked_by_default'])} "
+        f"live_providers_callable={bool_text(result['live_providers_callable'])} "
+        f"live_providers_called={bool_text(result['live_providers_called'])}"
+    )
+    print_section("PASS", pass_items)
+    print_section("WARN", warn_items)
+    print_section("FAIL", fail_items)
+    print(f"NEXT: {result['recommended_next_action']}")
+
+
+def print_text(result):
+    pass_items, warn_items, fail_items = build_overview_sections(result)
+    print("=== Proof Health Dashboard ===")
+    print("OVERALL")
+    print(f"- status: {uppercase_status(result['status'])}")
+    print(f"- recommended next action: {result['recommended_next_action']}")
+    print("RELEASE")
+    print(f"- verifier available: {bool_text(result['published_release_verifier_available'])}")
+    print(f"- verifier status: {uppercase_status(result['published_release_verifier_status'])}")
+    print(f"- release exists: {bool_text(result['published_release_exists'])}")
+    print(f"- prerelease: {bool_text(result['published_release_prerelease'])}")
+    print(f"- tag: {result['published_release_tag'] or 'missing'}")
+    if result["published_release_url"]:
+        print(f"- url: {result['published_release_url']}")
+    print("SAFETY")
+    print(f"- release mode status: {result['release_mode_status']}")
+    print(f"- release mode blocked by default: {bool_text(result['release_mode_blocked_by_default'])}")
+    print(f"- live provider status: {result['live_provider_status']}")
+    print(f"- live providers callable now: {bool_text(result['live_providers_callable'])}")
+    print(f"- live providers called: {bool_text(result['live_providers_called'])}")
+    print(f"- live provider reason: {result['live_provider_reason']}")
+    print_section("PASS", pass_items)
+    print_section("WARN", warn_items)
+    print_section("FAIL", fail_items)
+    print_check_map("FAST CHECKS", result["fast_check_results"])
+    print_check_map("FULL CHECKS", result["full_check_results"])
 
 
 def run_self_test():
@@ -253,6 +430,13 @@ def run_self_test():
     fixture_env = os.environ.copy()
     fixture_env["CORTEX_PROOF_HEALTH_SUMMARY_SELF_TEST_MODE"] = "true"
 
+    completed = run_command([script_path, "--compact"], env=fixture_env)
+    record(completed.returncode == 0, "fixture compact mode exits successfully")
+    record(
+        "PASS" in completed.stdout and "WARN" in completed.stdout and "FAIL" in completed.stdout,
+        "fixture compact mode prints PASS/WARN/FAIL sections",
+    )
+
     completed = subprocess.run([script_path, "--json"], cwd=ROOT, capture_output=True, text=True, env=fixture_env)
     record(completed.returncode == 0, "fixture mode exits successfully")
     payload = {}
@@ -264,6 +448,7 @@ def run_self_test():
     record(payload.get("status") == "pass", "fixture mode reports pass status")
     record(payload.get("release_mode_blocked_by_default") is True, "fixture mode reports release mode blocked by default")
     record(payload.get("live_providers_called") is False, "fixture mode reports no live provider calls")
+    record(payload.get("live_providers_callable") is False, "fixture mode reports live providers are not callable")
 
     completed = subprocess.run([script_path, "--full", "--json"], cwd=ROOT, capture_output=True, text=True, env=fixture_env)
     full_payload = {}
@@ -293,7 +478,7 @@ def run_self_test():
 
 def main():
     try:
-        json_output, full_mode, self_test = parse_args(sys.argv[1:])
+        json_output, compact_mode, full_mode, self_test = parse_args(sys.argv[1:])
     except ArgError as exc:
         if "--json" in sys.argv[1:]:
             print(json.dumps({"status": "error", "reason": str(exc)}, indent=2))
@@ -307,6 +492,8 @@ def main():
     result = build_result(full_mode)
     if json_output:
         print(json.dumps(result, indent=2))
+    elif compact_mode:
+        print_compact(result)
     else:
         print_text(result)
     return 0 if result["status"] == "pass" else 1
