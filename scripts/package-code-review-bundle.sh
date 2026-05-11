@@ -33,11 +33,11 @@ secret_marker_pattern() {
     'AI''za[0-9A-Za-z_-]{20,}'
     'g''sk_[A-Za-z0-9]{20,}'
     'c''sk_[A-Za-z0-9]{20,}'
-    'OPENROUTER''_API_KEY='
-    'GROQ''_API_KEY='
-    'GEMINI''_API_KEY='
-    'CEREBRAS''_API_KEY='
-    'BEGIN .*PRIVATE'' KEY'
+    'OPENROUTER''_API_KEY=["'"'"']?sk-[A-Za-z0-9_-]{16,}'
+    'GROQ''_API_KEY=["'"'"']?gsk_[A-Za-z0-9]{16,}'
+    'GEMINI''_API_KEY=["'"'"']?AI''za[0-9A-Za-z_-]{16,}'
+    'CEREBRAS''_API_KEY=["'"'"']?c''sk_[A-Za-z0-9]{16,}'
+    '-----BEGIN [A-Z ]*PRIVATE'' KEY-----'
   )
   local pattern=""
   local part

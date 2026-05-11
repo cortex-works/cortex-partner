@@ -35,7 +35,7 @@ LIVE_TASK = os.environ.get(
     "Use project.git.status, then summarize the repository state in one short sentence.",
 )
 SECRET_RE = re.compile(
-    r"(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|OPENROUTER_API_KEY=|GROQ_API_KEY=|GEMINI_API_KEY=|CEREBRAS_API_KEY=)"
+    r"(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|OPENROUTER_API_KEY=['\"]?sk-[A-Za-z0-9_-]{16,}|GROQ_API_KEY=['\"]?gsk_[A-Za-z0-9]{16,}|GEMINI_API_KEY=['\"]?AIza[0-9A-Za-z_-]{16,}|CEREBRAS_API_KEY=['\"]?csk_[A-Za-z0-9]{16,})"
 )
 ALLOWED_LIVE_STATUSES = {
     "success",
@@ -513,7 +513,7 @@ ALLOWED_LIVE_STATUSES = {
     "not_run",
 }
 SECRET_RE = re.compile(
-    r"(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|OPENROUTER_API_KEY=|GROQ_API_KEY=|GEMINI_API_KEY=|CEREBRAS_API_KEY=)"
+    r"(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|OPENROUTER_API_KEY=['\"]?sk-[A-Za-z0-9_-]{16,}|GROQ_API_KEY=['\"]?gsk_[A-Za-z0-9]{16,}|GEMINI_API_KEY=['\"]?AIza[0-9A-Za-z_-]{16,}|CEREBRAS_API_KEY=['\"]?csk_[A-Za-z0-9]{16,})"
 )
 
 

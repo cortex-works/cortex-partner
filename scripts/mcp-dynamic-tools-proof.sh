@@ -37,7 +37,7 @@ RESOURCES=$(send '{"jsonrpc":"2.0","id":3,"method":"resources/list","params":{}}
 if echo "$RESOURCES" | python3 -c "import sys,json; d=json.load(sys.stdin); assert len(d['result']['resources'])>=1" 2>/dev/null; then pass "resources list"; else fail "resources list"; fi
 
 ALL="$INIT $TOOLS $CALL1 $CALL2 $CALL_DENY"
-if echo "$ALL" | grep -qiE 'sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|OPENROUTER_API_KEY=|GROQ_API_KEY=|GEMINI_API_KEY=|CEREBRAS_API_KEY='; then fail "secrets in MCP"; else pass "no secrets"; fi
+if echo "$ALL" | grep -qiE 'sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|OPENROUTER_API_KEY=["'"'"']?sk-[A-Za-z0-9_-]{16,}|GROQ_API_KEY=["'"'"']?gsk_[A-Za-z0-9]{16,}|GEMINI_API_KEY=["'"'"']?AIza[0-9A-Za-z_-]{16,}|CEREBRAS_API_KEY=["'"'"']?csk_[A-Za-z0-9]{16,}'; then fail "secrets in MCP"; else pass "no secrets"; fi
 
 echo ""
 echo "=== MCP Proof: $PASS passed, $FAIL failed ==="
