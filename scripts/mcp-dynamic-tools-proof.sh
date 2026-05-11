@@ -28,7 +28,7 @@ CALL2=$(send '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"p
 if echo "$CALL2" | python3 -c "import sys,json; d=json.load(sys.stdin); assert 'result' in d" 2>/dev/null; then pass "call read README"; else fail "call read README"; fi
 
 CALL_DENY=$(send '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"project.files.read","arguments":{"path":".env"}}}')
-if echo "$CALL_DENY" | python3 -c "import sys,json; d=json.load(sys.stdin); result=d.get('result',{}); content=result.get('content',[{}]); text=content[0].get('text','') if content else ''; tool_result=json.loads(text) if text else {}; assert tool_result.get('status')=='denied' or 'denied' in text.lower() or 'sensitive' in text.lower() or 'error' in d" 2>/dev/null; then pass "call .env denied"; else fail "call .env allowed — security bug"; fi
+if echo "$CALL_DENY" | python3 -c "import sys,json; d=json.load(sys.stdin); result=d.get('result',{}); structured=result.get('structuredContent',{}); compact=result.get('compact_result',{}); texts=' '.join(item.get('text','') for item in result.get('content',[]) if isinstance(item, dict)); assert structured.get('status')=='denied' or compact.get('status')=='denied' or 'denied' in texts.lower() or 'sensitive file' in texts.lower() or 'error' in d" 2>/dev/null; then pass "call .env denied"; else fail "call .env allowed — security bug"; fi
 
 ERR=$(send '{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"nonexistent_tool_xyz","arguments":{}}}')
 if echo "$ERR" | python3 -c "import sys,json; d=json.load(sys.stdin); assert 'error' in d" 2>/dev/null; then pass "unknown tool error"; else fail "unknown tool should error"; fi
@@ -37,7 +37,7 @@ RESOURCES=$(send '{"jsonrpc":"2.0","id":3,"method":"resources/list","params":{}}
 if echo "$RESOURCES" | python3 -c "import sys,json; d=json.load(sys.stdin); assert len(d['result']['resources'])>=1" 2>/dev/null; then pass "resources list"; else fail "resources list"; fi
 
 ALL="$INIT $TOOLS $CALL1 $CALL2 $CALL_DENY"
-if echo "$ALL" | grep -qiE "SECRET|sk-[a-zA-Z0-9]{20,}"; then fail "secrets in MCP"; else pass "no secrets"; fi
+if echo "$ALL" | grep -qiE 'sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|OPENROUTER_API_KEY=|GROQ_API_KEY=|GEMINI_API_KEY=|CEREBRAS_API_KEY='; then fail "secrets in MCP"; else pass "no secrets"; fi
 
 echo ""
 echo "=== MCP Proof: $PASS passed, $FAIL failed ==="

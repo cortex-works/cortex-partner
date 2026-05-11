@@ -1938,7 +1938,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
     renderCurrentState();
 
-    void api.getPartnerPlan(selectedWorkflow)
+    api.getPartnerPlan(selectedWorkflow)
       .then((response) => {
         handleSectionSuccess("Plan", (state: PartnerPlannerSectionState<PartnerPlan>) => {
           sections.plan = state;
@@ -1950,7 +1950,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         }, error);
       });
 
-    void api.getPartnerBudget(selectedWorkflow)
+    api.getPartnerBudget(selectedWorkflow)
       .then((response) => {
         handleSectionSuccess("Budget", (state: PartnerPlannerSectionState<PartnerBudget>) => {
           sections.budget = state;
@@ -1962,7 +1962,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         }, error);
       });
 
-    void api.getPartnerRoute(selectedWorkflow)
+    api.getPartnerRoute(selectedWorkflow)
       .then((response) => {
         handleSectionSuccess("Route", (state: PartnerPlannerSectionState<PartnerRoute>) => {
           sections.route = state;

@@ -12,13 +12,15 @@ from pathlib import Path
 
 USE_CASES = [
     "repo_summary",
-    "provider_report",
     "diff_triage",
-    "issue_report",
-    "local_data",
-    "acceptance_summary",
-    "coding_help_readonly",
-    "provider_selection",
+    "bug_investigation_readonly",
+    "failing_test_triage",
+    "code_search_and_explain",
+    "provider_health_report",
+    "release_readiness_check",
+    "docs_consistency_check",
+    "dependency_surface_review",
+    "mcp_tool_audit",
 ]
 TOOL_IDS = [
     "project.files.list",
