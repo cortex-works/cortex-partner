@@ -7,10 +7,16 @@ cd "$ROOT"
 
 PASS=0
 FAIL=0
+SELF_TEST=false
 
 CORTEX_BIN="${CORTEX_BIN:-target/debug/cortex}"
 
-if [[ ! -f "$CORTEX_BIN" ]]; then
+if [[ "${1:-}" == "--self-test" ]]; then
+  SELF_TEST=true
+  shift
+fi
+
+if [[ ! -f "$CORTEX_BIN" ]] && [[ "$SELF_TEST" != "true" ]]; then
   echo "ERROR: cortex binary not found at $CORTEX_BIN"
   exit 1
 fi
@@ -30,12 +36,53 @@ no_secrets() {
 }
 
 # ============================================================
+# Dynamic port selection
+# ============================================================
+find_free_port() {
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - <<'PYEOF'
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.bind(('127.0.0.1', 0))
+port = s.getsockname()[1]
+s.close()
+print(port)
+PYEOF
+  else
+    echo "19234"
+  fi
+}
+
+test_port_helper() {
+  PORT=$(find_free_port)
+  if [[ -z "$PORT" ]] || ! [[ "$PORT" =~ ^[0-9]+$ ]]; then
+    fail "port helper: could not find free port"
+    return 1
+  fi
+  pass "port helper: found free port $PORT"
+  return 0
+}
+
+# ============================================================
 # Server lifecycle
 # ============================================================
+if [[ "$SELF_TEST" == "true" ]]; then
+  echo "=== Dashboard Snapshot API Proof Self-Test ==="
+  test_port_helper
+  echo ""
+  if [[ $FAIL -eq 0 ]]; then
+    echo "=== Self-Test: PASS ==="
+    exit 0
+  else
+    echo "=== Self-Test: FAIL ==="
+    exit 1
+  fi
+fi
+
+PORT=$(find_free_port)
 PROOF_TMP=$(mktemp -d)
 SERVER_LOG="$PROOF_TMP/dashboard-server.log"
 SERVER_PID=""
-PORT=19234
 
 export CORTEX_DATA_DIR="$PROOF_TMP"
 unset CORTEX_ENABLE_REAL_PROVIDERS
@@ -78,6 +125,7 @@ if ! wait_for_server; then
   exit 1
 fi
 pass "dashboard server started on port $PORT"
+echo "dashboard_snapshot_api_port: $PORT"
 
 BASE="http://127.0.0.1:$PORT"
 
