@@ -18,10 +18,6 @@ pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
 
-pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
-
 key_scripts=(
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
