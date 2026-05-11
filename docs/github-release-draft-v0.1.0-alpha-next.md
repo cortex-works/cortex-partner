@@ -68,6 +68,8 @@ Without all gates and `--run-live`, expected status is `skipped`.
 
 ## Publish Preconditions
 
+For the explicit no-publish decision state and required approvals, see `docs/publish-decision-packet.md`.
+
 - Explicit user approval to enter release mode
 - Explicit user approval for strict proof and release artifacts
 - Explicit user approval for tag operations and publish actions

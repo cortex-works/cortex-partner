@@ -76,6 +76,8 @@ Without all gates plus `--run-live`, checklist status must remain `skipped`.
 
 Current state is prepared for publish decision only:
 
+- See `docs/publish-decision-packet.md` for the explicit no-publish state, required approvals, and approve/do-not-publish paths.
+
 - Approve publish
 - Do not publish
 
