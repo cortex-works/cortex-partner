@@ -4,6 +4,11 @@ CORTEX_BIN="${CORTEX_BIN:-target/debug/cortex}"
 FAILED=0
 PASSED=0
 
+if [[ ! -x "$CORTEX_BIN" ]]; then
+    echo "ERROR: cortex binary not found or not executable at $CORTEX_BIN" >&2
+    exit 1
+fi
+
 log_pass() {
     echo "  ✓ $1"
     ((PASSED++))
@@ -18,6 +23,13 @@ log_fail() {
 TEMP_DATA_DIR="$(mktemp -d)"
 export CORTEX_DATA_DIR="$TEMP_DATA_DIR"
 export CORTEX_COMPACT_SNAPSHOT_RETENTION=2
+export CORTEX_PROVIDER_MODE=mock
+unset CORTEX_ENABLE_REAL_PROVIDERS
+unset CORTEX_ENABLE_REAL_EXECUTION
+unset CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD
+unset CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD
+unset CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF
+unset CORTEX_RELEASE_MODE
 
 cleanup() {
     rm -rf "$TEMP_DATA_DIR"
@@ -179,6 +191,7 @@ else
 fi
 
 # Verify prune rejection message format
+# allowed-false-pass-exception: this captures the expected rejection text after the command fails.
 PRUNE_ERR=$("$CORTEX_BIN" tools snapshot-prune 2>&1 || true)
 if echo "$PRUNE_ERR" | grep -q "Snapshot prune requires explicit confirmation"; then
     log_pass "snapshot-prune shows explicit confirmation message"

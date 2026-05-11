@@ -17,6 +17,27 @@ else
   BIN_MODE="cargo-run mode: cargo run --quiet --bin cortex --"
 fi
 
+mcp_companion_is_fresh() {
+  local candidate="$1"
+  [[ -x "$candidate" ]] || return 1
+  [[ "$candidate" -nt "$ROOT/cortex-mcp/src/main.rs" ]] || return 1
+  [[ "$candidate" -nt "$ROOT/cortex-mcp/src/handlers.rs" ]]
+}
+
+if [[ -n "${CORTEX_BIN:-}" && -x "${CORTEX_BIN}" ]]; then
+  CORTEX_BIN_DIR=$(cd -- "$(dirname -- "${CORTEX_BIN}")" && pwd)
+  if mcp_companion_is_fresh "$CORTEX_BIN_DIR/cortex-mcp"; then
+    MCP_CMD=("$CORTEX_BIN_DIR/cortex-mcp")
+    MCP_MODE="CORTEX_BIN companion mode: $CORTEX_BIN_DIR/cortex-mcp"
+  else
+    MCP_CMD=(cargo run --quiet --bin cortex-mcp --)
+    MCP_MODE="cargo-run fallback mode: cargo run --quiet --bin cortex-mcp --"
+  fi
+else
+  MCP_CMD=(cargo run --quiet --bin cortex-mcp --)
+  MCP_MODE="cargo-run mode: cargo run --quiet --bin cortex-mcp --"
+fi
+
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
@@ -57,6 +78,13 @@ COMPACT_WORKFLOW_STATUS=FAIL
 CONTEXT_BUDGET_STATUS=FAIL
 MCP_COMPACT_STATUS=FAIL
 COMMAND_SURFACE_STATUS=FAIL
+
+unset CORTEX_ENABLE_REAL_PROVIDERS
+unset CORTEX_ENABLE_REAL_EXECUTION
+unset CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD
+unset CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD
+unset CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF
+unset CORTEX_RELEASE_MODE
 
 echo "=== Partner Context Budget Proof ==="
 echo "$BIN_MODE"
@@ -175,8 +203,9 @@ for workflow in repo_summary diff_triage provider_health_report; do
 done
 
 echo "--- MCP compact structuredContent ---"
+echo "$MCP_MODE"
 MCP_OUT=""
-if MCP_OUT=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project.git.status","arguments":{}}}' | cargo run --quiet --bin cortex-mcp 2>/dev/null); then
+if MCP_OUT=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project.git.status","arguments":{}}}' | "${MCP_CMD[@]}" 2>/dev/null); then
   if printf '%s\n' "$MCP_OUT" | valid_json; then
     pass "MCP tools/call JSON parses"
   else

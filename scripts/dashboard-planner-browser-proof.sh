@@ -25,6 +25,18 @@ EOF
 
 PLAYWRIGHT_ARGS=()
 SELF_TEST=false
+PASS=0
+FAIL=0
+WARN=0
+
+pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
+
+print_summary() {
+  echo ""
+  echo "=== Dashboard Planner Browser Proof: $PASS passed, $FAIL failed, $WARN warned ==="
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -274,7 +286,9 @@ run_guard_self_test() {
     exit 1
   fi
 
+  pass "dashboard planner browser guard self-test"
   echo "dashboard_planner_browser_guard_self_test: PASS"
+  print_summary
 }
 
 if [[ "$SELF_TEST" == true ]]; then
@@ -301,7 +315,17 @@ fi
 print_monitored_counts "Artifact counts before run:"
 
 cd "$WEB_DIR"
+set +e
 npm run e2e:v01 -- "${PLAYWRIGHT_ARGS[@]}" planner-readiness
+E2E_RC=$?
+set -e
+if [[ "$E2E_RC" -eq 0 ]]; then
+  pass "planner readiness Playwright spec"
+else
+  fail "planner readiness Playwright spec"
+  print_summary
+  exit "$E2E_RC"
+fi
 
 AFTER_MONITORED_STATE="$(snapshot_monitored_state)"
 AFTER_SCREENSHOTS="$(snapshot_matching_files '*.png' "${MONITORED_ARTIFACT_DIRS[@]}")"
@@ -326,9 +350,14 @@ if [[ "$BEFORE_RELEASE_ARTIFACTS" != "$AFTER_RELEASE_ARTIFACTS" ]] \
     "$AFTER_TRACES" \
     "$BEFORE_MONITORED_STATE" \
     "$AFTER_MONITORED_STATE"
+  fail "no browser screenshots, videos, traces, release artifacts, or monitored file changes"
+  print_summary
   exit 1
 fi
 
+pass "no browser screenshots, videos, traces, release artifacts, or monitored file changes"
 echo "dashboard_planner_browser_artifacts: PASS"
 
+pass "dashboard planner browser proof"
 echo "dashboard_planner_browser_proof: PASS"
+print_summary

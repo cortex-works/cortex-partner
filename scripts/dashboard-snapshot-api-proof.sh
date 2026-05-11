@@ -15,8 +15,8 @@ if [[ ! -f "$CORTEX_BIN" ]]; then
   exit 1
 fi
 
-pass() { echo "  PASS: $1"; ((PASS++)) || true; }
-fail() { echo "  FAIL: $1"; ((FAIL++)) || true; }
+pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
 SECRET_RE='SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}'
 
@@ -38,7 +38,12 @@ SERVER_PID=""
 PORT=19234
 
 export CORTEX_DATA_DIR="$PROOF_TMP"
-unset CORTEX_ENABLE_REAL_PROVIDERS CORTEX_ENABLE_REAL_EXECUTION CORTEX_RELEASE_MODE 2>/dev/null || true
+unset CORTEX_ENABLE_REAL_PROVIDERS
+unset CORTEX_ENABLE_REAL_EXECUTION
+unset CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD
+unset CORTEX_ENABLE_LIVE_PARTNER_DOGFOOD
+unset CORTEX_ENABLE_NATIVE_LOOP_LIVE_PROOF
+unset CORTEX_RELEASE_MODE
 
 cleanup() {
   if [[ -n "${SERVER_PID:-}" ]]; then

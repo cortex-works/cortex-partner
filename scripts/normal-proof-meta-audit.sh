@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
+cd "$ROOT"
+
+PASS=0
+FAIL=0
+WARN=0
+
+pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
+
+key_scripts=(
+  scripts/dashboard-snapshot-api-proof.sh
+  scripts/dashboard-partner-api-proof.sh
+  scripts/dashboard-planner-browser-proof.sh
+  scripts/mcp-resource-read-proof.sh
+  scripts/mcp-ide-dogfood-proof.sh
+  scripts/compact-snapshot-store-proof.sh
+  scripts/partner-command-surface-proof.sh
+  scripts/partner-context-budget-proof.sh
+  scripts/token-optimization-proof.sh
+  scripts/normal-verify.sh
+  scripts/normal-verify-self-test.sh
+  scripts/package-code-review-bundle.sh
+)
+
+cortex_bin_scripts=(
+  scripts/dashboard-snapshot-api-proof.sh
+  scripts/dashboard-partner-api-proof.sh
+  scripts/mcp-resource-read-proof.sh
+  scripts/mcp-ide-dogfood-proof.sh
+  scripts/compact-snapshot-store-proof.sh
+  scripts/partner-command-surface-proof.sh
+  scripts/partner-context-budget-proof.sh
+  scripts/token-optimization-proof.sh
+  scripts/normal-verify.sh
+)
+
+json_scripts=(
+  scripts/dashboard-snapshot-api-proof.sh
+  scripts/dashboard-partner-api-proof.sh
+  scripts/mcp-resource-read-proof.sh
+  scripts/mcp-ide-dogfood-proof.sh
+  scripts/compact-snapshot-store-proof.sh
+  scripts/partner-command-surface-proof.sh
+  scripts/partner-context-budget-proof.sh
+  scripts/token-optimization-proof.sh
+  scripts/normal-verify-self-test.sh
+)
+
+local_only_scripts=(
+  scripts/dashboard-snapshot-api-proof.sh
+  scripts/dashboard-partner-api-proof.sh
+  scripts/dashboard-planner-browser-proof.sh
+  scripts/mcp-resource-read-proof.sh
+  scripts/mcp-ide-dogfood-proof.sh
+  scripts/compact-snapshot-store-proof.sh
+  scripts/partner-command-surface-proof.sh
+  scripts/partner-context-budget-proof.sh
+  scripts/token-optimization-proof.sh
+  scripts/normal-verify-self-test.sh
+)
+
+contains() {
+  local path="$1"
+  local pattern="$2"
+  rg -q "$pattern" "$path"
+}
+
+contains_fixed() {
+  local path="$1"
+  local text="$2"
+  rg -F -q -- "$text" "$path"
+}
+
+require_contains() {
+  local path="$1"
+  local pattern="$2"
+  local label="$3"
+  if contains "$path" "$pattern"; then
+    pass "$label"
+  else
+    fail "$label"
+  fi
+}
+
+require_contains_fixed() {
+  local path="$1"
+  local text="$2"
+  local label="$3"
+  if contains_fixed "$path" "$text"; then
+    pass "$label"
+  else
+    fail "$label"
+  fi
+}
+
+has_pass_fail_count() {
+  local path="$1"
+  contains "$path" 'PASS|Passed|passed|PASSED' && contains "$path" 'FAIL|Failed|failed|FAILED'
+}
+
+has_json_parse_guard() {
+  local path="$1"
+  contains "$path" 'valid_json|json\.load|jq|python3 -m json\.tool'
+}
+
+has_local_provider_guard() {
+  local path="$1"
+  contains "$path" 'unset CORTEX_ENABLE_REAL_PROVIDERS' \
+    && contains "$path" 'unset CORTEX_ENABLE_REAL_EXECUTION' \
+    && contains "$path" 'unset CORTEX_RELEASE_MODE'
+}
+
+line_has_allowed_false_pass_exception() {
+  local path="$1"
+  local line_number="$2"
+  local line="$3"
+  local previous_line=""
+
+  if [[ "$line_number" -gt 1 ]]; then
+    previous_line="$(sed -n "$((line_number - 1))p" "$path")"
+  fi
+
+  [[ "$line" == *"allowed-false-pass-exception"* ]] && return 0
+  [[ "$previous_line" == *"allowed-false-pass-exception"* ]] && return 0
+  [[ "$line" =~ kill\  ]] && return 0
+  [[ "$line" =~ wait\  ]] && return 0
+  [[ "$line" =~ rm\ -r?f\  ]] && return 0
+  [[ "$line" =~ tail\ -n\  ]] && return 0
+  [[ "$line" =~ diff\ -u\  ]] && return 0
+  [[ "$line" =~ unset\  ]] && return 0
+
+  return 1
+}
+
+check_no_uncommented_or_true_core_assertions() {
+  local path="$1"
+  local found=0
+  local line_number line
+
+  while IFS=: read -r line_number line; do
+    if ! line_has_allowed_false_pass_exception "$path" "$line_number" "$line"; then
+      echo "    suspicious || true in $path:$line_number: $line"
+      found=1
+    fi
+  done < <(rg -n '\|\| true' "$path" || true)
+
+  if [[ "$found" -eq 0 ]]; then
+    pass "$path has no uncommented core-assertion || true pattern"
+  else
+    fail "$path has no uncommented core-assertion || true pattern"
+  fi
+}
+
+check_no_bare_echo_pass() {
+  local path="$1"
+  local found=0
+  local line_number line
+
+  while IFS=: read -r line_number line; do
+    echo "    suspicious bare PASS echo in $path:$line_number: $line"
+    found=1
+  done < <(rg -n 'echo "PASS(:| |")' "$path" || true)
+
+  if [[ "$found" -eq 0 ]]; then
+    pass "$path has no suspicious bare echo PASS pattern"
+  else
+    fail "$path has no suspicious bare echo PASS pattern"
+  fi
+}
+
+echo "=== Normal Proof Meta Audit ==="
+
+echo "--- existence and executable bits ---"
+for path in "${key_scripts[@]}"; do
+  if [[ -f "$path" ]]; then
+    pass "$path exists"
+  else
+    fail "$path exists"
+    continue
+  fi
+
+  if [[ -x "$path" ]]; then
+    pass "$path is executable"
+  else
+    fail "$path is executable"
+  fi
+done
+
+echo "--- required semantic markers ---"
+require_contains_fixed scripts/dashboard-snapshot-api-proof.sh "/api/tools/snapshots/status" "dashboard snapshot proof checks status endpoint"
+require_contains_fixed scripts/dashboard-snapshot-api-proof.sh "curl" "dashboard snapshot proof uses real HTTP curl requests"
+require_contains_fixed scripts/mcp-resource-read-proof.sh "resources/templates/list" "MCP resource proof checks resources/templates/list"
+require_contains_fixed scripts/mcp-resource-read-proof.sh "initialize_capabilities_checked" "MCP resource proof checks initialize capability shape"
+require_contains_fixed scripts/compact-snapshot-store-proof.sh "snapshot-list" "compact snapshot proof checks snapshot-list"
+require_contains_fixed scripts/compact-snapshot-store-proof.sh "snapshot-read" "compact snapshot proof checks snapshot-read"
+require_contains_fixed scripts/compact-snapshot-store-proof.sh "read_mode" "compact snapshot proof checks read_mode"
+require_contains_fixed scripts/mcp-ide-dogfood-proof.sh "--json" "MCP IDE dogfood proof supports --json"
+require_contains_fixed scripts/normal-verify.sh "dashboard-snapshot-api-proof.sh" "normal verify includes dashboard snapshot API proof"
+require_contains_fixed scripts/package-code-review-bundle.sh "BASE_REF" "code review bundle supports BASE_REF"
+require_contains_fixed scripts/package-code-review-bundle.sh "large_file_patches" "code review bundle has patch-only large-file handling"
+require_contains_fixed scripts/package-code-review-bundle.sh "full_file_max_bytes" "code review bundle records full_file_max_bytes"
+require_contains_fixed scripts/package-code-review-bundle.sh "patch_included=true" "code review bundle records patch_included=true coverage"
+
+echo "--- proof shape ---"
+for path in "${key_scripts[@]}"; do
+  if has_pass_fail_count "$path"; then
+    pass "$path exposes PASS/FAIL counts or status"
+  else
+    fail "$path exposes PASS/FAIL counts or status"
+  fi
+done
+
+for path in "${cortex_bin_scripts[@]}"; do
+  if contains_fixed "$path" "CORTEX_BIN"; then
+    pass "$path uses CORTEX_BIN or a CORTEX_BIN-derived companion when available"
+  else
+    fail "$path uses CORTEX_BIN or a CORTEX_BIN-derived companion when available"
+  fi
+done
+
+for path in "${json_scripts[@]}"; do
+  if has_json_parse_guard "$path"; then
+    pass "$path has JSON parse guards"
+  else
+    fail "$path has JSON parse guards"
+  fi
+done
+
+for path in "${local_only_scripts[@]}"; do
+  if has_local_provider_guard "$path"; then
+    pass "$path disables live-provider/release-mode env gates"
+  else
+    fail "$path disables live-provider/release-mode env gates"
+  fi
+done
+
+echo "--- false-pass guards ---"
+for path in "${key_scripts[@]}"; do
+  check_no_uncommented_or_true_core_assertions "$path"
+  check_no_bare_echo_pass "$path"
+done
+
+if rg -n 'except:\s*pass' "${key_scripts[@]}"; then
+  fail "no embedded Python uses except: pass"
+else
+  pass "no embedded Python uses except: pass"
+fi
+
+if rg -n 'CORTEX_ENABLE_(REAL_PROVIDERS|REAL_EXECUTION|LIVE_PROVIDER_DOGFOOD|LIVE_PARTNER_DOGFOOD|NATIVE_LOOP_LIVE_PROOF)=true' "${key_scripts[@]}"; then
+  fail "proof scripts do not enable live providers by default"
+else
+  pass "proof scripts do not enable live providers by default"
+fi
+
+if contains_fixed scripts/dashboard-planner-browser-proof.sh "does not create screenshots" \
+  && contains_fixed scripts/dashboard-planner-browser-proof.sh "snapshot_release_artifacts"; then
+  pass "dashboard browser proof guards screenshot/log review artifact drift"
+else
+  fail "dashboard browser proof guards screenshot/log review artifact drift"
+fi
+
+echo ""
+echo "=== Normal Proof Meta Audit: $PASS passed, $FAIL failed, $WARN warned ==="
+if [[ "$FAIL" -eq 0 ]]; then
+  echo "normal_proof_meta_audit: PASS"
+  exit 0
+else
+  echo "normal_proof_meta_audit: FAIL"
+  exit 1
+fi
