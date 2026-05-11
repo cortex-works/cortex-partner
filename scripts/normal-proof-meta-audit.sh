@@ -5,24 +5,9 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 cd "$ROOT"
 
-# Support --self-test flag
+SELF_TEST=false
 if [[ "${1:-}" == "--self-test" ]]; then
-  TEMP_DIR=$(mktemp -d)
-  trap 'rm -rf "$TEMP_DIR"' EXIT
-  
-  BAD="$TEMP_DIR/bad.sh"
-  echo 'echo "PASS"' > "$BAD"
-  chmod +x "$BAD"
-  
-  if grep -q 'echo "PASS"' "$BAD"; then
-    echo "  PASS: self-test pattern detection works"
-    echo "=== Self-Test PASS ==="
-    exit 0
-  else
-    echo "  FAIL: self-test pattern detection"
-    echo "=== Self-Test FAIL ==="
-    exit 1
-  fi
+  SELF_TEST=true
 fi
 
 PASS=0
@@ -33,7 +18,6 @@ pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
 
-echo "=== Normal Proof Meta Audit ==="
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
@@ -182,6 +166,19 @@ check_no_uncommented_or_true_core_assertions() {
   fi
 }
 
+has_uncommented_or_true_core_assertions() {
+  local path="$1"
+  local line_number line
+
+  while IFS=: read -r line_number line; do
+    if ! line_has_allowed_false_pass_exception "$path" "$line_number" "$line"; then
+      return 0
+    fi
+  done < <(rg -n '\|\| true' "$path" || true)
+
+  return 1
+}
+
 check_no_bare_echo_pass() {
   local path="$1"
   local found=0
@@ -198,6 +195,104 @@ check_no_bare_echo_pass() {
     fail "$path has no suspicious bare echo PASS pattern"
   fi
 }
+
+has_bare_echo_pass() {
+  local path="$1"
+  if rg -n 'echo "PASS(:| |")' "$path" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+run_self_test() {
+  local temp_dir bad_script clean_script
+  temp_dir=$(mktemp -d)
+  trap 'rm -rf "$temp_dir"' EXIT
+
+  bad_script="$temp_dir/bad-proof.sh"
+  cat > "$bad_script" <<'EOF'
+#!/usr/bin/env bash
+echo "PASS"
+critical_check() { [[ 1 -eq 1 ]] || true; }
+python3 - <<'PYEOF'
+try:
+    raise RuntimeError("boom")
+except: pass
+PYEOF
+EOF
+  chmod +x "$bad_script"
+
+  clean_script="$temp_dir/clean-proof.sh"
+  cat > "$clean_script" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+PASS=0
+FAIL=0
+if [[ 1 -eq 1 ]]; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1))
+fi
+if [[ "$FAIL" -eq 0 ]]; then
+  echo "proof: PASS"
+  exit 0
+fi
+echo "proof: FAIL"
+exit 1
+EOF
+  chmod +x "$clean_script"
+
+  echo "=== Normal Proof Meta Audit Self-Test ==="
+
+  if has_bare_echo_pass "$bad_script"; then
+    pass "self-test detects bare echo PASS in bad script"
+  else
+    fail "self-test detects bare echo PASS in bad script"
+  fi
+
+  if has_uncommented_or_true_core_assertions "$bad_script"; then
+    pass "self-test detects critical assertion with || true in bad script"
+  else
+    fail "self-test detects critical assertion with || true in bad script"
+  fi
+
+  if rg -n 'except:\s*pass' "$bad_script" >/dev/null 2>&1; then
+    pass "self-test detects embedded Python except: pass in bad script"
+  else
+    fail "self-test detects embedded Python except: pass in bad script"
+  fi
+
+  if ! has_bare_echo_pass "$clean_script"; then
+    pass "self-test accepts clean script without bare PASS echo"
+  else
+    fail "self-test accepts clean script without bare PASS echo"
+  fi
+
+  if ! has_uncommented_or_true_core_assertions "$clean_script"; then
+    pass "self-test accepts clean script without || true"
+  else
+    fail "self-test accepts clean script without || true"
+  fi
+
+  if ! rg -n 'except:\s*pass' "$clean_script" >/dev/null 2>&1; then
+    pass "self-test accepts clean script without except: pass"
+  else
+    fail "self-test accepts clean script without except: pass"
+  fi
+
+  echo ""
+  echo "=== Self-Test: $PASS passed, $FAIL failed ==="
+  if [[ "$FAIL" -eq 0 ]]; then
+    echo "normal_proof_meta_audit: SELF-TEST PASS"
+    exit 0
+  fi
+  echo "normal_proof_meta_audit: SELF-TEST FAIL"
+  exit 1
+}
+
+if [[ "$SELF_TEST" == "true" ]]; then
+  run_self_test
+fi
 
 echo "=== Normal Proof Meta Audit ==="
 
