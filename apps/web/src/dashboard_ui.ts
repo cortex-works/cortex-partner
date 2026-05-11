@@ -2119,7 +2119,7 @@ function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
 
   clearAndAppend(
     target,
-    createSectionHeader("Token Reduction", "Display measured token savings from the current benchmark report without overstating missing schema fields."),
+    createSectionHeader("Token Reduction", "Display estimate-based token savings from the current benchmark report without implying billing-exact usage."),
     controls,
     status,
     result,
@@ -2137,20 +2137,21 @@ function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
 
     const metrics = document.createElement("div");
     metrics.className = "metric-grid";
-    metrics.appendChild(createMetricCard("Baseline total", String(scenario.baseline_total_tokens), "Before tool reduction", "neutral"));
-    metrics.appendChild(createMetricCard("Optimized total", String(scenario.optimized_total_tokens), "After tool reduction", "success"));
-    metrics.appendChild(createMetricCard("Input reduction", formatPercent(scenario.input_reduction_percent), `${scenario.baseline_input_tokens ?? "n/a"} → ${scenario.optimized_input_tokens ?? "n/a"}`, scenario.input_reduction_percent && scenario.input_reduction_percent >= 25 ? "success" : "warning"));
-    metrics.appendChild(createMetricCard("Total reduction", formatPercent(scenario.total_reduction_percent), `${scenario.baseline_total_tokens} → ${scenario.optimized_total_tokens}`, scenario.total_reduction_percent >= 10 ? "success" : "warning"));
+    metrics.appendChild(createMetricCard("Baseline total estimate", String(scenario.baseline_total_tokens), "Estimated before tool reduction", "neutral"));
+    metrics.appendChild(createMetricCard("Optimized total estimate", String(scenario.optimized_total_tokens), "Estimated after tool reduction", "success"));
+    metrics.appendChild(createMetricCard("Input reduction estimate", formatPercent(scenario.input_reduction_percent), `${scenario.baseline_input_tokens ?? "n/a"} -> ${scenario.optimized_input_tokens ?? "n/a"}`, scenario.input_reduction_percent && scenario.input_reduction_percent >= 25 ? "success" : "warning"));
+    metrics.appendChild(createMetricCard("Total reduction estimate", formatPercent(scenario.total_reduction_percent), `${scenario.baseline_total_tokens} -> ${scenario.optimized_total_tokens}`, scenario.total_reduction_percent >= 10 ? "success" : "warning"));
     metrics.appendChild(createMetricCard("Target met", scenario.target_met ? "yes" : "no", scenario.target_met ? "Release threshold hit" : "Needs more reduction", scenario.target_met ? "success" : "warning"));
 
     const details = document.createElement("div");
     details.className = "info-grid";
     details.appendChild(createInfoPair("Scenario", scenario.scenario.replace(/_/g, " ")));
-    details.appendChild(createInfoPair("Source", scenario.benchmark_id ? "measured benchmark" : "token report cache"));
+    details.appendChild(createInfoPair("Source", scenario.benchmark_id ? "estimate-based benchmark" : "token report cache"));
     details.appendChild(createInfoPair("Confidence", tokenConfidenceLabel(scenario)));
     details.appendChild(createInfoPair("Provider / model", `${scenario.provider_id ?? "unknown"} / ${scenario.model_id ?? "unknown"}`));
     details.appendChild(createInfoPair("Tools used", String(scenario.tool_count)));
-    details.appendChild(createInfoPair("Saved tokens", String(report?.estimated_tokens_saved ?? Math.max(scenario.baseline_total_tokens - scenario.optimized_total_tokens, 0))));
+    details.appendChild(createInfoPair("Estimated saved tokens", String(report?.estimated_tokens_saved ?? Math.max(scenario.baseline_total_tokens - scenario.optimized_total_tokens, 0))));
+    details.appendChild(createInfoPair("Token count mode", "estimate-based; not billing exact"));
 
     const badges = createBadgeRow([
       { label: report?.best_scenario ? `best ${report.best_scenario.replace(/_/g, " ")}` : `scenario ${scenario.scenario.replace(/_/g, " ")}`, tone: "accent" },
@@ -2162,6 +2163,7 @@ function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
     recommendation.className = "callout";
     recommendation.appendChild(createText("strong", "Recommendation"));
     recommendation.appendChild(createText("p", report?.recommendation || "No recommendation recorded."));
+    recommendation.appendChild(createText("p", "Token counts are local estimates unless provider-reported usage is explicitly available.", "panel-note"));
 
     clearAndAppend(result, badges, metrics, details, recommendation);
   };
@@ -2171,7 +2173,7 @@ function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
     api.getTokenReport()
       .then((resp) => {
         if (resp.report?.scenarios && resp.report.scenarios.length > 0) {
-          setStatusLine(status, "Measured token report loaded.", "success");
+          setStatusLine(status, "Estimate-based token report loaded.", "success");
         } else {
           setStatusLine(status, "No token report found yet.", "warning");
         }
