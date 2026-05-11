@@ -8,6 +8,14 @@ if [[ "${CORTEX_RELEASE_MODE:-false}" != "true" && "${CORTEX_FINAL_RELEASE_STRIC
   exit 1
 fi
 
+if [[ "${CORTEX_STRICT_PROOF_APPROVED:-false}" != "true" ]]; then
+  echo "ERROR: CORTEX_STRICT_PROOF_APPROVED is not set to true." >&2
+  echo "Strict release proof cannot run without explicit approval." >&2
+  echo "Set CORTEX_STRICT_PROOF_APPROVED=true to proceed." >&2
+  echo "This guard prevents accidental strict proof execution in normal mode." >&2
+  exit 1
+fi
+
 PASS_SUITES=0
 FAIL_SUITES=0
 SKIP_SUITES=0
