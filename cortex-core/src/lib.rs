@@ -15,3 +15,4 @@ pub mod tool_broker;
 pub mod tool_call_contract;
 pub mod types;
 pub mod valve;
+pub mod write_plan;

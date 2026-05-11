@@ -6497,6 +6497,38 @@ mod tests {
     }
 
     #[test]
+    fn write_plan_schema_defaults_to_non_executable() {
+        let plan = cortex_core::write_plan::WritePlan::default();
+        assert!(!plan.execution_enabled);
+        assert!(!plan.is_executable);
+        assert!(!plan.write_tools_enabled);
+    }
+
+    #[test]
+    fn write_plan_blocks_dangerous_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let request = cortex_core::write_plan::WritePlanRequest {
+            requested_by: "cli.tools.write_plan".to_string(),
+            operation_kind: cortex_core::write_plan::WritePlanOperationKind::Replace,
+            target_path_display: "../secret.txt".to_string(),
+            summary: "dry run only".to_string(),
+            diff_preview_optional: None,
+            dirty_tree_policy_status: cortex_core::write_plan::WritePlanDirtyTreePolicyStatus::Clean,
+        };
+
+        let plan = cortex_core::write_plan::build_dry_run_write_plan(temp.path(), request);
+        assert_eq!(
+            plan.path_policy.status,
+            cortex_core::write_plan::WritePlanPathPolicyStatus::BlockedParentTraversal
+        );
+        assert_eq!(
+            plan.approval_required,
+            cortex_core::write_plan::WritePlanApproval::ReleaseModeBlocked
+        );
+        assert!(!plan.execution_enabled);
+    }
+
+    #[test]
     fn test_partner_plan_command_parses() {
         let cli = Cli::try_parse_from([
             "cortex",
