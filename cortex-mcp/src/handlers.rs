@@ -1704,6 +1704,12 @@ pub mod cortex_handlers {
                     "dry_run_only": true,
                     "execution_enabled": false,
                     "write_tools_enabled": false,
+                    "sandbox_eligible": plan.sandbox_eligible,
+                    "sandbox_execution_enabled": plan.sandbox_execution_enabled,
+                    "production_execution_enabled": plan.production_execution_enabled,
+                    "approval_issue_preview_available": true,
+                    "audit_ledger_preview_available": true,
+                    "rollback_preview_available": true,
                     "approval_required": plan.approval_required,
                     "path_policy_status": plan.path_policy.status,
                     "blocked_reason": plan.blocked_reason,
@@ -1747,7 +1753,10 @@ pub mod cortex_handlers {
                 .map(|item| format!("{:?}", item.preview_mode))
                 .unwrap_or_else(|| "Unavailable".to_string());
             format!(
-                "Dry-run write plan only. execution_enabled=false. write_tools_enabled=false. target={target_path}. approval_required={approval_required:?}. path_policy_status={path_policy_status:?}. preview_mode={preview_mode}. rollback_strategy={rollback_strategy:?}. approval_scope={approval_scope:?}. audit_events={audit_events}. blocked_reason={blocked_reason}",
+                "Dry-run write plan only. execution_enabled=false. write_tools_enabled=false. sandbox_eligible={sandbox_eligible}. sandbox_execution_enabled={sandbox_execution_enabled}. production_execution_enabled={production_execution_enabled}. approval_issue_preview_available=true. audit_ledger_preview_available=true. rollback_preview_available=true. target={target_path}. approval_required={approval_required:?}. path_policy_status={path_policy_status:?}. preview_mode={preview_mode}. rollback_strategy={rollback_strategy:?}. approval_scope={approval_scope:?}. audit_events={audit_events}. blocked_reason={blocked_reason}",
+                sandbox_eligible = plan.sandbox_eligible,
+                sandbox_execution_enabled = plan.sandbox_execution_enabled,
+                production_execution_enabled = plan.production_execution_enabled,
                 approval_required = plan.approval_required,
                 path_policy_status = plan.path_policy.status,
                 rollback_strategy = plan.rollback_manifest.strategy,
@@ -3649,6 +3658,12 @@ pub mod cortex_handlers {
             assert_eq!(payload["dry_run_only"], true);
             assert_eq!(payload["execution_enabled"], false);
             assert_eq!(payload["write_tools_enabled"], false);
+            assert_eq!(payload["sandbox_eligible"], false);
+            assert_eq!(payload["sandbox_execution_enabled"], false);
+            assert_eq!(payload["production_execution_enabled"], false);
+            assert_eq!(payload["approval_issue_preview_available"], true);
+            assert_eq!(payload["audit_ledger_preview_available"], true);
+            assert_eq!(payload["rollback_preview_available"], true);
             assert_eq!(payload["approval_required"], "dry_run_plan");
             assert_eq!(payload["path_policy_status"], "allowed");
             assert_eq!(payload["plan"]["execution_enabled"], false);
@@ -3677,6 +3692,12 @@ pub mod cortex_handlers {
             assert!(response.error.is_none());
             let payload = response.result.unwrap();
             assert_eq!(payload["execution_enabled"], false);
+            assert_eq!(payload["sandbox_eligible"], true);
+            assert_eq!(payload["sandbox_execution_enabled"], false);
+            assert_eq!(payload["production_execution_enabled"], false);
+            assert_eq!(payload["approval_issue_preview_available"], true);
+            assert_eq!(payload["audit_ledger_preview_available"], true);
+            assert_eq!(payload["rollback_preview_available"], true);
             assert_eq!(payload["plan"]["operations"][0]["preview_mode"], "replace_preview");
             assert_eq!(payload["plan"]["operations"][0]["diff_preview_truncated"], true);
             assert_eq!(payload["plan"]["operations"][0]["diff_preview_max_lines"], 4);
