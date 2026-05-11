@@ -46,6 +46,10 @@ if [[ -n "$UNKNOWN_OPTION" ]]; then
 {
   "status": "error",
   "reason": "unknown option: $UNKNOWN_OPTION",
+  "live_scripts_available": 0,
+  "live_scripts_attempted": 0,
+  "live_scripts_skipped": 0,
+  "providers_tested": false,
   "providers_not_called": true,
   "exit_code": 2
 }
@@ -55,6 +59,17 @@ JSON
   fi
   exit 2
 fi
+
+count_live_scripts_available() {
+  local count=0
+  local live_script
+  for live_script in "${live_scripts[@]}"; do
+    if [[ -f "$live_script" && -x "$live_script" ]]; then
+      count=$((count + 1))
+    fi
+  done
+  echo "$count"
+}
 
 pass() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  PASS: $1"; fi; PASS=$((PASS + 1)); }
 fail() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  FAIL: $1"; fi; FAIL=$((FAIL + 1)); }
@@ -190,6 +205,12 @@ run_self_test() {
     fail "default skip JSON reports providers_not_called=true"
   fi
 
+  if echo "$json_out" | rg -q '"providers_tested": false'; then
+    pass "default skip JSON reports providers_tested=false"
+  else
+    fail "default skip JSON reports providers_tested=false"
+  fi
+
   invalid_log="$tmp_dir/invalid-option.log"
   set +e
   "$0" --definitely-invalid-option >"$invalid_log" 2>&1
@@ -231,6 +252,7 @@ GATE_2="${CORTEX_ENABLE_REAL_EXECUTION:-false}"
 GATE_3="${CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD:-false}"
 
 if [[ "$GATE_1" != "true" ]] || [[ "$GATE_2" != "true" ]] || [[ "$GATE_3" != "true" ]] || [[ "$RUN_LIVE" != "true" ]]; then
+  LIVE_AVAILABLE=$(count_live_scripts_available)
   local_reason="env gates disabled"
   if [[ "$GATE_1" == "true" && "$GATE_2" == "true" && "$GATE_3" == "true" && "$RUN_LIVE" != "true" ]]; then
     local_reason="missing --run-live flag"
@@ -245,6 +267,10 @@ if [[ "$GATE_1" != "true" ]] || [[ "$GATE_2" != "true" ]] || [[ "$GATE_3" != "tr
   "gate_cortex_enable_real_execution": "$GATE_2",
   "gate_cortex_enable_live_provider_dogfood": "$GATE_3",
   "requires_run_live_flag": true,
+  "live_scripts_available": $LIVE_AVAILABLE,
+  "live_scripts_attempted": 0,
+  "live_scripts_skipped": 0,
+  "providers_tested": false,
   "providers_not_called": true,
   "exit_code": 0
 }
@@ -271,11 +297,16 @@ JSON
 fi
 
 if ! resolve_timeout_mode; then
+  LIVE_AVAILABLE=$(count_live_scripts_available)
   if [[ "$JSON_OUTPUT" == "true" ]]; then
     cat <<JSON
 {
   "status": "error",
   "reason": "no portable timeout mechanism available (requires scripts/run-with-timeout.py, timeout, gtimeout, or python3)",
+  "live_scripts_available": $LIVE_AVAILABLE,
+  "live_scripts_attempted": 0,
+  "live_scripts_skipped": 0,
+  "providers_tested": false,
   "providers_not_called": true,
   "exit_code": 1
 }
@@ -298,6 +329,10 @@ fi
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+LIVE_AVAILABLE=0
+LIVE_ATTEMPTED=0
+LIVE_SKIPPED=0
+
 for live_script in "${live_scripts[@]}"; do
   if [[ ! -f "$live_script" ]]; then
     skip "$live_script not present"
@@ -309,7 +344,10 @@ for live_script in "${live_scripts[@]}"; do
     continue
   fi
 
+  LIVE_AVAILABLE=$((LIVE_AVAILABLE + 1))
+
   out_file="$TMP_DIR/$(basename "$live_script").log"
+  LIVE_ATTEMPTED=$((LIVE_ATTEMPTED + 1))
   rc=0
   if run_with_timeout_capture "$PROVIDER_TIMEOUT" "$out_file" bash "$live_script"; then
     pass "$live_script"
@@ -335,6 +373,14 @@ for live_script in "${live_scripts[@]}"; do
   fi
 done
 
+LIVE_SKIPPED=$SKIP
+PROVIDERS_TESTED=false
+PROVIDERS_NOT_CALLED=true
+if [[ "$LIVE_ATTEMPTED" -gt 0 ]]; then
+  PROVIDERS_TESTED=true
+  PROVIDERS_NOT_CALLED=false
+fi
+
 FINAL_STATUS="pass"
 if [[ "$FAIL" -gt 0 ]]; then
   FINAL_STATUS="fail"
@@ -357,7 +403,10 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
     "timeout": $TIMEOUT_COUNT,
     "auth_failed": $AUTH_FAIL
   },
-  "providers_tested": true,
+  "live_scripts_available": $LIVE_AVAILABLE,
+  "live_scripts_attempted": $LIVE_ATTEMPTED,
+  "live_scripts_skipped": $LIVE_SKIPPED,
+  "providers_tested": $PROVIDERS_TESTED,
   "environment_gates": {
     "cortex_enable_real_providers": true,
     "cortex_enable_real_execution": true,
@@ -373,7 +422,7 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
       "scripts/native-loop-live-proof.sh"
     ]
   },
-  "providers_not_called": false,
+  "providers_not_called": $PROVIDERS_NOT_CALLED,
   "exit_code": $([ "$FAIL" -eq 0 ] && [ "$TIMEOUT_COUNT" -eq 0 ] && [ "$AUTH_FAIL" -eq 0 ] && echo '0' || echo '1')
 }
 JSON
