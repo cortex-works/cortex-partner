@@ -19,9 +19,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
+pass() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  PASS: $1"; fi; PASS=$((PASS + 1)); }
+fail() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  FAIL: $1"; fi; FAIL=$((FAIL + 1)); }
+warn() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  WARN: $1"; fi; WARN=$((WARN + 1)); }
 
 # Self-test mode
 if [[ "$SELF_TEST" == "true" ]]; then
@@ -51,15 +51,19 @@ if [[ "$SELF_TEST" == "true" ]]; then
   fi
 fi
 
-echo "=== Release Preflight Check ==="
-echo "Purpose: Validate release packaging WITHOUT publishing"
-echo "Mode: Dry-run (no tags, no publish, no uploads)"
-echo ""
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo "=== Release Preflight Check ==="
+  echo "Purpose: Validate release packaging WITHOUT publishing"
+  echo "Mode: Dry-run (no tags, no publish, no uploads)"
+  echo ""
+fi
 
 # ============================================================
 # 1. Git state verification
 # ============================================================
-echo "--- Git State ---"
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo "--- Git State ---"
+fi
 
 # Check clean worktree
 if git status --short | grep -q .; then
@@ -96,8 +100,10 @@ fi
 # ============================================================
 # 2. Required proofs
 # ============================================================
-echo ""
-echo "--- Required Proofs ---"
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo ""
+  echo "--- Required Proofs ---"
+fi
 
 CORTEX_BIN="${CORTEX_BIN:-target/debug/cortex}"
 
@@ -130,8 +136,10 @@ fi
 # ============================================================
 # 3. Required documentation
 # ============================================================
-echo ""
-echo "--- Required Documentation ---"
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo ""
+  echo "--- Required Documentation ---"
+fi
 
 REQUIRED_DOCS=(
   "README.md"
@@ -153,8 +161,10 @@ done
 # ============================================================
 # 4. Code-review bundle validation
 # ============================================================
-echo ""
-echo "--- Code-Review Bundle ---"
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo ""
+  echo "--- Code-Review Bundle ---"
+fi
 
 # Generate test bundle
 TEST_BUNDLE=$(BASE_REF=HEAD ./scripts/package-code-review-bundle.sh 2>&1 | grep "Code review bundle:" | awk '{print $NF}')
@@ -183,8 +193,10 @@ fi
 # ============================================================
 # 5. Environment gates
 # ============================================================
-echo ""
-echo "--- Environment Gates (Release Mode) ---"
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo ""
+  echo "--- Environment Gates (Release Mode) ---"
+fi
 
 GATE_REAL_PROVIDERS="${CORTEX_ENABLE_REAL_PROVIDERS:-false}"
 GATE_REAL_EXECUTION="${CORTEX_ENABLE_REAL_EXECUTION:-false}"
@@ -218,8 +230,10 @@ fi
 # ============================================================
 # 6. Release readiness summary
 # ============================================================
-echo ""
-echo "--- Release Readiness Summary ---"
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo ""
+  echo "--- Release Readiness Summary ---"
+fi
 
 READINESS_NORMAL="97-98%"
 READINESS_ALPHA="93-95%"
@@ -233,12 +247,14 @@ else
   CONFIDENCE="low"
 fi
 
-echo "Normal-mode readiness: $READINESS_NORMAL"
-echo "Alpha-release readiness: $READINESS_ALPHA"
-echo "Publish readiness: $READINESS_PUBLISH"
-echo ""
-echo "Preflight status: $PREFLIGHT_STATUS"
-echo "Confidence level: $CONFIDENCE"
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo "Normal-mode readiness: $READINESS_NORMAL"
+  echo "Alpha-release readiness: $READINESS_ALPHA"
+  echo "Publish readiness: $READINESS_PUBLISH"
+  echo ""
+  echo "Preflight status: $PREFLIGHT_STATUS"
+  echo "Confidence level: $CONFIDENCE"
+fi
 
 # ============================================================
 # 7. JSON output
@@ -281,13 +297,19 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
 EOF
 fi
 
-echo ""
-echo "=== Release Preflight Check: $PASS passed, $FAIL failed, $WARN warned ==="
+if [[ "$JSON_OUTPUT" != "true" ]]; then
+  echo ""
+  echo "=== Release Preflight Check: $PASS passed, $FAIL failed, $WARN warned ==="
+
+  if [[ "$FAIL" -eq 0 ]]; then
+    echo "release_preflight_check: READY FOR APPROVAL"
+  else
+    echo "release_preflight_check: BLOCKERS REMAIN"
+  fi
+fi
 
 if [[ "$FAIL" -eq 0 ]]; then
-  echo "release_preflight_check: READY FOR APPROVAL"
   exit 0
 else
-  echo "release_preflight_check: BLOCKERS REMAIN"
   exit 1
 fi
