@@ -79,6 +79,12 @@ Default mode for everyday work.
 
 Release packaging is explicit.
 
+Run the approval gate sanity check before any release-mode action:
+
+```bash
+./scripts/release-mode-approval-check.sh --json | python3 -m json.tool
+```
+
 ```bash
 export CORTEX_RELEASE_MODE=true
 
@@ -90,6 +96,7 @@ git archive --format=zip --output cortex-partner-v0.1.0-alpha.2-source.zip HEAD
 
 - Only produce full source archives and screenshot/log-backed review artifacts when release mode is explicitly requested.
 - Release mode may include strict proof, screenshots, phase logs, tag checks, and optional env-gated live dogfood when a release task asks for them.
+- `./scripts/release-mode-approval-check.sh` validates approval env gates only; it never runs strict proof, generates artifacts, tags, or publishes.
 
 ## Compact Tool Results
 

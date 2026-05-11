@@ -34,6 +34,14 @@ Last updated: 2026-05-11
 4. Approval to perform tag operations.
 5. Approval to publish the GitHub release.
 
+Final sanity check command before entering release mode:
+
+```bash
+./scripts/release-mode-approval-check.sh --json | python3 -m json.tool
+```
+
+Expected result remains `status=blocked` until all five approval env vars are explicitly set.
+
 ## Tag Strategy
 
 - Keep tags unchanged while this packet remains in no-publish state.
