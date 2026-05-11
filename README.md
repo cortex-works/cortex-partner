@@ -72,6 +72,7 @@ Default mode for everyday work.
 - If Rust test flake isolation is needed, use `./scripts/normal-verify.sh --full-rust --serial-rust` or set `./scripts/normal-verify.sh --rust-test-threads N`.
 - Proof steps reuse `CORTEX_BIN=target/debug/cortex` when available so normal mode does not repeatedly invoke `cargo run --bin cortex`.
 - Normal work should avoid strict proof, screenshots, full review artifacts, source archives, tag checks, and live provider dogfood unless they are explicitly requested.
+- `./scripts/live-provider-rc-checklist.sh` is safe-by-default and returns `skipped` unless all live-provider env gates are true and `--run-live` is passed.
 - Normal-work blockers should stay limited to secret exposure, data-loss risk, broken builds, or failing targeted validation.
 
 ### Release Mode

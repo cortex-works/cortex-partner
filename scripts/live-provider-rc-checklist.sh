@@ -8,16 +8,13 @@ cd "$ROOT"
 PASS=0
 FAIL=0
 SKIP=0
-TIMEOUT=0
+TIMEOUT_COUNT=0
 AUTH_FAIL=0
 RUN_LIVE=false
 JSON_OUTPUT=false
 
-# Timeout in seconds for each provider test
-PROVIDER_TIMEOUT=10
-MAX_RETRIES=2
+PROVIDER_TIMEOUT=180
 
-# Parse flags
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --run-live) RUN_LIVE=true; shift ;;
@@ -29,66 +26,48 @@ done
 pass() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  PASS: $1"; fi; PASS=$((PASS + 1)); }
 fail() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  FAIL: $1"; fi; FAIL=$((FAIL + 1)); }
 skip() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  SKIP: $1"; fi; SKIP=$((SKIP + 1)); }
-timeout_fail() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  TIMEOUT: $1"; fi; TIMEOUT=$((TIMEOUT + 1)); }
+timeout_fail() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  TIMEOUT: $1"; fi; TIMEOUT_COUNT=$((TIMEOUT_COUNT + 1)); }
 auth_fail() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  AUTH_FAIL: $1"; fi; AUTH_FAIL=$((AUTH_FAIL + 1)); }
 
-# Helper: run command with timeout
-run_with_timeout() {
-  local timeout=$1
-  local cmd=$2
-  
-  if timeout "$timeout" bash -c "$cmd" 2>&1; then
+redact_secrets() {
+  sed -E \
+    -e 's/sk-[A-Za-z0-9_-]{16,}/sk-REDACTED/g' \
+    -e 's/AIza[0-9A-Za-z_-]{20,}/AIzaREDACTED/g' \
+    -e 's/ghp_[A-Za-z0-9]{20,}/ghp_REDACTED/g' \
+    -e 's/(api[_-]?key|token|secret|password)[[:space:]]*[:=][[:space:]]*[^[:space:]]+/\1=REDACTED/Ig'
+}
+
+run_script_with_timeout() {
+  local script_path="$1"
+  local timeout_secs="$2"
+  local output_file="$3"
+
+  if timeout "$timeout_secs" bash "$script_path" >"$output_file" 2>&1; then
     return 0
-  else
-    local exit_code=$?
-    if [[ $exit_code -eq 124 ]]; then
-      return 2  # timeout
-    else
-      return 1  # other failure
-    fi
   fi
+
+  local exit_code=$?
+  if [[ "$exit_code" -eq 124 ]]; then
+    return 124
+  fi
+  return "$exit_code"
 }
 
-# Helper: retry command with exponential backoff
-retry_with_backoff() {
-  local max_retries=$1
-  local timeout=$2
-  local cmd=$3
-  local attempt=0
-  
-  while [[ $attempt -lt $max_retries ]]; do
-    if run_with_timeout "$timeout" "$cmd"; then
-      return 0
-    fi
-    
-    local exit_code=$?
-    if [[ $exit_code -eq 2 ]]; then
-      # Timeout, don't retry
-      return 2
-    fi
-    
-    attempt=$((attempt + 1))
-    if [[ $attempt -lt $max_retries ]]; then
-      sleep $((2 ** attempt))
-    fi
-  done
-  
-  return 1
-}
-
-# Check environment gates
 GATE_1="${CORTEX_ENABLE_REAL_PROVIDERS:-false}"
 GATE_2="${CORTEX_ENABLE_REAL_EXECUTION:-false}"
 GATE_3="${CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD:-false}"
 
-# Default behavior: skip unless all gates are true and --run-live is passed
-if [[ "$GATE_1" != "true" ]] || [[ "$GATE_2" != "true" ]] || [[ "$GATE_3" != "true" ]]; then
-  if [[ "$RUN_LIVE" != "true" ]]; then
-    if [[ "$JSON_OUTPUT" == "true" ]]; then
-      cat <<EOF
+if [[ "$GATE_1" != "true" ]] || [[ "$GATE_2" != "true" ]] || [[ "$GATE_3" != "true" ]] || [[ "$RUN_LIVE" != "true" ]]; then
+  local_reason="env gates disabled"
+  if [[ "$GATE_1" == "true" && "$GATE_2" == "true" && "$GATE_3" == "true" && "$RUN_LIVE" != "true" ]]; then
+    local_reason="missing --run-live flag"
+  fi
+
+  if [[ "$JSON_OUTPUT" == "true" ]]; then
+    cat <<JSON
 {
   "status": "skipped",
-  "reason": "environment gates not enabled",
+  "reason": "$local_reason",
   "gate_cortex_enable_real_providers": "$GATE_1",
   "gate_cortex_enable_real_execution": "$GATE_2",
   "gate_cortex_enable_live_provider_dogfood": "$GATE_3",
@@ -96,107 +75,100 @@ if [[ "$GATE_1" != "true" ]] || [[ "$GATE_2" != "true" ]] || [[ "$GATE_3" != "tr
   "providers_not_called": true,
   "exit_code": 0
 }
-EOF
-    else
-      echo "=== Live Provider RC Checklist ==="
-      echo "Status: SKIPPED (env gates disabled by default)"
-      echo ""
-      echo "Environment Gates:"
-      echo "  CORTEX_ENABLE_REAL_PROVIDERS: $GATE_1"
-      echo "  CORTEX_ENABLE_REAL_EXECUTION: $GATE_2"
-      echo "  CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD: $GATE_3"
-      echo ""
-      echo "To enable live provider testing, set all three env vars to true and pass --run-live:"
-      echo "  export CORTEX_ENABLE_REAL_PROVIDERS=true"
-      echo "  export CORTEX_ENABLE_REAL_EXECUTION=true"
-      echo "  export CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true"
-      echo "  ./scripts/live-provider-rc-checklist.sh --run-live"
-      echo ""
-      echo "=== Result: SKIPPED ==="
-    fi
-    exit 0
+JSON
+  else
+    echo "=== Live Provider RC Checklist ==="
+    echo "Status: SKIPPED"
+    echo "Reason: $local_reason"
+    echo ""
+    echo "Environment Gates:"
+    echo "  CORTEX_ENABLE_REAL_PROVIDERS: $GATE_1"
+    echo "  CORTEX_ENABLE_REAL_EXECUTION: $GATE_2"
+    echo "  CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD: $GATE_3"
+    echo ""
+    echo "To run live checks explicitly:"
+    echo "  export CORTEX_ENABLE_REAL_PROVIDERS=true"
+    echo "  export CORTEX_ENABLE_REAL_EXECUTION=true"
+    echo "  export CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true"
+    echo "  ./scripts/live-provider-rc-checklist.sh --run-live"
+    echo ""
+    echo "=== Result: SKIPPED ==="
   fi
+  exit 0
 fi
 
-# Only here if all gates are true AND --run-live is passed
 if [[ "$JSON_OUTPUT" != "true" ]]; then
   echo "=== Live Provider RC Checklist (RUNNING LIVE) ==="
+  echo "Timeout per script: ${PROVIDER_TIMEOUT}s"
   echo ""
 fi
 
-CORTEX_BIN="${CORTEX_BIN:-target/debug/cortex}"
+live_scripts=(
+  "scripts/live-provider-dogfood.sh"
+  "scripts/live-partner-workflow-dogfood.sh"
+  "scripts/native-loop-live-proof.sh"
+)
 
-if [[ ! -f "$CORTEX_BIN" ]]; then
-  if [[ "$JSON_OUTPUT" == "true" ]]; then
-    cat <<EOF
-{
-  "status": "error",
-  "reason": "cortex binary not found",
-  "cortex_bin": "$CORTEX_BIN",
-  "providers_not_called": true,
-  "exit_code": 1
-}
-EOF
-  else
-    echo "ERROR: cortex binary not found at $CORTEX_BIN"
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+for live_script in "${live_scripts[@]}"; do
+  if [[ ! -f "$live_script" ]]; then
+    skip "$live_script not present"
+    continue
   fi
-  exit 1
-fi
 
-if [[ "$JSON_OUTPUT" != "true" ]]; then
-  echo "Testing with:"
-  echo "  CORTEX_BIN=$CORTEX_BIN"
-  echo "  CORTEX_ENABLE_REAL_PROVIDERS=true"
-  echo "  CORTEX_ENABLE_REAL_EXECUTION=true"
-  echo "  CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true"
-  echo "  PROVIDER_TIMEOUT=$PROVIDER_TIMEOUT seconds"
-  echo ""
-fi
+  if [[ ! -x "$live_script" ]]; then
+    skip "$live_script not executable"
+    continue
+  fi
 
-# Test 1: Provider list availability
-if retry_with_backoff $MAX_RETRIES $PROVIDER_TIMEOUT "$CORTEX_BIN provider list >/dev/null 2>&1"; then
-  pass "provider list command works"
-else
-  fail "provider list command works"
-fi
+  out_file="$TMP_DIR/$(basename "$live_script").log"
+  rc=0
+  if run_script_with_timeout "$live_script" "$PROVIDER_TIMEOUT" "$out_file"; then
+    pass "$live_script"
+    continue
+  else
+    rc=$?
+  fi
 
-# Test 2: Free provider doctor check
-if retry_with_backoff $MAX_RETRIES $PROVIDER_TIMEOUT "$CORTEX_BIN provider free-doctor >/dev/null 2>&1"; then
-  pass "free provider doctor check passes"
-else
-  fail "free provider doctor check passes"
-fi
+  if [[ "$rc" -eq 124 ]]; then
+    timeout_fail "$live_script"
+    continue
+  fi
 
-# Test 3: Config validation
-if retry_with_backoff $MAX_RETRIES $PROVIDER_TIMEOUT "$CORTEX_BIN config validate >/dev/null 2>&1"; then
-  pass "config validation passes"
-else
-  fail "config validation passes"
-fi
+  if rg -qi 'auth|unauthorized|forbidden|invalid[_ -]?key|api[_ -]?key|token' "$out_file"; then
+    auth_fail "$live_script"
+  else
+    fail "$live_script"
+  fi
 
-if [[ "$JSON_OUTPUT" != "true" ]]; then
-  echo ""
-  echo "=== Live Provider RC Checklist Results ==="
-  echo "Passed: $PASS"
-  echo "Failed: $FAIL"
-  echo "Skipped: $SKIP"
-  echo "Timeout: $TIMEOUT"
-  echo "Auth Failures: $AUTH_FAIL"
-fi
+  if [[ "$JSON_OUTPUT" != "true" ]]; then
+    echo "    redacted_error_preview:"
+    tail -n 5 "$out_file" | redact_secrets | sed 's/^/      /'
+  fi
+done
 
-FINAL_RESULT="pass"
-[[ $FAIL -gt 0 ]] && FINAL_RESULT="fail"
-[[ $TIMEOUT -gt 0 ]] && FINAL_RESULT="timeout"
+FINAL_STATUS="pass"
+if [[ "$FAIL" -gt 0 ]]; then
+  FINAL_STATUS="fail"
+fi
+if [[ "$TIMEOUT_COUNT" -gt 0 ]]; then
+  FINAL_STATUS="timeout"
+fi
+if [[ "$PASS" -eq 0 && "$SKIP" -gt 0 && "$FAIL" -eq 0 && "$TIMEOUT_COUNT" -eq 0 && "$AUTH_FAIL" -eq 0 ]]; then
+  FINAL_STATUS="skipped"
+fi
 
 if [[ "$JSON_OUTPUT" == "true" ]]; then
-  cat <<EOF
+  cat <<JSON
 {
-  "status": "$FINAL_RESULT",
+  "status": "$FINAL_STATUS",
   "summary": {
     "passed": $PASS,
     "failed": $FAIL,
     "skipped": $SKIP,
-    "timeout": $TIMEOUT,
+    "timeout": $TIMEOUT_COUNT,
     "auth_failed": $AUTH_FAIL
   },
   "providers_tested": true,
@@ -207,24 +179,33 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
   },
   "test_config": {
     "provider_timeout_seconds": $PROVIDER_TIMEOUT,
-    "max_retries": $MAX_RETRIES
+    "requires_run_live_flag": true,
+    "scripts": [
+      "scripts/live-provider-dogfood.sh",
+      "scripts/live-partner-workflow-dogfood.sh",
+      "scripts/native-loop-live-proof.sh"
+    ]
   },
-  "exit_code": $([ $FAIL -eq 0 ] && [ $TIMEOUT -eq 0 ] && echo '0' || echo '1')
+  "providers_not_called": false,
+  "exit_code": $([ "$FAIL" -eq 0 ] && [ "$TIMEOUT_COUNT" -eq 0 ] && [ "$AUTH_FAIL" -eq 0 ] && echo '0' || echo '1')
 }
-EOF
-fi
-
-if [[ "$JSON_OUTPUT" != "true" ]]; then
+JSON
+else
   echo ""
-  if [[ $FAIL -eq 0 ]] && [[ $TIMEOUT -eq 0 ]]; then
+  echo "=== Live Provider RC Checklist Results ==="
+  echo "Passed: $PASS"
+  echo "Failed: $FAIL"
+  echo "Skipped: $SKIP"
+  echo "Timeout: $TIMEOUT_COUNT"
+  echo "Auth Failures: $AUTH_FAIL"
+  if [[ "$FAIL" -eq 0 && "$TIMEOUT_COUNT" -eq 0 && "$AUTH_FAIL" -eq 0 ]]; then
     echo "live_provider_rc_checklist: PASS"
   else
     echo "live_provider_rc_checklist: FAIL"
   fi
 fi
 
-if [[ $FAIL -eq 0 ]] && [[ $TIMEOUT -eq 0 ]]; then
+if [[ "$FAIL" -eq 0 && "$TIMEOUT_COUNT" -eq 0 && "$AUTH_FAIL" -eq 0 ]]; then
   exit 0
-else
-  exit 1
 fi
+exit 1
