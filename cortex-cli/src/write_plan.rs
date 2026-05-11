@@ -175,6 +175,32 @@ fn print_text_dashboard(plan: &WritePlan) {
         "dirty_tree_policy_status={:?}",
         plan.safety_report.dirty_tree_policy_status
     );
+    println!("rollback_strategy={:?}", plan.rollback_manifest.strategy);
+    println!("rollback_safety_status={:?}", plan.rollback_manifest.safety_status);
+    println!("rollback_available={}", plan.rollback_manifest.rollback_available);
+    println!(
+        "rollback_requires_snapshot={}",
+        plan.rollback_manifest.rollback_requires_snapshot
+    );
+    println!(
+        "rollback_execution_enabled={}",
+        plan.rollback_manifest.rollback_execution_enabled
+    );
+    if let Some(rollback_entry) = plan.rollback_manifest.entries.first() {
+        println!("rollback_target_path={}", rollback_entry.target_path);
+        println!(
+            "rollback_original_hash={}",
+            rollback_entry.original_hash.as_deref().unwrap_or("none")
+        );
+        println!(
+            "rollback_proposed_hash={}",
+            rollback_entry.proposed_hash.as_deref().unwrap_or("none")
+        );
+        println!(
+            "rollback_instruction={}",
+            rollback_entry.rollback_instruction
+        );
+    }
     println!(
         "blocked_reason={}",
         plan.blocked_reason
@@ -398,5 +424,141 @@ mod tests {
         assert!(error
             .to_string()
             .contains("proposed content looks like a secret"));
+    }
+
+    #[test]
+    fn rollback_manifest_for_new_file_is_future_delete_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Create,
+                target_path_display: "notes/todo.txt".to_string(),
+                summary: "create todo file".to_string(),
+                proposed_text: Some("first\nsecond\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let manifest = &plan.rollback_manifest;
+        let entry = &manifest.entries[0];
+        assert_eq!(
+            manifest.strategy,
+            cortex_core::write_plan::RollbackStrategy::DeleteCreatedFileFutureOnly
+        );
+        assert_eq!(
+            manifest.safety_status,
+            cortex_core::write_plan::RollbackSafetyStatus::FutureDeleteOnly
+        );
+        assert!(!manifest.rollback_available);
+        assert!(!manifest.rollback_requires_snapshot);
+        assert!(!manifest.rollback_execution_enabled);
+        assert_eq!(entry.target_path, "notes/todo.txt");
+        assert_eq!(entry.original_hash, None);
+        assert_eq!(entry.proposed_hash, Some(hash_input("first\nsecond\n")));
+        assert!(entry.rollback_instruction.contains("delete the created file"));
+    }
+
+    #[test]
+    fn rollback_manifest_for_existing_text_requires_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let manifest = &plan.rollback_manifest;
+        let entry = &manifest.entries[0];
+        assert_eq!(
+            manifest.strategy,
+            cortex_core::write_plan::RollbackStrategy::RestoreSnapshotFutureOnly
+        );
+        assert_eq!(
+            manifest.safety_status,
+            cortex_core::write_plan::RollbackSafetyStatus::RequiresSnapshot
+        );
+        assert!(!manifest.rollback_available);
+        assert!(manifest.rollback_requires_snapshot);
+        assert_eq!(entry.original_hash, Some(hash_input("old line\n")));
+        assert_eq!(entry.proposed_hash, Some(hash_input("new line\n")));
+        assert!(entry.rollback_instruction.contains("capture a pre-write snapshot"));
+    }
+
+    #[test]
+    fn rollback_manifest_for_unsafe_path_is_blocked() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "../secret.txt".to_string(),
+                summary: "unsafe preview".to_string(),
+                proposed_text: Some("blocked".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let manifest = &plan.rollback_manifest;
+        let entry = &manifest.entries[0];
+        assert_eq!(
+            manifest.strategy,
+            cortex_core::write_plan::RollbackStrategy::Unavailable
+        );
+        assert_eq!(
+            manifest.safety_status,
+            cortex_core::write_plan::RollbackSafetyStatus::BlockedUnsafePath
+        );
+        assert!(!manifest.rollback_available);
+        assert!(!manifest.rollback_requires_snapshot);
+        assert!(manifest.blocked_reason.is_some());
+        assert_eq!(entry.target_path, "../secret.txt");
+    }
+
+    #[test]
+    fn rollback_manifest_missing_original_hash_stays_unavailable() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("opaque.bin"), [0xff, 0x00, 0xfe]).unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "opaque.bin".to_string(),
+                summary: "binary target".to_string(),
+                proposed_text: Some("replacement text".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let manifest = &plan.rollback_manifest;
+        let entry = &manifest.entries[0];
+        assert_eq!(
+            manifest.strategy,
+            cortex_core::write_plan::RollbackStrategy::Unavailable
+        );
+        assert_eq!(
+            manifest.safety_status,
+            cortex_core::write_plan::RollbackSafetyStatus::MissingOriginalHash
+        );
+        assert!(!manifest.rollback_available);
+        assert!(!manifest.rollback_requires_snapshot);
+        assert_eq!(entry.original_hash, None);
+        assert!(entry.rollback_instruction.contains("no original content hash"));
     }
 }

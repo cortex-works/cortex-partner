@@ -101,6 +101,48 @@ pub enum WritePlanPreviewMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RollbackStrategy {
+    RestoreSnapshotFutureOnly,
+    DeleteCreatedFileFutureOnly,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RollbackSafetyStatus {
+    DryRunOnly,
+    RequiresSnapshot,
+    FutureDeleteOnly,
+    BlockedUnsafePath,
+    MissingOriginalHash,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct RollbackEntry {
+    pub target_path: String,
+    pub original_hash: Option<String>,
+    pub proposed_hash: Option<String>,
+    pub rollback_available: bool,
+    pub rollback_requires_snapshot: bool,
+    pub rollback_instruction: String,
+    pub blocked_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct RollbackManifest {
+    pub rollback_id: String,
+    pub plan_id: String,
+    pub strategy: RollbackStrategy,
+    pub safety_status: RollbackSafetyStatus,
+    pub rollback_available: bool,
+    pub rollback_requires_snapshot: bool,
+    pub rollback_execution_enabled: bool,
+    pub blocked_reason: Option<String>,
+    pub entries: Vec<RollbackEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WritePlanFinding {
     pub code: String,
     pub message: String,
@@ -159,6 +201,7 @@ pub struct WritePlan {
     pub write_tools_enabled: bool,
     pub path_policy: WritePlanPathPolicy,
     pub safety_report: WritePlanSafetyReport,
+    pub rollback_manifest: RollbackManifest,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -200,6 +243,7 @@ struct WritePlanPreviewData {
 
 impl Default for WritePlan {
     fn default() -> Self {
+        let plan_id = Uuid::new_v4().to_string();
         let safety_report = WritePlanSafetyReport {
             safety_findings: Vec::new(),
             secret_scan_status: WritePlanSecretScanStatus::NotScanned,
@@ -208,7 +252,7 @@ impl Default for WritePlan {
             rollback_hint: "Execution disabled; rollback not applicable.".to_string(),
         };
         Self {
-            plan_id: Uuid::new_v4().to_string(),
+            plan_id: plan_id.clone(),
             created_at: Utc::now().to_rfc3339(),
             requested_by: "unknown".to_string(),
             operations: Vec::new(),
@@ -225,6 +269,7 @@ impl Default for WritePlan {
                 blocked_reason: Some("dry-run only".to_string()),
             },
             safety_report,
+            rollback_manifest: default_rollback_manifest(&plan_id),
         }
     }
 }
@@ -305,8 +350,11 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         safety_report: safety_report.clone(),
     };
 
+    let plan_id = Uuid::new_v4().to_string();
+    let rollback_manifest = build_rollback_manifest(&plan_id, &operation, &path_policy);
+
     WritePlan {
-        plan_id: Uuid::new_v4().to_string(),
+        plan_id,
         created_at: Utc::now().to_rfc3339(),
         requested_by,
         operations: vec![operation],
@@ -318,6 +366,91 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         write_tools_enabled: false,
         path_policy,
         safety_report,
+        rollback_manifest,
+    }
+}
+
+fn default_rollback_manifest(plan_id: &str) -> RollbackManifest {
+    RollbackManifest {
+        rollback_id: Uuid::new_v4().to_string(),
+        plan_id: plan_id.to_string(),
+        strategy: RollbackStrategy::Unavailable,
+        safety_status: RollbackSafetyStatus::DryRunOnly,
+        rollback_available: false,
+        rollback_requires_snapshot: false,
+        rollback_execution_enabled: false,
+        blocked_reason: Some("dry-run only".to_string()),
+        entries: Vec::new(),
+    }
+}
+
+fn build_rollback_manifest(
+    plan_id: &str,
+    operation: &WritePlanOperation,
+    path_policy: &WritePlanPathPolicy,
+) -> RollbackManifest {
+    let (strategy, safety_status, rollback_available, rollback_requires_snapshot, rollback_instruction, blocked_reason) =
+        if !matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed) {
+            (
+                RollbackStrategy::Unavailable,
+                RollbackSafetyStatus::BlockedUnsafePath,
+                false,
+                false,
+                "Rollback is blocked because the target path is not approved for writes.".to_string(),
+                operation
+                    .blocked_reason
+                    .clone()
+                    .or_else(|| path_policy.blocked_reason.clone()),
+            )
+        } else if matches!(operation.preview_mode, WritePlanPreviewMode::CreatePreview) {
+            (
+                RollbackStrategy::DeleteCreatedFileFutureOnly,
+                RollbackSafetyStatus::FutureDeleteOnly,
+                false,
+                false,
+                "If this dry-run create is ever executed later, rollback would delete the created file. No rollback can execute in this batch.".to_string(),
+                Some("created file does not exist during dry-run planning".to_string()),
+            )
+        } else if operation.current_content_hash.is_none() {
+            (
+                RollbackStrategy::Unavailable,
+                RollbackSafetyStatus::MissingOriginalHash,
+                false,
+                false,
+                "Rollback is unavailable because no original content hash was captured for this target.".to_string(),
+                Some("missing original content hash".to_string()),
+            )
+        } else {
+            (
+                RollbackStrategy::RestoreSnapshotFutureOnly,
+                RollbackSafetyStatus::RequiresSnapshot,
+                false,
+                true,
+                "Rollback remains schema-only: capture a pre-write snapshot matching the original hash before any future execution, then restore that snapshot if a rollback is needed.".to_string(),
+                Some("pre-write snapshot required before rollback can become available".to_string()),
+            )
+        };
+
+    let entry = RollbackEntry {
+        target_path: operation.target_path.clone(),
+        original_hash: operation.current_content_hash.clone(),
+        proposed_hash: operation.proposed_content_hash.clone(),
+        rollback_available,
+        rollback_requires_snapshot,
+        rollback_instruction: rollback_instruction.clone(),
+        blocked_reason: blocked_reason.clone(),
+    };
+
+    RollbackManifest {
+        rollback_id: Uuid::new_v4().to_string(),
+        plan_id: plan_id.to_string(),
+        strategy,
+        safety_status,
+        rollback_available,
+        rollback_requires_snapshot,
+        rollback_execution_enabled: false,
+        blocked_reason,
+        entries: vec![entry],
     }
 }
 
