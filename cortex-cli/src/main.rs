@@ -2364,6 +2364,17 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview issuing a non-persistent approval token only (never approves or executes)")]
+    WriteApprovalIssuePreview {
+        #[arg(long)]
+        plan_json: String,
+        #[arg(long, value_enum)]
+        scope: WriteApprovalScopeArg,
+        #[arg(long)]
+        issuer: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Preview applying a write plan inside a temp-dir sandbox only (never touches repo files)")]
     WriteSandboxPreview {
         #[arg(long)]
@@ -4817,6 +4828,14 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteSandboxPreview { plan_json, json } => {
                 write_plan::run_write_sandbox_preview(&plan_json, json)?;
             }
+            ToolAction::WriteApprovalIssuePreview {
+                plan_json,
+                scope,
+                issuer,
+                json,
+            } => {
+                write_plan::run_write_approval_issue_preview(&plan_json, scope.into(), &issuer, json)?;
+            }
             ToolAction::WriteRollbackPreview {
                 sandbox_result_json,
                 json,
@@ -6771,6 +6790,35 @@ mod tests {
                     json: true,
                 }
             } if plan_json == "plan.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_approval_issue_preview_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-approval-issue-preview",
+            "--plan-json",
+            "plan.json",
+            "--scope",
+            "multi-file",
+            "--issuer",
+            "reviewer",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteApprovalIssuePreview {
+                    plan_json,
+                    scope: WriteApprovalScopeArg::MultiFile,
+                    issuer,
+                    json: true,
+                }
+            } if plan_json == "plan.json" && issuer == "reviewer"
         ));
     }
 

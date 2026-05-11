@@ -13,7 +13,8 @@ use cortex_core::write_plan::{
     WriteApprovalPreview, WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus,
     WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
     WritePlanSecretScanStatus, build_dry_run_write_plan,
-    build_write_approval_preview, evaluate_path_policy,
+    build_write_approval_issue_preview, build_write_approval_preview,
+    evaluate_path_policy,
 };
 
 pub fn run_write_plan_preview(
@@ -79,6 +80,26 @@ pub fn run_write_approval_preview(
         approved_by.as_deref(),
     )
     .map_err(anyhow::Error::msg)?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&preview)?);
+    } else {
+        print_approval_preview(&preview);
+    }
+    Ok(())
+}
+
+pub fn run_write_approval_issue_preview(
+    plan_json: &str,
+    approval_scope: WriteApprovalScope,
+    issuer: &str,
+    json: bool,
+) -> Result<()> {
+    let plan_json = read_plan_json(plan_json)?;
+    let plan: WritePlan = serde_json::from_str(&plan_json)
+        .context("write approval issue preview expects valid write plan JSON")?;
+    let preview = build_write_approval_issue_preview(&plan, approval_scope, issuer)
+        .map_err(anyhow::Error::msg)?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&preview)?);
@@ -474,7 +495,34 @@ fn print_approval_preview(preview: &WriteApprovalPreview) {
     println!("token_scope={:?}", preview.approval_token.approval_scope);
     println!("token_status={:?}", preview.approval_token.status);
     println!("approved_by={}", preview.approval_token.approved_by.as_deref().unwrap_or("none"));
+    println!("issuer={}", preview.approval_token.issuer.as_deref().unwrap_or("none"));
+    println!("approval_id={}", preview.approval_token.approval_id.as_deref().unwrap_or("none"));
+    println!("issued_at={}", preview.approval_token.issued_at.as_deref().unwrap_or("none"));
     println!("expires_at={}", preview.approval_token.expires_at.as_deref().unwrap_or("none"));
+    println!(
+        "approval_reason={}",
+        preview
+            .approval_token
+            .approval_reason
+            .as_deref()
+            .unwrap_or("none")
+    );
+    println!(
+        "approval_signature_placeholder={}",
+        preview
+            .approval_token
+            .approval_signature_placeholder
+            .as_deref()
+            .unwrap_or("none")
+    );
+    println!(
+        "approval_ledger_mode={:?}",
+        preview.approval_token.approval_ledger_mode
+    );
+    println!(
+        "production_persistence_enabled={}",
+        preview.approval_token.production_persistence_enabled
+    );
     println!("execution_enabled={}", preview.approval_token.execution_enabled);
     println!("audit_event_count={}", preview.audit_summary.event_count);
     println!(
@@ -704,7 +752,8 @@ mod tests {
     use cortex_core::{
         valve::hash_input,
         write_plan::{
-            WriteApprovalScope, WriteApprovalStatus, WritePlanAuditKind,
+            WriteApprovalLedgerMode, WriteApprovalScope, WriteApprovalStatus,
+            WritePlanAuditKind,
             WritePlanParentPolicyStatus, WritePlanSymlinkBoundaryStatus,
             WritePlanSandboxRootPolicy,
         },
@@ -1623,6 +1672,79 @@ mod tests {
             WriteApprovalStatus::PreviewOnlySatisfied
         );
         assert!(!preview.approval_token.execution_enabled);
+    }
+
+    #[test]
+    fn write_approval_issue_preview_populates_issuer_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preview = build_write_approval_issue_preview(
+            &plan,
+            WriteApprovalScope::DryRunPlan,
+            "reviewer",
+        )
+        .unwrap();
+
+        assert_eq!(preview.approval_token.status, WriteApprovalStatus::PreviewOnlySatisfied);
+        assert!(preview.approval_token.approval_id.is_some());
+        assert!(preview.approval_token.issued_at.is_some());
+        assert_eq!(preview.approval_token.issuer.as_deref(), Some("reviewer"));
+        assert_eq!(
+            preview.approval_token.approval_ledger_mode,
+            WriteApprovalLedgerMode::PreviewOnly
+        );
+        assert!(!preview.approval_token.production_persistence_enabled);
+        assert!(preview
+            .approval_token
+            .approval_signature_placeholder
+            .as_deref()
+            .unwrap_or("")
+            .contains("preview-only-signature"));
+    }
+
+    #[test]
+    fn write_approval_issue_preview_blocks_insufficient_scope() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+        let mut second_operation = plan.operations[0].clone();
+        second_operation.target_path = "docs/second.md".to_string();
+        second_operation.target_path_display = "docs/second.md".to_string();
+        plan.operations.push(second_operation);
+
+        let preview =
+            build_write_approval_issue_preview(&plan, WriteApprovalScope::SingleFile, "reviewer")
+                .unwrap();
+
+        assert_eq!(preview.approval_request.approval_scope, WriteApprovalScope::MultiFile);
+        assert_eq!(
+            preview.approval_token.status,
+            WriteApprovalStatus::BlockedInsufficientScope
+        );
+        assert_eq!(preview.approval_token.issuer.as_deref(), Some("reviewer"));
+        assert!(!preview.approval_token.production_persistence_enabled);
     }
 
     #[test]

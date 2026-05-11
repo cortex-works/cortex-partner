@@ -160,11 +160,21 @@ pub enum WriteApprovalStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteApprovalLedgerMode {
+    PreviewOnly,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WriteApprovalRequest {
     pub plan_id: String,
     pub approval_scope: WriteApprovalScope,
     pub expires_at: Option<String>,
     pub approved_by: Option<String>,
+    pub issuer: Option<String>,
+    pub approval_reason: Option<String>,
+    pub approval_ledger_mode: WriteApprovalLedgerMode,
+    pub production_persistence_enabled: bool,
     pub status: WriteApprovalStatus,
     pub execution_enabled: bool,
     pub blocked_reason: Option<String>,
@@ -172,10 +182,17 @@ pub struct WriteApprovalRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WriteApprovalToken {
+    pub approval_id: Option<String>,
     pub plan_id: String,
     pub approval_scope: WriteApprovalScope,
+    pub issued_at: Option<String>,
     pub expires_at: Option<String>,
     pub approved_by: Option<String>,
+    pub issuer: Option<String>,
+    pub approval_reason: Option<String>,
+    pub approval_signature_placeholder: Option<String>,
+    pub approval_ledger_mode: WriteApprovalLedgerMode,
+    pub production_persistence_enabled: bool,
     pub status: WriteApprovalStatus,
     pub execution_enabled: bool,
     pub blocked_reason: Option<String>,
@@ -196,6 +213,7 @@ pub enum WritePlanAuditKind {
     DiffPreviewGenerated,
     ApprovalRequired,
     ApprovalPreviewed,
+    ApprovalIssuePreviewed,
     ExecutionBlocked,
     RollbackManifestCreated,
 }
@@ -704,6 +722,10 @@ fn default_approval_request(plan_id: &str) -> WriteApprovalRequest {
         approval_scope: WriteApprovalScope::DryRunPlan,
         expires_at: None,
         approved_by: None,
+        issuer: None,
+        approval_reason: None,
+        approval_ledger_mode: WriteApprovalLedgerMode::PreviewOnly,
+        production_persistence_enabled: false,
         status: WriteApprovalStatus::BlockedMissingApproval,
         execution_enabled: false,
         blocked_reason: Some(
@@ -723,6 +745,10 @@ fn build_write_approval_request(
         approval_scope: approval_scope_for_requirement(approval_required, operation_count),
         expires_at: None,
         approved_by: None,
+        issuer: None,
+        approval_reason: None,
+        approval_ledger_mode: WriteApprovalLedgerMode::PreviewOnly,
+        production_persistence_enabled: false,
         status: WriteApprovalStatus::BlockedMissingApproval,
         execution_enabled: false,
         blocked_reason: Some(
@@ -787,16 +813,87 @@ pub fn build_write_approval_preview(
     });
 
     let approval_token = WriteApprovalToken {
+        approval_id: None,
         plan_id: token_plan_id.unwrap_or(plan.plan_id.as_str()).to_string(),
         approval_scope: token_scope.unwrap_or_else(|| approval_request.approval_scope.clone()),
+        issued_at: None,
         expires_at: token_expires_at.map(ToString::to_string),
         approved_by: approved_by.map(ToString::to_string),
+        issuer: approved_by.map(ToString::to_string),
+        approval_reason: None,
+        approval_signature_placeholder: None,
+        approval_ledger_mode: WriteApprovalLedgerMode::PreviewOnly,
+        production_persistence_enabled: false,
         status,
         execution_enabled: false,
         blocked_reason,
     };
 
     let audit_summary = build_approval_preview_audit_summary(&plan.plan_id, &approval_token);
+
+    Ok(WriteApprovalPreview {
+        approval_request,
+        approval_token,
+        audit_summary,
+    })
+}
+
+pub fn build_write_approval_issue_preview(
+    plan: &WritePlan,
+    approval_scope: WriteApprovalScope,
+    issuer: &str,
+) -> Result<WriteApprovalPreview, String> {
+    let mut approval_request = build_write_approval_request(
+        &plan.plan_id,
+        &plan.approval_required,
+        plan.operations.len(),
+    );
+    let issued_at = Utc::now().to_rfc3339();
+    let status = if approval_scope_rank(&approval_scope)
+        < approval_scope_rank(&approval_request.approval_scope)
+    {
+        WriteApprovalStatus::BlockedInsufficientScope
+    } else {
+        WriteApprovalStatus::PreviewOnlySatisfied
+    };
+    let approval_reason = format!(
+        "Preview-only approval issued by {issuer} for {:?} scope.",
+        approval_scope
+    );
+    approval_request.issuer = Some(issuer.to_string());
+    approval_request.approval_reason = Some(approval_reason.clone());
+    approval_request.approval_ledger_mode = WriteApprovalLedgerMode::PreviewOnly;
+    approval_request.production_persistence_enabled = false;
+    approval_request.status = status.clone();
+    approval_request.blocked_reason = Some(match status {
+        WriteApprovalStatus::BlockedInsufficientScope => {
+            "Issued approval scope is too weak for this plan and remains preview-only."
+                .to_string()
+        }
+        _ => {
+            "Approval issue preview generated a preview-only token; execution and persistence remain disabled."
+                .to_string()
+        }
+    });
+
+    let approval_token = WriteApprovalToken {
+        approval_id: Some(Uuid::new_v4().to_string()),
+        plan_id: plan.plan_id.clone(),
+        approval_scope,
+        issued_at: Some(issued_at),
+        expires_at: None,
+        approved_by: Some(issuer.to_string()),
+        issuer: Some(issuer.to_string()),
+        approval_reason: Some(approval_reason),
+        approval_signature_placeholder: Some("preview-only-signature".to_string()),
+        approval_ledger_mode: WriteApprovalLedgerMode::PreviewOnly,
+        production_persistence_enabled: false,
+        status,
+        execution_enabled: false,
+        blocked_reason: approval_request.blocked_reason.clone(),
+    };
+
+    let audit_summary = build_approval_issue_audit_summary(&plan.plan_id, &approval_token);
 
     Ok(WriteApprovalPreview {
         approval_request,
@@ -923,6 +1020,31 @@ fn build_approval_preview_audit_summary(
             plan_id,
             WritePlanAuditKind::ExecutionBlocked,
             "Execution remains disabled; approval previews cannot authorize any write.",
+        ),
+    ];
+
+    build_audit_summary(plan_id, events, WritePlanAuditRedactionStatus::MetadataOnly)
+}
+
+fn build_approval_issue_audit_summary(
+    plan_id: &str,
+    approval_token: &WriteApprovalToken,
+) -> WritePlanAuditSummary {
+    let events = vec![
+        audit_event(
+            plan_id,
+            WritePlanAuditKind::ApprovalIssuePreviewed,
+            &format!(
+                "Approval issue preview minted preview-only metadata for issuer {} with scope {:?} and status {:?}.",
+                approval_token.issuer.as_deref().unwrap_or("unknown"),
+                approval_token.approval_scope,
+                approval_token.status
+            ),
+        ),
+        audit_event(
+            plan_id,
+            WritePlanAuditKind::ExecutionBlocked,
+            "Execution remains disabled; approval issue previews cannot authorize or persist any write.",
         ),
     ];
 
