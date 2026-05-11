@@ -343,6 +343,28 @@ pub fn mcp_tools() -> Vec<ToolContract> {
             }),
             vec!["project_id"],
         ),
+        SchemaForge::define_with_required(
+            "cortex.write_plan_dry_run",
+            "Write Plan Dry Run",
+            "Dry-run only. Returns a read-only write safety plan, never writes files, and blocks unsafe paths.",
+            serde_json::json!({
+                "path": { "type": "string", "description": "Target path to evaluate within the project root" },
+                "kind": { "type": "string", "enum": ["replace", "patch", "create", "delete"], "default": "replace" },
+                "summary": { "type": "string", "description": "Human summary of the requested write" },
+                "project_root": { "type": "string", "description": "Optional project root to evaluate against", "default": "." },
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "execution_enabled": { "type": "boolean" },
+                "write_tools_enabled": { "type": "boolean" },
+                "approval_required": { "type": "string" },
+                "path_policy_status": { "type": "string" },
+                "blocked_reason": { "type": ["string", "null"] },
+                "safety_findings": { "type": "array" },
+                "plan": { "type": "object" },
+            }),
+            vec!["path", "summary"],
+        ),
     ]
 }
 

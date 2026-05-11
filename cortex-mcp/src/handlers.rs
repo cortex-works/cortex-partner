@@ -75,6 +75,7 @@ pub mod cortex_handlers {
         fmt::Write,
         path::Path,
         path::PathBuf,
+        process::Command,
         sync::mpsc::{self, SyncSender},
         sync::{Arc, Mutex},
     };
@@ -86,6 +87,10 @@ pub mod cortex_handlers {
         tool_broker::local_readonly_tools,
         types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
         valve::{ContextFitter, hash_input},
+        write_plan::{
+            WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
+            build_dry_run_write_plan,
+        },
     };
     use cortex_storage::{
         db::{
@@ -774,6 +779,9 @@ pub mod cortex_handlers {
                 "cortex.run" => self.handle_cortex_run(request, &args),
                 "cortex.batch" => self.handle_cortex_batch(request, &args),
                 "cortex.resume_context" => self.handle_cortex_resume_context(request, &args),
+                "cortex.write_plan_dry_run" => {
+                    self.handle_cortex_write_plan_dry_run(request, &args)
+                }
                 _ => {
                     if let Some(result) = try_dynamic_tool(
                         request.id.clone(),
@@ -1594,6 +1602,125 @@ pub mod cortex_handlers {
                 ),
                 Err(e) => e,
             }
+        }
+
+        fn handle_cortex_write_plan_dry_run(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if path.is_empty() {
+                return McpResponse::error(request.id.clone(), -32602, "path is required");
+            }
+
+            let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+            if summary.is_empty() {
+                return McpResponse::error(request.id.clone(), -32602, "summary is required");
+            }
+
+            let operation_kind = match args
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("replace")
+            {
+                "replace" => WritePlanOperationKind::Replace,
+                "patch" => WritePlanOperationKind::Patch,
+                "create" => WritePlanOperationKind::Create,
+                "delete" => WritePlanOperationKind::Delete,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "kind must be one of replace, patch, create, delete",
+                    );
+                }
+            };
+
+            let project_root = args
+                .get("project_root")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let project_root = PathBuf::from(project_root);
+            if !project_root.exists() {
+                return McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    &format!("project_root does not exist: {}", project_root.display()),
+                );
+            }
+            if !project_root.is_dir() {
+                return McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    &format!("project_root is not a directory: {}", project_root.display()),
+                );
+            }
+
+            let plan = build_dry_run_write_plan(
+                &project_root,
+                WritePlanRequest {
+                    requested_by: "mcp.cortex.write_plan_dry_run".to_string(),
+                    operation_kind,
+                    target_path_display: path.to_string(),
+                    summary: summary.to_string(),
+                    diff_preview_optional: Some(summary.to_string()),
+                    dirty_tree_policy_status: Self::write_plan_dirty_tree_status(&project_root),
+                },
+            );
+            let plan_value = serde_json::to_value(&plan).unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_plan_dry_run",
+                    "dry_run_only": true,
+                    "execution_enabled": false,
+                    "write_tools_enabled": false,
+                    "approval_required": plan.approval_required,
+                    "path_policy_status": plan.path_policy.status,
+                    "blocked_reason": plan.blocked_reason,
+                    "safety_findings": plan.safety_report.safety_findings,
+                    "plan": plan_value.clone(),
+                    "structuredContent": plan_value,
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_plan_summary_text(&plan),
+                    }],
+                }),
+            )
+        }
+
+        fn write_plan_dirty_tree_status(project_root: &Path) -> WritePlanDirtyTreePolicyStatus {
+            let output = Command::new("git")
+                .arg("status")
+                .arg("--short")
+                .current_dir(project_root)
+                .output();
+
+            match output {
+                Ok(output) if output.status.success() => {
+                    if output.stdout.is_empty() {
+                        WritePlanDirtyTreePolicyStatus::Clean
+                    } else {
+                        WritePlanDirtyTreePolicyStatus::Dirty
+                    }
+                }
+                _ => WritePlanDirtyTreePolicyStatus::Unknown,
+            }
+        }
+
+        fn write_plan_summary_text(plan: &WritePlan) -> String {
+            let operation = plan.operations.first();
+            let target_path = operation
+                .map(|item| item.target_path_display.as_str())
+                .unwrap_or("unknown");
+            let blocked_reason = plan.blocked_reason.as_deref().unwrap_or("none");
+            format!(
+                "Dry-run write plan only. execution_enabled=false. write_tools_enabled=false. target={target_path}. approval_required={approval_required:?}. path_policy_status={path_policy_status:?}. blocked_reason={blocked_reason}",
+                approval_required = plan.approval_required,
+                path_policy_status = plan.path_policy.status,
+            )
         }
 
         fn parse_resource_uri(uri: &str) -> Option<ResourceUri> {
@@ -3444,6 +3571,84 @@ pub mod cortex_handlers {
                     .as_array()
                     .is_some_and(|required| required.iter().any(|field| field == "summary"))
             }));
+        }
+
+        #[test]
+        fn test_tools_list_includes_write_plan_dry_run_tool() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(12),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let write_plan_tool = tools
+                .iter()
+                .find(|tool| tool["name"] == "cortex.write_plan_dry_run")
+                .unwrap();
+            assert!(write_plan_tool["description"]
+                .as_str()
+                .unwrap()
+                .contains("Dry-run only"));
+        }
+
+        #[test]
+        fn test_write_plan_dry_run_returns_non_executable_plan() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                43,
+                "cortex.write_plan_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "preview README update"
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["execution_enabled"], false);
+            assert_eq!(payload["write_tools_enabled"], false);
+            assert_eq!(payload["approval_required"], "dry_run_plan");
+            assert_eq!(payload["path_policy_status"], "allowed");
+            assert_eq!(payload["plan"]["execution_enabled"], false);
+            assert_eq!(payload["plan"]["requested_by"], "mcp.cortex.write_plan_dry_run");
+        }
+
+        #[test]
+        fn test_write_plan_dry_run_blocks_sensitive_path() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                44,
+                "cortex.write_plan_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": ".env",
+                    "kind": "replace",
+                    "summary": "attempt blocked env write"
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["execution_enabled"], false);
+            assert_eq!(payload["path_policy_status"], "blocked_sensitive_path");
+            assert!(payload["blocked_reason"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("sensitive"));
+            assert_eq!(payload["plan"]["approval_required"], "release_mode_blocked");
         }
 
         #[test]
