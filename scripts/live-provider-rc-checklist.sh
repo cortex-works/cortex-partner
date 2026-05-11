@@ -13,18 +13,48 @@ AUTH_FAIL=0
 RUN_LIVE=false
 JSON_OUTPUT=false
 SELF_TEST=false
+UNKNOWN_OPTION=""
 
 PROVIDER_TIMEOUT=180
 TIMEOUT_MODE=""
+
+live_scripts=(
+  "scripts/live-provider-dogfood.sh"
+  "scripts/live-partner-workflow-dogfood.sh"
+  "scripts/native-loop-live-proof.sh"
+)
+
+for arg in "$@"; do
+  if [[ "$arg" == "--json" ]]; then
+    JSON_OUTPUT=true
+    break
+  fi
+done
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --run-live) RUN_LIVE=true; shift ;;
     --json) JSON_OUTPUT=true; shift ;;
     --self-test) SELF_TEST=true; shift ;;
-    *) shift ;;
+    *) UNKNOWN_OPTION="$1"; break ;;
   esac
 done
+
+if [[ -n "$UNKNOWN_OPTION" ]]; then
+  if [[ "$JSON_OUTPUT" == "true" ]]; then
+    cat <<JSON
+{
+  "status": "error",
+  "reason": "unknown option: $UNKNOWN_OPTION",
+  "providers_not_called": true,
+  "exit_code": 2
+}
+JSON
+  else
+    echo "ERROR: unknown option: $UNKNOWN_OPTION"
+  fi
+  exit 2
+fi
 
 pass() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  PASS: $1"; fi; PASS=$((PASS + 1)); }
 fail() { if [[ "$JSON_OUTPUT" != "true" ]]; then echo "  FAIL: $1"; fi; FAIL=$((FAIL + 1)); }
@@ -112,7 +142,7 @@ PYEOF
 }
 
 run_self_test() {
-  local tmp_dir out_file json_out rc
+  local tmp_dir out_file json_out invalid_log invalid_json_log rc
   tmp_dir=$(mktemp -d)
   trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -158,6 +188,28 @@ run_self_test() {
     pass "default skip JSON reports providers_not_called=true"
   else
     fail "default skip JSON reports providers_not_called=true"
+  fi
+
+  invalid_log="$tmp_dir/invalid-option.log"
+  set +e
+  "$0" --definitely-invalid-option >"$invalid_log" 2>&1
+  rc=$?
+  set -e
+  if [[ "$rc" -eq 2 ]] && rg -q '^ERROR: unknown option: --definitely-invalid-option$' "$invalid_log"; then
+    pass "invalid option fails fast in text mode with exit 2"
+  else
+    fail "invalid option fails fast in text mode with exit 2"
+  fi
+
+  invalid_json_log="$tmp_dir/invalid-option.json"
+  set +e
+  "$0" --json --definitely-invalid-option >"$invalid_json_log" 2>&1
+  rc=$?
+  set -e
+  if [[ "$rc" -eq 2 ]] && rg -q '"providers_not_called": true' "$invalid_json_log" && rg -q '"status": "error"' "$invalid_json_log"; then
+    pass "invalid option fails fast in JSON mode with providers_not_called=true"
+  else
+    fail "invalid option fails fast in JSON mode with providers_not_called=true"
   fi
 
   echo ""
@@ -242,12 +294,6 @@ if [[ "$JSON_OUTPUT" != "true" ]]; then
   echo "Timeout per script: ${PROVIDER_TIMEOUT}s"
   echo ""
 fi
-
-live_scripts=(
-  "scripts/live-provider-dogfood.sh"
-  "scripts/live-partner-workflow-dogfood.sh"
-  "scripts/native-loop-live-proof.sh"
-)
 
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
