@@ -4,7 +4,7 @@
 
 Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
 
-For current normal-mode RC posture, use `docs/release-candidate-readiness.md` first, then `docs/publish-decision-packet.md` for publish/no-publish gating, then `docs/final-verification-matrix.md` for full proof coverage.
+For current normal-mode RC posture, use `docs/release-candidate-readiness.md` first, then `docs/publish-decision-packet.md` for publish/no-publish gating, then `docs/beta-readiness-roadmap.md` for post-release beta planning, then `docs/final-verification-matrix.md` for full proof coverage.
 
 Normal development should produce a small changed-files review bundle, while full source/review artifacts remain release-mode work only. The current product focus is compact, read-only tool context for partner workflows and MCP dynamic tools. See [Release Candidate Readiness](release-candidate-readiness.md), `docs/release-candidate-report.md`, and `docs/release-readiness-report.md` when an explicit release task asks for the heavier path.
 

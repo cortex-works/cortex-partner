@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Cortex Partner `v0.1.0-alpha.2` Local Alpha release candidate. Phase 1.70 proof is green on current `HEAD`, the dashboard stays safe and mock-first, CLI real-provider execution stays env-gated, and the release docs follow the current live provider truth table. See [Release Candidate Readiness](docs/release-candidate-readiness.md), [Publish Decision Packet](docs/publish-decision-packet.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
+Status: Cortex Partner `v0.1.0-alpha.2` Local Alpha release candidate. Phase 1.70 proof is green on current `HEAD`, the dashboard stays safe and mock-first, CLI real-provider execution stays env-gated, and the release docs follow the current live provider truth table. See [Release Candidate Readiness](docs/release-candidate-readiness.md), [Publish Decision Packet](docs/publish-decision-packet.md), [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
