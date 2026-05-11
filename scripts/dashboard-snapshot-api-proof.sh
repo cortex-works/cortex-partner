@@ -49,6 +49,7 @@ s.close()
 print(port)
 PYEOF
   else
+    echo "WARN: python3 not found; falling back to fixed port 19234" >&2
     echo "19234"
   fi
 }
