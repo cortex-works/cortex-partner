@@ -284,6 +284,7 @@ pub struct WritePlanOperation {
     pub operation_kind: WritePlanOperationKind,
     pub target_path: String,
     pub target_path_display: String,
+    pub proposed_text: Option<String>,
     pub current_content_hash: Option<String>,
     pub proposed_content_hash: Option<String>,
     pub diff_preview: Option<String>,
@@ -306,6 +307,41 @@ pub struct WritePlanOperation {
 pub enum WritePlanSandboxRootPolicy {
     TempDirProjectMirrorOnly,
     BlockedUnsafePath,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxApplyResult {
+    AppliedInTempDir,
+    BlockedUnsafePlan,
+    BlockedMissingProposedText,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct SandboxFileResult {
+    pub operation_kind: WritePlanOperationKind,
+    pub target_path: String,
+    pub sandbox_path: Option<String>,
+    pub snapshot_path: Option<String>,
+    pub target_existed: bool,
+    pub applied: bool,
+    pub bytes_written: usize,
+    pub applied_content_hash: Option<String>,
+    pub original_content_hash: Option<String>,
+    pub blocked_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct SandboxWriteSimulation {
+    pub plan_id: String,
+    pub sandbox_root: Option<String>,
+    pub temp_dir_only: bool,
+    pub sandbox_execution_enabled: bool,
+    pub production_execution_enabled: bool,
+    pub production_mutated: bool,
+    pub apply_result: SandboxApplyResult,
+    pub blocked_reason: Option<String>,
+    pub files: Vec<SandboxFileResult>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -488,6 +524,10 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         dirty_tree_policy_status: dirty_tree_policy_status.clone(),
         rollback_hint: rollback_hint.clone(),
     };
+    let stored_proposed_text = match preview_data.secret_scan_report.status {
+        SecretScanStatus::Blocked => None,
+        _ => proposed_text.clone(),
+    };
 
     let operation = WritePlanOperation {
         operation_kind,
@@ -496,6 +536,7 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
             .clone()
             .unwrap_or_else(|| target_path_display.clone()),
         target_path_display,
+        proposed_text: stored_proposed_text,
         current_content_hash: preview_data.current_content_hash,
         proposed_content_hash: preview_data.proposed_content_hash,
         diff_preview: preview_data.diff_preview,

@@ -6,10 +6,13 @@ use std::{
 
 use anyhow::{Context, Result};
 use cortex_core::secret_scan::{SecretScanMode, scan_text};
+use cortex_core::valve::hash_input;
 use cortex_core::write_plan::{
-    WriteApprovalPreview, WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus,
-    WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
-    build_dry_run_write_plan, build_write_approval_preview, evaluate_path_policy,
+    SandboxApplyResult, SandboxFileResult, SandboxWriteSimulation, WriteApprovalPreview,
+    WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind,
+    WritePlanPathPolicyStatus, WritePlanRequest, WritePlanSecretScanStatus,
+    build_dry_run_write_plan,
+    build_write_approval_preview, evaluate_path_policy,
 };
 
 pub fn run_write_plan_preview(
@@ -84,6 +87,169 @@ pub fn run_write_approval_preview(
     Ok(())
 }
 
+pub fn run_write_sandbox_preview(plan_json: &str, json: bool) -> Result<()> {
+    let plan_json = read_plan_json(plan_json)?;
+    let plan: WritePlan =
+        serde_json::from_str(&plan_json).context("write sandbox preview expects valid write plan JSON")?;
+    let simulation = build_write_sandbox_preview(&plan)?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&simulation)?);
+    } else {
+        print_sandbox_preview(&simulation);
+    }
+    Ok(())
+}
+
+fn build_write_sandbox_preview(plan: &WritePlan) -> Result<SandboxWriteSimulation> {
+    let operation = plan
+        .operations
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("write sandbox preview requires at least one operation"))?;
+
+    let missing_proposed_text = plan.sandbox_required
+        && operation.proposed_text.is_none()
+        && !matches!(
+            operation.safety_report.secret_scan_status,
+            WritePlanSecretScanStatus::BlockedSecretContent
+        );
+
+    if missing_proposed_text {
+        return Ok(SandboxWriteSimulation {
+            plan_id: plan.plan_id.clone(),
+            sandbox_root: None,
+            temp_dir_only: true,
+            sandbox_execution_enabled: false,
+            production_execution_enabled: false,
+            production_mutated: false,
+            apply_result: SandboxApplyResult::BlockedMissingProposedText,
+            blocked_reason: Some(
+                "sandbox preview requires stored proposed text and the plan did not include it"
+                    .to_string(),
+            ),
+            files: vec![SandboxFileResult {
+                operation_kind: operation.operation_kind.clone(),
+                target_path: operation.target_path.clone(),
+                sandbox_path: None,
+                snapshot_path: None,
+                target_existed: false,
+                applied: false,
+                bytes_written: 0,
+                applied_content_hash: None,
+                original_content_hash: operation.current_content_hash.clone(),
+                blocked_reason: Some(
+                    "sandbox preview requires stored proposed text and the plan did not include it"
+                        .to_string(),
+                ),
+            }],
+        });
+    }
+
+    if !plan.sandbox_eligible {
+        return Ok(SandboxWriteSimulation {
+            plan_id: plan.plan_id.clone(),
+            sandbox_root: None,
+            temp_dir_only: true,
+            sandbox_execution_enabled: false,
+            production_execution_enabled: false,
+            production_mutated: false,
+            apply_result: SandboxApplyResult::BlockedUnsafePlan,
+            blocked_reason: Some(plan.sandbox_reason.clone()),
+            files: vec![SandboxFileResult {
+                operation_kind: operation.operation_kind.clone(),
+                target_path: operation.target_path.clone(),
+                sandbox_path: None,
+                snapshot_path: None,
+                target_existed: false,
+                applied: false,
+                bytes_written: 0,
+                applied_content_hash: None,
+                original_content_hash: operation.current_content_hash.clone(),
+                blocked_reason: Some(plan.sandbox_reason.clone()),
+            }],
+        });
+    }
+
+    let Some(proposed_text) = operation.proposed_text.as_deref() else {
+        anyhow::bail!("sandbox preview expected stored proposed text for an eligible plan");
+    };
+
+    let sandbox_root = tempfile::Builder::new()
+        .prefix("cortex-write-sandbox-")
+        .tempdir()
+        .context("failed to create temp-dir sandbox root")?
+        .keep();
+    let sandbox_worktree_root = sandbox_root.join("worktree");
+    let sandbox_snapshot_root = sandbox_root.join("snapshots");
+    let sandbox_target = sandbox_worktree_root.join(&operation.target_path);
+    let sandbox_snapshot = sandbox_snapshot_root.join(&operation.target_path);
+
+    let project_root = PathBuf::from(&plan.path_policy.project_root_display);
+    let source_target = project_root.join(&operation.target_path);
+    let target_existed = source_target.exists();
+
+    if let Some(parent) = sandbox_target.parent() {
+        let parent = parent.to_path_buf();
+        std::fs::create_dir_all(&parent).with_context(|| {
+            format!("failed to create sandbox worktree parent: {}", parent.display())
+        })?;
+    }
+
+    let snapshot_path = if target_existed {
+        let current_text = std::fs::read_to_string(&source_target).with_context(|| {
+            format!(
+                "sandbox preview requires UTF-8 source text for existing targets: {}",
+                source_target.display()
+            )
+        })?;
+        if let Some(parent) = sandbox_snapshot.parent() {
+            let parent = parent.to_path_buf();
+            std::fs::create_dir_all(&parent).with_context(|| {
+                format!("failed to create sandbox snapshot parent: {}", parent.display())
+            })?;
+        }
+        std::fs::write(&sandbox_snapshot, current_text).with_context(|| {
+            format!(
+                "failed to write sandbox snapshot for target: {}",
+                sandbox_snapshot.display()
+            )
+        })?;
+        Some(sandbox_snapshot.display().to_string())
+    } else {
+        None
+    };
+
+    std::fs::write(&sandbox_target, proposed_text).with_context(|| {
+        format!(
+            "failed to write proposed text into temp-dir sandbox: {}",
+            sandbox_target.display()
+        )
+    })?;
+
+    Ok(SandboxWriteSimulation {
+        plan_id: plan.plan_id.clone(),
+        sandbox_root: Some(sandbox_root.display().to_string()),
+        temp_dir_only: true,
+        sandbox_execution_enabled: false,
+        production_execution_enabled: false,
+        production_mutated: false,
+        apply_result: SandboxApplyResult::AppliedInTempDir,
+        blocked_reason: None,
+        files: vec![SandboxFileResult {
+            operation_kind: operation.operation_kind.clone(),
+            target_path: operation.target_path.clone(),
+            sandbox_path: Some(sandbox_target.display().to_string()),
+            snapshot_path,
+            target_existed,
+            applied: true,
+            bytes_written: proposed_text.as_bytes().len(),
+            applied_content_hash: Some(hash_input(proposed_text)),
+            original_content_hash: operation.current_content_hash.clone(),
+            blocked_reason: None,
+        }],
+    })
+}
+
 fn read_plan_json(plan_json: &str) -> Result<String> {
     if plan_json == "-" {
         let mut input = String::new();
@@ -123,6 +289,36 @@ fn print_approval_preview(preview: &WriteApprovalPreview) {
             .as_deref()
             .unwrap_or("none")
     );
+}
+
+fn print_sandbox_preview(simulation: &SandboxWriteSimulation) {
+    println!("=== Write Sandbox Preview ===");
+    println!("plan_id={}", simulation.plan_id);
+    println!("apply_result={:?}", simulation.apply_result);
+    println!("temp_dir_only={}", simulation.temp_dir_only);
+    println!("sandbox_root={}", simulation.sandbox_root.as_deref().unwrap_or("none"));
+    println!(
+        "blocked_reason={}",
+        simulation.blocked_reason.as_deref().unwrap_or("none")
+    );
+    println!(
+        "sandbox_execution_enabled={}",
+        simulation.sandbox_execution_enabled
+    );
+    println!(
+        "production_execution_enabled={}",
+        simulation.production_execution_enabled
+    );
+    println!("production_mutated={}", simulation.production_mutated);
+    println!("file_count={}", simulation.files.len());
+    for file in &simulation.files {
+        println!("file_target_path={}", file.target_path);
+        println!("file_applied={}", file.applied);
+        println!("file_sandbox_path={}", file.sandbox_path.as_deref().unwrap_or("none"));
+        println!("file_snapshot_path={}", file.snapshot_path.as_deref().unwrap_or("none"));
+        println!("file_target_existed={}", file.target_existed);
+        println!("file_bytes_written={}", file.bytes_written);
+    }
 }
 
 fn resolve_proposed_text_input(
@@ -394,6 +590,97 @@ mod tests {
         assert!(plan.sandbox_reason.contains("safe text preview"));
         assert!(!plan.sandbox_execution_enabled);
         assert!(!plan.production_execution_enabled);
+    }
+
+    #[test]
+    fn write_sandbox_preview_applies_in_temp_dir_without_repo_mutation() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let simulation = build_write_sandbox_preview(&plan).unwrap();
+
+        assert_eq!(simulation.apply_result, SandboxApplyResult::AppliedInTempDir);
+        assert!(simulation.temp_dir_only);
+        assert!(!simulation.sandbox_execution_enabled);
+        assert!(!simulation.production_execution_enabled);
+        assert!(!simulation.production_mutated);
+
+        let file = &simulation.files[0];
+        let sandbox_path = file.sandbox_path.as_ref().unwrap();
+        let sandbox_contents = std::fs::read_to_string(sandbox_path).unwrap();
+        assert_eq!(sandbox_contents, "new line\n");
+        assert_eq!(std::fs::read_to_string(temp.path().join("README.md")).unwrap(), "old line\n");
+        assert!(file.snapshot_path.is_some());
+    }
+
+    #[test]
+    fn write_sandbox_preview_blocks_unsafe_plan() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: ".env".to_string(),
+                summary: "blocked env write".to_string(),
+                proposed_text: None,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let simulation = build_write_sandbox_preview(&plan).unwrap();
+
+        assert_eq!(simulation.apply_result, SandboxApplyResult::BlockedUnsafePlan);
+        assert!(simulation.sandbox_root.is_none());
+        assert!(!simulation.production_mutated);
+        assert!(simulation.blocked_reason.as_deref().unwrap_or("").contains("sensitive"));
+    }
+
+    #[test]
+    fn write_sandbox_preview_blocks_missing_proposed_text() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "missing preview".to_string(),
+                proposed_text: None,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let simulation = build_write_sandbox_preview(&plan).unwrap();
+
+        assert_eq!(
+            simulation.apply_result,
+            SandboxApplyResult::BlockedMissingProposedText
+        );
+        assert!(simulation.sandbox_root.is_none());
+        assert!(!simulation.production_mutated);
+        assert!(simulation
+            .blocked_reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("stored proposed text"));
     }
 
     #[test]
