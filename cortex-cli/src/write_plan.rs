@@ -279,7 +279,10 @@ mod tests {
     use super::*;
     use cortex_core::{
         valve::hash_input,
-        write_plan::{WriteApprovalScope, WriteApprovalStatus, WritePlanAuditKind},
+        write_plan::{
+            WriteApprovalScope, WriteApprovalStatus, WritePlanAuditKind,
+            WritePlanParentPolicyStatus, WritePlanSymlinkBoundaryStatus,
+        },
     };
 
     #[test]
@@ -456,6 +459,85 @@ mod tests {
         let error = resolve_proposed_text_input(temp.path(), None, Some("../secret.txt".to_string())).unwrap_err();
 
         assert!(error.to_string().contains("unsafe proposed file path"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_plan_path_policy_blocks_existing_symlink_escape() {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let outside_file = outside.path().join("secret.txt");
+        std::fs::write(&outside_file, "secret\n").unwrap();
+        symlink(&outside_file, temp.path().join("escape-link")).unwrap();
+
+        let policy = evaluate_path_policy(temp.path(), "escape-link");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert!(policy.target_exists);
+        assert!(!policy.safe_parent_exists);
+        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::EscapesProjectRoot);
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::EscapesProjectRoot
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_plan_path_policy_blocks_missing_target_under_symlinked_parent() {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let outside_dir = outside.path().join("outside-dir");
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        symlink(&outside_dir, temp.path().join("escape-dir")).unwrap();
+
+        let policy = evaluate_path_policy(temp.path(), "escape-dir/new.txt");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert!(!policy.target_exists);
+        assert!(!policy.safe_parent_exists);
+        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::EscapesProjectRoot);
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::EscapesProjectRoot
+        );
+    }
+
+    #[test]
+    fn write_plan_path_policy_allows_missing_target_with_safe_parent() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp.path().join("notes")).unwrap();
+
+        let policy = evaluate_path_policy(temp.path(), "notes/todo.txt");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::Allowed);
+        assert!(!policy.target_exists);
+        assert!(policy.safe_parent_exists);
+        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::SafeExistingParent);
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::InsideProjectRoot
+        );
+    }
+
+    #[test]
+    fn write_plan_path_policy_blocks_missing_parent_separately() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let policy = evaluate_path_policy(temp.path(), "missing/todo.txt");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedMissingParent);
+        assert!(!policy.target_exists);
+        assert!(!policy.safe_parent_exists);
+        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::MissingParent);
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::NotChecked
+        );
     }
 
     #[test]

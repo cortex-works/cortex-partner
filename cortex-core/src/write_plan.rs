@@ -62,8 +62,27 @@ pub enum WritePlanPathPolicyStatus {
     BlockedSensitivePath,
     BlockedGeneratedArtifactPath,
     BlockedOutsideProjectRoot,
+    BlockedMissingParent,
     BlockedEmptyPath,
     BlockedInvalidPath,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePlanParentPolicyStatus {
+    NotChecked,
+    SafeExistingParent,
+    MissingParent,
+    EscapesProjectRoot,
+    CanonicalizationFailed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePlanSymlinkBoundaryStatus {
+    NotChecked,
+    InsideProjectRoot,
+    EscapesProjectRoot,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -245,6 +264,10 @@ pub struct WritePlanPathPolicy {
     pub normalized_relative_path: Option<String>,
     pub project_root_display: String,
     pub blocked_reason: Option<String>,
+    pub target_exists: bool,
+    pub safe_parent_exists: bool,
+    pub parent_policy_status: WritePlanParentPolicyStatus,
+    pub symlink_boundary_status: WritePlanSymlinkBoundaryStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -361,6 +384,10 @@ impl Default for WritePlan {
                 normalized_relative_path: None,
                 project_root_display: ".".to_string(),
                 blocked_reason: Some("dry-run only".to_string()),
+                target_exists: false,
+                safe_parent_exists: false,
+                parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+                symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
             },
             safety_report,
             approval_request: default_approval_request(&plan_id),
@@ -888,6 +915,7 @@ fn path_policy_status_code(status: &WritePlanPathPolicyStatus) -> &'static str {
         WritePlanPathPolicyStatus::BlockedSensitivePath => "BLOCKED_SENSITIVE_PATH",
         WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath => "BLOCKED_GENERATED_ARTIFACT_PATH",
         WritePlanPathPolicyStatus::BlockedOutsideProjectRoot => "BLOCKED_OUTSIDE_PROJECT_ROOT",
+        WritePlanPathPolicyStatus::BlockedMissingParent => "BLOCKED_MISSING_PARENT",
         WritePlanPathPolicyStatus::BlockedEmptyPath => "BLOCKED_EMPTY_PATH",
         WritePlanPathPolicyStatus::BlockedInvalidPath => "BLOCKED_INVALID_PATH",
     }
@@ -1115,6 +1143,10 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
             normalized_relative_path: None,
             project_root_display,
             blocked_reason: Some("target path is empty".to_string()),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
         };
     }
 
@@ -1125,6 +1157,10 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
             normalized_relative_path: None,
             project_root_display,
             blocked_reason: Some("absolute target paths are blocked for dry-run write planning".to_string()),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
         };
     }
 
@@ -1139,6 +1175,10 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
                     normalized_relative_path: None,
                     project_root_display,
                     blocked_reason: Some("parent traversal is blocked for dry-run write planning".to_string()),
+                    target_exists: false,
+                    safe_parent_exists: false,
+                    parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+                    symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
                 };
             }
             _ => {
@@ -1147,6 +1187,10 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
                     normalized_relative_path: None,
                     project_root_display,
                     blocked_reason: Some("target path contains invalid path components".to_string()),
+                    target_exists: false,
+                    safe_parent_exists: false,
+                    parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+                    symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
                 };
             }
         }
@@ -1158,58 +1202,153 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
             normalized_relative_path: None,
             project_root_display,
             blocked_reason: Some("target path resolves to an empty relative path".to_string()),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
         };
     }
+
+    let normalized_display = normalized.to_string_lossy().to_string();
 
     if path_has_generated_dir(&normalized) {
         return WritePlanPathPolicy {
             status: WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath,
-            normalized_relative_path: Some(normalized.to_string_lossy().to_string()),
+            normalized_relative_path: Some(normalized_display),
             project_root_display,
             blocked_reason: Some("generated artifact paths are blocked for dry-run write planning".to_string()),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
         };
     }
 
     if is_sensitive_filename(&normalized) {
         return WritePlanPathPolicy {
             status: WritePlanPathPolicyStatus::BlockedSensitivePath,
-            normalized_relative_path: Some(normalized.to_string_lossy().to_string()),
+            normalized_relative_path: Some(normalized_display),
             project_root_display,
             blocked_reason: Some("sensitive or secret-bearing paths are blocked for dry-run write planning".to_string()),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
         };
     }
 
+    let normalized_relative_path = Some(normalized_display);
     let candidate = project_root.join(&normalized);
-    if let Ok(canonical_root) = std::fs::canonicalize(project_root) {
-        if candidate.exists() {
-            match std::fs::canonicalize(&candidate) {
-                Ok(canonical_candidate) if !canonical_candidate.starts_with(&canonical_root) => {
-                    return WritePlanPathPolicy {
-                        status: WritePlanPathPolicyStatus::BlockedOutsideProjectRoot,
-                        normalized_relative_path: Some(normalized.to_string_lossy().to_string()),
-                        project_root_display,
-                        blocked_reason: Some("target path resolves outside the project root".to_string()),
-                    };
-                }
-                Ok(_) => {}
-                Err(_) => {
-                    return WritePlanPathPolicy {
-                        status: WritePlanPathPolicyStatus::BlockedInvalidPath,
-                        normalized_relative_path: Some(normalized.to_string_lossy().to_string()),
-                        project_root_display,
-                        blocked_reason: Some("target path could not be resolved safely".to_string()),
-                    };
+    let canonical_root = match std::fs::canonicalize(project_root) {
+        Ok(canonical_root) => canonical_root,
+        Err(_) => {
+            return WritePlanPathPolicy {
+                status: WritePlanPathPolicyStatus::BlockedInvalidPath,
+                normalized_relative_path,
+                project_root_display,
+                blocked_reason: Some("project root could not be resolved safely".to_string()),
+                target_exists: false,
+                safe_parent_exists: false,
+                parent_policy_status: WritePlanParentPolicyStatus::CanonicalizationFailed,
+                symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
+            };
+        }
+    };
+
+    let target_exists = path_exists_or_symlink(&candidate);
+    if target_exists {
+        return match std::fs::canonicalize(&candidate) {
+            Ok(canonical_candidate) if canonical_candidate.starts_with(&canonical_root) => {
+                WritePlanPathPolicy {
+                    status: WritePlanPathPolicyStatus::Allowed,
+                    normalized_relative_path,
+                    project_root_display,
+                    blocked_reason: None,
+                    target_exists: true,
+                    safe_parent_exists: true,
+                    parent_policy_status: WritePlanParentPolicyStatus::SafeExistingParent,
+                    symlink_boundary_status: WritePlanSymlinkBoundaryStatus::InsideProjectRoot,
                 }
             }
-        }
+            Ok(_) => WritePlanPathPolicy {
+                status: WritePlanPathPolicyStatus::BlockedOutsideProjectRoot,
+                normalized_relative_path,
+                project_root_display,
+                blocked_reason: Some("target path resolves outside the project root".to_string()),
+                target_exists: true,
+                safe_parent_exists: false,
+                parent_policy_status: WritePlanParentPolicyStatus::EscapesProjectRoot,
+                symlink_boundary_status: WritePlanSymlinkBoundaryStatus::EscapesProjectRoot,
+            },
+            Err(_) => WritePlanPathPolicy {
+                status: WritePlanPathPolicyStatus::BlockedInvalidPath,
+                normalized_relative_path,
+                project_root_display,
+                blocked_reason: Some("target path could not be resolved safely".to_string()),
+                target_exists: true,
+                safe_parent_exists: false,
+                parent_policy_status: WritePlanParentPolicyStatus::CanonicalizationFailed,
+                symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
+            },
+        };
     }
 
-    WritePlanPathPolicy {
-        status: WritePlanPathPolicyStatus::Allowed,
-        normalized_relative_path: Some(normalized.to_string_lossy().to_string()),
-        project_root_display,
-        blocked_reason: None,
+    let parent = candidate.parent().unwrap_or(project_root);
+    if !path_exists_or_symlink(parent) {
+        return WritePlanPathPolicy {
+            status: WritePlanPathPolicyStatus::BlockedMissingParent,
+            normalized_relative_path,
+            project_root_display,
+            blocked_reason: Some(
+                "target parent does not exist; dry-run write planning requires an existing safe parent"
+                    .to_string(),
+            ),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::MissingParent,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
+        };
     }
+
+    match std::fs::canonicalize(parent) {
+        Ok(canonical_parent) if canonical_parent.starts_with(&canonical_root) => WritePlanPathPolicy {
+            status: WritePlanPathPolicyStatus::Allowed,
+            normalized_relative_path,
+            project_root_display,
+            blocked_reason: None,
+            target_exists: false,
+            safe_parent_exists: true,
+            parent_policy_status: WritePlanParentPolicyStatus::SafeExistingParent,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::InsideProjectRoot,
+        },
+        Ok(_) => WritePlanPathPolicy {
+            status: WritePlanPathPolicyStatus::BlockedOutsideProjectRoot,
+            normalized_relative_path,
+            project_root_display,
+            blocked_reason: Some(
+                "target parent resolves outside the project root; write planning cannot cross a symlink boundary"
+                    .to_string(),
+            ),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::EscapesProjectRoot,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::EscapesProjectRoot,
+        },
+        Err(_) => WritePlanPathPolicy {
+            status: WritePlanPathPolicyStatus::BlockedInvalidPath,
+            normalized_relative_path,
+            project_root_display,
+            blocked_reason: Some("target parent could not be resolved safely".to_string()),
+            target_exists: false,
+            safe_parent_exists: false,
+            parent_policy_status: WritePlanParentPolicyStatus::CanonicalizationFailed,
+            symlink_boundary_status: WritePlanSymlinkBoundaryStatus::NotChecked,
+        },
+    }
+}
+
+fn path_exists_or_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
 }
 
 fn path_has_generated_dir(path: &Path) -> bool {
@@ -1316,5 +1455,95 @@ mod tests {
 
         let build_plan = build_dry_run_write_plan(root.path(), sample_request("build/output.txt"));
         assert_eq!(build_plan.path_policy.status, WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn path_policy_blocks_existing_symlink_target_outside_root() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_root();
+        let outside = temp_root();
+        let outside_file = outside.path().join("secret.txt");
+        std::fs::write(&outside_file, "secret").unwrap();
+        symlink(&outside_file, root.path().join("escape-link")).unwrap();
+
+        let policy = evaluate_path_policy(root.path(), "escape-link");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert!(policy.target_exists);
+        assert!(!policy.safe_parent_exists);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::EscapesProjectRoot
+        );
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::EscapesProjectRoot
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn path_policy_blocks_missing_target_under_symlinked_parent_outside_root() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_root();
+        let outside = temp_root();
+        let outside_dir = outside.path().join("outside-dir");
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        symlink(&outside_dir, root.path().join("escape-dir")).unwrap();
+
+        let policy = evaluate_path_policy(root.path(), "escape-dir/new.txt");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert!(!policy.target_exists);
+        assert!(!policy.safe_parent_exists);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::EscapesProjectRoot
+        );
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::EscapesProjectRoot
+        );
+    }
+
+    #[test]
+    fn path_policy_allows_missing_target_with_existing_safe_parent() {
+        let root = temp_root();
+        std::fs::create_dir_all(root.path().join("notes")).unwrap();
+
+        let policy = evaluate_path_policy(root.path(), "notes/todo.txt");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::Allowed);
+        assert!(!policy.target_exists);
+        assert!(policy.safe_parent_exists);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::SafeExistingParent
+        );
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::InsideProjectRoot
+        );
+    }
+
+    #[test]
+    fn path_policy_blocks_missing_parent_separately() {
+        let root = temp_root();
+        let policy = evaluate_path_policy(root.path(), "missing/todo.txt");
+
+        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedMissingParent);
+        assert!(!policy.target_exists);
+        assert!(!policy.safe_parent_exists);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::MissingParent
+        );
+        assert_eq!(
+            policy.symlink_boundary_status,
+            WritePlanSymlinkBoundaryStatus::NotChecked
+        );
     }
 }
