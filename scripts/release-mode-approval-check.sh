@@ -7,6 +7,7 @@ cd "$ROOT"
 
 JSON_OUTPUT=false
 SELF_TEST=false
+DRY_RUN_RELEASE_MODE=false
 UNKNOWN_OPTION=""
 
 for arg in "$@"; do
@@ -20,6 +21,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --json) JSON_OUTPUT=true; shift ;;
     --self-test) SELF_TEST=true; shift ;;
+    --dry-run-release-mode) DRY_RUN_RELEASE_MODE=true; shift ;;
     *) UNKNOWN_OPTION="$1"; break ;;
   esac
 done
@@ -52,20 +54,42 @@ tag_approved="${CORTEX_TAG_APPROVED:-false}"
 publish_approved="${CORTEX_PUBLISH_APPROVED:-false}"
 
 status="blocked"
-if [[ "$release_mode_approved" == "true" ]] && [[ "$strict_proof_approved" == "true" ]] && [[ "$artifacts_approved" == "true" ]] && [[ "$tag_approved" == "true" ]] && [[ "$publish_approved" == "true" ]]; then
+if [[ "$DRY_RUN_RELEASE_MODE" == "true" ]]; then
+  if [[ "$release_mode_approved" == "true" ]] && [[ "$strict_proof_approved" == "true" ]] && [[ "$artifacts_approved" == "true" ]] && [[ "$tag_approved" == "false" ]] && [[ "$publish_approved" == "false" ]]; then
+    status="dry_run_approved"
+  fi
+elif [[ "$release_mode_approved" == "true" ]] && [[ "$strict_proof_approved" == "true" ]] && [[ "$artifacts_approved" == "true" ]] && [[ "$tag_approved" == "true" ]] && [[ "$publish_approved" == "true" ]]; then
   status="approved"
 fi
 
 print_json() {
+  local strict_allowed=$strict_proof_approved
+  local release_artifacts_allowed=$artifacts_approved
+  local tag_out=false
+  local publish_out=false
+  if [[ "$status" == "dry_run_approved" ]]; then
+    strict_allowed=true
+    release_artifacts_allowed=true
+  elif [[ "$status" == "approved" ]]; then
+    strict_allowed=true
+    release_artifacts_allowed=true
+    tag_out=true
+    publish_out=true
+  fi
   cat <<JSON
 {
   "status": "$status",
+  "dry_run_release_mode": $DRY_RUN_RELEASE_MODE,
   "release_mode_approved": $release_mode_approved,
-  "strict_proof_allowed": $strict_proof_approved,
-  "artifact_generation_allowed": $artifacts_approved,
-  "tag_allowed": $tag_approved,
-  "publish_allowed": $publish_approved,
-  "actions_executed": false,
+  "strict_proof_allowed": $strict_allowed,
+  "release_artifacts_allowed": $release_artifacts_allowed,
+  "artifact_generation_allowed": $release_artifacts_allowed,
+  "tag_allowed": $tag_out,
+  "publish_allowed": $publish_out,
+  "live_provider_allowed": false,
+  "actions_performed": [],
+  "no_tag_touched": true,
+  "no_publish_performed": true,
   "provider_calls_made": false,
   "exit_code": 0
 }
@@ -129,6 +153,31 @@ run_self_test() {
     pass=$((pass + 1))
   else
     echo "  FAIL: full approvals report approved"
+    fail=$((fail + 1))
+  fi
+
+  dry_run_json=$(CORTEX_RELEASE_MODE_APPROVED=true CORTEX_STRICT_PROOF_APPROVED=true CORTEX_RELEASE_ARTIFACTS_APPROVED=true CORTEX_TAG_APPROVED=false CORTEX_PUBLISH_APPROVED=false "$0" --dry-run-release-mode --json)
+  if echo "$dry_run_json" | rg -q '"status": "dry_run_approved"' && \
+     echo "$dry_run_json" | rg -q '"dry_run_release_mode": true' && \
+     echo "$dry_run_json" | rg -q '"strict_proof_allowed": true' && \
+     echo "$dry_run_json" | rg -q '"release_artifacts_allowed": true' && \
+     echo "$dry_run_json" | rg -q '"tag_allowed": false' && \
+     echo "$dry_run_json" | rg -q '"publish_allowed": false' && \
+     echo "$dry_run_json" | rg -q '"no_tag_touched": true' && \
+     echo "$dry_run_json" | rg -q '"no_publish_performed": true'; then
+    echo "  PASS: dry-run mode allows strict proof/artifacts but blocks tag/publish"
+    pass=$((pass + 1))
+  else
+    echo "  FAIL: dry-run mode allows strict proof/artifacts but blocks tag/publish"
+    fail=$((fail + 1))
+  fi
+
+  dry_run_partial_json=$(CORTEX_RELEASE_MODE_APPROVED=true CORTEX_STRICT_PROOF_APPROVED=false CORTEX_RELEASE_ARTIFACTS_APPROVED=false CORTEX_TAG_APPROVED=false CORTEX_PUBLISH_APPROVED=false "$0" --dry-run-release-mode --json)
+  if echo "$dry_run_partial_json" | rg -q '"status": "blocked"'; then
+    echo "  PASS: dry-run partial approvals remain blocked"
+    pass=$((pass + 1))
+  else
+    echo "  FAIL: dry-run partial approvals remain blocked"
     fail=$((fail + 1))
   fi
 
