@@ -4,7 +4,7 @@
 
 Target: Cortex Partner v0.1 Local Alpha — a hobby open-source local-first LLM routing sidecar.
 
-Normal development should produce a small changed-files review bundle, while full source/review artifacts remain release-mode work only. The current product focus is compact, read-only tool context for partner workflows and MCP dynamic tools. See `docs/release-candidate-report.md` and `docs/release-readiness-report.md` when an explicit release task asks for the heavier path.
+Normal development should produce a small changed-files review bundle, while full source/review artifacts remain release-mode work only. The current product focus is compact, read-only tool context for partner workflows and MCP dynamic tools. See [Release Candidate Readiness](release-candidate-readiness.md), `docs/release-candidate-report.md`, and `docs/release-readiness-report.md` when an explicit release task asks for the heavier path.
 
 ## Operating Modes
 
