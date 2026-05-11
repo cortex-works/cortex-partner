@@ -4,7 +4,7 @@ use std::{
     time::Instant,
 };
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use cortex_adapters::{
     cli_process_runner::CliProcessRunner, mock::MockAdapter, registry::AdapterRegistry,
     traits::ModelAdapter,
@@ -50,6 +50,7 @@ mod exec;
 mod partner_workflow;
 mod reliability;
 mod token_bench;
+mod write_plan;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
@@ -2326,6 +2327,19 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Generate a dry-run write plan only (never writes files)")]
+    WritePlan {
+        #[arg(long)]
+        path: String,
+        #[arg(long, value_enum, default_value_t = WritePlanKindArg::Replace)]
+        kind: WritePlanKindArg,
+        #[arg(long)]
+        summary: String,
+        #[arg(long, default_value = ".")]
+        project_root: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -2373,6 +2387,25 @@ enum ToolAction {
         #[arg(long, help = "confirmation string required")]
         confirm: Option<String>,
     },
+}
+
+#[derive(Clone, Debug, ValueEnum)]
+enum WritePlanKindArg {
+    Replace,
+    Patch,
+    Create,
+    Delete,
+}
+
+impl From<WritePlanKindArg> for cortex_core::write_plan::WritePlanOperationKind {
+    fn from(value: WritePlanKindArg) -> Self {
+        match value {
+            WritePlanKindArg::Replace => Self::Replace,
+            WritePlanKindArg::Patch => Self::Patch,
+            WritePlanKindArg::Create => Self::Create,
+            WritePlanKindArg::Delete => Self::Delete,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -4686,6 +4719,21 @@ fn run() -> anyhow::Result<()> {
                     println!("{}", serde_json::to_string_pretty(&result)?);
                 }
             }
+            ToolAction::WritePlan {
+                path,
+                kind,
+                summary,
+                project_root,
+                json,
+            } => {
+                write_plan::run_write_plan_preview(
+                    &project_root,
+                    &path,
+                    kind.into(),
+                    &summary,
+                    json,
+                )?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -6526,6 +6574,30 @@ mod tests {
             cortex_core::write_plan::WritePlanApproval::ReleaseModeBlocked
         );
         assert!(!plan.execution_enabled);
+    }
+
+    #[test]
+    fn test_tools_write_plan_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-plan",
+            "--path",
+            "README.md",
+            "--kind",
+            "replace",
+            "--summary",
+            "example dry run",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WritePlan { json: true, .. }
+            }
+        ));
     }
 
     #[test]
