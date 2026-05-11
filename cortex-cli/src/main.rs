@@ -2389,6 +2389,13 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview an audit ledger for a write plan only (never writes files or SQLite)")]
+    WriteAuditLedgerPreview {
+        #[arg(long)]
+        plan_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -4842,6 +4849,9 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_plan::run_write_rollback_preview(&sandbox_result_json, json)?;
             }
+            ToolAction::WriteAuditLedgerPreview { plan_json, json } => {
+                write_plan::run_write_audit_ledger_preview(&plan_json, json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -6842,6 +6852,29 @@ mod tests {
                     json: true,
                 }
             } if sandbox_result_json == "sandbox-result.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_audit_ledger_preview_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-audit-ledger-preview",
+            "--plan-json",
+            "plan.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteAuditLedgerPreview {
+                    plan_json,
+                    json: true,
+                }
+            } if plan_json == "plan.json"
         ));
     }
 

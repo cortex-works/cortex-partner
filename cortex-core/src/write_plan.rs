@@ -397,6 +397,31 @@ pub struct SandboxRollbackPreview {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteAuditLedgerMode {
+    PreviewOnly,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WriteAuditLedgerEventHash {
+    pub event_id: String,
+    pub kind: WritePlanAuditKind,
+    pub event_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WriteAuditLedgerPreview {
+    pub plan_id: String,
+    pub event_count: usize,
+    pub event_hashes: Vec<WriteAuditLedgerEventHash>,
+    pub ledger_hash: String,
+    pub deterministic_mode: bool,
+    pub ledger_mode: WriteAuditLedgerMode,
+    pub persistence_enabled: bool,
+    pub production_history_mutated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WritePlan {
     pub plan_id: String,
     pub created_at: String,

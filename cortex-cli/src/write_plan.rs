@@ -10,9 +10,10 @@ use cortex_core::valve::hash_input;
 use cortex_core::write_plan::{
     SandboxApplyResult, SandboxFileResult, SandboxRollbackFileResult,
     SandboxRollbackPreview, SandboxRollbackResult, SandboxWriteSimulation,
-    WriteApprovalPreview, WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus,
-    WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
-    WritePlanSecretScanStatus, build_dry_run_write_plan,
+    WriteApprovalPreview, WriteApprovalScope, WriteAuditLedgerEventHash,
+    WriteAuditLedgerMode, WriteAuditLedgerPreview, WritePlan,
+    WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanPathPolicyStatus,
+    WritePlanRequest, WritePlanSecretScanStatus, build_dry_run_write_plan,
     build_write_approval_issue_preview, build_write_approval_preview,
     evaluate_path_policy,
 };
@@ -133,6 +134,20 @@ pub fn run_write_rollback_preview(sandbox_result_json: &str, json: bool) -> Resu
         println!("{}", serde_json::to_string_pretty(&preview)?);
     } else {
         print_rollback_preview(&preview);
+    }
+    Ok(())
+}
+
+pub fn run_write_audit_ledger_preview(plan_json: &str, json: bool) -> Result<()> {
+    let plan_json = read_plan_json(plan_json)?;
+    let plan: WritePlan = serde_json::from_str(&plan_json)
+        .context("write audit ledger preview expects valid write plan JSON")?;
+    let preview = build_write_audit_ledger_preview(&plan);
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&preview)?);
+    } else {
+        print_audit_ledger_preview(&preview);
     }
     Ok(())
 }
@@ -431,6 +446,47 @@ fn build_write_rollback_preview(
     })
 }
 
+fn build_write_audit_ledger_preview(plan: &WritePlan) -> WriteAuditLedgerPreview {
+    let event_hashes = plan
+        .audit_summary
+        .events
+        .iter()
+        .map(|event| WriteAuditLedgerEventHash {
+            event_id: event.event_id.clone(),
+            kind: event.kind.clone(),
+            event_hash: hash_input(&format!(
+                "{}|{:?}|{}|{:?}|{}",
+                event.event_id,
+                event.kind,
+                event.created_at,
+                event.redaction_status,
+                event.detail
+            )),
+        })
+        .collect::<Vec<_>>();
+    let ledger_hash = hash_input(&format!(
+        "{}|{}|{}",
+        plan.plan_id,
+        plan.audit_summary.event_count,
+        event_hashes
+            .iter()
+            .map(|entry| entry.event_hash.as_str())
+            .collect::<Vec<_>>()
+            .join("|")
+    ));
+
+    WriteAuditLedgerPreview {
+        plan_id: plan.plan_id.clone(),
+        event_count: event_hashes.len(),
+        event_hashes,
+        ledger_hash,
+        deterministic_mode: true,
+        ledger_mode: WriteAuditLedgerMode::PreviewOnly,
+        persistence_enabled: false,
+        production_history_mutated: false,
+    }
+}
+
 fn canonical_temp_dir_root(sandbox_root: &Path) -> Result<PathBuf> {
     let canonical_sandbox_root = std::fs::canonicalize(sandbox_root).with_context(|| {
         format!(
@@ -588,6 +644,25 @@ fn print_rollback_preview(preview: &SandboxRollbackPreview) {
         println!("file_deleted={}", file.deleted);
         println!("file_sandbox_path={}", file.sandbox_path.as_deref().unwrap_or("none"));
         println!("file_snapshot_path={}", file.snapshot_path.as_deref().unwrap_or("none"));
+    }
+}
+
+fn print_audit_ledger_preview(preview: &WriteAuditLedgerPreview) {
+    println!("=== Write Audit Ledger Preview ===");
+    println!("plan_id={}", preview.plan_id);
+    println!("event_count={}", preview.event_count);
+    println!("ledger_hash={}", preview.ledger_hash);
+    println!("deterministic_mode={}", preview.deterministic_mode);
+    println!("ledger_mode={:?}", preview.ledger_mode);
+    println!("persistence_enabled={}", preview.persistence_enabled);
+    println!(
+        "production_history_mutated={}",
+        preview.production_history_mutated
+    );
+    for entry in &preview.event_hashes {
+        println!("event_id={}", entry.event_id);
+        println!("event_kind={:?}", entry.kind);
+        println!("event_hash={}", entry.event_hash);
     }
 }
 
@@ -753,7 +828,7 @@ mod tests {
         valve::hash_input,
         write_plan::{
             WriteApprovalLedgerMode, WriteApprovalScope, WriteApprovalStatus,
-            WritePlanAuditKind,
+            WriteAuditLedgerMode, WritePlanAuditKind,
             WritePlanParentPolicyStatus, WritePlanSymlinkBoundaryStatus,
             WritePlanSandboxRootPolicy,
         },
@@ -1799,6 +1874,56 @@ mod tests {
 
         let audit_json = serde_json::to_string(&plan.audit_summary).unwrap();
         assert!(!audit_json.contains("AUDIT_MARKER_123"));
+    }
+
+    #[test]
+    fn write_audit_ledger_preview_is_deterministic() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "audit ledger".to_string(),
+                proposed_text: Some("AUDIT_LEDGER_MARKER\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let first = build_write_audit_ledger_preview(&plan);
+        let second = build_write_audit_ledger_preview(&plan);
+
+        assert_eq!(first, second);
+        assert!(first.deterministic_mode);
+        assert_eq!(first.ledger_mode, WriteAuditLedgerMode::PreviewOnly);
+        assert!(!first.persistence_enabled);
+        assert!(!first.production_history_mutated);
+    }
+
+    #[test]
+    fn write_audit_ledger_preview_includes_event_hashes() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "audit ledger".to_string(),
+                proposed_text: Some("AUDIT_LEDGER_MARKER\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preview = build_write_audit_ledger_preview(&plan);
+
+        assert_eq!(preview.event_count, plan.audit_summary.events.len());
+        assert_eq!(preview.event_hashes.len(), plan.audit_summary.events.len());
+        assert!(preview.event_hashes.iter().all(|entry| !entry.event_hash.is_empty()));
+        assert!(!preview.ledger_hash.is_empty());
     }
 
     #[test]
