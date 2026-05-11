@@ -27,3 +27,4 @@ apps/web/playwright-report/
 artifacts/
 artifacts/ui-overview/
 cortex-partner-phase*-review-artifacts.zip
+proof-matrix-results/
