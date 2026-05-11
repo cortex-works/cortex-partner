@@ -1,13 +1,14 @@
 use std::{
+    io::Read,
     path::{Path, PathBuf},
     process::Command,
 };
 
 use anyhow::{Context, Result};
 use cortex_core::write_plan::{
-    WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind,
-    WritePlanPathPolicyStatus, WritePlanRequest, build_dry_run_write_plan,
-    evaluate_path_policy,
+    WriteApprovalPreview, WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus,
+    WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
+    build_dry_run_write_plan, build_write_approval_preview, evaluate_path_policy,
 };
 
 pub fn run_write_plan_preview(
@@ -52,6 +53,74 @@ pub fn run_write_plan_preview(
         print_text_dashboard(&plan);
     }
     Ok(())
+}
+
+pub fn run_write_approval_preview(
+    plan_json: &str,
+    token_plan_id: Option<String>,
+    token_scope: Option<WriteApprovalScope>,
+    token_expires_at: Option<String>,
+    approved_by: Option<String>,
+    json: bool,
+) -> Result<()> {
+    let plan_json = read_plan_json(plan_json)?;
+    let plan: WritePlan = serde_json::from_str(&plan_json)
+        .context("write approval preview expects valid write plan JSON")?;
+    let preview = build_write_approval_preview(
+        &plan,
+        token_plan_id.as_deref(),
+        token_scope,
+        token_expires_at.as_deref(),
+        approved_by.as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&preview)?);
+    } else {
+        print_approval_preview(&preview);
+    }
+    Ok(())
+}
+
+fn read_plan_json(plan_json: &str) -> Result<String> {
+    if plan_json == "-" {
+        let mut input = String::new();
+        std::io::stdin()
+            .read_to_string(&mut input)
+            .context("failed to read write plan JSON from stdin")?;
+        if input.trim().is_empty() {
+            anyhow::bail!("write approval preview requires non-empty plan JSON input");
+        }
+        Ok(input)
+    } else {
+        let input = std::fs::read_to_string(plan_json)
+            .with_context(|| format!("failed to read plan JSON from {}", plan_json))?;
+        if input.trim().is_empty() {
+            anyhow::bail!("write approval preview requires non-empty plan JSON input");
+        }
+        Ok(input)
+    }
+}
+
+fn print_approval_preview(preview: &WriteApprovalPreview) {
+    println!("=== Write Approval Preview ===");
+    println!("plan_id={}", preview.approval_request.plan_id);
+    println!("required_scope={:?}", preview.approval_request.approval_scope);
+    println!("request_status={:?}", preview.approval_request.status);
+    println!("token_scope={:?}", preview.approval_token.approval_scope);
+    println!("token_status={:?}", preview.approval_token.status);
+    println!("approved_by={}", preview.approval_token.approved_by.as_deref().unwrap_or("none"));
+    println!("expires_at={}", preview.approval_token.expires_at.as_deref().unwrap_or("none"));
+    println!("execution_enabled={}", preview.approval_token.execution_enabled);
+    println!(
+        "blocked_reason={}",
+        preview
+            .approval_token
+            .blocked_reason
+            .as_deref()
+            .unwrap_or("none")
+    );
 }
 
 fn resolve_proposed_text_input(
@@ -152,6 +221,8 @@ fn print_text_dashboard(plan: &WritePlan) {
     println!("execution_enabled={}", plan.execution_enabled);
     println!("write_tools_enabled={}", plan.write_tools_enabled);
     println!("approval_required={:?}", plan.approval_required);
+    println!("approval_scope={:?}", plan.approval_request.approval_scope);
+    println!("approval_status={:?}", plan.approval_request.status);
     println!("risk_level={:?}", plan.risk_level);
     println!(
         "path_policy_status={:?}",
@@ -218,7 +289,10 @@ fn print_text_dashboard(plan: &WritePlan) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cortex_core::valve::hash_input;
+    use cortex_core::{
+        valve::hash_input,
+        write_plan::{WriteApprovalScope, WriteApprovalStatus},
+    };
 
     #[test]
     fn write_plan_preview_preserves_disabled_execution() {
@@ -560,5 +634,160 @@ mod tests {
         assert!(!manifest.rollback_requires_snapshot);
         assert_eq!(entry.original_hash, None);
         assert!(entry.rollback_instruction.contains("no original content hash"));
+    }
+
+    #[test]
+    fn write_approval_blocks_missing_token() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preview = build_write_approval_preview(&plan, None, None, None, None).unwrap();
+        assert_eq!(preview.approval_request.approval_scope, WriteApprovalScope::DryRunPlan);
+        assert_eq!(
+            preview.approval_token.status,
+            WriteApprovalStatus::BlockedMissingApproval
+        );
+        assert!(!preview.approval_token.execution_enabled);
+    }
+
+    #[test]
+    fn write_approval_blocks_expired_token() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preview = build_write_approval_preview(
+            &plan,
+            Some(plan.plan_id.as_str()),
+            Some(WriteApprovalScope::DryRunPlan),
+            Some("2000-01-01T00:00:00Z"),
+            Some("reviewer"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            preview.approval_token.status,
+            WriteApprovalStatus::BlockedExpiredApproval
+        );
+    }
+
+    #[test]
+    fn write_approval_blocks_plan_mismatch() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preview = build_write_approval_preview(
+            &plan,
+            Some("different-plan-id"),
+            Some(WriteApprovalScope::DryRunPlan),
+            Some("2999-01-01T00:00:00Z"),
+            Some("reviewer"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            preview.approval_token.status,
+            WriteApprovalStatus::BlockedPlanMismatch
+        );
+    }
+
+    #[test]
+    fn write_approval_requires_multi_file_scope() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+        let mut second_operation = plan.operations[0].clone();
+        second_operation.target_path = "docs/second.md".to_string();
+        second_operation.target_path_display = "docs/second.md".to_string();
+        plan.operations.push(second_operation);
+
+        let preview = build_write_approval_preview(
+            &plan,
+            Some(plan.plan_id.as_str()),
+            Some(WriteApprovalScope::SingleFile),
+            Some("2999-01-01T00:00:00Z"),
+            Some("reviewer"),
+        )
+        .unwrap();
+
+        assert_eq!(preview.approval_request.approval_scope, WriteApprovalScope::MultiFile);
+        assert_eq!(
+            preview.approval_token.status,
+            WriteApprovalStatus::BlockedInsufficientScope
+        );
+    }
+
+    #[test]
+    fn write_approval_preview_stays_non_executable_when_scope_matches() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preview = build_write_approval_preview(
+            &plan,
+            Some(plan.plan_id.as_str()),
+            Some(WriteApprovalScope::DryRunPlan),
+            Some("2999-01-01T00:00:00Z"),
+            Some("reviewer"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            preview.approval_token.status,
+            WriteApprovalStatus::PreviewOnlySatisfied
+        );
+        assert!(!preview.approval_token.execution_enabled);
     }
 }

@@ -2349,6 +2349,21 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview write approval token status only (never approves or executes)")]
+    WriteApprovalPreview {
+        #[arg(long)]
+        plan_json: String,
+        #[arg(long)]
+        token_plan_id: Option<String>,
+        #[arg(long, value_enum)]
+        token_scope: Option<WriteApprovalScopeArg>,
+        #[arg(long)]
+        token_expires_at: Option<String>,
+        #[arg(long)]
+        approved_by: Option<String>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -2406,6 +2421,14 @@ enum WritePlanKindArg {
     Delete,
 }
 
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum WriteApprovalScopeArg {
+    DryRunPlan,
+    SingleFile,
+    MultiFile,
+    RepoOwner,
+}
+
 impl From<WritePlanKindArg> for cortex_core::write_plan::WritePlanOperationKind {
     fn from(value: WritePlanKindArg) -> Self {
         match value {
@@ -2413,6 +2436,17 @@ impl From<WritePlanKindArg> for cortex_core::write_plan::WritePlanOperationKind 
             WritePlanKindArg::Patch => Self::Patch,
             WritePlanKindArg::Create => Self::Create,
             WritePlanKindArg::Delete => Self::Delete,
+        }
+    }
+}
+
+impl From<WriteApprovalScopeArg> for cortex_core::write_plan::WriteApprovalScope {
+    fn from(value: WriteApprovalScopeArg) -> Self {
+        match value {
+            WriteApprovalScopeArg::DryRunPlan => Self::DryRunPlan,
+            WriteApprovalScopeArg::SingleFile => Self::SingleFile,
+            WriteApprovalScopeArg::MultiFile => Self::MultiFile,
+            WriteApprovalScopeArg::RepoOwner => Self::RepoOwner,
         }
     }
 }
@@ -4749,6 +4783,23 @@ fn run() -> anyhow::Result<()> {
                     json,
                 )?;
             }
+            ToolAction::WriteApprovalPreview {
+                plan_json,
+                token_plan_id,
+                token_scope,
+                token_expires_at,
+                approved_by,
+                json,
+            } => {
+                write_plan::run_write_approval_preview(
+                    &plan_json,
+                    token_plan_id,
+                    token_scope.map(Into::into),
+                    token_expires_at,
+                    approved_by,
+                    json,
+                )?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -6642,6 +6693,39 @@ mod tests {
         ]);
 
         assert!(cli.is_err());
+    }
+
+    #[test]
+    fn test_tools_write_approval_preview_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-approval-preview",
+            "--plan-json",
+            "-",
+            "--token-plan-id",
+            "plan-123",
+            "--token-scope",
+            "multi-file",
+            "--token-expires-at",
+            "2999-01-01T00:00:00Z",
+            "--approved-by",
+            "reviewer",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteApprovalPreview {
+                    json: true,
+                    token_plan_id: Some(_),
+                    token_scope: Some(WriteApprovalScopeArg::MultiFile),
+                    ..
+                }
+            }
+        ));
     }
 
     #[test]

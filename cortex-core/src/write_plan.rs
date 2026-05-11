@@ -119,6 +119,53 @@ pub enum RollbackSafetyStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteApprovalScope {
+    DryRunPlan,
+    SingleFile,
+    MultiFile,
+    RepoOwner,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteApprovalStatus {
+    BlockedMissingApproval,
+    BlockedExpiredApproval,
+    BlockedPlanMismatch,
+    BlockedInsufficientScope,
+    PreviewOnlySatisfied,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WriteApprovalRequest {
+    pub plan_id: String,
+    pub approval_scope: WriteApprovalScope,
+    pub expires_at: Option<String>,
+    pub approved_by: Option<String>,
+    pub status: WriteApprovalStatus,
+    pub execution_enabled: bool,
+    pub blocked_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WriteApprovalToken {
+    pub plan_id: String,
+    pub approval_scope: WriteApprovalScope,
+    pub expires_at: Option<String>,
+    pub approved_by: Option<String>,
+    pub status: WriteApprovalStatus,
+    pub execution_enabled: bool,
+    pub blocked_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WriteApprovalPreview {
+    pub approval_request: WriteApprovalRequest,
+    pub approval_token: WriteApprovalToken,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct RollbackEntry {
     pub target_path: String,
     pub original_hash: Option<String>,
@@ -201,6 +248,7 @@ pub struct WritePlan {
     pub write_tools_enabled: bool,
     pub path_policy: WritePlanPathPolicy,
     pub safety_report: WritePlanSafetyReport,
+    pub approval_request: WriteApprovalRequest,
     pub rollback_manifest: RollbackManifest,
 }
 
@@ -269,6 +317,7 @@ impl Default for WritePlan {
                 blocked_reason: Some("dry-run only".to_string()),
             },
             safety_report,
+            approval_request: default_approval_request(&plan_id),
             rollback_manifest: default_rollback_manifest(&plan_id),
         }
     }
@@ -351,6 +400,7 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
     };
 
     let plan_id = Uuid::new_v4().to_string();
+    let approval_request = build_write_approval_request(&plan_id, &approval_required, 1);
     let rollback_manifest = build_rollback_manifest(&plan_id, &operation, &path_policy);
 
     WritePlan {
@@ -366,7 +416,139 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         write_tools_enabled: false,
         path_policy,
         safety_report,
+        approval_request,
         rollback_manifest,
+    }
+}
+
+fn default_approval_request(plan_id: &str) -> WriteApprovalRequest {
+    WriteApprovalRequest {
+        plan_id: plan_id.to_string(),
+        approval_scope: WriteApprovalScope::DryRunPlan,
+        expires_at: None,
+        approved_by: None,
+        status: WriteApprovalStatus::BlockedMissingApproval,
+        execution_enabled: false,
+        blocked_reason: Some(
+            "Approval tokens are preview-only and cannot enable writes in Beta Batch B."
+                .to_string(),
+        ),
+    }
+}
+
+fn build_write_approval_request(
+    plan_id: &str,
+    approval_required: &WritePlanApproval,
+    operation_count: usize,
+) -> WriteApprovalRequest {
+    WriteApprovalRequest {
+        plan_id: plan_id.to_string(),
+        approval_scope: approval_scope_for_requirement(approval_required, operation_count),
+        expires_at: None,
+        approved_by: None,
+        status: WriteApprovalStatus::BlockedMissingApproval,
+        execution_enabled: false,
+        blocked_reason: Some(
+            "Approval tokens are preview-only and cannot enable writes in Beta Batch B."
+                .to_string(),
+        ),
+    }
+}
+
+pub fn build_write_approval_preview(
+    plan: &WritePlan,
+    token_plan_id: Option<&str>,
+    token_scope: Option<WriteApprovalScope>,
+    token_expires_at: Option<&str>,
+    approved_by: Option<&str>,
+) -> Result<WriteApprovalPreview, String> {
+    let approval_request = build_write_approval_request(
+        &plan.plan_id,
+        &plan.approval_required,
+        plan.operations.len(),
+    );
+    let parsed_expiry = match token_expires_at {
+        Some(value) => Some(
+            chrono::DateTime::parse_from_rfc3339(value)
+                .map_err(|_| format!("invalid token expiry timestamp: {value}"))?
+                .with_timezone(&Utc),
+        ),
+        None => None,
+    };
+
+    let status = if token_plan_id.is_none() || token_scope.is_none() {
+        WriteApprovalStatus::BlockedMissingApproval
+    } else if token_plan_id != Some(plan.plan_id.as_str()) {
+        WriteApprovalStatus::BlockedPlanMismatch
+    } else if parsed_expiry.as_ref().is_some_and(|value| *value <= Utc::now()) {
+        WriteApprovalStatus::BlockedExpiredApproval
+    } else if approval_scope_rank(token_scope.as_ref().expect("token scope checked"))
+        < approval_scope_rank(&approval_request.approval_scope)
+    {
+        WriteApprovalStatus::BlockedInsufficientScope
+    } else {
+        WriteApprovalStatus::PreviewOnlySatisfied
+    };
+
+    let blocked_reason = Some(match status {
+        WriteApprovalStatus::BlockedMissingApproval => {
+            "Approval is required and no preview token was supplied.".to_string()
+        }
+        WriteApprovalStatus::BlockedExpiredApproval => {
+            "Approval token is expired and remains non-executable.".to_string()
+        }
+        WriteApprovalStatus::BlockedPlanMismatch => {
+            "Approval token plan_id does not match this dry-run plan.".to_string()
+        }
+        WriteApprovalStatus::BlockedInsufficientScope => {
+            "Approval token scope is too weak for this plan.".to_string()
+        }
+        WriteApprovalStatus::PreviewOnlySatisfied => {
+            "Approval preview matches the plan, but write execution remains disabled in Beta Batch B."
+                .to_string()
+        }
+    });
+
+    let approval_token = WriteApprovalToken {
+        plan_id: token_plan_id.unwrap_or(plan.plan_id.as_str()).to_string(),
+        approval_scope: token_scope.unwrap_or_else(|| approval_request.approval_scope.clone()),
+        expires_at: token_expires_at.map(ToString::to_string),
+        approved_by: approved_by.map(ToString::to_string),
+        status,
+        execution_enabled: false,
+        blocked_reason,
+    };
+
+    Ok(WriteApprovalPreview {
+        approval_request,
+        approval_token,
+    })
+}
+
+fn approval_scope_for_requirement(
+    approval_required: &WritePlanApproval,
+    operation_count: usize,
+) -> WriteApprovalScope {
+    if operation_count > 1 {
+        return WriteApprovalScope::MultiFile;
+    }
+
+    match approval_required {
+        WritePlanApproval::ReadOnly | WritePlanApproval::DryRunPlan => WriteApprovalScope::DryRunPlan,
+        WritePlanApproval::UserConfirmedSingleFile => WriteApprovalScope::SingleFile,
+        WritePlanApproval::UserConfirmedMultiFile => WriteApprovalScope::MultiFile,
+        WritePlanApproval::RepoOwnerConfirmed | WritePlanApproval::ReleaseModeBlocked => {
+            WriteApprovalScope::RepoOwner
+        }
+    }
+}
+
+fn approval_scope_rank(scope: &WriteApprovalScope) -> usize {
+    match scope {
+        WriteApprovalScope::DryRunPlan => 0,
+        WriteApprovalScope::SingleFile => 1,
+        WriteApprovalScope::MultiFile => 2,
+        WriteApprovalScope::RepoOwner => 3,
     }
 }
 
