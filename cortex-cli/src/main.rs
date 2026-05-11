@@ -2371,6 +2371,13 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview rolling back a temp-dir sandbox result only (never touches repo files)")]
+    WriteRollbackPreview {
+        #[arg(long)]
+        sandbox_result_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -4810,6 +4817,12 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteSandboxPreview { plan_json, json } => {
                 write_plan::run_write_sandbox_preview(&plan_json, json)?;
             }
+            ToolAction::WriteRollbackPreview {
+                sandbox_result_json,
+                json,
+            } => {
+                write_plan::run_write_rollback_preview(&sandbox_result_json, json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -6758,6 +6771,29 @@ mod tests {
                     json: true,
                 }
             } if plan_json == "plan.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_rollback_preview_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-rollback-preview",
+            "--sandbox-result-json",
+            "sandbox-result.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteRollbackPreview {
+                    sandbox_result_json,
+                    json: true,
+                }
+            } if sandbox_result_json == "sandbox-result.json"
         ));
     }
 

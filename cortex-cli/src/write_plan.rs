@@ -8,10 +8,11 @@ use anyhow::{Context, Result};
 use cortex_core::secret_scan::{SecretScanMode, scan_text};
 use cortex_core::valve::hash_input;
 use cortex_core::write_plan::{
-    SandboxApplyResult, SandboxFileResult, SandboxWriteSimulation, WriteApprovalPreview,
-    WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind,
-    WritePlanPathPolicyStatus, WritePlanRequest, WritePlanSecretScanStatus,
-    build_dry_run_write_plan,
+    SandboxApplyResult, SandboxFileResult, SandboxRollbackFileResult,
+    SandboxRollbackPreview, SandboxRollbackResult, SandboxWriteSimulation,
+    WriteApprovalPreview, WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus,
+    WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
+    WritePlanSecretScanStatus, build_dry_run_write_plan,
     build_write_approval_preview, evaluate_path_policy,
 };
 
@@ -97,6 +98,20 @@ pub fn run_write_sandbox_preview(plan_json: &str, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&simulation)?);
     } else {
         print_sandbox_preview(&simulation);
+    }
+    Ok(())
+}
+
+pub fn run_write_rollback_preview(sandbox_result_json: &str, json: bool) -> Result<()> {
+    let sandbox_result_json = read_plan_json(sandbox_result_json)?;
+    let simulation: SandboxWriteSimulation = serde_json::from_str(&sandbox_result_json)
+        .context("write rollback preview expects valid sandbox result JSON")?;
+    let preview = build_write_rollback_preview(&simulation)?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&preview)?);
+    } else {
+        print_rollback_preview(&preview);
     }
     Ok(())
 }
@@ -250,6 +265,187 @@ fn build_write_sandbox_preview(plan: &WritePlan) -> Result<SandboxWriteSimulatio
     })
 }
 
+fn build_write_rollback_preview(
+    simulation: &SandboxWriteSimulation,
+) -> Result<SandboxRollbackPreview> {
+    let Some(sandbox_root) = simulation.sandbox_root.as_deref() else {
+        return Ok(SandboxRollbackPreview {
+            plan_id: simulation.plan_id.clone(),
+            sandbox_root: None,
+            temp_dir_only: true,
+            rollback_execution_enabled: false,
+            production_execution_enabled: false,
+            production_mutated: false,
+            rollback_result: SandboxRollbackResult::BlockedUnsafeSandboxResult,
+            blocked_reason: Some(
+                "rollback preview requires a sandbox result rooted in a temp dir".to_string(),
+            ),
+            files: simulation
+                .files
+                .iter()
+                .map(|file| SandboxRollbackFileResult {
+                    operation_kind: file.operation_kind.clone(),
+                    target_path: file.target_path.clone(),
+                    sandbox_path: file.sandbox_path.clone(),
+                    snapshot_path: file.snapshot_path.clone(),
+                    restored: false,
+                    deleted: false,
+                    content_hash_after: None,
+                    blocked_reason: Some(
+                        "rollback preview requires a sandbox result rooted in a temp dir"
+                            .to_string(),
+                    ),
+                })
+                .collect(),
+        });
+    };
+
+    let sandbox_root = PathBuf::from(sandbox_root);
+    let canonical_sandbox_root = canonical_temp_dir_root(&sandbox_root)?;
+
+    let file = simulation
+        .files
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("write rollback preview requires at least one sandbox file"))?;
+
+    let sandbox_path = file
+        .sandbox_path
+        .as_deref()
+        .map(PathBuf::from)
+        .ok_or_else(|| anyhow::anyhow!("sandbox result did not include a sandbox path"))?;
+    validate_sandbox_path(&sandbox_path, &canonical_sandbox_root)?;
+
+    if let Some(snapshot_path) = file.snapshot_path.as_deref() {
+        let snapshot_path = PathBuf::from(snapshot_path);
+        validate_sandbox_path(&snapshot_path, &canonical_sandbox_root)?;
+        let snapshot_contents = std::fs::read_to_string(&snapshot_path).with_context(|| {
+            format!(
+                "rollback preview requires UTF-8 snapshot text inside the sandbox: {}",
+                snapshot_path.display()
+            )
+        })?;
+        std::fs::write(&sandbox_path, &snapshot_contents).with_context(|| {
+            format!(
+                "failed to restore sandbox file from snapshot: {}",
+                sandbox_path.display()
+            )
+        })?;
+        return Ok(SandboxRollbackPreview {
+            plan_id: simulation.plan_id.clone(),
+            sandbox_root: Some(canonical_sandbox_root.display().to_string()),
+            temp_dir_only: true,
+            rollback_execution_enabled: false,
+            production_execution_enabled: false,
+            production_mutated: false,
+            rollback_result: SandboxRollbackResult::RestoredSnapshotInTempDir,
+            blocked_reason: None,
+            files: vec![SandboxRollbackFileResult {
+                operation_kind: file.operation_kind.clone(),
+                target_path: file.target_path.clone(),
+                sandbox_path: Some(sandbox_path.display().to_string()),
+                snapshot_path: Some(snapshot_path.display().to_string()),
+                restored: true,
+                deleted: false,
+                content_hash_after: Some(hash_input(&snapshot_contents)),
+                blocked_reason: None,
+            }],
+        });
+    }
+
+    if !sandbox_path.exists() {
+        return Ok(SandboxRollbackPreview {
+            plan_id: simulation.plan_id.clone(),
+            sandbox_root: Some(canonical_sandbox_root.display().to_string()),
+            temp_dir_only: true,
+            rollback_execution_enabled: false,
+            production_execution_enabled: false,
+            production_mutated: false,
+            rollback_result: SandboxRollbackResult::BlockedMissingSnapshot,
+            blocked_reason: Some(
+                "rollback preview expected a sandbox file or snapshot but neither was available"
+                    .to_string(),
+            ),
+            files: vec![SandboxRollbackFileResult {
+                operation_kind: file.operation_kind.clone(),
+                target_path: file.target_path.clone(),
+                sandbox_path: Some(sandbox_path.display().to_string()),
+                snapshot_path: None,
+                restored: false,
+                deleted: false,
+                content_hash_after: None,
+                blocked_reason: Some(
+                    "rollback preview expected a sandbox file or snapshot but neither was available"
+                        .to_string(),
+                ),
+            }],
+        });
+    }
+
+    std::fs::remove_file(&sandbox_path).with_context(|| {
+        format!(
+            "failed to delete sandbox-created file during rollback preview: {}",
+            sandbox_path.display()
+        )
+    })?;
+
+    Ok(SandboxRollbackPreview {
+        plan_id: simulation.plan_id.clone(),
+        sandbox_root: Some(canonical_sandbox_root.display().to_string()),
+        temp_dir_only: true,
+        rollback_execution_enabled: false,
+        production_execution_enabled: false,
+        production_mutated: false,
+        rollback_result: SandboxRollbackResult::DeletedCreatedFileInTempDir,
+        blocked_reason: None,
+        files: vec![SandboxRollbackFileResult {
+            operation_kind: file.operation_kind.clone(),
+            target_path: file.target_path.clone(),
+            sandbox_path: Some(sandbox_path.display().to_string()),
+            snapshot_path: None,
+            restored: false,
+            deleted: true,
+            content_hash_after: None,
+            blocked_reason: None,
+        }],
+    })
+}
+
+fn canonical_temp_dir_root(sandbox_root: &Path) -> Result<PathBuf> {
+    let canonical_sandbox_root = std::fs::canonicalize(sandbox_root).with_context(|| {
+        format!(
+            "sandbox root could not be resolved safely for rollback preview: {}",
+            sandbox_root.display()
+        )
+    })?;
+    let canonical_temp_dir = std::fs::canonicalize(std::env::temp_dir())
+        .context("system temp dir could not be resolved safely")?;
+
+    if !canonical_sandbox_root.starts_with(&canonical_temp_dir) {
+        anyhow::bail!(
+            "rollback preview only operates inside temp dirs; sandbox root escapes the system temp directory"
+        );
+    }
+
+    Ok(canonical_sandbox_root)
+}
+
+fn validate_sandbox_path(path: &Path, canonical_sandbox_root: &Path) -> Result<()> {
+    let canonical_path = std::fs::canonicalize(path).with_context(|| {
+        format!(
+            "sandbox rollback path could not be resolved safely: {}",
+            path.display()
+        )
+    })?;
+
+    if !canonical_path.starts_with(canonical_sandbox_root) {
+        anyhow::bail!(
+            "rollback preview only mutates files inside the recorded temp-dir sandbox"
+        );
+    }
+
+    Ok(())
+}
+
 fn read_plan_json(plan_json: &str) -> Result<String> {
     if plan_json == "-" {
         let mut input = String::new();
@@ -318,6 +514,32 @@ fn print_sandbox_preview(simulation: &SandboxWriteSimulation) {
         println!("file_snapshot_path={}", file.snapshot_path.as_deref().unwrap_or("none"));
         println!("file_target_existed={}", file.target_existed);
         println!("file_bytes_written={}", file.bytes_written);
+    }
+}
+
+fn print_rollback_preview(preview: &SandboxRollbackPreview) {
+    println!("=== Write Rollback Preview ===");
+    println!("plan_id={}", preview.plan_id);
+    println!("rollback_result={:?}", preview.rollback_result);
+    println!("temp_dir_only={}", preview.temp_dir_only);
+    println!("sandbox_root={}", preview.sandbox_root.as_deref().unwrap_or("none"));
+    println!("blocked_reason={}", preview.blocked_reason.as_deref().unwrap_or("none"));
+    println!(
+        "rollback_execution_enabled={}",
+        preview.rollback_execution_enabled
+    );
+    println!(
+        "production_execution_enabled={}",
+        preview.production_execution_enabled
+    );
+    println!("production_mutated={}", preview.production_mutated);
+    println!("file_count={}", preview.files.len());
+    for file in &preview.files {
+        println!("file_target_path={}", file.target_path);
+        println!("file_restored={}", file.restored);
+        println!("file_deleted={}", file.deleted);
+        println!("file_sandbox_path={}", file.sandbox_path.as_deref().unwrap_or("none"));
+        println!("file_snapshot_path={}", file.snapshot_path.as_deref().unwrap_or("none"));
     }
 }
 
@@ -684,6 +906,103 @@ mod tests {
     }
 
     #[test]
+    fn write_rollback_preview_restores_snapshot_in_temp_dir() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let simulation = build_write_sandbox_preview(&plan).unwrap();
+        let rollback = build_write_rollback_preview(&simulation).unwrap();
+
+        assert_eq!(
+            rollback.rollback_result,
+            SandboxRollbackResult::RestoredSnapshotInTempDir
+        );
+        let sandbox_path = rollback.files[0].sandbox_path.as_deref().unwrap();
+        assert_eq!(std::fs::read_to_string(sandbox_path).unwrap(), "old line\n");
+        assert!(rollback.files[0].restored);
+        assert!(!rollback.production_mutated);
+    }
+
+    #[test]
+    fn write_rollback_preview_deletes_created_temp_file() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp.path().join("docs")).unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Create,
+                target_path_display: "docs/todo.txt".to_string(),
+                summary: "create todo".to_string(),
+                proposed_text: Some("todo item\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let simulation = build_write_sandbox_preview(&plan).unwrap();
+        let sandbox_path = simulation.files[0].sandbox_path.as_deref().unwrap().to_string();
+        assert!(Path::new(&sandbox_path).exists());
+
+        let rollback = build_write_rollback_preview(&simulation).unwrap();
+
+        assert_eq!(
+            rollback.rollback_result,
+            SandboxRollbackResult::DeletedCreatedFileInTempDir
+        );
+        assert!(!Path::new(&sandbox_path).exists());
+        assert!(rollback.files[0].deleted);
+        assert!(!rollback.production_mutated);
+    }
+
+    #[test]
+    fn write_rollback_preview_rejects_non_temp_sandbox_root() {
+        let current_dir = std::env::current_dir().unwrap();
+        let simulation = SandboxWriteSimulation {
+            plan_id: "plan-1".to_string(),
+            sandbox_root: Some(current_dir.display().to_string()),
+            temp_dir_only: true,
+            sandbox_execution_enabled: false,
+            production_execution_enabled: false,
+            production_mutated: false,
+            apply_result: SandboxApplyResult::AppliedInTempDir,
+            blocked_reason: None,
+            files: vec![SandboxFileResult {
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path: "README.md".to_string(),
+                sandbox_path: Some(current_dir.join("README.md").display().to_string()),
+                snapshot_path: Some(current_dir.join("README.md").display().to_string()),
+                target_existed: true,
+                applied: true,
+                bytes_written: 0,
+                applied_content_hash: None,
+                original_content_hash: None,
+                blocked_reason: None,
+            }],
+        };
+
+        let error = build_write_rollback_preview(&simulation).unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("only operates inside temp dirs"));
+    }
+
+    #[test]
     fn write_plan_existing_file_produces_diff_preview() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
@@ -1017,6 +1336,7 @@ mod tests {
     #[test]
     fn rollback_manifest_for_new_file_is_future_delete_only() {
         let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp.path().join("notes")).unwrap();
         let plan = build_dry_run_write_plan(
             temp.path(),
             WritePlanRequest {

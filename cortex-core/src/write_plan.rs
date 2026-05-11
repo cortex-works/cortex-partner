@@ -345,6 +345,40 @@ pub struct SandboxWriteSimulation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxRollbackResult {
+    RestoredSnapshotInTempDir,
+    DeletedCreatedFileInTempDir,
+    BlockedUnsafeSandboxResult,
+    BlockedMissingSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct SandboxRollbackFileResult {
+    pub operation_kind: WritePlanOperationKind,
+    pub target_path: String,
+    pub sandbox_path: Option<String>,
+    pub snapshot_path: Option<String>,
+    pub restored: bool,
+    pub deleted: bool,
+    pub content_hash_after: Option<String>,
+    pub blocked_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct SandboxRollbackPreview {
+    pub plan_id: String,
+    pub sandbox_root: Option<String>,
+    pub temp_dir_only: bool,
+    pub rollback_execution_enabled: bool,
+    pub production_execution_enabled: bool,
+    pub production_mutated: bool,
+    pub rollback_result: SandboxRollbackResult,
+    pub blocked_reason: Option<String>,
+    pub files: Vec<SandboxRollbackFileResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WritePlan {
     pub plan_id: String,
     pub created_at: String,
