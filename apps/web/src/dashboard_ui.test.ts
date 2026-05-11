@@ -1935,12 +1935,12 @@ describe("Real Execution Status panel (rendered via app)", () => {
     }
   });
 
-  it("does not contain Execute Real text", async () => {
+  it("surfaces Execute Real as unavailable", async () => {
     const root = document.createElement("div");
     root.id = "app";
     document.body.appendChild(root);
     await mountDashboard(root, mockApi());
-    expect(root.textContent).not.toMatch(/Execute Real/i);
+    expect(root.textContent).toContain("Execute Real: unavailable");
   });
 
   it("shows gate status from feature flags", async () => {
@@ -1993,10 +1993,13 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("read-only");
     expect(section?.textContent).toContain("write tools disabled");
     expect(section?.textContent).toContain("dry-run write planning available");
-    expect(section?.textContent).toContain("diff preview visible");
-    expect(section?.textContent).toContain("rollback schema-only");
-    expect(section?.textContent).toContain("approval schema-only");
-    expect(section?.textContent).toContain("audit schema-only");
+    expect(section?.textContent).toContain("diff preview: available");
+    expect(section?.textContent).toContain("sandbox preview: available, temp-dir only");
+    expect(section?.textContent).toContain("rollback preview: available, temp-dir only");
+    expect(section?.textContent).toContain("approval issuer: preview-only");
+    expect(section?.textContent).toContain("audit ledger: preview-only");
+    expect(section?.textContent).toContain("production execution: disabled");
+    expect(section?.textContent).toContain("Execute Real: unavailable");
     expect(section?.textContent).toContain("mocked browser proof");
     expect(section?.textContent).toContain("no live provider calls");
     expect(section?.textContent).toContain("no release artifacts");
@@ -2006,7 +2009,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("selected_provider");
     expect(section?.textContent).toContain("Omitted items");
     expect(options.length).toBe(10);
-    expect(root.textContent).not.toContain("Execute Real");
+    expect(root.textContent).toContain("Execute Real: unavailable");
     expect(root.textContent).not.toContain("Write Now");
   });
 
@@ -2051,12 +2054,14 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("disabled");
     expect(proofText).toContain("Dry-run write plan");
     expect(proofText).toContain("available");
-    expect(proofText).toContain("Diff preview support");
-    expect(proofText).toContain("Rollback manifest");
-    expect(proofText).toContain("Approval token model");
-    expect(proofText).toContain("Audit event model");
-    expect(proofText).toContain("Execution status");
-    expect(proofText).toContain("schema-only");
+    expect(proofText).toContain("Diff preview");
+    expect(proofText).toContain("Sandbox preview");
+    expect(proofText).toContain("Rollback preview");
+    expect(proofText).toContain("Approval issuer");
+    expect(proofText).toContain("Audit ledger");
+    expect(proofText).toContain("Production execution");
+    expect(proofText).toContain("temp-dir only");
+    expect(proofText).toContain("preview-only");
     expect(proofText).toContain("release_mode_blocked / dry_run_plan only");
     expect(proofText).toContain("docs/write-tool-safety-model.md");
     expect(proofText).toContain("./scripts/normal-proof-meta-audit.sh");
@@ -2070,7 +2075,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh");
-    expect(proofText).not.toContain("Execute Real");
+    expect(proofText).toContain("Execute Real: unavailable");
     expect(proofText).not.toContain("Write Now");
   });
 
