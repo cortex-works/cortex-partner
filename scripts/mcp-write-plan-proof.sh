@@ -105,14 +105,14 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.write_plan_dry_run' in names; tool = next(tool for tool in tools if tool['name'] == 'cortex.write_plan_dry_run'); assert 'Dry-run only' in tool['description']; assert 'cortex.write_execute' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.write_plan_dry_run' in names; tool = next(tool for tool in tools if tool['name'] == 'cortex.write_plan_dry_run'); props = tool['inputSchema']['properties']; assert 'Dry-run only' in tool['description']; assert 'proposed_text' in props; assert 'max_preview_lines' in props; assert 'cortex.write_execute' not in names"; then
   pass "tools/list exposes only the dry-run write planner"
 else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list exposes only the dry-run write planner"
 fi
 
-SAFE_REQUEST=$(printf '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex.write_plan_dry_run","arguments":{"project_root":%s,"path":"README.md","kind":"replace","summary":"preview README update"}}}' "$FIXTURE_ROOT_JSON")
+SAFE_REQUEST=$(printf '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex.write_plan_dry_run","arguments":{"project_root":%s,"path":"README.md","kind":"replace","summary":"preview README update","proposed_text":"mcp fixture update\\n","max_preview_lines":4}}}' "$FIXTURE_ROOT_JSON")
 SAFE_OUT="$(run_mcp "$SAFE_REQUEST")"
 if printf '%s\n' "$SAFE_OUT" | valid_json; then
   pass "safe write plan call returns valid JSON"
@@ -120,11 +120,26 @@ else
   printf '%s\n' "$SAFE_OUT"
   fail "safe write plan call returns valid JSON"
 fi
-if json_assert "$SAFE_OUT" "result = payload['result']; assert result['tool_name'] == 'cortex.write_plan_dry_run'; assert result['dry_run_only'] is True; assert result['execution_enabled'] is False; assert result['write_tools_enabled'] is False; assert result['approval_required'] == 'dry_run_plan'; assert result['path_policy_status'] == 'allowed'; assert result['plan']['requested_by'] == 'mcp.cortex.write_plan_dry_run'"; then
+if json_assert "$SAFE_OUT" "result = payload['result']; operation = result['plan']['operations'][0]; rollback = result['plan']['rollback_manifest']; approval = result['plan']['approval_request']; audit = result['plan']['audit_summary']; assert result['tool_name'] == 'cortex.write_plan_dry_run'; assert result['dry_run_only'] is True; assert result['execution_enabled'] is False; assert result['write_tools_enabled'] is False; assert result['approval_required'] == 'dry_run_plan'; assert result['path_policy_status'] == 'allowed'; assert result['plan']['requested_by'] == 'mcp.cortex.write_plan_dry_run'; assert operation['preview_mode'] == 'replace_preview'; assert operation['diff_preview']; assert operation['diff_preview_truncated'] is True; assert operation['diff_preview_max_lines'] == 4; assert rollback['rollback_execution_enabled'] is False; assert approval['execution_enabled'] is False; assert audit['persistence_enabled'] is False; assert audit['production_history_mutated'] is False"; then
   pass "safe write plan stays non-executable"
 else
   printf '%s\n' "$SAFE_OUT"
   fail "safe write plan stays non-executable"
+fi
+
+SECRET_REQUEST=$(printf '{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"cortex.write_plan_dry_run","arguments":{"project_root":%s,"path":"README.md","kind":"replace","summary":"blocked secret preview","proposed_text":"OPENAI_API_KEY=sk-test-secret"}}}' "$FIXTURE_ROOT_JSON")
+SECRET_OUT="$(run_mcp "$SECRET_REQUEST")"
+if printf '%s\n' "$SECRET_OUT" | valid_json; then
+  pass "secret-like proposed text error returns valid JSON-RPC"
+else
+  printf '%s\n' "$SECRET_OUT"
+  fail "secret-like proposed text error returns valid JSON-RPC"
+fi
+if json_assert "$SECRET_OUT" "assert payload['error']['code'] == -32602; assert 'proposed_text looks like a secret' in payload['error']['message']"; then
+  pass "secret-like proposed text is rejected over MCP"
+else
+  printf '%s\n' "$SECRET_OUT"
+  fail "secret-like proposed text is rejected over MCP"
 fi
 
 ENV_REQUEST=$(printf '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"cortex.write_plan_dry_run","arguments":{"project_root":%s,"path":".env","kind":"replace","summary":"blocked env path"}}}' "$FIXTURE_ROOT_JSON")

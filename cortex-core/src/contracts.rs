@@ -346,11 +346,13 @@ pub fn mcp_tools() -> Vec<ToolContract> {
         SchemaForge::define_with_required(
             "cortex.write_plan_dry_run",
             "Write Plan Dry Run",
-            "Dry-run only. Returns a read-only write safety plan, never writes files, and blocks unsafe paths.",
+            "Dry-run only. Returns a read-only write safety plan with diff preview, rollback metadata, approval requirements, and audit summary fields. Never writes files and blocks unsafe paths.",
             serde_json::json!({
                 "path": { "type": "string", "description": "Target path to evaluate within the project root" },
                 "kind": { "type": "string", "enum": ["replace", "patch", "create", "delete"], "default": "replace" },
                 "summary": { "type": "string", "description": "Human summary of the requested write" },
+                "proposed_text": { "type": "string", "description": "Optional in-memory proposed text for diff preview generation" },
+                "max_preview_lines": { "type": "integer", "description": "Optional maximum number of diff preview lines to return", "default": 48, "minimum": 1 },
                 "project_root": { "type": "string", "description": "Optional project root to evaluate against", "default": "." },
             }),
             serde_json::json!({
@@ -361,7 +363,7 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "path_policy_status": { "type": "string" },
                 "blocked_reason": { "type": ["string", "null"] },
                 "safety_findings": { "type": "array" },
-                "plan": { "type": "object" },
+                "plan": { "type": "object", "description": "Includes diff preview, rollback manifest, approval request, and audit summary fields" },
             }),
             vec!["path", "summary"],
         ),

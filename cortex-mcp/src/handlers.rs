@@ -1642,6 +1642,31 @@ pub mod cortex_handlers {
                 .and_then(|v| v.as_str())
                 .unwrap_or(".");
             let project_root = PathBuf::from(project_root);
+            let proposed_text = args
+                .get("proposed_text")
+                .and_then(|value| value.as_str())
+                .map(ToString::to_string);
+            if proposed_text
+                .as_deref()
+                .is_some_and(Self::write_plan_content_looks_secret_like)
+            {
+                return McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    "proposed_text looks like a secret and cannot be previewed",
+                );
+            }
+            let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
+                Some(0) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "max_preview_lines must be greater than zero",
+                    );
+                }
+                Some(value) => value as usize,
+                None => DEFAULT_DIFF_PREVIEW_MAX_LINES,
+            };
             if !project_root.exists() {
                 return McpResponse::error(
                     request.id.clone(),
@@ -1664,8 +1689,8 @@ pub mod cortex_handlers {
                     operation_kind,
                     target_path_display: path.to_string(),
                     summary: summary.to_string(),
-                    proposed_text: None,
-                    max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                    proposed_text,
+                    max_preview_lines,
                     dirty_tree_policy_status: Self::write_plan_dirty_tree_status(&project_root),
                 },
             );
@@ -1717,11 +1742,34 @@ pub mod cortex_handlers {
                 .map(|item| item.target_path_display.as_str())
                 .unwrap_or("unknown");
             let blocked_reason = plan.blocked_reason.as_deref().unwrap_or("none");
+            let preview_mode = operation
+                .map(|item| format!("{:?}", item.preview_mode))
+                .unwrap_or_else(|| "Unavailable".to_string());
             format!(
-                "Dry-run write plan only. execution_enabled=false. write_tools_enabled=false. target={target_path}. approval_required={approval_required:?}. path_policy_status={path_policy_status:?}. blocked_reason={blocked_reason}",
+                "Dry-run write plan only. execution_enabled=false. write_tools_enabled=false. target={target_path}. approval_required={approval_required:?}. path_policy_status={path_policy_status:?}. preview_mode={preview_mode}. rollback_strategy={rollback_strategy:?}. approval_scope={approval_scope:?}. audit_events={audit_events}. blocked_reason={blocked_reason}",
                 approval_required = plan.approval_required,
                 path_policy_status = plan.path_policy.status,
+                rollback_strategy = plan.rollback_manifest.strategy,
+                approval_scope = plan.approval_request.approval_scope,
+                audit_events = plan.audit_summary.event_count,
             )
+        }
+
+        fn write_plan_content_looks_secret_like(content: &str) -> bool {
+            let uppercase = content.to_ascii_uppercase();
+            [
+                "BEGIN PRIVATE KEY",
+                "BEGIN RSA PRIVATE KEY",
+                "OPENAI_API_KEY=",
+                "ANTHROPIC_API_KEY=",
+                "API_KEY=",
+                "SECRET_KEY=",
+                "ACCESS_TOKEN=",
+                "AUTH_TOKEN=",
+                "PASSWORD=",
+            ]
+            .iter()
+            .any(|marker| uppercase.contains(marker))
         }
 
         fn parse_resource_uri(uri: &str) -> Option<ResourceUri> {
@@ -3621,6 +3669,64 @@ pub mod cortex_handlers {
             assert_eq!(payload["path_policy_status"], "allowed");
             assert_eq!(payload["plan"]["execution_enabled"], false);
             assert_eq!(payload["plan"]["requested_by"], "mcp.cortex.write_plan_dry_run");
+        }
+
+        #[test]
+        fn test_write_plan_dry_run_returns_preview_rollback_approval_and_audit_fields() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                45,
+                "cortex.write_plan_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "preview README update",
+                    "proposed_text": "hello from mcp\n",
+                    "max_preview_lines": 4
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["execution_enabled"], false);
+            assert_eq!(payload["plan"]["operations"][0]["preview_mode"], "replace_preview");
+            assert_eq!(payload["plan"]["operations"][0]["diff_preview_truncated"], true);
+            assert_eq!(payload["plan"]["operations"][0]["diff_preview_max_lines"], 4);
+            assert_eq!(payload["plan"]["rollback_manifest"]["rollback_execution_enabled"], false);
+            assert_eq!(payload["plan"]["approval_request"]["execution_enabled"], false);
+            assert_eq!(payload["plan"]["audit_summary"]["persistence_enabled"], false);
+            assert_eq!(payload["plan"]["audit_summary"]["production_history_mutated"], false);
+        }
+
+        #[test]
+        fn test_write_plan_dry_run_rejects_secret_like_proposed_text() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                46,
+                "cortex.write_plan_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "preview README update",
+                    "proposed_text": "OPENAI_API_KEY=sk-test-secret"
+                }),
+            ));
+
+            assert!(response.result.is_none());
+            assert!(response.error.is_some());
+            assert!(response
+                .error
+                .unwrap()
+                .message
+                .contains("proposed_text looks like a secret"));
         }
 
         #[test]
