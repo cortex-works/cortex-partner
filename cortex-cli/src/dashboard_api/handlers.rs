@@ -3578,7 +3578,7 @@ pub async fn get_snapshot_recent(
     State(state): State<DashboardState>,
     Query(params): Query<SnapshotRecentQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let limit = params.limit.unwrap_or(10).max(1).min(50) as usize;
+    let limit = params.limit.unwrap_or(10).clamp(1, 50) as usize;
 
     let db = state
         .open_db()
