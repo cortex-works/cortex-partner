@@ -2,6 +2,8 @@
 
 Last updated: 2026-05-11
 
+Status note: Beta Batch C is now complete. This document remains the historical closure note for the planning-only milestone; use `docs/beta-batch-c-sandbox-preview-closure.md` for the current temp-dir sandbox-preview baseline and the updated blocker list.
+
 ## 1. Scope
 
 - Normal mode only.
@@ -59,4 +61,6 @@ Last updated: 2026-05-11
 
 ## 6. Next Batch
 
-Beta Batch C can prototype the disabled `Execute Real` UX against this proof-covered planning baseline, but real write enablement must remain blocked until a later, separately reviewed batch adds an actual executor, snapshot capture, approval issuance, persistent audit logging, and the required safety proofs.
+Historical follow-through: Beta Batch C is now complete and hardened this planning baseline into temp-dir sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, dashboard disabled-execution labels, and proof-health coverage while keeping execution disabled.
+
+Current blocker: the next write-related step is sandboxed execution proof and a separately reviewed limited executor design, not more dry-run planning schema work.

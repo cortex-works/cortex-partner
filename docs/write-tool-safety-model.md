@@ -12,7 +12,7 @@ Last updated: 2026-05-11
 - No live-provider execution.
 - No dashboard button or endpoint that can mutate the repository.
 
-Beta Batch A is design and proof groundwork only. Beta Batch B extends that groundwork with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries. Every surface added in these batches must remain `read_only` or `dry_run_plan`, and `execution_enabled=false` must stay the default.
+Beta Batch A is design and proof groundwork only. Beta Batch B extends that groundwork with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries. Beta Batch C hardens the same non-executable foundation with temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger views, and explicit disabled-execution visibility. Every surface added in these batches must remain `read_only` or `dry_run_plan`, and `execution_enabled=false` must stay the default.
 
 ## 2. Explicitly Forbidden Actions
 
@@ -62,6 +62,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Snapshot expectations must be explicit per operation kind.
 - Dry-run plans should include rollback and backup hints even when no write occurs.
 - Batch B exposes rollback manifests as schema-only metadata and must keep `rollback_execution_enabled=false`.
+- Batch C rollback previews may simulate restore behavior only inside temp directories and must keep `production_execution_enabled=false`.
 - A missing original content hash keeps rollback unavailable even when a future strategy label exists.
 - Release artifacts, screenshots, or ad hoc backup zips are not acceptable substitutes for bounded write snapshots.
 
@@ -73,6 +74,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Multi-file or destructive operations require stronger confirmation than single-file edits.
 - Approval must never be inferred from MCP transport, dashboard presence, or previous release approval envs.
 - Batch B approval tokens may be previewed for scope, expiry, and plan matching, but they cannot authorize execution.
+- Batch C approval issue previews may explain issuer, expiry, and ledger mode, but they cannot issue or persist a usable approval.
 
 ## 8. MCP Exposure Boundaries
 
@@ -82,12 +84,14 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Plan responses must include `execution_enabled=false`, `approval_required`, and safety findings.
 - Unsafe paths must return a blocked plan, not a mutation attempt.
 - Batch B MCP planning may accept proposed text and preview limits, but it must still return `execution_enabled=false` and no write-capable tool name.
+- Batch C MCP planning may surface sandbox, rollback, approval-issue, and audit-ledger preview availability, but it still must not expose any write-capable tool.
 
 ## 9. Dashboard Exposure Boundaries
 
 - The dashboard may display that write tools are disabled.
 - The dashboard may display dry-run planning status and proof commands.
-- The dashboard must not render `Execute Real`, `Write`, `Apply`, `Save`, `Delete`, or similar mutation buttons for this capability.
+- The dashboard may display read-only unavailability labels such as `Execute Real: unavailable` and temp-dir preview availability.
+- The dashboard must not render an actionable `Execute Real`, `Write`, `Apply`, `Save`, `Delete`, or similar mutation button or endpoint for this capability.
 - The dashboard must not call a mutation endpoint for write planning.
 - Any future UI must keep dry-run preview distinct from real execution approval.
 
@@ -98,6 +102,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Secret-like values must be redacted from audit previews.
 - Audit logs must distinguish blocked plans from approved previews.
 - Batch B audit summaries are metadata-only and non-persistent; they must not mutate production SQLite history.
+- Batch C audit ledger previews remain preview-only and non-persistent; they must not mutate production SQLite history.
 
 ## 11. Rollback Expectations
 
@@ -106,6 +111,11 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Destructive operations without a credible rollback story must remain blocked.
 - Generated outputs must identify the authoritative source used to regenerate them.
 - Batch B rollback manifests may describe future-only delete or snapshot-restore strategies, but `rollback_available` remains false until a future execution path captures the required snapshot data.
+- Batch C sandbox previews may exercise those rollback strategies only in temp directories and never against repository paths.
+
+## Current Write Blocker
+
+The next write-related blocker is no longer dry-run planning shape. The remaining blocker is sandboxed execution proof and a separately reviewed limited executor design that can preserve all of the rules above while still keeping production write execution disabled by default.
 
 ## 12. Secret Handling Rules
 

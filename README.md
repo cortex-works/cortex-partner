@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Cortex Partner `v0.1.0-alpha.3` is published as a GitHub pre-release. The repository is back in normal development mode, the dashboard remains safe and mock-first, CLI real-provider execution remains env-gated, and beta follow-up work is tracked in [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md). Beta Batch A and Beta Batch B closed the dry-run write-safety planning groundwork without enabling mutation: see [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md), [docs/beta-batch-a-write-safety-closure.md](docs/beta-batch-a-write-safety-closure.md), and [docs/beta-batch-b-write-planning-closure.md](docs/beta-batch-b-write-planning-closure.md). See [Published Alpha.3 Release Notes](docs/github-release-v0.1.0-alpha.3.md), [Release Candidate Readiness](docs/release-candidate-readiness.md), [Alpha Known Limitations](docs/alpha-known-limitations.md), [Future Release Draft](docs/github-release-draft-v0.1.0-alpha-next.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
+Status: Cortex Partner `v0.1.0-alpha.3` is published as a GitHub pre-release. The repository is back in normal development mode, the dashboard remains safe and mock-first, CLI real-provider execution remains env-gated, and beta follow-up work is tracked in [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md). Beta Batch A, Beta Batch B, and Beta Batch C closed the dry-run write-safety and sandbox-preview groundwork without enabling mutation: see [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md), [docs/beta-batch-a-write-safety-closure.md](docs/beta-batch-a-write-safety-closure.md), [docs/beta-batch-b-write-planning-closure.md](docs/beta-batch-b-write-planning-closure.md), and [docs/beta-batch-c-sandbox-preview-closure.md](docs/beta-batch-c-sandbox-preview-closure.md). See [Published Alpha.3 Release Notes](docs/github-release-v0.1.0-alpha.3.md), [Release Candidate Readiness](docs/release-candidate-readiness.md), [Alpha Known Limitations](docs/alpha-known-limitations.md), [Future Release Draft](docs/github-release-draft-v0.1.0-alpha-next.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
@@ -64,8 +64,12 @@ Default mode for everyday work.
 
 # dry-run write planning proofs
 CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-sandbox-preview-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-rollback-preview-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issue-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 
 # include clippy, the heavier full Rust suite, and serial tests when needed
@@ -86,7 +90,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 
 ### Dry-Run Write Planning
 
-Write tools remain disabled. Beta Batch A established the planning-only baseline, and Beta Batch B extends it with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries so future enablement work can start from a proof-covered baseline without mutating files.
+Write tools remain disabled. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, and Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels. The next blocker is sandboxed execution proof and a separately reviewed limited executor design, not more dry-run planning schema work.
 
 ```bash
 # CLI dry-run write plan preview
@@ -95,16 +99,28 @@ cortex tools write-plan --path README.md --kind replace --summary "example dry r
 # CLI approval preview proof
 CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh
 
+# CLI sandbox apply preview proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-sandbox-preview-proof.sh
+
+# CLI rollback preview proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-rollback-preview-proof.sh
+
+# CLI approval issue preview proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issue-proof.sh
+
 # CLI audit proof
 CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh
+
+# CLI audit ledger preview proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-proof.sh
 
 # MCP dry-run write planner proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 ```
 
 - Policy anchor: `docs/write-tool-safety-model.md`
-- Closure notes: `docs/beta-batch-a-write-safety-closure.md` and `docs/beta-batch-b-write-planning-closure.md`
-- Dashboard proof card now shows `write tools disabled`, `dry-run write planning available`, `diff preview visible`, `rollback schema-only`, `approval schema-only`, `audit schema-only`, and the normal-mode proof commands.
+- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, and `docs/beta-batch-c-sandbox-preview-closure.md`
+- Dashboard proof card now shows `write tools disabled`, `dry-run write planning available`, `diff preview: available`, `sandbox preview: available, temp-dir only`, `rollback preview: available, temp-dir only`, `approval issuer: preview-only`, `audit ledger: preview-only`, `production execution: disabled`, `Execute Real: unavailable`, and the normal-mode proof commands.
 
 ### Release Mode
 

@@ -25,7 +25,7 @@ Last updated: 2026-05-11
 - Compact snapshot, dashboard, MCP, token, and context-budget proof scripts are stable normal-mode surfaces
 - `docs/write-tool-safety-model.md` is the policy anchor for any future write-tool work
 - Dry-run write planning is now proof-covered in both CLI and MCP while real mutation remains disabled
-- Diff previews, rollback manifests, approval previews, and audit summaries now share one non-executable schema across CLI and MCP
+- Diff previews, temp-dir sandbox and rollback previews, approval previews, approval issue previews, and audit summaries or ledger previews now share one non-executable schema foundation across CLI and MCP
 - `verify-published-release.sh` is the read-only source of truth for published alpha.3 state
 - `proof-health-summary.sh` is the preferred summary front door for normal-mode health
 - Changed-files review bundle packaging is the default review artifact path
@@ -34,6 +34,7 @@ Last updated: 2026-05-11
 
 - Write tools remain disabled
 - Dashboard `Execute Real` remains unavailable
+- No sandboxed execution proof or limited executor design review exists yet
 - Live-provider execution remains env-gated and non-default
 - Token accounting remains heuristic when provider telemetry is unavailable
 - Snapshot storage remains local SQLite only
@@ -42,8 +43,8 @@ Last updated: 2026-05-11
 
 ## 5. Beta Milestone Candidates
 
-1. Safe write-tool design review, still disabled by default
-2. `Execute Real` UX design behind explicit guards
+1. Sandboxed execution proof and limited executor design review, still disabled by default
+2. Only after that, guarded `Execute Real` progression with no implicit enablement
 3. Provider telemetry architecture and storage design
 4. Live-provider dogfood stabilization and evidence cleanup
 5. Snapshot maintenance UX improvements for prune/status ergonomics
@@ -69,20 +70,22 @@ Lower risk:
 
 1. Beta Batch A is closed: the safety model, dry-run CLI/MCP planning surfaces, dashboard write-safety visibility, and proof-health integration are in place without enabling mutation. See `docs/beta-batch-a-write-safety-closure.md`.
 2. Beta Batch B is closed: the write-planning system now includes bounded diff previews, rollback manifests, approval previews, audit summaries, MCP parity, dashboard visibility, and proof-health signals while execution stays disabled. See `docs/beta-batch-b-write-planning-closure.md`.
-3. Follow with Beta Batch C to prototype the disabled `Execute Real` UX against this planning baseline, with no provider activation.
-4. Use Beta Batch D to settle token telemetry architecture before expanding any operator-facing execution UX.
-5. Defer Beta Batch E until the design surfaces above are stable; live-provider stabilization is expensive and environment-dependent.
-6. Run Beta Batch F after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
+3. Beta Batch C is closed: the planning system is now hardened into a temp-dir sandbox preview foundation with preview-only approval issue and audit ledger coverage while execution stays disabled. See `docs/beta-batch-c-sandbox-preview-closure.md`.
+4. Follow with Beta Batch D to prove sandboxed execution boundaries and review a limited executor design before any enablement work is considered.
+5. Use Beta Batch E to settle token telemetry architecture before expanding any operator-facing execution UX.
+6. Defer Beta Batch F until the design surfaces above are stable; live-provider stabilization is expensive and environment-dependent.
+7. Run Beta Batch G after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
 
 ## 8. Recommended Future Prompts
 
-- Prompt for Batch C:
-  - "Continue from the published alpha.3 post-release baseline and the beta planning packet. Normal mode only. Prototype the dashboard `Execute Real` UX behind a disabled flag with no provider calls and no change to the current read-only guarantees."
 - Prompt for Batch D:
+  - "Continue from the published alpha.3 post-release baseline and the beta planning packet. Normal mode only. Design and prove a temp-dir sandboxed execution boundary for the write-plan system, with no repository mutation, no production SQLite execution ledger, and no write-tool enablement."
+- Prompt for Batch E:
   - "Continue from the verified alpha.3 baseline. Normal mode only. Define provider token telemetry architecture and storage semantics so future billing-accurate accounting can replace the current heuristic estimates without weakening the compact-result safety model."
 
 Archived closure note:
 - Beta Batch A completed as a design-only, non-executable batch. Use `docs/beta-batch-a-write-safety-closure.md` as the closure record instead of reopening the original prompt.
+- Beta Batch C completed as a sandbox-preview hardening batch. Use `docs/beta-batch-c-sandbox-preview-closure.md` as the closure record instead of reopening the original prompt.
 
 ## 9. What Should Not Be Re-Audited Again
 
