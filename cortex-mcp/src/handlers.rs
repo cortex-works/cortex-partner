@@ -84,6 +84,7 @@ pub mod cortex_handlers {
         contracts::mcp_tools,
         execution::ProviderExecutionPolicy,
         registry::ProviderRegistry,
+        secret_scan::{SecretScanMode, scan_text},
         tool_broker::local_readonly_tools,
         types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
         valve::{ContextFitter, hash_input},
@@ -1648,7 +1649,7 @@ pub mod cortex_handlers {
                 .map(ToString::to_string);
             if proposed_text
                 .as_deref()
-                .is_some_and(Self::write_plan_content_looks_secret_like)
+                .is_some_and(|content| scan_text(content, SecretScanMode::Block).raw_secret_present)
             {
                 return McpResponse::error(
                     request.id.clone(),
@@ -1753,23 +1754,6 @@ pub mod cortex_handlers {
                 approval_scope = plan.approval_request.approval_scope,
                 audit_events = plan.audit_summary.event_count,
             )
-        }
-
-        fn write_plan_content_looks_secret_like(content: &str) -> bool {
-            let uppercase = content.to_ascii_uppercase();
-            [
-                "BEGIN PRIVATE KEY",
-                "BEGIN RSA PRIVATE KEY",
-                "OPENAI_API_KEY=",
-                "ANTHROPIC_API_KEY=",
-                "API_KEY=",
-                "SECRET_KEY=",
-                "ACCESS_TOKEN=",
-                "AUTH_TOKEN=",
-                "PASSWORD=",
-            ]
-            .iter()
-            .any(|marker| uppercase.contains(marker))
         }
 
         fn parse_resource_uri(uri: &str) -> Option<ResourceUri> {
@@ -3717,6 +3701,60 @@ pub mod cortex_handlers {
                     "kind": "replace",
                     "summary": "preview README update",
                     "proposed_text": "OPENAI_API_KEY=sk-test-secret"
+                }),
+            ));
+
+            assert!(response.result.is_none());
+            assert!(response.error.is_some());
+            assert!(response
+                .error
+                .unwrap()
+                .message
+                .contains("proposed_text looks like a secret"));
+        }
+
+        #[test]
+        fn test_write_plan_dry_run_rejects_raw_sk_secret_token() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                47,
+                "cortex.write_plan_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "preview README update",
+                    "proposed_text": "note sk-1234567890abcdefghijklmnop"
+                }),
+            ));
+
+            assert!(response.result.is_none());
+            assert!(response.error.is_some());
+            assert!(response
+                .error
+                .unwrap()
+                .message
+                .contains("proposed_text looks like a secret"));
+        }
+
+        #[test]
+        fn test_write_plan_dry_run_rejects_raw_ai_za_secret_token() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                48,
+                "cortex.write_plan_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "preview README update",
+                    "proposed_text": "AIza1234567890abcdefghijklmnop"
                 }),
             ));
 

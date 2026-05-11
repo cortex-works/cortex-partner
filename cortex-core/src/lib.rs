@@ -10,6 +10,7 @@ pub mod limits;
 pub mod matchmaker;
 pub mod registry;
 pub mod routing;
+pub mod secret_scan;
 pub mod synthesis;
 pub mod tool_broker;
 pub mod tool_call_contract;

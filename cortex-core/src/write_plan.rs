@@ -5,6 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::secret_scan::{SecretScanMode, SecretScanReport, SecretScanStatus, scan_text};
 use crate::valve::hash_input;
 
 pub const DEFAULT_DIFF_PREVIEW_MAX_LINES: usize = 48;
@@ -71,6 +72,8 @@ pub enum WritePlanSecretScanStatus {
     NotScanned,
     Clean,
     BlockedSensitivePath,
+    BlockedSecretContent,
+    RedactedSecretContent,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -329,6 +332,7 @@ struct WritePlanPreviewData {
     current_content_hash: Option<String>,
     content_kind: WritePlanContentKind,
     preview_mode: WritePlanPreviewMode,
+    secret_scan_report: SecretScanReport,
 }
 
 impl Default for WritePlan {
@@ -378,7 +382,7 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
     } = request;
 
     let path_policy = evaluate_path_policy(project_root, &target_path_display);
-    let blocked_reason = path_policy.blocked_reason.clone();
+    let mut blocked_reason = path_policy.blocked_reason.clone();
     let allowed = matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed);
     let preview_data = build_preview_data(
         project_root,
@@ -388,11 +392,32 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
     );
     let secret_scan_status = match path_policy.status {
         WritePlanPathPolicyStatus::BlockedSensitivePath => WritePlanSecretScanStatus::BlockedSensitivePath,
-        WritePlanPathPolicyStatus::Allowed => WritePlanSecretScanStatus::Clean,
+        WritePlanPathPolicyStatus::Allowed => {
+            write_plan_secret_scan_status(&preview_data.secret_scan_report)
+        }
         _ => WritePlanSecretScanStatus::NotScanned,
     };
 
-    let safety_findings = build_safety_findings(&path_policy, dirty_tree_policy_status.clone());
+    let mut safety_findings = build_safety_findings(&path_policy, dirty_tree_policy_status.clone());
+    match secret_scan_status {
+        WritePlanSecretScanStatus::BlockedSecretContent => {
+            blocked_reason.get_or_insert_with(|| {
+                "proposed content matched the centralized secret scan policy; preview generation was blocked"
+                    .to_string()
+            });
+            safety_findings.push(WritePlanFinding {
+                code: "SECRET_CONTENT_BLOCKED".to_string(),
+                message: "proposed content matched the centralized secret scan policy; preview generation was blocked".to_string(),
+            });
+        }
+        WritePlanSecretScanStatus::RedactedSecretContent => {
+            safety_findings.push(WritePlanFinding {
+                code: "SECRET_CONTENT_REDACTED".to_string(),
+                message: "secret-like content was redacted from the diff preview before it was emitted".to_string(),
+            });
+        }
+        _ => {}
+    }
     let approval_required = if allowed {
         WritePlanApproval::DryRunPlan
     } else {
@@ -667,7 +692,17 @@ fn build_plan_audit_summary(
         "Execution remains disabled; no write, rollback, or approval action can run.",
     ));
 
-    build_audit_summary(plan_id, events, WritePlanAuditRedactionStatus::MetadataOnly)
+    let secret_content_present = matches!(
+        operation.safety_report.secret_scan_status,
+        WritePlanSecretScanStatus::BlockedSecretContent
+            | WritePlanSecretScanStatus::RedactedSecretContent
+    );
+    let mut summary = build_audit_summary(plan_id, events, WritePlanAuditRedactionStatus::MetadataOnly);
+    summary.raw_secret_present |= secret_content_present;
+    if summary.raw_secret_present {
+        summary.redaction_status = WritePlanAuditRedactionStatus::RedactedSensitiveContent;
+    }
+    summary
 }
 
 fn build_approval_preview_audit_summary(
@@ -698,25 +733,40 @@ fn build_audit_summary(
     events: Vec<WritePlanAuditEvent>,
     redaction_status: WritePlanAuditRedactionStatus,
 ) -> WritePlanAuditSummary {
+    let raw_secret_present = events.iter().any(|event| {
+        matches!(
+            event.redaction_status,
+            WritePlanAuditRedactionStatus::RedactedSensitiveContent
+        )
+    });
     WritePlanAuditSummary {
         plan_id: plan_id.to_string(),
         event_count: events.len(),
-        redaction_status,
+        redaction_status: if raw_secret_present {
+            WritePlanAuditRedactionStatus::RedactedSensitiveContent
+        } else {
+            redaction_status
+        },
         persistence_enabled: false,
         production_history_mutated: false,
-        raw_secret_present: false,
+        raw_secret_present,
         events,
     }
 }
 
 fn audit_event(plan_id: &str, kind: WritePlanAuditKind, detail: &str) -> WritePlanAuditEvent {
+    let detail_scan = scan_text(detail, SecretScanMode::Redact);
     WritePlanAuditEvent {
         event_id: Uuid::new_v4().to_string(),
         plan_id: plan_id.to_string(),
         kind,
         created_at: Utc::now().to_rfc3339(),
-        redaction_status: WritePlanAuditRedactionStatus::MetadataOnly,
-        detail: detail.to_string(),
+        redaction_status: if detail_scan.raw_secret_present {
+            WritePlanAuditRedactionStatus::RedactedSensitiveContent
+        } else {
+            WritePlanAuditRedactionStatus::MetadataOnly
+        },
+        detail: detail_scan.redacted_preview,
     }
 }
 
@@ -862,6 +912,7 @@ fn build_preview_data(
             current_content_hash: None,
             content_kind: WritePlanContentKind::Unknown,
             preview_mode: WritePlanPreviewMode::BlockedUnsafePath,
+            secret_scan_report: scan_text("", SecretScanMode::Redact),
         };
     }
 
@@ -875,6 +926,7 @@ fn build_preview_data(
             current_content_hash: None,
             content_kind: WritePlanContentKind::Unknown,
             preview_mode: WritePlanPreviewMode::Unavailable,
+            secret_scan_report: scan_text("", SecretScanMode::Redact),
         };
     };
 
@@ -890,6 +942,23 @@ fn build_preview_data(
         (false, _, false) => WritePlanContentKind::Missing,
     };
 
+    if let Some(proposed_text) = proposed_text {
+        let proposed_scan_report = scan_text(proposed_text, SecretScanMode::Block);
+        if proposed_scan_report.raw_secret_present {
+            return WritePlanPreviewData {
+                diff_preview: None,
+                diff_preview_truncated: false,
+                diff_preview_line_count: 0,
+                diff_preview_max_lines,
+                proposed_content_hash,
+                current_content_hash,
+                content_kind,
+                preview_mode: WritePlanPreviewMode::Unavailable,
+                secret_scan_report: proposed_scan_report,
+            };
+        }
+    }
+
     let Some(proposed_text) = proposed_text else {
         return WritePlanPreviewData {
             diff_preview: None,
@@ -900,6 +969,7 @@ fn build_preview_data(
             current_content_hash,
             content_kind,
             preview_mode: WritePlanPreviewMode::Unavailable,
+            secret_scan_report: scan_text("", SecretScanMode::Redact),
         };
     };
 
@@ -914,11 +984,12 @@ fn build_preview_data(
                 current_content_hash,
                 content_kind: WritePlanContentKind::Binary,
                 preview_mode: WritePlanPreviewMode::NonTextTarget,
+                secret_scan_report: scan_text("", SecretScanMode::Redact),
             };
         };
 
         let preview_lines = build_replace_preview_lines(relative_path, &current_text, proposed_text);
-        let (diff_preview, diff_preview_truncated, diff_preview_line_count) =
+        let (diff_preview, diff_preview_truncated, diff_preview_line_count, secret_scan_report) =
             finalize_preview(preview_lines, diff_preview_max_lines);
         return WritePlanPreviewData {
             diff_preview,
@@ -929,11 +1000,12 @@ fn build_preview_data(
             current_content_hash,
             content_kind: WritePlanContentKind::Text,
             preview_mode: WritePlanPreviewMode::ReplacePreview,
+            secret_scan_report,
         };
     }
 
     let preview_lines = build_create_preview_lines(relative_path, proposed_text);
-    let (diff_preview, diff_preview_truncated, diff_preview_line_count) =
+    let (diff_preview, diff_preview_truncated, diff_preview_line_count, secret_scan_report) =
         finalize_preview(preview_lines, diff_preview_max_lines);
     WritePlanPreviewData {
         diff_preview,
@@ -944,6 +1016,15 @@ fn build_preview_data(
         current_content_hash,
         content_kind: WritePlanContentKind::Text,
         preview_mode: WritePlanPreviewMode::CreatePreview,
+        secret_scan_report,
+    }
+}
+
+fn write_plan_secret_scan_status(report: &SecretScanReport) -> WritePlanSecretScanStatus {
+    match report.status {
+        SecretScanStatus::Clean => WritePlanSecretScanStatus::Clean,
+        SecretScanStatus::Blocked => WritePlanSecretScanStatus::BlockedSecretContent,
+        SecretScanStatus::Redacted => WritePlanSecretScanStatus::RedactedSecretContent,
     }
 }
 
@@ -995,9 +1076,12 @@ fn split_text_lines(text: &str) -> Vec<String> {
     }
 }
 
-fn finalize_preview(preview_lines: Vec<String>, max_lines: usize) -> (Option<String>, bool, usize) {
+fn finalize_preview(
+    preview_lines: Vec<String>,
+    max_lines: usize,
+) -> (Option<String>, bool, usize, SecretScanReport) {
     if preview_lines.is_empty() {
-        return (None, false, 0);
+        return (None, false, 0, scan_text("", SecretScanMode::Redact));
     }
 
     let truncated = preview_lines.len() > max_lines;
@@ -1012,7 +1096,14 @@ fn finalize_preview(preview_lines: Vec<String>, max_lines: usize) -> (Option<Str
     }
 
     let line_count = bounded_lines.len();
-    (Some(bounded_lines.join("\n")), truncated, line_count)
+    let preview_text = bounded_lines.join("\n");
+    let secret_scan_report = scan_text(&preview_text, SecretScanMode::Redact);
+    (
+        Some(secret_scan_report.redacted_preview.clone()),
+        truncated,
+        line_count,
+        secret_scan_report,
+    )
 }
 
 pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WritePlanPathPolicy {

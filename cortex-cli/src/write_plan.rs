@@ -5,6 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use cortex_core::secret_scan::{SecretScanMode, scan_text};
 use cortex_core::write_plan::{
     WriteApprovalPreview, WriteApprovalScope, WritePlan, WritePlanDirtyTreePolicyStatus,
     WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
@@ -172,27 +173,10 @@ fn resolve_proposed_text_input(
 }
 
 fn reject_secret_like_proposed_content(content: &str) -> Result<()> {
-    if looks_secret_like(content) {
+    if scan_text(content, SecretScanMode::Block).raw_secret_present {
         anyhow::bail!("proposed content looks like a secret; refusing to preview it");
     }
     Ok(())
-}
-
-fn looks_secret_like(content: &str) -> bool {
-    let uppercase = content.to_ascii_uppercase();
-    [
-        "BEGIN PRIVATE KEY",
-        "BEGIN RSA PRIVATE KEY",
-        "OPENAI_API_KEY=",
-        "ANTHROPIC_API_KEY=",
-        "API_KEY=",
-        "SECRET_KEY=",
-        "ACCESS_TOKEN=",
-        "AUTH_TOKEN=",
-        "PASSWORD=",
-    ]
-    .iter()
-    .any(|marker| uppercase.contains(marker))
 }
 
 fn detect_dirty_tree_status(project_root: &PathBuf) -> WritePlanDirtyTreePolicyStatus {
@@ -502,6 +486,71 @@ mod tests {
         assert!(error
             .to_string()
             .contains("proposed content looks like a secret"));
+    }
+
+    #[test]
+    fn write_plan_secret_scan_blocks_raw_sk_token() {
+        let temp = tempfile::tempdir().unwrap();
+        let error = resolve_proposed_text_input(
+            temp.path(),
+            Some("note sk-1234567890abcdefghijklmnop".to_string()),
+            None,
+        )
+        .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("proposed content looks like a secret"));
+    }
+
+    #[test]
+    fn write_plan_secret_scan_blocks_raw_ai_za_token() {
+        let temp = tempfile::tempdir().unwrap();
+        let error = resolve_proposed_text_input(
+            temp.path(),
+            Some("AIza1234567890abcdefghijklmnop".to_string()),
+            None,
+        )
+        .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("proposed content looks like a secret"));
+    }
+
+    #[test]
+    fn write_plan_secret_scan_redacts_existing_file_preview() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join("README.md"),
+            "OPENAI_API_KEY=sk-1234567890abcdefghijklmnop\n",
+        )
+        .unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("safe replacement\n".to_string()),
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let operation = &plan.operations[0];
+        assert_eq!(
+            plan.safety_report.secret_scan_status,
+            cortex_core::write_plan::WritePlanSecretScanStatus::RedactedSecretContent
+        );
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("[REDACTED_SECRET]"));
+        assert!(!operation
+            .diff_preview
+            .as_deref()
+            .unwrap_or("")
+            .contains("sk-1234567890abcdefghijklmnop"));
     }
 
     #[test]
