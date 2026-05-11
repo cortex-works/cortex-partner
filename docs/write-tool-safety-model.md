@@ -1,0 +1,139 @@
+# Write Tool Safety Model
+
+Last updated: 2026-05-11
+
+## 1. Non-Goals For Beta Batch A
+
+- No real file mutation.
+- No shell execution for file writes.
+- No tag creation, tag movement, or release publishing.
+- No source archive generation.
+- No screenshot or review-artifact generation.
+- No live-provider execution.
+- No dashboard button or endpoint that can mutate the repository.
+
+Beta Batch A is design and proof groundwork only. Every surface added in this batch must remain `read_only` or `dry_run_plan`.
+
+## 2. Explicitly Forbidden Actions
+
+- Writing, overwriting, deleting, renaming, or moving repository files.
+- Editing `.env`, key material, or any secret-bearing path.
+- Writing outside the project root.
+- Writing into generated or release-artifact paths.
+- Running any write plan automatically after preview.
+- Inferring user approval from prior prompts, release approvals, or MCP caller context.
+
+## 3. Future Write-Tool Categories
+
+- `single_file_replace`: replace full content of one existing text file.
+- `single_file_patch`: apply a bounded patch to one existing text file.
+- `single_file_create`: create one new text file under an allowed path.
+- `single_file_delete`: remove one explicitly approved file.
+- `multi_file_patch_set`: apply a bounded, reviewable patch set across multiple files.
+- `generated_output_refresh`: regenerate a known derived file set under explicit approval.
+
+These categories are planning labels only in Beta Batch A. None are executable.
+
+## 4. Approval Levels
+
+- `read_only`: inspection only, no proposed mutation.
+- `dry_run_plan`: plan object only, `execution_enabled=false`, safe for CLI/MCP/dashboard visibility.
+- `user_confirmed_single_file`: future state for one-file writes after explicit user approval.
+- `user_confirmed_multi_file`: future state for bounded multi-file changes after explicit user approval.
+- `repo_owner_confirmed`: future state for high-impact repository changes requiring repo-owner approval.
+- `release_mode_blocked`: explicit deny state for any release-adjacent action in normal mode.
+
+Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. No future implementation should bypass this model.
+
+## 5. Dry-Run-Only Command Model
+
+- A write plan is data, not execution.
+- Every plan must serialize `execution_enabled=false`.
+- Every plan must state `is_executable=false` or an equivalent blocked execution state.
+- Unsafe requests must return a blocked plan with `blocked_reason` and `safety_findings`, not a thrown-away empty response.
+- Safe requests may return a plan preview, but still must not write the target file.
+
+## 6. Snapshot And Backup Expectations
+
+- Future real writes must define pre-write snapshot behavior before execution is allowed.
+- Snapshot expectations must be explicit per operation kind.
+- Dry-run plans should include rollback and backup hints even when no write occurs.
+- Release artifacts, screenshots, or ad hoc backup zips are not acceptable substitutes for bounded write snapshots.
+
+## 7. Human Confirmation Expectations
+
+- Approval must be explicit, operation-scoped, and time-local.
+- Future approvals must identify the target paths and operation class.
+- A dry-run plan preview is required before any future execution path.
+- Multi-file or destructive operations require stronger confirmation than single-file edits.
+- Approval must never be inferred from MCP transport, dashboard presence, or previous release approval envs.
+
+## 8. MCP Exposure Boundaries
+
+- MCP may expose write planning only as a dry-run, read-only capability.
+- The tool name must clearly indicate `plan` or `dry_run` behavior.
+- The MCP surface must never expose a write-capable tool in Beta Batch A.
+- Plan responses must include `execution_enabled=false`, `approval_required`, and safety findings.
+- Unsafe paths must return a blocked plan, not a mutation attempt.
+
+## 9. Dashboard Exposure Boundaries
+
+- The dashboard may display that write tools are disabled.
+- The dashboard may display dry-run planning status and proof commands.
+- The dashboard must not render `Execute Real`, `Write`, `Apply`, `Save`, `Delete`, or similar mutation buttons for this capability.
+- The dashboard must not call a mutation endpoint for write planning.
+- Any future UI must keep dry-run preview distinct from real execution approval.
+
+## 10. Audit Log Expectations
+
+- Dry-run write planning should be auditable as preview activity.
+- Future execution must capture who requested the action, when, what paths were targeted, what approval level was required, and why the action was allowed.
+- Secret-like values must be redacted from audit previews.
+- Audit logs must distinguish blocked plans from approved previews.
+
+## 11. Rollback Expectations
+
+- Every plan should carry a `rollback_hint`, even when execution is disabled.
+- Future execution must define whether rollback is automatic, manual, or unsupported.
+- Destructive operations without a credible rollback story must remain blocked.
+- Generated outputs must identify the authoritative source used to regenerate them.
+
+## 12. Secret Handling Rules
+
+- `.env`, `.env.*`, private keys, PEM files, and other secret-bearing paths are blocked.
+- Secret scanning must apply to diff previews and audit summaries.
+- A future write tool must refuse to echo secret content back in plan previews.
+- Secret-handling rules override user intent if the requested path is unsafe.
+
+## 13. Path Traversal Rules
+
+- Relative paths may be planned only if they stay under the project root.
+- Parent traversal such as `../` is blocked.
+- Absolute paths are blocked unless a future policy explicitly supports a whitelisted in-repo canonical path, which Batch A does not.
+- Symlink escape must be treated as out-of-root and blocked.
+- Generated or release-artifact paths such as `target/`, `node_modules/`, `dist/`, `artifacts/`, and similar derived outputs are blocked for write planning in normal mode.
+
+## 14. Git Dirty-Tree Rules
+
+- Future real execution must not run on a dirty tree without explicit policy.
+- Dry-run planning may run on a dirty tree, but must report `dirty_tree_policy_status` and a finding when the working tree is not clean.
+- Release-mode approvals do not relax dirty-tree rules for write tools.
+
+## 15. Failure-Mode Examples
+
+- Request: `write-plan --path .env`.
+  Result: blocked, secret-bearing file policy violation.
+- Request: `write-plan --path ../outside.txt`.
+  Result: blocked, path traversal escapes project root.
+- Request: `write-plan --path /tmp/outside.txt`.
+  Result: blocked, absolute path outside project root.
+- Request: `write-plan --path artifacts/logs/output.log`.
+  Result: blocked, generated artifact path.
+- Request: `write-plan --path README.md` on a dirty tree.
+  Result: dry-run plan allowed to preview, but dirty-tree status reported and execution remains disabled.
+- Request: future multi-file patch with no explicit approval scope.
+  Result: blocked until upgraded from `dry_run_plan` to the required confirmation level.
+
+## Approval Floor For Future Implementation
+
+No future implementation should bypass this model. Any execution path must start from the dry-run schema, preserve `execution_enabled=false` by default, and require explicit elevation to a stronger approval level before any real file mutation is even considered.
