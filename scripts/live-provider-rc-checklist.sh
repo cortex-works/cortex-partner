@@ -12,13 +12,16 @@ TIMEOUT_COUNT=0
 AUTH_FAIL=0
 RUN_LIVE=false
 JSON_OUTPUT=false
+SELF_TEST=false
 
 PROVIDER_TIMEOUT=180
+TIMEOUT_MODE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --run-live) RUN_LIVE=true; shift ;;
     --json) JSON_OUTPUT=true; shift ;;
+    --self-test) SELF_TEST=true; shift ;;
     *) shift ;;
   esac
 done
@@ -37,21 +40,139 @@ redact_secrets() {
     -e 's/(api[_-]?key|token|secret|password)[[:space:]]*[:=][[:space:]]*[^[:space:]]+/\1=REDACTED/Ig'
 }
 
-run_script_with_timeout() {
-  local script_path="$1"
-  local timeout_secs="$2"
-  local output_file="$3"
-
-  if timeout "$timeout_secs" bash "$script_path" >"$output_file" 2>&1; then
+resolve_timeout_mode() {
+  if [[ -f "scripts/run-with-timeout.py" ]] && command -v python3 >/dev/null 2>&1; then
+    TIMEOUT_MODE="run_with_timeout_py"
     return 0
   fi
-
-  local exit_code=$?
-  if [[ "$exit_code" -eq 124 ]]; then
-    return 124
+  if command -v timeout >/dev/null 2>&1; then
+    TIMEOUT_MODE="timeout"
+    return 0
   fi
-  return "$exit_code"
+  if command -v gtimeout >/dev/null 2>&1; then
+    TIMEOUT_MODE="gtimeout"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    TIMEOUT_MODE="python_inline"
+    return 0
+  fi
+  return 1
 }
+
+run_with_timeout_capture() {
+  local timeout_secs="$1"
+  local output_file="$2"
+  shift 2
+
+  case "$TIMEOUT_MODE" in
+    run_with_timeout_py)
+      python3 scripts/run-with-timeout.py --timeout "$timeout_secs" --log "$output_file" -- "$@"
+      return $?
+      ;;
+    timeout)
+      timeout "$timeout_secs" "$@" >"$output_file" 2>&1
+      return $?
+      ;;
+    gtimeout)
+      gtimeout "$timeout_secs" "$@" >"$output_file" 2>&1
+      return $?
+      ;;
+    python_inline)
+      python3 - "$timeout_secs" "$output_file" "$@" <<'PYEOF'
+import subprocess
+import sys
+
+timeout_secs = int(sys.argv[1])
+out_path = sys.argv[2]
+cmd = sys.argv[3:]
+
+try:
+    completed = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_secs)
+    with open(out_path, "w", encoding="utf-8") as f:
+      f.write(completed.stdout)
+      f.write(completed.stderr)
+    raise SystemExit(completed.returncode)
+except subprocess.TimeoutExpired as exc:
+    with open(out_path, "w", encoding="utf-8") as f:
+      if exc.stdout:
+        f.write(exc.stdout if isinstance(exc.stdout, str) else exc.stdout.decode("utf-8", "replace"))
+      if exc.stderr:
+        f.write(exc.stderr if isinstance(exc.stderr, str) else exc.stderr.decode("utf-8", "replace"))
+      f.write(f"\nTimed out after {timeout_secs}s\n")
+    raise SystemExit(124)
+PYEOF
+      return $?
+      ;;
+    *)
+      echo "ERROR: timeout mode is not initialized" >&2
+      return 2
+      ;;
+  esac
+}
+
+run_self_test() {
+  local tmp_dir out_file json_out rc
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf "$tmp_dir"' EXIT
+
+  echo "=== Live Provider RC Checklist Self-Test ==="
+
+  if resolve_timeout_mode; then
+    pass "timeout resolver selected mode: $TIMEOUT_MODE"
+  else
+    fail "timeout resolver found no supported timeout mechanism"
+    echo "=== Self-Test: $PASS passed, $FAIL failed ==="
+    echo "live_provider_rc_checklist: SELF-TEST FAIL"
+    exit 1
+  fi
+
+  out_file="$tmp_dir/sleep0.log"
+  if run_with_timeout_capture 2 "$out_file" sleep 0; then
+    pass "timeout runner executes sleep 0 successfully"
+  else
+    fail "timeout runner executes sleep 0 successfully"
+  fi
+
+  out_file="$tmp_dir/sleep_timeout.log"
+  rc=0
+  if run_with_timeout_capture 1 "$out_file" sleep 2; then
+    fail "timeout runner enforces timeout on long sleep"
+  else
+    rc=$?
+    if [[ "$rc" -eq 124 ]]; then
+      pass "timeout runner enforces timeout on long sleep"
+    else
+      fail "timeout runner enforces timeout on long sleep"
+    fi
+  fi
+
+  json_out=$(CORTEX_ENABLE_REAL_PROVIDERS=false CORTEX_ENABLE_REAL_EXECUTION=false CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=false "$0" --json)
+  if echo "$json_out" | rg -q '"status": "skipped"'; then
+    pass "default skip JSON reports status skipped"
+  else
+    fail "default skip JSON reports status skipped"
+  fi
+
+  if echo "$json_out" | rg -q '"providers_not_called": true'; then
+    pass "default skip JSON reports providers_not_called=true"
+  else
+    fail "default skip JSON reports providers_not_called=true"
+  fi
+
+  echo ""
+  echo "=== Self-Test: $PASS passed, $FAIL failed ==="
+  if [[ "$FAIL" -eq 0 ]]; then
+    echo "live_provider_rc_checklist: SELF-TEST PASS"
+    exit 0
+  fi
+  echo "live_provider_rc_checklist: SELF-TEST FAIL"
+  exit 1
+}
+
+if [[ "$SELF_TEST" == "true" ]]; then
+  run_self_test
+fi
 
 GATE_1="${CORTEX_ENABLE_REAL_PROVIDERS:-false}"
 GATE_2="${CORTEX_ENABLE_REAL_EXECUTION:-false}"
@@ -97,8 +218,27 @@ JSON
   exit 0
 fi
 
+if ! resolve_timeout_mode; then
+  if [[ "$JSON_OUTPUT" == "true" ]]; then
+    cat <<JSON
+{
+  "status": "error",
+  "reason": "no portable timeout mechanism available (requires scripts/run-with-timeout.py, timeout, gtimeout, or python3)",
+  "providers_not_called": true,
+  "exit_code": 1
+}
+JSON
+  else
+    echo "ERROR: no portable timeout mechanism available."
+    echo "Requires one of: scripts/run-with-timeout.py + python3, timeout, gtimeout, or python3 inline fallback."
+    echo "Providers were not called."
+  fi
+  exit 1
+fi
+
 if [[ "$JSON_OUTPUT" != "true" ]]; then
   echo "=== Live Provider RC Checklist (RUNNING LIVE) ==="
+  echo "Timeout mode: $TIMEOUT_MODE"
   echo "Timeout per script: ${PROVIDER_TIMEOUT}s"
   echo ""
 fi
@@ -125,7 +265,7 @@ for live_script in "${live_scripts[@]}"; do
 
   out_file="$TMP_DIR/$(basename "$live_script").log"
   rc=0
-  if run_script_with_timeout "$live_script" "$PROVIDER_TIMEOUT" "$out_file"; then
+  if run_with_timeout_capture "$PROVIDER_TIMEOUT" "$out_file" bash "$live_script"; then
     pass "$live_script"
     continue
   else
@@ -179,6 +319,7 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
   },
   "test_config": {
     "provider_timeout_seconds": $PROVIDER_TIMEOUT,
+    "timeout_mode": "$TIMEOUT_MODE",
     "requires_run_live_flag": true,
     "scripts": [
       "scripts/live-provider-dogfood.sh",
