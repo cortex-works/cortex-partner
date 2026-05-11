@@ -9,6 +9,13 @@ if [[ "${CORTEX_RELEASE_MODE:-false}" != "true" && "${CORTEX_FINAL_RELEASE_STRIC
     exit 1
 fi
 
+if [[ "${CORTEX_RELEASE_ARTIFACTS_APPROVED:-false}" != "true" ]]; then
+    echo "ERROR: CORTEX_RELEASE_ARTIFACTS_APPROVED is not set to true." >&2
+    echo "Release artifact generation cannot run without explicit approval." >&2
+    echo "Set CORTEX_RELEASE_ARTIFACTS_APPROVED=true to proceed." >&2
+    exit 1
+fi
+
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCREENSHOT_DIR="$DIR/artifacts/ui-overview"
 MANIFEST_PATH="$SCREENSHOT_DIR/screenshot-manifest.json"
