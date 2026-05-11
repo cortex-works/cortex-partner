@@ -2034,8 +2034,10 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("MCP resource proof");
     expect(proofText).toContain("Compact snapshot store proof");
     expect(proofText).toContain("Normal verify");
+    expect(proofText).toContain("./scripts/normal-proof-meta-audit.sh");
     expect(proofText).toContain("./scripts/normal-verify.sh --fast --serial-rust");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
     expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh");
@@ -2426,6 +2428,40 @@ describe("partner planner readiness panel", () => {
     expect(text).toContain("150 bytes"); // compact_json_bytes
   });
 
+  it("redacts secret-like recent snapshot metadata", async () => {
+    const root = document.createElement("div");
+    await mountDashboard(
+      root,
+      mockApi({
+        getSnapshotRecent: async () => ({
+          ok: true,
+          snapshots: [
+            {
+              id: "sk-test_secretvalue1234567890-id",
+              tool_id: "SECRET_SHOULD_NOT_APPEAR sk-test_secretvalue1234567890",
+              created_at: "2026-05-10T10:00:00Z",
+              resource_mode: "snapshot",
+              source_bytes: 100,
+              response_bytes: 200,
+              compact_json_bytes: 150,
+              snapshot_uri: "uri",
+              live_uri: "live_uri",
+              read_mode: "snapshot",
+              read_stability_note: "snapshot note",
+            },
+          ],
+          count: 1,
+        }),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+
+    const recentState = root.querySelector("[data-testid='snapshot-recent-state']");
+    expect(recentState?.textContent).toContain("[REDACTED]");
+    expect(root.innerHTML).not.toContain("sk-test_secretvalue1234567890");
+    expect(root.innerHTML).not.toContain("SECRET_SHOULD_NOT_APPEAR");
+  });
+
   it("renders empty recent list when no snapshots", async () => {
     const root = document.createElement("div");
     await mountDashboard(
@@ -2487,4 +2523,3 @@ describe("partner planner readiness panel", () => {
     expect(card?.textContent).toContain("snapshot-status --json");
   });
 });
-

@@ -139,7 +139,9 @@ test.describe("Partner Planner Readiness browser proof", () => {
     await expect(proofCard).toContainText("Planner Proof Status");
     await expect(proofCard).toContainText("mocked browser proof");
     await expect(proofCard).toContainText("Normal verify");
+    await expect(proofCard).toContainText("./scripts/normal-proof-meta-audit.sh");
     await expect(proofCard).toContainText("./scripts/normal-verify.sh --fast --serial-rust");
+    await expect(proofCard).toContainText("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
     await expect(proofCard).toContainText("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
     await expect(page.locator("[data-testid='partner-planner-copy-summary']")).toHaveText("Copy Compact Summary");
     await expect(panel).toContainText("Planner readiness loaded for diff triage.");

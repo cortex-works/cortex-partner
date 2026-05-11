@@ -1333,8 +1333,10 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   result.setAttribute("data-testid", "partner-planner-content");
 
   const proofCommands = [
+    "./scripts/normal-proof-meta-audit.sh",
     "./scripts/normal-verify.sh --fast --serial-rust",
     "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh",
     "./scripts/dashboard-planner-browser-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh",
@@ -1691,8 +1693,8 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
             item.className = "snapshot-item";
             const timestamp = new Date(snap.created_at).toLocaleString();
             const size = snap.compact_json_bytes ? `${snap.compact_json_bytes} bytes` : "0 bytes";
-            item.textContent = `${snap.tool_id} (${timestamp}) - ${size}`;
-            item.setAttribute("data-testid", `snapshot-item-${snap.id}`);
+            safeSetText(item, `${snap.tool_id} (${timestamp}) - ${size}`);
+            item.setAttribute("data-testid", "snapshot-item");
             recentList.appendChild(item);
           }
           recentContainer.appendChild(recentList);
