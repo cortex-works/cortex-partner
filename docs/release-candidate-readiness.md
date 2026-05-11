@@ -1,14 +1,23 @@
 # Release Candidate Readiness
 
-Status: Normal development mode, release-prep complete (no publish/no tags/no strict release proof)
+Status: Archived post-release readiness snapshot. `v0.1.0-alpha.3` is already published and the repository is back in normal development mode.
 Last updated: 2026-05-11
 
-## Current Readiness
+## Published Alpha Outcome
 
-- Normal-mode product readiness: 97-98%
-- Alpha release readiness: 93-95%
+- GitHub pre-release published: `v0.1.0-alpha.3`
+- Tagged commit SHA: `04362ba553f18f1e6b0c092476ba85b55c554a4c`
+- Published assets verified: source zip, phase review artifact zip, and release code-review bundle
+- `./scripts/verify-published-release.sh --json` returns `status=pass`
 
-## Implemented in Scope
+## What This File Means Now
+
+- This file records the readiness surface that cleared the published alpha.3 release.
+- It is no longer a no-publish gate or a pending release candidate checklist.
+- Current beta planning lives in `docs/beta-readiness-roadmap.md`.
+- Future release-note drafting starts from `docs/github-release-draft-v0.1.0-alpha-next.md`.
+
+## Implemented In The Published Alpha
 
 - Compact tools and compact result envelopes (summary-first, capped, secret-scanned)
 - Snapshot store (local SQLite WAL) with read-only status/list/read flows
@@ -18,11 +27,13 @@ Last updated: 2026-05-11
 - Token estimate proofing (estimate-based unless provider usage exists)
 - Code-review bundle policy (changed-files default, patch-only handling for large files)
 
-## Verification Commands
+## Verification Baseline
 
-Use these commands in normal mode.
+Use these commands to re-check the post-release normal-mode baseline.
 
 ```bash
+./scripts/proof-health-summary.sh --json
+./scripts/proof-health-summary.sh --full
 ./scripts/normal-proof-meta-audit.sh
 ./scripts/normal-verify.sh --fast --serial-rust
 ./scripts/normal-verify.sh --skip-web --rust-test-threads 1
@@ -54,15 +65,16 @@ export CORTEX_ENABLE_LIVE_PROVIDER_DOGFOOD=true
 
 Without all gates plus `--run-live`, checklist status must remain `skipped`.
 
-## What Still Remains (Known Limitations)
+## What Still Remains Before Beta
 
 - Write tools disabled
 - Dashboard Execute Real unavailable
 - Browser prune endpoint absent
 - Token usage remains estimate-based when provider usage metadata is unavailable
-- Release proof/tag/publish not run in normal mode
+- Snapshot storage remains local SQLite only
+- See `docs/beta-readiness-roadmap.md` for the tracked beta blockers
 
-## Release-Mode Prerequisites
+## Future Release-Mode Prerequisites
 
 - Explicit user approval is required before any strict release proof, release artifact generation, tag operations, or publish actions.
 - Release-mode approval envs must be explicit: `CORTEX_RELEASE_MODE_APPROVED=true`, `CORTEX_STRICT_PROOF_APPROVED=true`, `CORTEX_RELEASE_ARTIFACTS_APPROVED=true`, `CORTEX_TAG_APPROVED=true`, and `CORTEX_PUBLISH_APPROVED=true`.
@@ -74,13 +86,14 @@ Without all gates plus `--run-live`, checklist status must remain `skipped`.
 - Normal-mode deliverable is code-review bundle only.
 - Do not generate full source archive, screenshot/log review artifact, or strict release artifact in normal mode.
 
-## Decision Point
+## Current Decision Point
 
-Current state is prepared for publish decision only:
+The alpha.3 publish decision is closed. Current work is post-release stabilization and beta-roadmap closure:
 
-- See `docs/publish-decision-packet.md` for the explicit no-publish state, required approvals, and approve/do-not-publish paths.
+- See `docs/publish-decision-packet.md` for the archived publish record and future approval rules.
+- See `docs/beta-readiness-roadmap.md` for the next planned work.
 
-- Approve publish
-- Do not publish
+- Continue normal-mode stabilization
+- Prepare the next release only under explicit approval
 
-No publish actions were performed in this readiness state.
+No new publish actions should be performed from this archived readiness state.

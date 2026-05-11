@@ -1,4 +1,4 @@
-# Browser Dashboard (v0.1.0-alpha.2)
+# Browser Dashboard (v0.1.0-alpha.3)
 
 Lightweight browser dashboard for the local Cortex server. Part of the Cortex Partner v0.1 Local Alpha hobby OSS release.
 
@@ -27,7 +27,7 @@ The preferred browser-safe repo command is `./scripts/normal-verify.sh --fast --
 - `npm run check` currently covers `100` frontend tests before the production build step.
 - `npm run e2e:v01` currently covers `32` Playwright checks across the dashboard flows.
 
-## v0.1.0-alpha.2 Notes
+## v0.1.0-alpha.3 Notes
 
 - Provider parity, AUTO, and HYBRID views remain runtime-derived from the Rust backend.
 - The browser still does not expose any `Execute Real` control.
@@ -44,7 +44,7 @@ The preferred browser-safe repo command is `./scripts/normal-verify.sh --fast --
 - Repo-level code-review bundles now treat changed text files above `120000` bytes as patch-only by default, keep those files reviewable through `git_truth/large_file_patches`, and print bundle summary stats including the largest copied and patch-only files.
 - MCP dynamic tools expose compact output schemas and return summary-first content, `resource_link` content only when a source URI has safe `resources/read` backing, plus `structuredContent` and `compact_result` for clients that need machine-readable sidecar context.
 - Phase dogfood log summaries are currently packaged as review artifacts rather than shown in a dedicated dashboard panel.
-- `v0.1.0-alpha.1` remains on its original tag; this README tracks the refreshed alpha.2 packaging from current `HEAD`.
+- `v0.1.0-alpha.3` is the published GitHub pre-release for the current local alpha milestone; this README tracks the dashboard behavior that shipped in that release.
 - Surfacing those dogfood summaries in the UI is deferred as a future enhancement, not a blocker for the safe RC proof.
 
 ## Screenshot Integrity

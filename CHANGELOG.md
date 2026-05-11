@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.0-alpha.3 (published pre-release)
+
+Published the GitHub pre-release for the current local alpha milestone.
+
+### Verified
+- Annotated tag `v0.1.0-alpha.3` points to `04362ba553f18f1e6b0c092476ba85b55c554a4c`
+- Published assets are `cortex-partner-v0.1.0-alpha.3-source.zip`, `cortex-partner-phase1.70-review-artifacts.zip`, and `cortex-partner-code-review-04362ba.zip`
+- `./scripts/verify-published-release.sh --json` returns `status=pass`
+
+### Follow-up
+- Repository returned to normal development mode after publish
+- Beta follow-up work is tracked in `docs/beta-readiness-roadmap.md`
+
 ## v0.1.0-alpha.2 (packaging refresh)
 
 Refresh the local alpha release packaging from current `HEAD` without moving the existing `v0.1.0-alpha.1` tag.

@@ -1,11 +1,11 @@
-# Alpha Known Limitations (v0.1.0-alpha-next)
+# Alpha Known Limitations (Post v0.1.0-alpha.3)
 
-Status: Draft only, not published.
-No tag touched in this draft cycle.
+Status: Active post-release limitation tracker for the published alpha.3 pre-release.
+No further tag or publish action is implied by this file.
 
 ## Scope Statement
 
-This document describes intentional alpha constraints in normal development mode.
+This document describes intentional alpha constraints after the published alpha.3 pre-release.
 These are expected limitations, not regressions.
 
 ## Known Limitations
@@ -18,20 +18,27 @@ These are expected limitations, not regressions.
 - Some provider models may be unavailable or rate-limited
 - Snapshot store is local SQLite only (no cloud sync)
 - MCP resources are read-only
+- Billing-accurate provider telemetry is not implemented
 
 ## Additional Operational Constraints
 
 - No strict release proof in normal mode
 - No release tag operations in normal mode
-- No GitHub release publish in normal mode
+- No additional GitHub release publish in normal mode
 - No screenshot/log review artifact generation in normal mode
 - No full source archive generation in normal mode
+
+## Beta Planning Pointer
+
+- `docs/beta-readiness-roadmap.md` tracks the blockers that must close before beta.
 
 ## Normal-Mode Verification Before Release-Mode
 
 Run exactly:
 
 ```bash
+./scripts/proof-health-summary.sh --json
+./scripts/proof-health-summary.sh --full
 ./scripts/normal-proof-meta-audit.sh --self-test
 ./scripts/normal-proof-meta-audit.sh
 ./scripts/dashboard-planner-browser-proof.sh --self-test

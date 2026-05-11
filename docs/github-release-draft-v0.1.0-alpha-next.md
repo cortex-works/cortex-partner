@@ -1,12 +1,12 @@
-# GitHub Release Draft: v0.1.0-alpha-next (UNPUBLISHED)
+# GitHub Release Draft Template: v0.1.0-alpha-next
 
-Important: This draft is not published.
-No tag touched.
+Important: `v0.1.0-alpha.3` is already published. This file is only the starting template for the next release-notes cycle.
+No future tag is assigned yet.
 
 ## Draft Intent
 
-This file is a release-notes draft only.
-It is not a release execution artifact.
+This file is a future release-notes draft only.
+It is not a release execution artifact and does not describe the current published state.
 
 ## Highlights
 
@@ -68,7 +68,7 @@ Without all gates and `--run-live`, expected status is `skipped`.
 
 ## Publish Preconditions
 
-For the explicit no-publish decision state and required approvals, see `docs/publish-decision-packet.md`.
+For the archived alpha.3 publish record and the future approval rules, see `docs/publish-decision-packet.md`.
 
 - Explicit user approval to enter release mode
 - Explicit user approval for strict proof and release artifacts
@@ -76,4 +76,4 @@ For the explicit no-publish decision state and required approvals, see `docs/pub
 - Required approval envs: `CORTEX_RELEASE_MODE_APPROVED=true`, `CORTEX_STRICT_PROOF_APPROVED=true`, `CORTEX_RELEASE_ARTIFACTS_APPROVED=true`, `CORTEX_TAG_APPROVED=true`, `CORTEX_PUBLISH_APPROVED=true`
 - `./scripts/release-mode-approval-check.sh` validates those approvals only and does not run strict proof, generate artifacts, tag, publish, or call providers.
 
-Until approvals are given, this draft remains unpublished and no tag actions are permitted.
+Until a future release scope is approved, this file remains a template and no tag actions are permitted.
