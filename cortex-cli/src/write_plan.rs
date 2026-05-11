@@ -2,8 +2,8 @@ use std::{path::PathBuf, process::Command};
 
 use anyhow::Result;
 use cortex_core::write_plan::{
-    WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
-    build_dry_run_write_plan,
+    DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
+    WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
 };
 
 pub fn run_write_plan_preview(
@@ -29,7 +29,8 @@ pub fn run_write_plan_preview(
             operation_kind: kind,
             target_path_display: path.to_string(),
             summary: summary.to_string(),
-            diff_preview_optional: Some(summary.to_string()),
+            proposed_text: None,
+            max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
             dirty_tree_policy_status,
         },
     );
@@ -79,6 +80,14 @@ fn print_text_dashboard(plan: &WritePlan) {
         println!("target_path_display={}", operation.target_path_display);
         println!("target_path={}", operation.target_path);
         println!("summary={}", operation.summary);
+        println!("preview_mode={:?}", operation.preview_mode);
+        println!("content_kind={:?}", operation.content_kind);
+        println!("current_content_hash={}", operation.current_content_hash.as_deref().unwrap_or("none"));
+        println!("proposed_content_hash={}", operation.proposed_content_hash.as_deref().unwrap_or("none"));
+        println!("diff_preview_truncated={}", operation.diff_preview_truncated);
+        println!("diff_preview_line_count={}", operation.diff_preview_line_count);
+        println!("diff_preview_max_lines={}", operation.diff_preview_max_lines);
+        println!("diff_preview={}", operation.diff_preview.as_deref().unwrap_or("unavailable"));
     }
     println!(
         "dirty_tree_policy_status={:?}",
@@ -101,6 +110,7 @@ fn print_text_dashboard(plan: &WritePlan) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cortex_core::valve::hash_input;
 
     #[test]
     fn write_plan_preview_preserves_disabled_execution() {
@@ -112,11 +122,151 @@ mod tests {
                 operation_kind: WritePlanOperationKind::Replace,
                 target_path_display: "README.md".to_string(),
                 summary: "dry-run only".to_string(),
-                diff_preview_optional: Some("dry-run only".to_string()),
+                proposed_text: Some("updated content".to_string()),
+                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
                 dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
             },
         );
         assert!(!plan.execution_enabled);
         assert!(!plan.write_tools_enabled);
+    }
+
+    #[test]
+    fn write_plan_existing_file_produces_diff_preview() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "old line\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "replace README".to_string(),
+                proposed_text: Some("new line\n".to_string()),
+                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let operation = &plan.operations[0];
+        assert_eq!(operation.preview_mode, cortex_core::write_plan::WritePlanPreviewMode::ReplacePreview);
+        assert_eq!(operation.content_kind, cortex_core::write_plan::WritePlanContentKind::Text);
+        assert_eq!(operation.current_content_hash, Some(hash_input("old line\n")));
+        assert_eq!(operation.proposed_content_hash, Some(hash_input("new line\n")));
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("--- a/README.md"));
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+++ b/README.md"));
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("-old line"));
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+new line"));
+    }
+
+    #[test]
+    fn write_plan_new_file_produces_create_preview() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Create,
+                target_path_display: "notes/todo.txt".to_string(),
+                summary: "create todo file".to_string(),
+                proposed_text: Some("first\nsecond\n".to_string()),
+                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let operation = &plan.operations[0];
+        assert_eq!(operation.preview_mode, cortex_core::write_plan::WritePlanPreviewMode::CreatePreview);
+        assert_eq!(operation.current_content_hash, None);
+        assert_eq!(operation.proposed_content_hash, Some(hash_input("first\nsecond\n")));
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("--- /dev/null"));
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+++ b/notes/todo.txt"));
+        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+first"));
+    }
+
+    #[test]
+    fn write_plan_unsafe_path_produces_no_diff_preview() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "../secret.txt".to_string(),
+                summary: "unsafe preview".to_string(),
+                proposed_text: Some("blocked".to_string()),
+                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let operation = &plan.operations[0];
+        assert_eq!(operation.diff_preview, None);
+        assert_eq!(operation.preview_mode, cortex_core::write_plan::WritePlanPreviewMode::BlockedUnsafePath);
+        assert_eq!(operation.diff_preview_line_count, 0);
+    }
+
+    #[test]
+    fn write_plan_large_preview_is_truncated() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "one\ntwo\nthree\nfour\n").unwrap();
+
+        let plan = build_dry_run_write_plan(
+            temp.path(),
+            WritePlanRequest {
+                requested_by: "cli.tools.write_plan".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "truncate diff".to_string(),
+                proposed_text: Some("ONE\nTWO\nTHREE\nFOUR\nFIVE\n".to_string()),
+                max_preview_lines: 4,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let operation = &plan.operations[0];
+        assert!(operation.diff_preview_truncated);
+        assert_eq!(operation.diff_preview_line_count, 4);
+        assert_eq!(operation.diff_preview_max_lines, 4);
+        assert!(operation
+            .diff_preview
+            .as_deref()
+            .unwrap_or("")
+            .contains("truncated to 4 lines"));
+    }
+
+    #[test]
+    fn write_plan_hashes_are_stable() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("README.md"), "same content\n").unwrap();
+
+        let build = || {
+            build_dry_run_write_plan(
+                temp.path(),
+                WritePlanRequest {
+                    requested_by: "cli.tools.write_plan".to_string(),
+                    operation_kind: WritePlanOperationKind::Replace,
+                    target_path_display: "README.md".to_string(),
+                    summary: "stable hash".to_string(),
+                    proposed_text: Some("next content\n".to_string()),
+                    max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                    dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+                },
+            )
+        };
+
+        let first = build();
+        let second = build();
+        assert_eq!(
+            first.operations[0].current_content_hash,
+            second.operations[0].current_content_hash
+        );
+        assert_eq!(
+            first.operations[0].proposed_content_hash,
+            second.operations[0].proposed_content_hash
+        );
     }
 }

@@ -88,8 +88,8 @@ pub mod cortex_handlers {
         types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
         valve::{ContextFitter, hash_input},
         write_plan::{
-            WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
-            build_dry_run_write_plan,
+            DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
+            WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
         },
     };
     use cortex_storage::{
@@ -1664,7 +1664,8 @@ pub mod cortex_handlers {
                     operation_kind,
                     target_path_display: path.to_string(),
                     summary: summary.to_string(),
-                    diff_preview_optional: Some(summary.to_string()),
+                    proposed_text: None,
+                    max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
                     dirty_tree_policy_status: Self::write_plan_dirty_tree_status(&project_root),
                 },
             );

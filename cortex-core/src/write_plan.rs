@@ -7,6 +7,8 @@ use uuid::Uuid;
 
 use crate::valve::hash_input;
 
+pub const DEFAULT_DIFF_PREVIEW_MAX_LINES: usize = 48;
+
 const GENERATED_DIRS: &[&str] = &[
     ".git",
     "__MACOSX",
@@ -80,6 +82,25 @@ pub enum WritePlanDirtyTreePolicyStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePlanContentKind {
+    Text,
+    Missing,
+    Binary,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePlanPreviewMode {
+    Unavailable,
+    ReplacePreview,
+    CreatePreview,
+    BlockedUnsafePath,
+    NonTextTarget,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WritePlanFinding {
     pub code: String,
     pub message: String,
@@ -107,9 +128,14 @@ pub struct WritePlanOperation {
     pub operation_kind: WritePlanOperationKind,
     pub target_path: String,
     pub target_path_display: String,
-    pub current_hash_optional: Option<String>,
-    pub proposed_hash_optional: Option<String>,
-    pub diff_preview_optional: Option<String>,
+    pub current_content_hash: Option<String>,
+    pub proposed_content_hash: Option<String>,
+    pub diff_preview: Option<String>,
+    pub diff_preview_truncated: bool,
+    pub diff_preview_line_count: usize,
+    pub diff_preview_max_lines: usize,
+    pub content_kind: WritePlanContentKind,
+    pub preview_mode: WritePlanPreviewMode,
     pub risk_level: WritePlanRisk,
     pub approval_required: WritePlanApproval,
     pub is_executable: bool,
@@ -141,7 +167,8 @@ pub struct WritePlanRequest {
     pub operation_kind: WritePlanOperationKind,
     pub target_path_display: String,
     pub summary: String,
-    pub diff_preview_optional: Option<String>,
+    pub proposed_text: Option<String>,
+    pub max_preview_lines: usize,
     pub dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus,
 }
 
@@ -152,10 +179,23 @@ impl Default for WritePlanRequest {
             operation_kind: WritePlanOperationKind::Replace,
             target_path_display: "README.md".to_string(),
             summary: "dry-run write plan".to_string(),
-            diff_preview_optional: None,
+            proposed_text: None,
+            max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
             dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Unknown,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WritePlanPreviewData {
+    diff_preview: Option<String>,
+    diff_preview_truncated: bool,
+    diff_preview_line_count: usize,
+    diff_preview_max_lines: usize,
+    proposed_content_hash: Option<String>,
+    current_content_hash: Option<String>,
+    content_kind: WritePlanContentKind,
+    preview_mode: WritePlanPreviewMode,
 }
 
 impl Default for WritePlan {
@@ -190,21 +230,32 @@ impl Default for WritePlan {
 }
 
 pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) -> WritePlan {
-    let requested_by = request.requested_by.clone();
-    let path_policy = evaluate_path_policy(project_root, &request.target_path_display);
+    let WritePlanRequest {
+        requested_by,
+        operation_kind,
+        target_path_display,
+        summary,
+        proposed_text,
+        max_preview_lines,
+        dirty_tree_policy_status,
+    } = request;
+
+    let path_policy = evaluate_path_policy(project_root, &target_path_display);
     let blocked_reason = path_policy.blocked_reason.clone();
     let allowed = matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed);
-    let current_hash_optional = path_policy
-        .normalized_relative_path
-        .as_deref()
-        .and_then(|relative| compute_existing_hash(project_root, relative));
+    let preview_data = build_preview_data(
+        project_root,
+        &path_policy,
+        proposed_text.as_deref(),
+        max_preview_lines,
+    );
     let secret_scan_status = match path_policy.status {
         WritePlanPathPolicyStatus::BlockedSensitivePath => WritePlanSecretScanStatus::BlockedSensitivePath,
         WritePlanPathPolicyStatus::Allowed => WritePlanSecretScanStatus::Clean,
         _ => WritePlanSecretScanStatus::NotScanned,
     };
 
-    let safety_findings = build_safety_findings(&path_policy, request.dirty_tree_policy_status.clone());
+    let safety_findings = build_safety_findings(&path_policy, dirty_tree_policy_status.clone());
     let approval_required = if allowed {
         WritePlanApproval::DryRunPlan
     } else {
@@ -226,26 +277,31 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         safety_findings: safety_findings.clone(),
         secret_scan_status: secret_scan_status.clone(),
         path_policy_status: path_policy.status.clone(),
-        dirty_tree_policy_status: request.dirty_tree_policy_status.clone(),
+        dirty_tree_policy_status: dirty_tree_policy_status.clone(),
         rollback_hint: rollback_hint.clone(),
     };
 
     let operation = WritePlanOperation {
-        operation_kind: request.operation_kind,
+        operation_kind,
         target_path: path_policy
             .normalized_relative_path
             .clone()
-            .unwrap_or_else(|| request.target_path_display.clone()),
-        target_path_display: request.target_path_display,
-        current_hash_optional,
-        proposed_hash_optional: None,
-        diff_preview_optional: request.diff_preview_optional,
+            .unwrap_or_else(|| target_path_display.clone()),
+        target_path_display,
+        current_content_hash: preview_data.current_content_hash,
+        proposed_content_hash: preview_data.proposed_content_hash,
+        diff_preview: preview_data.diff_preview,
+        diff_preview_truncated: preview_data.diff_preview_truncated,
+        diff_preview_line_count: preview_data.diff_preview_line_count,
+        diff_preview_max_lines: preview_data.diff_preview_max_lines,
+        content_kind: preview_data.content_kind,
+        preview_mode: preview_data.preview_mode,
         risk_level: risk_level.clone(),
         approval_required: approval_required.clone(),
         is_executable: false,
         execution_enabled: false,
         blocked_reason: blocked_reason.clone(),
-        summary: request.summary,
+        summary,
         safety_report: safety_report.clone(),
     };
 
@@ -304,11 +360,176 @@ fn path_policy_status_code(status: &WritePlanPathPolicyStatus) -> &'static str {
     }
 }
 
-fn compute_existing_hash(project_root: &Path, relative_path: &str) -> Option<String> {
+fn build_preview_data(
+    project_root: &Path,
+    path_policy: &WritePlanPathPolicy,
+    proposed_text: Option<&str>,
+    requested_max_preview_lines: usize,
+) -> WritePlanPreviewData {
+    let diff_preview_max_lines = sanitize_preview_line_limit(requested_max_preview_lines);
+    let proposed_content_hash = proposed_text.map(hash_input);
+
+    if !matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed) {
+        return WritePlanPreviewData {
+            diff_preview: None,
+            diff_preview_truncated: false,
+            diff_preview_line_count: 0,
+            diff_preview_max_lines,
+            proposed_content_hash,
+            current_content_hash: None,
+            content_kind: WritePlanContentKind::Unknown,
+            preview_mode: WritePlanPreviewMode::BlockedUnsafePath,
+        };
+    }
+
+    let Some(relative_path) = path_policy.normalized_relative_path.as_deref() else {
+        return WritePlanPreviewData {
+            diff_preview: None,
+            diff_preview_truncated: false,
+            diff_preview_line_count: 0,
+            diff_preview_max_lines,
+            proposed_content_hash,
+            current_content_hash: None,
+            content_kind: WritePlanContentKind::Unknown,
+            preview_mode: WritePlanPreviewMode::Unavailable,
+        };
+    };
+
     let full_path = project_root.join(relative_path);
-    let bytes = std::fs::read(full_path).ok()?;
-    let content = String::from_utf8_lossy(&bytes);
-    Some(hash_input(content.as_ref()))
+    let current_exists = full_path.exists();
+    let current_text = read_text_file(&full_path);
+    let current_content_hash = current_text.as_deref().map(hash_input);
+
+    let content_kind = match (current_exists, current_text.is_some(), proposed_text.is_some()) {
+        (true, true, _) => WritePlanContentKind::Text,
+        (true, false, _) => WritePlanContentKind::Binary,
+        (false, _, true) => WritePlanContentKind::Text,
+        (false, _, false) => WritePlanContentKind::Missing,
+    };
+
+    let Some(proposed_text) = proposed_text else {
+        return WritePlanPreviewData {
+            diff_preview: None,
+            diff_preview_truncated: false,
+            diff_preview_line_count: 0,
+            diff_preview_max_lines,
+            proposed_content_hash,
+            current_content_hash,
+            content_kind,
+            preview_mode: WritePlanPreviewMode::Unavailable,
+        };
+    };
+
+    if current_exists {
+        let Some(current_text) = current_text else {
+            return WritePlanPreviewData {
+                diff_preview: None,
+                diff_preview_truncated: false,
+                diff_preview_line_count: 0,
+                diff_preview_max_lines,
+                proposed_content_hash,
+                current_content_hash,
+                content_kind: WritePlanContentKind::Binary,
+                preview_mode: WritePlanPreviewMode::NonTextTarget,
+            };
+        };
+
+        let preview_lines = build_replace_preview_lines(relative_path, &current_text, proposed_text);
+        let (diff_preview, diff_preview_truncated, diff_preview_line_count) =
+            finalize_preview(preview_lines, diff_preview_max_lines);
+        return WritePlanPreviewData {
+            diff_preview,
+            diff_preview_truncated,
+            diff_preview_line_count,
+            diff_preview_max_lines,
+            proposed_content_hash,
+            current_content_hash,
+            content_kind: WritePlanContentKind::Text,
+            preview_mode: WritePlanPreviewMode::ReplacePreview,
+        };
+    }
+
+    let preview_lines = build_create_preview_lines(relative_path, proposed_text);
+    let (diff_preview, diff_preview_truncated, diff_preview_line_count) =
+        finalize_preview(preview_lines, diff_preview_max_lines);
+    WritePlanPreviewData {
+        diff_preview,
+        diff_preview_truncated,
+        diff_preview_line_count,
+        diff_preview_max_lines,
+        proposed_content_hash,
+        current_content_hash,
+        content_kind: WritePlanContentKind::Text,
+        preview_mode: WritePlanPreviewMode::CreatePreview,
+    }
+}
+
+fn sanitize_preview_line_limit(limit: usize) -> usize {
+    if limit == 0 {
+        DEFAULT_DIFF_PREVIEW_MAX_LINES
+    } else {
+        limit
+    }
+}
+
+fn read_text_file(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+fn build_replace_preview_lines(relative_path: &str, current_text: &str, proposed_text: &str) -> Vec<String> {
+    let current_lines = split_text_lines(current_text);
+    let proposed_lines = split_text_lines(proposed_text);
+    let mut preview_lines = vec![
+        format!("--- a/{relative_path}"),
+        format!("+++ b/{relative_path}"),
+        format!(
+            "@@ -1,{} +1,{} @@",
+            current_lines.len(),
+            proposed_lines.len()
+        ),
+    ];
+    preview_lines.extend(current_lines.into_iter().map(|line| format!("-{line}")));
+    preview_lines.extend(proposed_lines.into_iter().map(|line| format!("+{line}")));
+    preview_lines
+}
+
+fn build_create_preview_lines(relative_path: &str, proposed_text: &str) -> Vec<String> {
+    let proposed_lines = split_text_lines(proposed_text);
+    let mut preview_lines = vec![
+        "--- /dev/null".to_string(),
+        format!("+++ b/{relative_path}"),
+        format!("@@ -0,0 +1,{} @@", proposed_lines.len()),
+    ];
+    preview_lines.extend(proposed_lines.into_iter().map(|line| format!("+{line}")));
+    preview_lines
+}
+
+fn split_text_lines(text: &str) -> Vec<String> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        text.lines().map(|line| line.to_string()).collect()
+    }
+}
+
+fn finalize_preview(preview_lines: Vec<String>, max_lines: usize) -> (Option<String>, bool, usize) {
+    if preview_lines.is_empty() {
+        return (None, false, 0);
+    }
+
+    let truncated = preview_lines.len() > max_lines;
+    let mut bounded_lines = if truncated {
+        preview_lines[..max_lines].to_vec()
+    } else {
+        preview_lines
+    };
+
+    if truncated && max_lines > 0 {
+        bounded_lines[max_lines - 1] = format!("... diff preview truncated to {max_lines} lines ...");
+    }
+
+    let line_count = bounded_lines.len();
+    (Some(bounded_lines.join("\n")), truncated, line_count)
 }
 
 pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WritePlanPathPolicy {
@@ -454,7 +675,8 @@ mod tests {
             operation_kind: WritePlanOperationKind::Replace,
             target_path_display: path.to_string(),
             summary: "replace content in dry-run only mode".to_string(),
-            diff_preview_optional: None,
+            proposed_text: None,
+            max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
             dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
         }
     }
@@ -477,7 +699,7 @@ mod tests {
         assert_eq!(plan.path_policy.status, WritePlanPathPolicyStatus::Allowed);
         assert_eq!(plan.approval_required, WritePlanApproval::DryRunPlan);
         assert!(!plan.execution_enabled);
-        assert_eq!(plan.operations[0].current_hash_optional, Some(hash_input("hello")));
+        assert_eq!(plan.operations[0].current_content_hash, Some(hash_input("hello")));
     }
 
     #[test]

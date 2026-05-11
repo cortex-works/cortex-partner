@@ -6560,7 +6560,8 @@ mod tests {
             operation_kind: cortex_core::write_plan::WritePlanOperationKind::Replace,
             target_path_display: "../secret.txt".to_string(),
             summary: "dry run only".to_string(),
-            diff_preview_optional: None,
+            proposed_text: None,
+            max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
             dirty_tree_policy_status: cortex_core::write_plan::WritePlanDirtyTreePolicyStatus::Clean,
         };
 
