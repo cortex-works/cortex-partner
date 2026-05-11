@@ -2335,6 +2335,15 @@ enum ToolAction {
         kind: WritePlanKindArg,
         #[arg(long)]
         summary: String,
+        #[arg(long, conflicts_with = "proposed_file")]
+        proposed_text: Option<String>,
+        #[arg(long, conflicts_with = "proposed_text")]
+        proposed_file: Option<String>,
+        #[arg(
+            long,
+            default_value_t = cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES
+        )]
+        max_preview_lines: usize,
         #[arg(long, default_value = ".")]
         project_root: String,
         #[arg(long, default_value_t = false)]
@@ -4723,6 +4732,9 @@ fn run() -> anyhow::Result<()> {
                 path,
                 kind,
                 summary,
+                proposed_text,
+                proposed_file,
+                max_preview_lines,
                 project_root,
                 json,
             } => {
@@ -4731,6 +4743,9 @@ fn run() -> anyhow::Result<()> {
                     &path,
                     kind.into(),
                     &summary,
+                    proposed_text,
+                    proposed_file,
+                    max_preview_lines,
                     json,
                 )?;
             }
@@ -6589,6 +6604,10 @@ mod tests {
             "replace",
             "--summary",
             "example dry run",
+            "--proposed-text",
+            "updated content",
+            "--max-preview-lines",
+            "12",
             "--json",
         ])
         .unwrap();
@@ -6596,9 +6615,33 @@ mod tests {
         assert!(matches!(
             cli.command,
             Commands::Tools {
-                action: ToolAction::WritePlan { json: true, .. }
+                action: ToolAction::WritePlan {
+                    json: true,
+                    proposed_text: Some(_),
+                    max_preview_lines: 12,
+                    ..
+                }
             }
         ));
+    }
+
+    #[test]
+    fn test_tools_write_plan_rejects_conflicting_content_flags() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-plan",
+            "--path",
+            "README.md",
+            "--summary",
+            "example dry run",
+            "--proposed-text",
+            "inline text",
+            "--proposed-file",
+            "README.md",
+        ]);
+
+        assert!(cli.is_err());
     }
 
     #[test]

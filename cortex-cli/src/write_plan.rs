@@ -1,9 +1,13 @@
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use cortex_core::write_plan::{
-    DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
-    WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
+    WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind,
+    WritePlanPathPolicyStatus, WritePlanRequest, build_dry_run_write_plan,
+    evaluate_path_policy,
 };
 
 pub fn run_write_plan_preview(
@@ -11,9 +15,15 @@ pub fn run_write_plan_preview(
     path: &str,
     kind: WritePlanOperationKind,
     summary: &str,
+    proposed_text: Option<String>,
+    proposed_file: Option<String>,
+    max_preview_lines: usize,
     json: bool,
 ) -> Result<()> {
     let project_root = PathBuf::from(project_root);
+    if max_preview_lines == 0 {
+        anyhow::bail!("--max-preview-lines must be greater than zero");
+    }
     if !project_root.exists() {
         anyhow::bail!("project root does not exist: {}", project_root.display());
     }
@@ -22,6 +32,7 @@ pub fn run_write_plan_preview(
     }
 
     let dirty_tree_policy_status = detect_dirty_tree_status(&project_root);
+    let proposed_text = resolve_proposed_text_input(&project_root, proposed_text, proposed_file)?;
     let plan = build_dry_run_write_plan(
         &project_root,
         WritePlanRequest {
@@ -29,8 +40,8 @@ pub fn run_write_plan_preview(
             operation_kind: kind,
             target_path_display: path.to_string(),
             summary: summary.to_string(),
-            proposed_text: None,
-            max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+            proposed_text,
+            max_preview_lines,
             dirty_tree_policy_status,
         },
     );
@@ -41,6 +52,77 @@ pub fn run_write_plan_preview(
         print_text_dashboard(&plan);
     }
     Ok(())
+}
+
+fn resolve_proposed_text_input(
+    project_root: &Path,
+    proposed_text: Option<String>,
+    proposed_file: Option<String>,
+) -> Result<Option<String>> {
+    if proposed_text.is_some() && proposed_file.is_some() {
+        anyhow::bail!("--proposed-text and --proposed-file cannot be used together");
+    }
+
+    if let Some(proposed_text) = proposed_text {
+        reject_secret_like_proposed_content(&proposed_text)?;
+        return Ok(Some(proposed_text));
+    }
+
+    let Some(proposed_file) = proposed_file else {
+        return Ok(None);
+    };
+
+    let path_policy = evaluate_path_policy(project_root, &proposed_file);
+    if !matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed) {
+        anyhow::bail!(
+            "unsafe proposed file path: {}",
+            path_policy
+                .blocked_reason
+                .as_deref()
+                .unwrap_or("proposed file path is blocked")
+        );
+    }
+
+    let normalized_relative_path = path_policy
+        .normalized_relative_path
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("proposed file path did not normalize"))?;
+    let full_path = project_root.join(normalized_relative_path);
+    if !full_path.exists() {
+        anyhow::bail!("proposed file does not exist: {}", proposed_file);
+    }
+    if !full_path.is_file() {
+        anyhow::bail!("proposed file is not a file: {}", proposed_file);
+    }
+
+    let content = std::fs::read_to_string(&full_path)
+        .with_context(|| format!("proposed file is not valid UTF-8 text: {}", full_path.display()))?;
+    reject_secret_like_proposed_content(&content)?;
+    Ok(Some(content))
+}
+
+fn reject_secret_like_proposed_content(content: &str) -> Result<()> {
+    if looks_secret_like(content) {
+        anyhow::bail!("proposed content looks like a secret; refusing to preview it");
+    }
+    Ok(())
+}
+
+fn looks_secret_like(content: &str) -> bool {
+    let uppercase = content.to_ascii_uppercase();
+    [
+        "BEGIN PRIVATE KEY",
+        "BEGIN RSA PRIVATE KEY",
+        "OPENAI_API_KEY=",
+        "ANTHROPIC_API_KEY=",
+        "API_KEY=",
+        "SECRET_KEY=",
+        "ACCESS_TOKEN=",
+        "AUTH_TOKEN=",
+        "PASSWORD=",
+    ]
+    .iter()
+    .any(|marker| uppercase.contains(marker))
 }
 
 fn detect_dirty_tree_status(project_root: &PathBuf) -> WritePlanDirtyTreePolicyStatus {
@@ -123,7 +205,7 @@ mod tests {
                 target_path_display: "README.md".to_string(),
                 summary: "dry-run only".to_string(),
                 proposed_text: Some("updated content".to_string()),
-                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
                 dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
             },
         );
@@ -144,7 +226,7 @@ mod tests {
                 target_path_display: "README.md".to_string(),
                 summary: "replace README".to_string(),
                 proposed_text: Some("new line\n".to_string()),
-                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
                 dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
             },
         );
@@ -172,7 +254,7 @@ mod tests {
                 target_path_display: "notes/todo.txt".to_string(),
                 summary: "create todo file".to_string(),
                 proposed_text: Some("first\nsecond\n".to_string()),
-                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
                 dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
             },
         );
@@ -198,7 +280,7 @@ mod tests {
                 target_path_display: "../secret.txt".to_string(),
                 summary: "unsafe preview".to_string(),
                 proposed_text: Some("blocked".to_string()),
-                max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
                 dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
             },
         );
@@ -252,7 +334,7 @@ mod tests {
                     target_path_display: "README.md".to_string(),
                     summary: "stable hash".to_string(),
                     proposed_text: Some("next content\n".to_string()),
-                    max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                    max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
                     dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
                 },
             )
@@ -268,5 +350,53 @@ mod tests {
             first.operations[0].proposed_content_hash,
             second.operations[0].proposed_content_hash
         );
+    }
+
+    #[test]
+    fn write_plan_proposed_file_reads_safe_text() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("draft.txt"), "preview me\n").unwrap();
+
+        let content = resolve_proposed_text_input(temp.path(), None, Some("draft.txt".to_string())).unwrap();
+
+        assert_eq!(content, Some("preview me\n".to_string()));
+    }
+
+    #[test]
+    fn write_plan_proposed_file_rejects_unsafe_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let error = resolve_proposed_text_input(temp.path(), None, Some("../secret.txt".to_string())).unwrap_err();
+
+        assert!(error.to_string().contains("unsafe proposed file path"));
+    }
+
+    #[test]
+    fn write_plan_rejects_conflicting_proposed_inputs() {
+        let temp = tempfile::tempdir().unwrap();
+        let error = resolve_proposed_text_input(
+            temp.path(),
+            Some("from text".to_string()),
+            Some("draft.txt".to_string()),
+        )
+        .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("--proposed-text and --proposed-file cannot be used together"));
+    }
+
+    #[test]
+    fn write_plan_rejects_secret_like_proposed_text() {
+        let temp = tempfile::tempdir().unwrap();
+        let error = resolve_proposed_text_input(
+            temp.path(),
+            Some("OPENAI_API_KEY=sk-test-secret".to_string()),
+            None,
+        )
+        .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("proposed content looks like a secret"));
     }
 }

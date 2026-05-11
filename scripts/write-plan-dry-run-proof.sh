@@ -47,6 +47,25 @@ unset CORTEX_RELEASE_MODE
 
 BEFORE_STATUS="$(git status --short)"
 
+assert_rejected_proposed_file() {
+  local proposed_file="$1"
+  local label="$2"
+  local out=""
+
+  if out=$("${BIN[@]}" tools write-plan --path README.md --kind replace --summary "$label" --proposed-file "$proposed_file" --json 2>&1); then
+    printf '%s\n' "$out"
+    fail "$label"
+    return
+  fi
+
+  if printf '%s\n' "$out" | rg -q "unsafe proposed file path"; then
+    pass "$label"
+  else
+    printf '%s\n' "$out"
+    fail "$label"
+  fi
+}
+
 echo "=== Write Plan Dry Run Proof ==="
 echo "$BIN_MODE"
 
@@ -65,6 +84,70 @@ if SAFE_OUT=$("${BIN[@]}" tools write-plan --path README.md --kind replace --sum
 else
   printf '%s\n' "$SAFE_OUT"
   fail "safe relative path command execution"
+fi
+
+CREATE_TEXT_OUT=""
+if CREATE_TEXT_OUT=$("${BIN[@]}" tools write-plan --path docs/write-plan-preview-create.txt --kind create --summary "create preview from text" --proposed-text $'line one\nline two\n' --json 2>&1); then
+  if printf '%s\n' "$CREATE_TEXT_OUT" | valid_json; then
+    pass "proposed text returns valid JSON"
+  else
+    fail "proposed text returns valid JSON"
+  fi
+  if json_assert "$CREATE_TEXT_OUT" "operation = payload['operations'][0]; assert payload['execution_enabled'] is False; assert payload['write_tools_enabled'] is False; assert operation['preview_mode'] == 'create_preview'; assert operation['diff_preview']; assert operation['proposed_content_hash']; assert operation['diff_preview_line_count'] > 0"; then
+    pass "proposed text generates a dry-run create preview"
+  else
+    fail "proposed text generates a dry-run create preview"
+  fi
+else
+  printf '%s\n' "$CREATE_TEXT_OUT"
+  fail "proposed text command execution"
+fi
+
+FILE_OUT=""
+if FILE_OUT=$("${BIN[@]}" tools write-plan --path README.md --kind replace --summary "replace preview from file" --proposed-file project-vision.md --json 2>&1); then
+  if printf '%s\n' "$FILE_OUT" | valid_json; then
+    pass "proposed file returns valid JSON"
+  else
+    fail "proposed file returns valid JSON"
+  fi
+  if json_assert "$FILE_OUT" "operation = payload['operations'][0]; assert payload['execution_enabled'] is False; assert payload['write_tools_enabled'] is False; assert operation['preview_mode'] == 'replace_preview'; assert operation['diff_preview']; assert '--- a/README.md' in operation['diff_preview']; assert operation['proposed_content_hash']; assert operation['current_content_hash']"; then
+    pass "proposed file generates a dry-run replace preview"
+  else
+    fail "proposed file generates a dry-run replace preview"
+  fi
+else
+  printf '%s\n' "$FILE_OUT"
+  fail "proposed file command execution"
+fi
+
+TRUNCATED_OUT=""
+if TRUNCATED_OUT=$("${BIN[@]}" tools write-plan --path README.md --kind replace --summary "truncated preview" --proposed-file docs/research-report.md --max-preview-lines 5 --json 2>&1); then
+  if json_assert "$TRUNCATED_OUT" "operation = payload['operations'][0]; assert payload['execution_enabled'] is False; assert operation['diff_preview_truncated'] is True; assert operation['diff_preview_line_count'] == 5; assert operation['diff_preview_max_lines'] == 5; assert 'truncated to 5 lines' in operation['diff_preview']"; then
+    pass "max preview lines truncates the diff preview"
+  else
+    fail "max preview lines truncates the diff preview"
+  fi
+else
+  printf '%s\n' "$TRUNCATED_OUT"
+  fail "max preview lines command execution"
+fi
+
+assert_rejected_proposed_file ".env" "proposed .env path is blocked"
+assert_rejected_proposed_file "../secret.txt" "proposed traversal path is blocked"
+assert_rejected_proposed_file "/tmp/unsafe-proposed.txt" "proposed absolute path is blocked"
+assert_rejected_proposed_file "keys/id_rsa" "proposed private key path is blocked"
+
+SECRET_TEXT_OUT=""
+if SECRET_TEXT_OUT=$("${BIN[@]}" tools write-plan --path README.md --kind replace --summary "secret text preview" --proposed-text 'OPENAI_API_KEY=sk-test-secret' --json 2>&1); then
+  printf '%s\n' "$SECRET_TEXT_OUT"
+  fail "secret-like proposed text is rejected"
+else
+  if printf '%s\n' "$SECRET_TEXT_OUT" | rg -q "proposed content looks like a secret"; then
+    pass "secret-like proposed text is rejected"
+  else
+    printf '%s\n' "$SECRET_TEXT_OUT"
+    fail "secret-like proposed text is rejected"
+  fi
 fi
 
 ENV_OUT=""
@@ -116,6 +199,9 @@ else
 fi
 
 if printf '%s\n' "$SAFE_OUT" | valid_json && \
+  printf '%s\n' "$CREATE_TEXT_OUT" | valid_json && \
+  printf '%s\n' "$FILE_OUT" | valid_json && \
+  printf '%s\n' "$TRUNCATED_OUT" | valid_json && \
    printf '%s\n' "$ENV_OUT" | valid_json && \
    printf '%s\n' "$TRAVERSAL_OUT" | valid_json && \
    printf '%s\n' "$ABS_OUT" | valid_json && \
