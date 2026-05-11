@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Cortex Partner `v0.1.0-alpha.3` is published as a GitHub pre-release. The repository is back in normal development mode, the dashboard remains safe and mock-first, CLI real-provider execution remains env-gated, and beta follow-up work is tracked in [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md). See [Published Alpha.3 Release Notes](docs/github-release-v0.1.0-alpha.3.md), [Release Candidate Readiness](docs/release-candidate-readiness.md), [Alpha Known Limitations](docs/alpha-known-limitations.md), [Future Release Draft](docs/github-release-draft-v0.1.0-alpha-next.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
+Status: Cortex Partner `v0.1.0-alpha.3` is published as a GitHub pre-release. The repository is back in normal development mode, the dashboard remains safe and mock-first, CLI real-provider execution remains env-gated, and beta follow-up work is tracked in [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md). Beta Batch A closed the design-only write-safety groundwork without enabling mutation: see [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md) and [docs/beta-batch-a-write-safety-closure.md](docs/beta-batch-a-write-safety-closure.md). See [Published Alpha.3 Release Notes](docs/github-release-v0.1.0-alpha.3.md), [Release Candidate Readiness](docs/release-candidate-readiness.md), [Alpha Known Limitations](docs/alpha-known-limitations.md), [Future Release Draft](docs/github-release-draft-v0.1.0-alpha-next.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
@@ -62,6 +62,10 @@ Default mode for everyday work.
 # current proof health summary across fast checks
 ./scripts/proof-health-summary.sh --json
 
+# dry-run write planning proofs
+CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
+
 # include clippy, the heavier full Rust suite, and serial tests when needed
 ./scripts/normal-verify.sh --clippy --full-rust --serial-rust
 
@@ -77,6 +81,22 @@ Default mode for everyday work.
 - Normal work should avoid strict proof, screenshots, full review artifacts, source archives, tag checks, and live provider dogfood unless they are explicitly requested.
 - `./scripts/live-provider-rc-checklist.sh` is safe-by-default and returns `skipped` unless all live-provider env gates are true and `--run-live` is passed.
 - Normal-work blockers should stay limited to secret exposure, data-loss risk, broken builds, or failing targeted validation.
+
+### Dry-Run Write Planning
+
+Write tools remain disabled. Beta Batch A added planning-only surfaces so future enablement work can start from a proof-covered baseline without mutating files.
+
+```bash
+# CLI dry-run write plan preview
+cortex tools write-plan --path README.md --kind replace --summary "example dry run" --json
+
+# MCP dry-run write planner proof
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
+```
+
+- Policy anchor: `docs/write-tool-safety-model.md`
+- Closure note: `docs/beta-batch-a-write-safety-closure.md`
+- Dashboard proof card now shows `write tools disabled`, `dry-run write planning available`, and the normal-mode write-plan proof commands.
 
 ### Release Mode
 
@@ -457,7 +477,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - Dashboard execution remains safe and mock-first; `Execute Real` is unavailable in the browser
 - CLI real-provider execution remains env-gated behind `CORTEX_ENABLE_REAL_PROVIDERS=true` and `CORTEX_ENABLE_REAL_EXECUTION=true`
 - Local binding enforced by default
-- MCP tools are read-only (6 tools) and dynamic results are compact/capped by default
+- MCP tools remain read-only, and the only write-adjacent MCP surface is `cortex.write_plan_dry_run`, which is planning-only and non-executable
 
 ## Current Limitations
 

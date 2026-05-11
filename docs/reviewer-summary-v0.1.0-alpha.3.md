@@ -4,7 +4,7 @@ Last updated: 2026-05-11
 
 ## 1. Executive Summary
 
-`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch.
+`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch. Beta Batch A then used that baseline to land design-only write-safety groundwork: a write-tool safety model, shared dry-run planning schema, CLI/MCP dry-run proofs, dashboard write-safety status, and proof-health signals, all without enabling real file mutation.
 
 ## 2. Published Release Facts
 
@@ -26,6 +26,8 @@ Last updated: 2026-05-11
 - `20f15b5` introduced a proof-health summary script, and `123d364` refined it into a reviewer-facing dashboard with `--compact`, `--json`, `--full`, and `--self-test` modes.
 - `e8bfb11` reconciled the active docs so they describe the published alpha.3 state rather than the earlier pre-publish alpha.2 state.
 - `cc1cb2c` added a checked-in audit of the already uploaded release zip files.
+- `3ab25d4` recorded the write-tool safety model, and `61b4ea0` added the shared dry-run write-plan schema.
+- `d5f1d0b` added the CLI dry-run write-plan proof, `0d8bbb4` added the MCP dry-run write planner, `2a83018` surfaced write safety in the dashboard, and `ca29748` wired the new signals into proof health.
 
 ## 4. New Operational Scripts
 
@@ -36,6 +38,14 @@ Last updated: 2026-05-11
 - `./scripts/proof-health-summary.sh`
   - Purpose: compact proof-health rollup for normal-mode review
   - Modes: `--compact`, `--json`, `--full`, `--self-test`
+  - Mutation profile: none
+- `./scripts/write-plan-dry-run-proof.sh`
+  - Purpose: prove the CLI write-plan preview stays dry-run only, blocks unsafe paths, and leaves files untouched
+  - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
+  - Mutation profile: none
+- `./scripts/mcp-write-plan-proof.sh`
+  - Purpose: prove the MCP dry-run write planner stays non-executable, blocks unsafe paths, and leaves files untouched
+  - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
   - Mutation profile: none
 
 ## 5. Proof-Health Architecture
@@ -48,6 +58,8 @@ Fast path, safe by default:
 
 Heavier normal-mode path behind `--full`:
 - `normal-verify.sh --fast --serial-rust`
+- `write-plan-dry-run-proof.sh`
+- `mcp-write-plan-proof.sh`
 - `dashboard-partner-api-proof.sh`
 - `dashboard-snapshot-api-proof.sh`
 - `mcp-resource-read-proof.sh`
@@ -61,6 +73,8 @@ Current reviewer-facing state:
 - Release mode blocked by default: `yes`
 - Live providers callable in current mode: `no`
 - Live providers called in current mode: `no`
+- Write tools enabled: `no`
+- Dashboard write safety status: `pass`
 
 ## 6. Artifact Verification Status
 
@@ -72,7 +86,7 @@ Current reviewer-facing state:
 
 ## 7. Remaining Beta Blockers
 
-- Write-tool design is still intentionally disabled and must stay design-only before any enablement work.
+- Real write execution is still intentionally disabled; only dry-run planning is available.
 - Dashboard `Execute Real` is still unavailable.
 - Live-provider execution remains explicit, env-gated, and non-default.
 - Token accounting is still heuristic when provider telemetry is unavailable.
@@ -82,7 +96,7 @@ Current reviewer-facing state:
 
 ## 8. Recommended Beta Roadmap Order
 
-1. Beta Batch A: write-tool safety design only.
+1. Beta Batch A: complete; design-only write-safety groundwork is in place.
 2. Beta Batch B: `Execute Real` UX prototype behind a disabled flag.
 3. Beta Batch C: provider token telemetry architecture and storage design.
 4. Beta Batch D: live-provider dogfood stabilization and evidence cleanup.
@@ -131,6 +145,13 @@ Approval-bound or intentionally excluded from this batch:
 - Proof health summary:
   - `20f15b5` `test: add proof health summary`
   - `123d364` `feat: improve proof health dashboard UX`
+- Beta Batch A write safety:
+  - `3ab25d4` `docs: add write tool safety model`
+  - `61b4ea0` `feat: add dry-run write plan schema`
+  - `d5f1d0b` `test: add write plan dry run proof`
+  - `0d8bbb4` `feat: add mcp dry-run write planner`
+  - `2a83018` `feat: surface write safety in dashboard`
+  - `ca29748` `feat: add write safety proof health`
 - Beta roadmap:
   - `bac18ac` `docs: add beta readiness roadmap`
 - Post-release docs reconciliation:

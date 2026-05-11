@@ -6,6 +6,7 @@ Last updated: 2026-05-11
 
 - `v0.1.0-alpha.3` is published as a GitHub pre-release.
 - Dynamic tools remain read-only and compact by default.
+- Dry-run write planning is available through CLI and MCP proof surfaces, but real mutation remains disabled.
 - Snapshot resources are available through local status/list/read flows.
 - Dashboard planner and snapshot UI surfaces are implemented and proof-covered.
 - MCP resource read/list/templates flows are implemented and validated.
@@ -31,7 +32,7 @@ Last updated: 2026-05-11
 
 ## 4. Recommended Next Batches
 
-- Beta Batch A: write-tool safety design only, no enablement.
+- Beta Batch A: completed; write-tool safety model, dry-run CLI/MCP planning, dashboard write-safety visibility, and proof-health integration landed with write tools still disabled.
 - Beta Batch B: Execute Real UX prototype behind a disabled flag.
 - Beta Batch C: provider token telemetry architecture and storage design.
 - Beta Batch D: live-provider dogfood stabilization and evidence cleanup.

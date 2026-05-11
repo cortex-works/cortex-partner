@@ -23,6 +23,8 @@ Last updated: 2026-05-11
 - Release-mode approval boundary is explicit and documented
 - Normal-mode proof harness and proof meta audit are stable
 - Compact snapshot, dashboard, MCP, token, and context-budget proof scripts are stable normal-mode surfaces
+- `docs/write-tool-safety-model.md` is the policy anchor for any future write-tool work
+- Dry-run write planning is now proof-covered in both CLI and MCP while real mutation remains disabled
 - `verify-published-release.sh` is the read-only source of truth for published alpha.3 state
 - `proof-health-summary.sh` is the preferred summary front door for normal-mode health
 - Changed-files review bundle packaging is the default review artifact path
@@ -64,7 +66,7 @@ Lower risk:
 
 ## 7. Suggested Batching Strategy
 
-1. Keep Beta Batch A design-only and non-executable: document write-tool constraints, threat model, and approval surface.
+1. Beta Batch A is now closed: the safety model, dry-run CLI/MCP planning surfaces, dashboard write-safety visibility, and proof-health integration are in place without enabling mutation. See `docs/beta-batch-a-write-safety-closure.md`.
 2. Follow with Beta Batch B to prototype the `Execute Real` UX behind a disabled flag, with no provider activation.
 3. Use Beta Batch C to settle token telemetry architecture before expanding any operator-facing execution UX.
 4. Defer Beta Batch D until the design surfaces above are stable; live-provider stabilization is expensive and environment-dependent.
@@ -72,12 +74,13 @@ Lower risk:
 
 ## 8. Recommended Future Prompts
 
-- Prompt for Batch A:
-  - "You are executing Beta Batch A for cortex-partner from the verified post-release baseline. Trust `docs/beta-planning-packet.md`, `docs/beta-readiness-roadmap.md`, `scripts/proof-health-summary.sh`, and `scripts/verify-published-release.sh` as the current source of truth. Normal mode only. No release, no tags, no publish, no live-provider execution, no write-tool enablement. Design a safe write-tool architecture only."
 - Prompt for Batch B:
   - "Continue from the published alpha.3 post-release baseline and the beta planning packet. Normal mode only. Prototype the dashboard `Execute Real` UX behind a disabled flag with no provider calls and no change to the current read-only guarantees."
 - Prompt for Batch C:
   - "Continue from the verified alpha.3 baseline. Normal mode only. Define provider token telemetry architecture and storage semantics so future billing-accurate accounting can replace the current heuristic estimates without weakening the compact-result safety model."
+
+Archived closure note:
+- Beta Batch A completed as a design-only, non-executable batch. Use `docs/beta-batch-a-write-safety-closure.md` as the closure record instead of reopening the original prompt.
 
 ## 9. What Should Not Be Re-Audited Again
 
