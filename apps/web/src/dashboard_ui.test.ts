@@ -1993,6 +1993,10 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("read-only");
     expect(section?.textContent).toContain("write tools disabled");
     expect(section?.textContent).toContain("dry-run write planning available");
+    expect(section?.textContent).toContain("diff preview visible");
+    expect(section?.textContent).toContain("rollback schema-only");
+    expect(section?.textContent).toContain("approval schema-only");
+    expect(section?.textContent).toContain("audit schema-only");
     expect(section?.textContent).toContain("mocked browser proof");
     expect(section?.textContent).toContain("no live provider calls");
     expect(section?.textContent).toContain("no release artifacts");
@@ -2003,6 +2007,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Omitted items");
     expect(options.length).toBe(10);
     expect(root.textContent).not.toContain("Execute Real");
+    expect(root.textContent).not.toContain("Write Now");
   });
 
   it("renders all planner cards when every endpoint succeeds", async () => {
@@ -2034,6 +2039,8 @@ describe("partner planner readiness panel", () => {
 
     expect(proofText).toContain("Partner command proof");
     expect(proofText).toContain("Write plan proof");
+    expect(proofText).toContain("Write approval proof");
+    expect(proofText).toContain("Write audit proof");
     expect(proofText).toContain("MCP write plan proof");
     expect(proofText).toContain("Dashboard API proof");
     expect(proofText).toContain("Browser planner proof");
@@ -2044,11 +2051,19 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("disabled");
     expect(proofText).toContain("Dry-run write plan");
     expect(proofText).toContain("available");
+    expect(proofText).toContain("Diff preview support");
+    expect(proofText).toContain("Rollback manifest");
+    expect(proofText).toContain("Approval token model");
+    expect(proofText).toContain("Audit event model");
+    expect(proofText).toContain("Execution status");
+    expect(proofText).toContain("schema-only");
     expect(proofText).toContain("release_mode_blocked / dry_run_plan only");
     expect(proofText).toContain("docs/write-tool-safety-model.md");
     expect(proofText).toContain("./scripts/normal-proof-meta-audit.sh");
     expect(proofText).toContain("./scripts/normal-verify.sh --fast --serial-rust");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
@@ -2056,6 +2071,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh");
     expect(proofText).not.toContain("Execute Real");
+    expect(proofText).not.toContain("Write Now");
   });
 
   it("changing workflow calls plan, budget, and route endpoints and updates the workflow description", async () => {
