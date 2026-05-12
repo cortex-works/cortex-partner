@@ -441,6 +441,57 @@ pub fn mcp_tools() -> Vec<ToolContract> {
             }),
             vec!["execution_json"],
         ),
+        SchemaForge::define(
+            "cortex.write_preflight_preview",
+            "Write Preflight Preview",
+            "Preview-only. Classifies limited executor preflight readiness from plan or decision metadata. Never executes writes, never enables production execution, and never mutates repo files.",
+            serde_json::json!({
+                "plan_json": { "type": "string", "description": "Optional write plan JSON to classify for limited executor preflight" },
+                "decision_json": { "type": "string", "description": "Optional write executor decision JSON to classify for limited executor preflight" },
+                "approval_json": { "type": "string", "description": "Optional write approval issue JSON to attach fixture-only approval metadata" },
+                "recovery_json": { "type": "string", "description": "Optional write recovery packet JSON to attach fixture-only recovery metadata" },
+                "fixture_root": { "type": "string", "description": "Optional explicit fixture root path used to classify fixture availability" },
+                "repo_root": { "type": "string", "description": "Optional repo root used when decision_json is provided", "default": "." }
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "production_execution_allowed": { "type": "boolean" },
+                "repo_mutation_allowed": { "type": "boolean" },
+                "preflight": { "type": "object", "description": "The limited executor preflight preview decision" }
+            }),
+        ),
+        SchemaForge::define_with_required(
+            "cortex.write_confirmation_preview",
+            "Write Confirmation Preview",
+            "Preview-only. Evaluates staged confirmation from preflight JSON and an optional exact phrase. Never authorizes production execution and never mutates repo files.",
+            serde_json::json!({
+                "preflight_json": { "type": "string", "description": "Write preflight JSON to evaluate for staged confirmation" },
+                "phrase": { "type": "string", "description": "Optional exact confirmation phrase for the fixture-only drill" }
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "production_execution_allowed": { "type": "boolean" },
+                "repo_mutation_allowed": { "type": "boolean" },
+                "fixture_drill_allowed": { "type": "boolean" },
+                "confirmation": { "type": "object", "description": "The staged confirmation preview decision" }
+            }),
+            vec!["preflight_json"],
+        ),
+        SchemaForge::define(
+            "cortex.write_recovery_drill_status",
+            "Write Recovery Drill Status",
+            "Read-only. Reports fixture-only recovery drill readiness and audit counters without exposing executable write tools.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "production_execution_allowed": { "type": "boolean" },
+                "repo_mutation_allowed": { "type": "boolean" },
+                "status": { "type": "object", "description": "Fixture-only recovery drill status summary" }
+            }),
+        ),
     ]
 }
 
