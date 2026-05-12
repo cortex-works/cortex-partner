@@ -1,8 +1,10 @@
 use std::io::Read;
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use cortex_core::write_executor::{
-    WriteExecutionDecision, WriteExecutorMode, build_write_execution_decision,
+    WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode,
+    build_write_execution_decision, execute_write_plan_in_fixture,
 };
 use cortex_core::write_plan::WritePlan;
 
@@ -16,6 +18,20 @@ pub fn run_write_executor_decision(plan_json: &str, mode: WriteExecutorMode, jso
         println!("{}", serde_json::to_string_pretty(&decision)?);
     } else {
         print_write_executor_decision(&decision);
+    }
+    Ok(())
+}
+
+pub fn run_write_executor_fixture_apply(plan_json: &str, fixture_root: &str, json: bool) -> Result<()> {
+    let plan_json = read_json_input(plan_json, "write executor fixture apply")?;
+    let plan: WritePlan = serde_json::from_str(&plan_json)
+        .context("write executor fixture apply expects valid write plan JSON")?;
+    let result = execute_write_plan_in_fixture(&plan, Path::new(fixture_root));
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_write_executor_result(&result);
     }
     Ok(())
 }
@@ -60,6 +76,29 @@ fn print_write_executor_decision(decision: &WriteExecutionDecision) {
     for blocker in &decision.blockers {
         println!("blocker_code={:?}", blocker.code);
         println!("blocker_message={}", blocker.message);
+    }
+}
+
+fn print_write_executor_result(result: &WriteExecutionResult) {
+    println!("=== Write Executor Fixture Apply ===");
+    println!("plan_id={}", result.plan_id);
+    println!("state={:?}", result.state);
+    println!("execution_enabled={}", result.execution_enabled);
+    println!(
+        "production_execution_enabled={}",
+        result.production_execution_enabled
+    );
+    println!("fixture_execution_enabled={}", result.fixture_execution_enabled);
+    println!("repo_mutation_allowed={}", result.repo_mutation_allowed);
+    println!("repo_mutated={}", result.repo_mutated);
+    println!("production_mutated={}", result.production_mutated);
+    println!("fixture_root={}", result.fixture_root.as_deref().unwrap_or("none"));
+    println!("blocker_count={}", result.blockers.len());
+    println!("audit_event_count={}", result.audit_events.len());
+    println!("file_count={}", result.files.len());
+    if let Some(handle) = &result.rollback_handle {
+        println!("rollback_id={}", handle.rollback_id);
+        println!("rollback_fixture_path={}", handle.fixture_path);
     }
 }
 

@@ -1,11 +1,17 @@
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+};
+
 use chrono::Utc;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::valve::hash_input;
 use crate::write_plan::{
     WriteApprovalStatus, WritePlan, WritePlanApproval, WritePlanDirtyTreePolicyStatus,
-    WritePlanPathPolicyStatus, WritePlanSecretScanStatus,
+    WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanSecretScanStatus,
 };
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -162,11 +168,26 @@ pub struct WriteExecutorAuditEvent {
 pub struct WriteExecutionRollbackHandle {
     pub rollback_id: String,
     pub plan_id: String,
+    pub repo_root: String,
     pub fixture_root: String,
     pub target_path: String,
     pub fixture_path: String,
     pub snapshot_path: Option<String>,
     pub original_content_hash: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WriteExecutionFileResult {
+    pub operation_kind: WritePlanOperationKind,
+    pub target_path: String,
+    pub fixture_path: Option<String>,
+    pub snapshot_path: Option<String>,
+    pub applied: bool,
+    pub restored: bool,
+    pub deleted: bool,
+    pub original_content_hash: Option<String>,
+    pub content_hash_after: Option<String>,
+    pub blocked_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -393,6 +414,7 @@ pub struct WriteExecutionResult {
     pub production_mutated: bool,
     pub fixture_root: Option<String>,
     pub rollback_handle: Option<WriteExecutionRollbackHandle>,
+    pub files: Vec<WriteExecutionFileResult>,
     pub blockers: Vec<WriteExecutionBlocker>,
     pub blocked_reason: Option<String>,
     pub audit_events: Vec<WriteExecutorAuditEvent>,
@@ -413,6 +435,7 @@ impl WriteExecutionResult {
             production_mutated: false,
             fixture_root: None,
             rollback_handle: None,
+            files: Vec::new(),
             blockers: decision.blockers.clone(),
             blocked_reason: decision.blocked_reason.clone(),
             audit_events: Vec::new(),
@@ -428,4 +451,235 @@ impl WriteExecutionResult {
             detail: detail.into(),
         });
     }
+}
+
+pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> WriteExecutionResult {
+    let mut decision = build_write_execution_decision(plan, WriteExecutorMode::FixtureOnly);
+    let mut result = WriteExecutionResult::from_decision(&decision);
+    result.fixture_root = Some(fixture_root.display().to_string());
+
+    let repo_root_path = PathBuf::from(&plan.path_policy.project_root_display);
+    let repo_root = match canonicalize_existing_dir(&repo_root_path) {
+        Some(path) => path,
+        None => {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixtureRootInsideRepository,
+                format!(
+                    "project root could not be resolved from {}",
+                    plan.path_policy.project_root_display
+                ),
+            ));
+            return blocked_fixture_result(decision, result, "fixture apply blocked before repo root resolution");
+        }
+    };
+
+    let canonical_fixture_root = match canonicalize_existing_dir(fixture_root) {
+        Some(path) => path,
+        None => {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixtureRootRequired,
+                format!(
+                    "fixture root must exist and be a directory: {}",
+                    fixture_root.display()
+                ),
+            ));
+            return blocked_fixture_result(decision, result, "fixture apply blocked because the fixture root is invalid");
+        }
+    };
+    result.fixture_root = Some(canonical_fixture_root.display().to_string());
+
+    if canonical_fixture_root == repo_root || canonical_fixture_root.starts_with(&repo_root) {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::FixtureRootInsideRepository,
+            format!(
+                "fixture root must stay outside the repository root: {}",
+                canonical_fixture_root.display()
+            ),
+        ));
+        return blocked_fixture_result(decision, result, "fixture apply blocked because the fixture root is inside the repository");
+    }
+
+    let operation = match plan.operations.first() {
+        Some(operation) => operation,
+        None => {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::NotFixtureExecution,
+                "fixture apply requires at least one write-plan operation",
+            ));
+            return blocked_fixture_result(decision, result, "fixture apply blocked because the plan had no operations");
+        }
+    };
+
+    if !matches!(operation.operation_kind, WritePlanOperationKind::Replace | WritePlanOperationKind::Create) {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::SandboxIneligible,
+            "fixture apply currently supports only replace and create write-plan operations",
+        ));
+        return blocked_fixture_result(decision, result, "fixture apply blocked because the operation kind is not supported");
+    }
+
+    let target_path = plan
+        .path_policy
+        .normalized_relative_path
+        .clone()
+        .unwrap_or_else(|| operation.target_path.clone());
+    let fixture_path = match join_under_root(&canonical_fixture_root, &target_path) {
+        Some(path) => path,
+        None => {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixturePathOutsideRoot,
+                format!(
+                    "target path {} cannot be mapped safely under the fixture root",
+                    target_path
+                ),
+            ));
+            return blocked_fixture_result(decision, result, "fixture apply blocked because the target path escaped the fixture root");
+        }
+    };
+
+    if !decision.blockers.is_empty() {
+        return blocked_fixture_result(decision, result, "fixture apply blocked by executor decision");
+    }
+
+    let proposed_text = match operation.proposed_text.as_deref() {
+        Some(proposed_text) => proposed_text,
+        None => {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::SandboxIneligible,
+                "fixture apply requires stored proposed text in the write plan",
+            ));
+            return blocked_fixture_result(decision, result, "fixture apply blocked because proposed text is unavailable");
+        }
+    };
+
+    let repo_target_path = repo_root.join(&target_path);
+    let original_content = fs::read_to_string(&repo_target_path).ok();
+    let original_content_hash = original_content.as_deref().map(hash_input);
+
+    if let Some(parent) = fixture_path.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixtureRootRequired,
+                format!("failed to create fixture parent directory: {error}"),
+            ));
+            return blocked_fixture_result(decision, result, "fixture apply blocked because fixture directories could not be created");
+        }
+    }
+
+    let snapshot_path = if let Some(content) = original_content.as_deref() {
+        let snapshot_path = canonical_fixture_root
+            .join(".cortex-write-executor")
+            .join(&result.execution_id)
+            .join("snapshot")
+            .join(&target_path);
+        if let Some(parent) = snapshot_path.parent() {
+            if let Err(error) = fs::create_dir_all(parent) {
+                decision.add_blocker(WriteExecutionBlocker::new(
+                    WriteExecutionBlockerCode::FixtureRootRequired,
+                    format!("failed to create snapshot directory: {error}"),
+                ));
+                return blocked_fixture_result(decision, result, "fixture apply blocked because snapshot directories could not be created");
+            }
+        }
+        if let Err(error) = fs::write(&snapshot_path, content) {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixtureRootRequired,
+                format!("failed to write fixture snapshot: {error}"),
+            ));
+            return blocked_fixture_result(decision, result, "fixture apply blocked because the snapshot could not be written");
+        }
+        Some(snapshot_path)
+    } else {
+        None
+    };
+
+    if let Err(error) = fs::write(&fixture_path, proposed_text) {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::FixtureRootRequired,
+            format!("failed to write fixture content: {error}"),
+        ));
+        return blocked_fixture_result(decision, result, "fixture apply blocked because the fixture file could not be written");
+    }
+
+    let content_hash_after = Some(hash_input(proposed_text));
+    result.state = WriteExecutorState::AppliedInFixture;
+    result.fixture_root = Some(canonical_fixture_root.display().to_string());
+    result.rollback_handle = Some(WriteExecutionRollbackHandle {
+        rollback_id: Uuid::new_v4().to_string(),
+        plan_id: plan.plan_id.clone(),
+        repo_root: repo_root.display().to_string(),
+        fixture_root: canonical_fixture_root.display().to_string(),
+        target_path: target_path.clone(),
+        fixture_path: fixture_path.display().to_string(),
+        snapshot_path: snapshot_path.as_ref().map(|path| path.display().to_string()),
+        original_content_hash: original_content_hash.clone(),
+    });
+    result.files.push(WriteExecutionFileResult {
+        operation_kind: operation.operation_kind.clone(),
+        target_path: target_path.clone(),
+        fixture_path: Some(fixture_path.display().to_string()),
+        snapshot_path: snapshot_path.as_ref().map(|path| path.display().to_string()),
+        applied: true,
+        restored: false,
+        deleted: false,
+        original_content_hash,
+        content_hash_after,
+        blocked_reason: None,
+    });
+    result.push_audit_event(
+        WriteExecutorAuditKind::ExecutionPlanned,
+        format!("fixture apply planned for {}", target_path),
+    );
+    result.push_audit_event(
+        WriteExecutorAuditKind::SafetyChecked,
+        format!("fixture root {} stayed outside repo root", canonical_fixture_root.display()),
+    );
+    result.push_audit_event(
+        WriteExecutorAuditKind::ApprovalChecked,
+        format!("approval gate satisfied for {:?}", plan.approval_required),
+    );
+    result.push_audit_event(
+        WriteExecutorAuditKind::SnapshotCaptured,
+        if snapshot_path.is_some() {
+            format!("captured fixture snapshot for {}", target_path)
+        } else {
+            format!("no existing repo content to snapshot for {}", target_path)
+        },
+    );
+    result.push_audit_event(
+        WriteExecutorAuditKind::FixtureApplied,
+        format!("applied fixture-only write to {}", fixture_path.display()),
+    );
+    result
+}
+
+fn canonicalize_existing_dir(path: &Path) -> Option<PathBuf> {
+    if !path.is_dir() {
+        return None;
+    }
+    fs::canonicalize(path).ok()
+}
+
+fn join_under_root(root: &Path, relative_path: &str) -> Option<PathBuf> {
+    let mut full_path = root.to_path_buf();
+    for component in Path::new(relative_path).components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(value) => full_path.push(value),
+            _ => return None,
+        }
+    }
+    Some(full_path)
+}
+
+fn blocked_fixture_result(
+    decision: WriteExecutionDecision,
+    mut result: WriteExecutionResult,
+    detail: &str,
+) -> WriteExecutionResult {
+    result.state = WriteExecutorState::Blocked;
+    result.blockers = decision.blockers.clone();
+    result.blocked_reason = decision.blocked_reason.clone();
+    result.push_audit_event(WriteExecutorAuditKind::ExecutionBlocked, detail.to_string());
+    result
 }

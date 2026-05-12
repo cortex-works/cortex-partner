@@ -2406,6 +2406,15 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Apply a write plan in a fixture root only (never touches repo files)")]
+    WriteExecutorFixtureApply {
+        #[arg(long)]
+        plan_json: String,
+        #[arg(long)]
+        fixture_root: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -4886,6 +4895,13 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_executor::run_write_executor_decision(&plan_json, mode.into(), json)?;
             }
+            ToolAction::WriteExecutorFixtureApply {
+                plan_json,
+                fixture_root,
+                json,
+            } => {
+                write_executor::run_write_executor_fixture_apply(&plan_json, &fixture_root, json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -6935,6 +6951,32 @@ mod tests {
                     json: true,
                 }
             } if plan_json == "plan.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_executor_fixture_apply_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-executor-fixture-apply",
+            "--plan-json",
+            "plan.json",
+            "--fixture-root",
+            "/tmp/cortex-fixture",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteExecutorFixtureApply {
+                    plan_json,
+                    fixture_root,
+                    json: true,
+                }
+            } if plan_json == "plan.json" && fixture_root == "/tmp/cortex-fixture"
         ));
     }
 
