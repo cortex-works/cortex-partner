@@ -58,6 +58,7 @@ mod write_confirmation;
 mod write_executor;
 mod write_fixture_executor;
 mod write_operator_approval;
+mod write_patch_application;
 mod write_plan;
 mod write_preflight;
 mod write_production_audit_ledger;
@@ -2606,6 +2607,11 @@ enum ToolAction {
     },
     #[command(about = "Show the production audit ledger status only (never writes production audit events, exports, or mutates repo files)")]
     ProductionAuditLedgerStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show the patch application design status only (never applies patches, writes files, or mutates repo paths)")]
+    PatchApplicationStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5341,6 +5347,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::ProductionAuditLedgerStatus { json } => {
                 write_production_audit_ledger::run_production_audit_ledger_status(json)?;
             }
+            ToolAction::PatchApplicationStatus { json } => {
+                write_patch_application::run_patch_application_status(json)?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7817,6 +7826,19 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::ProductionAuditLedgerStatus { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_patch_application_status_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "patch-application-status", "--json"])
+            .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::PatchApplicationStatus { json: true }
             }
         ));
     }
