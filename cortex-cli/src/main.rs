@@ -50,6 +50,7 @@ mod exec;
 mod partner_workflow;
 mod reliability;
 mod token_bench;
+mod write_executor;
 mod write_plan;
 
 use council::collector::collect_council_outputs;
