@@ -17,6 +17,7 @@ pub mod tool_call_contract;
 pub mod types;
 pub mod valve;
 pub mod write_approval;
+pub mod write_confirmation;
 pub mod write_executor;
 pub mod write_plan;
 pub mod write_preflight;

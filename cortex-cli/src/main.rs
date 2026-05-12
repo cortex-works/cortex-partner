@@ -52,6 +52,7 @@ mod reliability;
 mod token_bench;
 mod write_approval;
 mod write_audit;
+mod write_confirmation;
 mod write_executor;
 mod write_plan;
 mod write_preflight;
