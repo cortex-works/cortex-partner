@@ -16,8 +16,9 @@ Last updated: 2026-05-13
 - Repo-root preflight is modeled and remains blocked by design, repo-root approval is modeled and product-gated, and repo-root recovery requirements are modeled while `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false` remain enforced.
 - A disabled repo-root proof set now exists through `repo-executor-preflight-proof.sh`, `repo-executor-approval-proof.sh`, `repo-executor-recovery-plan-proof.sh`, and `repo-executor-disabled-proof.sh`.
 - MCP now exposes `cortex.repo_executor_status`, `cortex.repo_executor_preflight_preview`, `cortex.repo_executor_approval_preview`, and `cortex.repo_executor_recovery_requirements` only as metadata-only repo-executor tools.
-- The dashboard `Planner Proof Status` card now shows `Repo-root executor: design-gated`, `Repo-root Execute Real: disabled`, and `MCP repo executor: metadata-only` alongside the fixture executor and limited-executor readiness labels.
+- The dashboard `Planner Proof Status` card now carries forward the Batch H design gate through `Repo-root executor: design-gated`, `Execute Real: disabled`, `approval ceremony: draft-only`, `MCP tools: metadata-only`, and `MCP repo executor: metadata-only` alongside the fixture executor and limited-executor readiness labels.
 - `proof-health-summary.sh` now reports `repo_executor_design_status=ready`, `repo_executor_preflight_status=blocked_by_design`, `repo_executor_approval_status=modeled`, `repo_executor_recovery_status=required_not_enabled`, `repo_root_execution_enabled=false`, `repo_root_mutation_allowed=false`, `mcp_repo_executor_metadata_only=true`, `mcp_repo_executor_write_tools=false`, and `fixture_executor_status=pass`.
+- Batch I extends this closure with disabled or inert Execute Real UX, a draft-only operator approval ceremony, a metadata-only MCP Execute Real status surface, and proof-health reporting for `execute_real_status=disabled`; see `docs/beta-batch-i-execute-real-ux-closure.md`.
 
 ## 3. Proof Outcomes
 
@@ -62,3 +63,5 @@ Last updated: 2026-05-13
 - Secret-safe patch application review.
 - Dirty-tree and rollback operator UX.
 - Final explicit approval before any write enablement.
+
+Batch I keeps those blockers intact while adding the extra Execute Real UX gate requirements: product approval for real Execute Real UX, no production approval token, no production signature, no execution path, metadata-only MCP Execute Real status, and no repo-root writes.

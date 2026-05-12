@@ -105,7 +105,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 
 ### Dry-Run Write Planning
 
-Write tools remain disabled for repository paths. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, and a permanent production guard, Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, Beta Batch F added limited-executor preflight previews, staged confirmation previews, a fixture-only recovery drill proof, preview-only MCP preflight metadata, and disabled `Execute Real` dashboard status, Beta Batch G added the limited local executor for explicit temp fixture roots only plus fixture-only rollback and production-guard visibility, and Beta Batch H added the repo-root executor design gate with modeled repo-root status, preflight, approval, and recovery requirements, a disabled repo-root attempt proof, metadata-only MCP repo-executor status or preview tools, dashboard design-gated labels, and proof-health reporting for `repo_executor_design_status=ready`, `repo_executor_preflight_status=blocked_by_design`, `repo_executor_approval_status=modeled`, `repo_executor_recovery_status=required_not_enabled`, `repo_root_execution_enabled=false`, and `repo_root_mutation_allowed=false`. Fixture execution remains the only mutation-capable proof path; repo-root writes remain unavailable.
+Write tools remain disabled for repository paths. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, and a permanent production guard, Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, Beta Batch F added limited-executor preflight previews, staged confirmation previews, a fixture-only recovery drill proof, preview-only MCP preflight metadata, and disabled `Execute Real` dashboard status, Beta Batch G added the limited local executor for explicit temp fixture roots only plus fixture-only rollback and production-guard visibility, Beta Batch H added the repo-root executor design gate with modeled repo-root status, preflight, approval, and recovery requirements, a disabled repo-root attempt proof, metadata-only MCP repo-executor status or preview tools, dashboard design-gated labels, and proof-health reporting for `repo_executor_design_status=ready`, `repo_executor_preflight_status=blocked_by_design`, `repo_executor_approval_status=modeled`, `repo_executor_recovery_status=required_not_enabled`, `repo_root_execution_enabled=false`, and `repo_root_mutation_allowed=false`, and Beta Batch I adds disabled/inert Execute Real UX visibility, a draft-only operator approval ceremony model, a metadata-only MCP Execute Real status tool, and proof-health reporting for `execute_real_status=disabled`, `operator_approval_ceremony_status=draft_only`, and `mcp_execute_real_metadata_only=true`. Fixture execution remains the only mutation-capable proof path; no repo-root writes are possible.
 
 ```bash
 # CLI dry-run write plan preview
@@ -174,6 +174,12 @@ CORTEX_BIN=target/debug/cortex ./scripts/repo-executor-recovery-plan-proof.sh
 # CLI repo-root executor disabled proof
 CORTEX_BIN=target/debug/cortex ./scripts/repo-executor-disabled-proof.sh
 
+# CLI Execute Real status proof
+CORTEX_BIN=target/debug/cortex ./scripts/execute-real-status-proof.sh
+
+# CLI operator approval ceremony proof
+CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh
+
 # MCP dry-run write planner proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 
@@ -191,11 +197,14 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 
 # MCP repo-root executor metadata boundary proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh
+
+# MCP Execute Real metadata boundary proof
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-execute-real-boundary-proof.sh
 ```
 
 - Policy anchor: `docs/write-tool-safety-model.md`
-- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, `docs/beta-batch-d-disabled-executor-closure.md`, `docs/beta-batch-e-approval-audit-recovery-closure.md`, `docs/beta-batch-f-limited-executor-preflight-closure.md`, `docs/beta-batch-g-fixture-executor-closure.md`, and `docs/beta-batch-h-repo-executor-gate-closure.md`
-- Dashboard proof card now shows `write tools disabled`, `Fixture executor: available`, `Fixture rollback: available`, `Repo-root executor: design-gated`, `Repo-root Execute Real: disabled`, `MCP repo executor: metadata-only`, `limited executor: preflight only`, `confirmation: fixture drill only`, `recovery drill: fixture-only proof available`, `production apply: unavailable`, `MCP write tools: unavailable`, `approval issuer: fixture-only preview`, `audit ledger: preview/fixture persistent`, `recovery packet: fixture-only`, `production approval: unavailable`, `production recovery: unavailable`, `production execution: unavailable`, `repo mutation: unavailable`, and `next blocker: product approval for repo-root executor UX and policy review` alongside the normal-mode proof commands.
+- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, `docs/beta-batch-d-disabled-executor-closure.md`, `docs/beta-batch-e-approval-audit-recovery-closure.md`, `docs/beta-batch-f-limited-executor-preflight-closure.md`, `docs/beta-batch-g-fixture-executor-closure.md`, `docs/beta-batch-h-repo-executor-gate-closure.md`, and `docs/beta-batch-i-execute-real-ux-closure.md`
+- Dashboard proof card now shows `write tools disabled`, `Fixture executor: available`, `Fixture rollback: available`, `Repo-root executor: design-gated`, `Execute Real: disabled`, `approval ceremony: draft-only`, `recovery: required, not enabled`, `production audit: required, not production-ready`, `MCP tools: metadata-only`, `MCP repo executor: metadata-only`, `limited executor: preflight only`, `confirmation: fixture drill only`, `recovery drill: fixture-only proof available`, `production apply: unavailable`, `MCP write tools: unavailable`, `approval issuer: fixture-only preview`, `audit ledger: preview/fixture persistent`, `recovery packet: fixture-only`, `production approval: unavailable`, `production recovery: unavailable`, `production execution: unavailable`, `repo mutation: unavailable`, and `next blocker: product approval for real Execute Real UX and policy review` alongside the normal-mode proof commands. Execute Real UX is visible only as disabled or inert status, no execution path exists, and no repo-root writes are possible.
 
 ### Release Mode
 
@@ -573,10 +582,10 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 
 - API keys from env vars only, never stored
 - No raw prompts/outputs in database (hashes, capped previews, and compact metadata)
-- Dashboard execution remains safe and mock-first; `Execute Real` is unavailable in the browser
+- Dashboard execution remains safe and mock-first; `Execute Real` is visible only as disabled or inert status in the browser and the operator approval ceremony is modeled but draft-only
 - CLI real-provider execution remains env-gated behind `CORTEX_ENABLE_REAL_PROVIDERS=true` and `CORTEX_ENABLE_REAL_EXECUTION=true`
 - Local binding enforced by default
-- MCP tools remain read-only, and the write-adjacent MCP surfaces are `cortex.write_plan_dry_run`, `cortex.write_executor_decision_dry_run`, `cortex.write_approval_preview`, `cortex.write_audit_status`, `cortex.write_recovery_preview`, `cortex.repo_executor_status`, `cortex.repo_executor_preflight_preview`, `cortex.repo_executor_approval_preview`, and `cortex.repo_executor_recovery_requirements`; each is non-executable and metadata-only
+- MCP tools remain read-only, and the write-adjacent MCP surfaces are `cortex.write_plan_dry_run`, `cortex.write_executor_decision_dry_run`, `cortex.write_approval_preview`, `cortex.write_audit_status`, `cortex.write_recovery_preview`, `cortex.repo_executor_status`, `cortex.repo_executor_preflight_preview`, `cortex.repo_executor_approval_preview`, `cortex.repo_executor_recovery_requirements`, and `cortex.execute_real_status`; each is non-executable and metadata-only
 
 ## Current Limitations
 
@@ -586,8 +595,8 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - `openrouter/meta-llama/llama-3.2-3b-instruct:free` is `model_not_found` in the current live evidence
 - `openrouter/free` remains unstable and demoted for tool workflows even when it returns a final answer
 - Provider-reported token usage is not wired into the compact workflow benchmark yet; token reduction proof values are local estimates unless a provider reports usage.
-- Dashboard Execute Real remains unavailable
-- Repo-root executor remains design-gated only, `repo_root_execution_enabled=false`, `repo_root_mutation_allowed=false`, and fixture execution remains the only mutation-capable proof path
+- Execute Real UX is visible only as disabled or inert status, the operator approval ceremony is modeled but draft-only, no production approval token exists, no production signature exists, and no execution path exists
+- MCP Execute Real surface is metadata-only, repo-root executor remains design-gated only, `repo_root_execution_enabled=false`, `repo_root_mutation_allowed=false`, and no repo-root writes are possible while fixture execution remains the only mutation-capable proof path
 - Dashboard does not yet surface phase dogfood log summaries; parity remains visible through existing runtime panels
 - Dynamic write tools remain disabled
 - Browser real execution remains unavailable

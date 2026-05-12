@@ -6,7 +6,7 @@ Last updated: 2026-05-13
 
 - `v0.1.0-alpha.3` is published as a GitHub pre-release.
 - Dynamic tools remain read-only and compact by default.
-- Dry-run write planning, limited-executor preflight, staged confirmation, disabled executor boundary proofs, fixture-only apply and rollback proofs, fixture-only approval issuance, persistent preview or fixture audit ledger coverage, fixture-only recovery packets, fixture-only recovery drill proof, and the Batch H repo-root executor design gate are available through CLI, MCP, dashboard, and proof-health surfaces while real repository mutation remains disabled.
+- Dry-run write planning, limited-executor preflight, staged confirmation, disabled executor boundary proofs, fixture-only apply and rollback proofs, fixture-only approval issuance, persistent preview or fixture audit ledger coverage, fixture-only recovery packets, fixture-only recovery drill proof, the Batch H repo-root executor design gate, and the Batch I disabled Execute Real UX plus draft-only operator approval ceremony are available through CLI, MCP, dashboard, and proof-health surfaces while real repository mutation remains disabled.
 - Snapshot resources are available through local status/list/read flows.
 - Dashboard planner and snapshot UI surfaces are implemented and proof-covered.
 - MCP resource read/list/templates flows are implemented and validated.
@@ -14,11 +14,12 @@ Last updated: 2026-05-13
 ## 2. Hard Limitations Before Beta
 
 - Write tools remain disabled.
-- `Execute Real` remains disabled, production apply remains unavailable, and repo mutation remains unavailable.
+- Execute Real UX is visible only as disabled or inert status, production apply remains unavailable, and repo mutation remains unavailable.
 - The repo-root executor is design-gated only; `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false` remain enforced.
-- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, and repo-root executor status or preview surfaces.
+- The operator approval ceremony is modeled but draft-only, no production approval token exists, no production signature exists, and no execution path exists.
+- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, and `cortex.execute_real_status`.
 - Fixture execution remains the only mutation-capable proof path.
-- Product-approved repo-root executor UX, policy review for real repo-root writes, production approval issuer or signing, recovery snapshot or restore implementation, durable production audit ledger support, dirty-tree and rollback operator UX, secret-safe patch application review, and final explicit approval are all still required before any repository mutation work can be considered.
+- Product approval for real Execute Real UX, policy review for real repo-root writes, production approval issuer or signing, recovery snapshot or restore implementation, durable production audit ledger support, dirty-tree and rollback operator UX, reviewed patch application approval, explicit enablement approval, and final explicit approval are all still required before any repository mutation work can be considered.
 - Live providers remain env-gated and non-default.
 - Token usage remains heuristic when provider telemetry is unavailable.
 - Snapshot storage remains local SQLite only.
@@ -45,9 +46,10 @@ Last updated: 2026-05-13
 - Beta Batch F: completed; limited-executor preflight, staged confirmation, fixture-only recovery drill, disabled `Execute Real` dashboard UX, metadata-only MCP status surfaces, and proof-health coverage are in place while production writes remain unavailable.
 - Beta Batch G: completed; temp-fixture execution, rollback proof, production guard visibility, and metadata-only MCP status surfaces are in place without repository writes.
 - Beta Batch H: completed; repo-root executor design-gate modeling, disabled proof coverage, metadata-only MCP repo-executor surfaces, dashboard design-gated status, and proof-health visibility are in place without repo-root writes.
-- Beta Batch I: provider token telemetry architecture and storage design.
-- Beta Batch J: live-provider dogfood stabilization and evidence cleanup.
-- Beta Batch K: snapshot store maintenance UX, including prune/status ergonomics.
+- Beta Batch I: completed; Execute Real UX is visible only as disabled or inert status, the operator approval ceremony is modeled but draft-only, the MCP Execute Real surface is metadata-only, and proof-health tracks the disabled state without enabling repo-root writes.
+- Beta Batch J: provider token telemetry architecture and storage design.
+- Beta Batch K: live-provider dogfood stabilization and evidence cleanup.
+- Beta Batch L: snapshot store maintenance UX, including prune/status ergonomics.
 
 ## 5. Explicit Non-Goals
 
