@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use cortex_core::write_executor::{
     WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode,
     build_write_execution_decision, execute_write_plan_in_fixture,
+    rollback_write_execution_in_fixture,
 };
 use cortex_core::write_plan::WritePlan;
 
@@ -27,6 +28,20 @@ pub fn run_write_executor_fixture_apply(plan_json: &str, fixture_root: &str, jso
     let plan: WritePlan = serde_json::from_str(&plan_json)
         .context("write executor fixture apply expects valid write plan JSON")?;
     let result = execute_write_plan_in_fixture(&plan, Path::new(fixture_root));
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_write_executor_result(&result);
+    }
+    Ok(())
+}
+
+pub fn run_write_executor_fixture_rollback(execution_json: &str, json: bool) -> Result<()> {
+    let execution_json = read_json_input(execution_json, "write executor fixture rollback")?;
+    let execution: WriteExecutionResult = serde_json::from_str(&execution_json)
+        .context("write executor fixture rollback expects valid write execution JSON")?;
+    let result = rollback_write_execution_in_fixture(&execution);
 
     if json {
         println!("{}", serde_json::to_string_pretty(&result)?);
@@ -80,7 +95,7 @@ fn print_write_executor_decision(decision: &WriteExecutionDecision) {
 }
 
 fn print_write_executor_result(result: &WriteExecutionResult) {
-    println!("=== Write Executor Fixture Apply ===");
+    println!("=== Write Executor Result ===");
     println!("plan_id={}", result.plan_id);
     println!("state={:?}", result.state);
     println!("execution_enabled={}", result.execution_enabled);

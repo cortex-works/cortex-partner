@@ -653,6 +653,229 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
     result
 }
 
+pub fn rollback_write_execution_in_fixture(execution: &WriteExecutionResult) -> WriteExecutionResult {
+    let mut result = execution.clone();
+    result.blockers.clear();
+    result.blocked_reason = None;
+    result.repo_mutated = false;
+    result.production_mutated = false;
+
+    if !matches!(result.mode, WriteExecutorMode::FixtureOnly) || !result.fixture_execution_enabled {
+        return block_existing_execution(
+            result,
+            WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::NotFixtureExecution,
+                "fixture rollback accepts only fixture-only execution JSON",
+            ),
+            "fixture rollback blocked because the execution JSON was not fixture-only",
+        );
+    }
+
+    let Some(rollback_handle) = result.rollback_handle.clone() else {
+        return block_existing_execution(
+            result,
+            WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::MissingRollbackHandle,
+                "fixture rollback requires a rollback handle from fixture apply output",
+            ),
+            "fixture rollback blocked because the rollback handle was missing",
+        );
+    };
+
+    let fixture_root_display = result
+        .fixture_root
+        .clone()
+        .unwrap_or_else(|| rollback_handle.fixture_root.clone());
+    let fixture_root = match canonicalize_existing_dir(Path::new(&fixture_root_display)) {
+        Some(path) => path,
+        None => {
+            return block_existing_execution(
+                result,
+                WriteExecutionBlocker::new(
+                    WriteExecutionBlockerCode::TamperedFixtureRoot,
+                    format!(
+                        "recorded fixture root could not be resolved safely: {}",
+                        fixture_root_display
+                    ),
+                ),
+                "fixture rollback blocked because the recorded fixture root is invalid",
+            );
+        }
+    };
+    let repo_root = match canonicalize_existing_dir(Path::new(&rollback_handle.repo_root)) {
+        Some(path) => path,
+        None => {
+            return block_existing_execution(
+                result,
+                WriteExecutionBlocker::new(
+                    WriteExecutionBlockerCode::TamperedFixtureRoot,
+                    format!(
+                        "recorded repo root could not be resolved safely: {}",
+                        rollback_handle.repo_root
+                    ),
+                ),
+                "fixture rollback blocked because the recorded repo root is invalid",
+            );
+        }
+    };
+
+    if fixture_root == repo_root || fixture_root.starts_with(&repo_root) {
+        return block_existing_execution(
+            result,
+            WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::TamperedFixtureRoot,
+                format!(
+                    "recorded fixture root moved inside the repository root: {}",
+                    fixture_root.display()
+                ),
+            ),
+            "fixture rollback blocked because the recorded fixture root escaped the executor boundary",
+        );
+    }
+
+    if result.files.is_empty() {
+        return block_existing_execution(
+            result,
+            WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::NotFixtureExecution,
+                "fixture rollback requires file metadata from fixture apply output",
+            ),
+            "fixture rollback blocked because file metadata was missing",
+        );
+    }
+
+    let fixture_path = PathBuf::from(&rollback_handle.fixture_path);
+    if !path_is_within_root(&fixture_path, &fixture_root) {
+        return block_existing_execution(
+            result,
+            WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixturePathOutsideRoot,
+                format!(
+                    "recorded fixture path escaped the fixture root: {}",
+                    fixture_path.display()
+                ),
+            ),
+            "fixture rollback blocked because the fixture path escaped the recorded root",
+        );
+    }
+
+    let file = result.files.first_mut().expect("checked above");
+    file.fixture_path = Some(fixture_path.display().to_string());
+
+    if let Some(snapshot_path_text) = rollback_handle.snapshot_path.as_deref() {
+        let snapshot_path = PathBuf::from(snapshot_path_text);
+        if !path_is_within_root(&snapshot_path, &fixture_root) {
+            return block_existing_execution(
+                result,
+                WriteExecutionBlocker::new(
+                    WriteExecutionBlockerCode::FixturePathOutsideRoot,
+                    format!(
+                        "recorded snapshot path escaped the fixture root: {}",
+                        snapshot_path.display()
+                    ),
+                ),
+                "fixture rollback blocked because the snapshot path escaped the recorded root",
+            );
+        }
+
+        let snapshot_contents = match fs::read_to_string(&snapshot_path) {
+            Ok(contents) => contents,
+            Err(error) => {
+                return block_existing_execution(
+                    result,
+                    WriteExecutionBlocker::new(
+                        WriteExecutionBlockerCode::MissingRollbackHandle,
+                        format!("recorded snapshot could not be read: {error}"),
+                    ),
+                    "fixture rollback blocked because the recorded snapshot was unavailable",
+                );
+            }
+        };
+
+        if let Some(parent) = fixture_path.parent() {
+            if let Err(error) = fs::create_dir_all(parent) {
+                return block_existing_execution(
+                    result,
+                    WriteExecutionBlocker::new(
+                        WriteExecutionBlockerCode::FixtureRootRequired,
+                        format!("failed to create fixture rollback parent: {error}"),
+                    ),
+                    "fixture rollback blocked because fixture directories could not be created",
+                );
+            }
+        }
+
+        if let Err(error) = fs::write(&fixture_path, &snapshot_contents) {
+            return block_existing_execution(
+                result,
+                WriteExecutionBlocker::new(
+                    WriteExecutionBlockerCode::FixtureRootRequired,
+                    format!("failed to restore fixture snapshot: {error}"),
+                ),
+                "fixture rollback blocked because the snapshot could not be restored",
+            );
+        }
+
+        file.snapshot_path = Some(snapshot_path.display().to_string());
+        file.restored = true;
+        file.deleted = false;
+        file.content_hash_after = Some(hash_input(&snapshot_contents));
+        file.blocked_reason = None;
+        result.state = WriteExecutorState::CompletedFixtureOnly;
+        result.fixture_root = Some(fixture_root.display().to_string());
+        result.push_audit_event(
+            WriteExecutorAuditKind::FixtureRollbackPreviewed,
+            format!("restored fixture snapshot to {}", fixture_path.display()),
+        );
+        result.push_audit_event(
+            WriteExecutorAuditKind::FixtureCompleted,
+            format!("fixture-only execution completed for {}", rollback_handle.target_path),
+        );
+        return result;
+    }
+
+    if !fixture_path.exists() {
+        return block_existing_execution(
+            result,
+            WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::MissingRollbackHandle,
+                format!(
+                    "fixture rollback expected an applied fixture file to remove: {}",
+                    fixture_path.display()
+                ),
+            ),
+            "fixture rollback blocked because the created fixture file was already missing",
+        );
+    }
+
+    if let Err(error) = fs::remove_file(&fixture_path) {
+        return block_existing_execution(
+            result,
+            WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixtureRootRequired,
+                format!("failed to delete created fixture file: {error}"),
+            ),
+            "fixture rollback blocked because the created fixture file could not be removed",
+        );
+    }
+
+    file.restored = false;
+    file.deleted = true;
+    file.content_hash_after = None;
+    file.blocked_reason = None;
+    result.state = WriteExecutorState::CompletedFixtureOnly;
+    result.fixture_root = Some(fixture_root.display().to_string());
+    result.push_audit_event(
+        WriteExecutorAuditKind::FixtureRollbackPreviewed,
+        format!("deleted created fixture file {}", fixture_path.display()),
+    );
+    result.push_audit_event(
+        WriteExecutorAuditKind::FixtureCompleted,
+        format!("fixture-only execution completed for {}", rollback_handle.target_path),
+    );
+    result
+}
+
 fn canonicalize_existing_dir(path: &Path) -> Option<PathBuf> {
     if !path.is_dir() {
         return None;
@@ -672,6 +895,21 @@ fn join_under_root(root: &Path, relative_path: &str) -> Option<PathBuf> {
     Some(full_path)
 }
 
+fn path_is_within_root(path: &Path, root: &Path) -> bool {
+    if path.exists() {
+        return fs::canonicalize(path)
+            .map(|canonical_path| canonical_path.starts_with(root))
+            .unwrap_or(false);
+    }
+
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    fs::canonicalize(parent)
+        .map(|canonical_parent| canonical_parent.starts_with(root))
+        .unwrap_or(false)
+}
+
 fn blocked_fixture_result(
     decision: WriteExecutionDecision,
     mut result: WriteExecutionResult,
@@ -680,6 +918,18 @@ fn blocked_fixture_result(
     result.state = WriteExecutorState::Blocked;
     result.blockers = decision.blockers.clone();
     result.blocked_reason = decision.blocked_reason.clone();
+    result.push_audit_event(WriteExecutorAuditKind::ExecutionBlocked, detail.to_string());
+    result
+}
+
+fn block_existing_execution(
+    mut result: WriteExecutionResult,
+    blocker: WriteExecutionBlocker,
+    detail: &str,
+) -> WriteExecutionResult {
+    result.state = WriteExecutorState::Blocked;
+    result.blockers = vec![blocker.clone()];
+    result.blocked_reason = Some(blocker.message);
     result.push_audit_event(WriteExecutorAuditKind::ExecutionBlocked, detail.to_string());
     result
 }

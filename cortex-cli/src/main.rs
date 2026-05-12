@@ -2415,6 +2415,13 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Rollback a fixture-only write execution JSON (never touches repo files)")]
+    WriteExecutorFixtureRollback {
+        #[arg(long)]
+        execution_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -4902,6 +4909,12 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_executor::run_write_executor_fixture_apply(&plan_json, &fixture_root, json)?;
             }
+            ToolAction::WriteExecutorFixtureRollback {
+                execution_json,
+                json,
+            } => {
+                write_executor::run_write_executor_fixture_rollback(&execution_json, json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -6977,6 +6990,29 @@ mod tests {
                     json: true,
                 }
             } if plan_json == "plan.json" && fixture_root == "/tmp/cortex-fixture"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_executor_fixture_rollback_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-executor-fixture-rollback",
+            "--execution-json",
+            "execution.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteExecutorFixtureRollback {
+                    execution_json,
+                    json: true,
+                }
+            } if execution_json == "execution.json"
         ));
     }
 
