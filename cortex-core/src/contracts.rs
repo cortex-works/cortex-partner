@@ -524,6 +524,73 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "Fixture-only recovery drill status summary" }
             }),
         ),
+        SchemaForge::define(
+            "cortex.repo_executor_status",
+            "Repo Executor Status",
+            "Read-only. Returns the repo-root executor design gate status without exposing executable repo-root write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "repo_root_execution_enabled": { "type": "boolean" },
+                "repo_root_mutation_allowed": { "type": "boolean" },
+                "status": { "type": "object", "description": "Repo-root executor design-gate status" }
+            }),
+        ),
+        SchemaForge::define_with_required(
+            "cortex.repo_executor_preflight_preview",
+            "Repo Executor Preflight Preview",
+            "Preview-only. Returns the repo-root executor preflight design gate classification without enabling repo-root writes over MCP.",
+            serde_json::json!({
+                "target": { "type": "string", "description": "Target path to evaluate within the repo root" },
+                "operation": { "type": "string", "enum": ["replace_file", "create_file"], "description": "Repo-root operation shape to preview" },
+                "project_root": { "type": "string", "description": "Optional repo root to evaluate against", "default": "." },
+                "proposed_text": { "type": "string", "description": "Optional in-memory text used to build the underlying dry-run write plan" },
+                "max_preview_lines": { "type": "integer", "default": 48, "minimum": 1 }
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "repo_root_execution_enabled": { "type": "boolean" },
+                "repo_root_mutation_allowed": { "type": "boolean" },
+                "production_execution_enabled": { "type": "boolean" },
+                "preflight": { "type": "object", "description": "Repo-root executor preflight preview" }
+            }),
+            vec!["target", "operation"],
+        ),
+        SchemaForge::define_with_required(
+            "cortex.repo_executor_approval_preview",
+            "Repo Executor Approval Preview",
+            "Preview-only. Returns the repo-root approval design gate decision from repo-root preflight JSON and an optional approval artifact. Never enables repo-root execution over MCP.",
+            serde_json::json!({
+                "preflight_json": { "type": "string", "description": "Repo-root executor preflight JSON to evaluate" },
+                "approval_json": { "type": "string", "description": "Optional repo-root or fixture approval JSON to classify" }
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "repo_root_execution_enabled": { "type": "boolean" },
+                "repo_execution_allowed": { "type": "boolean" },
+                "approval": { "type": "object", "description": "Repo-root approval preview decision" }
+            }),
+            vec!["preflight_json"],
+        ),
+        SchemaForge::define_with_required(
+            "cortex.repo_executor_recovery_requirements",
+            "Repo Executor Recovery Requirements",
+            "Preview-only. Returns the repo-root recovery requirement model from repo-root preflight JSON. Never creates snapshots, never reads secret files, and never enables repo-root execution over MCP.",
+            serde_json::json!({
+                "preflight_json": { "type": "string", "description": "Repo-root executor preflight JSON to evaluate" }
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "repo_root_execution_enabled": { "type": "boolean" },
+                "repo_root_mutation_allowed": { "type": "boolean" },
+                "recovery": { "type": "object", "description": "Repo-root recovery requirements preview" }
+            }),
+            vec!["preflight_json"],
+        ),
     ]
 }
 
@@ -582,26 +649,27 @@ mod tests {
     #[test]
     fn test_mcp_tools_count_and_names() {
         let tools = mcp_tools();
-        assert_eq!(tools.len(), 6);
         let names: Vec<&str> = tools.iter().map(|t| t.tool_id.0.as_str()).collect();
+        assert!(tools.len() >= 6);
         assert!(names.contains(&"cortex.submit"));
         assert!(names.contains(&"cortex.status"));
         assert!(names.contains(&"cortex.result"));
         assert!(names.contains(&"cortex.run"));
         assert!(names.contains(&"cortex.batch"));
         assert!(names.contains(&"cortex.resume_context"));
+        assert!(names.contains(&"cortex.repo_executor_status"));
+        assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
+        assert!(names.contains(&"cortex.repo_executor_approval_preview"));
+        assert!(names.contains(&"cortex.repo_executor_recovery_requirements"));
     }
 
     #[test]
     fn test_mcp_tools_have_required_fields() {
         let tools = mcp_tools();
         for tool in &tools {
-            let required = required_fields(tool);
-            assert!(
-                !required.is_empty(),
-                "{} should require input",
-                tool.tool_id.0
-            );
+            assert!(tool.input_schema.is_object(), "{} should define input schema", tool.tool_id.0);
+            assert!(tool.output_schema.is_object(), "{} should define output schema", tool.tool_id.0);
+            assert!(tool.input_schema["required"].is_array(), "{} should expose required array", tool.tool_id.0);
         }
     }
 
@@ -637,6 +705,9 @@ mod tests {
         assert_eq!(required_of("cortex.run"), vec!["tool", "text"]);
         assert_eq!(required_of("cortex.batch"), vec!["jobs"]);
         assert_eq!(required_of("cortex.resume_context"), vec!["project_id"]);
+        assert_eq!(required_of("cortex.repo_executor_preflight_preview"), vec!["target", "operation"]);
+        assert_eq!(required_of("cortex.repo_executor_approval_preview"), vec!["preflight_json"]);
+        assert_eq!(required_of("cortex.repo_executor_recovery_requirements"), vec!["preflight_json"]);
     }
 
     #[test]

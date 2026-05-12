@@ -105,6 +105,12 @@ pub mod cortex_handlers {
             WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
         },
         write_preflight::{WritePreflightRequest, build_write_preflight_decision},
+        write_repo_executor::{
+            RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorOperation,
+            RepoExecutorPreflightDecision, build_repo_executor_approval_decision,
+            build_repo_executor_preflight, build_repo_executor_recovery_plan,
+            build_repo_executor_status, detect_repo_executor_dirty_tree_status,
+        },
         write_recovery::build_write_recovery_packet,
     };
     use cortex_storage::{
@@ -821,6 +827,16 @@ pub mod cortex_handlers {
                 }
                 "cortex.write_recovery_drill_status" => {
                     self.handle_cortex_write_recovery_drill_status(request)
+                }
+                "cortex.repo_executor_status" => self.handle_cortex_repo_executor_status(request),
+                "cortex.repo_executor_preflight_preview" => {
+                    self.handle_cortex_repo_executor_preflight_preview(request, &args)
+                }
+                "cortex.repo_executor_approval_preview" => {
+                    self.handle_cortex_repo_executor_approval_preview(request, &args)
+                }
+                "cortex.repo_executor_recovery_requirements" => {
+                    self.handle_cortex_repo_executor_recovery_requirements(request, &args)
                 }
                 _ => {
                     if let Some(result) = try_dynamic_tool(
@@ -2213,6 +2229,165 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_repo_executor_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_repo_executor_status();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.repo_executor_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "repo_root_execution_enabled": status.policy.execution_enabled,
+                    "repo_root_mutation_allowed": status.policy.repo_root_mutation_allowed,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::repo_executor_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_repo_executor_preflight_preview(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let preflight = match Self::build_mcp_repo_executor_preflight(request, args) {
+                Ok(preflight) => preflight,
+                Err(response) => return response,
+            };
+            let preflight_value = serde_json::to_value(&preflight)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.repo_executor_preflight_preview",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "repo_root_execution_enabled": false,
+                    "repo_root_mutation_allowed": false,
+                    "production_execution_enabled": false,
+                    "preflight": preflight_value.clone(),
+                    "structuredContent": preflight_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::repo_executor_preflight_summary_text(&preflight),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_repo_executor_approval_preview(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let preflight_json = match args.get("preflight_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json is required",
+                    );
+                }
+            };
+            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json) {
+                Ok(preflight) => preflight,
+                Err(_) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json must be valid repo executor preflight JSON",
+                    );
+                }
+            };
+            let approval = match args.get("approval_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => {
+                    match Self::parse_repo_executor_approval_artifact_json(value) {
+                        Ok(approval) => Some(approval),
+                        Err(error) => {
+                            return McpResponse::error(request.id.clone(), -32602, &error);
+                        }
+                    }
+                }
+                _ => None,
+            };
+            let decision = build_repo_executor_approval_decision(&preflight, approval.as_ref());
+            let decision_value = serde_json::to_value(&decision)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.repo_executor_approval_preview",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "repo_root_execution_enabled": false,
+                    "repo_execution_allowed": false,
+                    "approval": decision_value.clone(),
+                    "structuredContent": decision_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::repo_executor_approval_summary_text(&decision),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_repo_executor_recovery_requirements(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let preflight_json = match args.get("preflight_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json is required",
+                    );
+                }
+            };
+            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json) {
+                Ok(preflight) => preflight,
+                Err(_) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json must be valid repo executor preflight JSON",
+                    );
+                }
+            };
+            let recovery = build_repo_executor_recovery_plan(&preflight);
+            let recovery_value = serde_json::to_value(&recovery)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.repo_executor_recovery_requirements",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "repo_root_execution_enabled": false,
+                    "repo_root_mutation_allowed": false,
+                    "recovery": recovery_value.clone(),
+                    "structuredContent": recovery_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::repo_executor_recovery_summary_text(&recovery),
+                    }],
+                }),
+            )
+        }
+
         fn build_mcp_write_plan(
             request: &McpRequest,
             args: &Value,
@@ -2303,6 +2478,126 @@ pub mod cortex_handlers {
                     dirty_tree_policy_status: Self::write_plan_dirty_tree_status(&project_root),
                 },
             ))
+        }
+
+        fn build_mcp_repo_executor_preflight(
+            request: &McpRequest,
+            args: &Value,
+        ) -> Result<RepoExecutorPreflightDecision, McpResponse> {
+            let target = args.get("target").and_then(|value| value.as_str()).unwrap_or("");
+            if target.is_empty() {
+                return Err(McpResponse::error(request.id.clone(), -32602, "target is required"));
+            }
+
+            let (operation, operation_kind, summary) = match args
+                .get("operation")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+            {
+                "replace_file" => (
+                    RepoExecutorOperation::ReplaceFile,
+                    WritePlanOperationKind::Replace,
+                    "repo executor preflight preview",
+                ),
+                "create_file" => (
+                    RepoExecutorOperation::CreateFile,
+                    WritePlanOperationKind::Create,
+                    "repo executor create preflight preview",
+                ),
+                _ => {
+                    return Err(McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "operation must be one of replace_file or create_file",
+                    ));
+                }
+            };
+
+            let project_root = args
+                .get("project_root")
+                .and_then(|value| value.as_str())
+                .unwrap_or(".");
+            let project_root = PathBuf::from(project_root);
+            if !project_root.exists() {
+                return Err(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    &format!("project_root does not exist: {}", project_root.display()),
+                ));
+            }
+            if !project_root.is_dir() {
+                return Err(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    &format!("project_root is not a directory: {}", project_root.display()),
+                ));
+            }
+
+            let proposed_text = args
+                .get("proposed_text")
+                .and_then(|value| value.as_str())
+                .map(ToString::to_string);
+            if proposed_text
+                .as_deref()
+                .is_some_and(|content| scan_text(content, SecretScanMode::Block).raw_secret_present)
+            {
+                return Err(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    "proposed_text looks like a secret and cannot be previewed",
+                ));
+            }
+            let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
+                Some(0) => {
+                    return Err(McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "max_preview_lines must be greater than zero",
+                    ));
+                }
+                Some(value) => value as usize,
+                None => DEFAULT_DIFF_PREVIEW_MAX_LINES,
+            };
+
+            let plan = build_dry_run_write_plan(
+                &project_root,
+                WritePlanRequest {
+                    requested_by: "mcp.cortex.repo_executor_preflight_preview".to_string(),
+                    operation_kind,
+                    target_path_display: target.to_string(),
+                    summary: summary.to_string(),
+                    proposed_text,
+                    max_preview_lines,
+                    dirty_tree_policy_status: detect_repo_executor_dirty_tree_status(&project_root),
+                },
+            );
+
+            Ok(build_repo_executor_preflight(&project_root, &plan, operation))
+        }
+
+        fn parse_repo_executor_approval_artifact_json(
+            approval_json: &str,
+        ) -> Result<RepoExecutorApprovalArtifact, String> {
+            if let Ok(artifact) = serde_json::from_str::<RepoExecutorApprovalArtifact>(approval_json) {
+                return Ok(artifact);
+            }
+
+            let approval: cortex_core::write_approval::WriteApprovalIssueDecision =
+                serde_json::from_str(approval_json).map_err(|_| {
+                    "approval_json must be valid repo executor approval JSON or write approval JSON"
+                        .to_string()
+                })?;
+
+            Ok(RepoExecutorApprovalArtifact {
+                approval_id: approval.token.as_ref().map(|token| token.token_id.clone()),
+                scope: match approval.scope {
+                    WriteApprovalScope::FixtureOnly => RepoExecutorApprovalScope::FixtureOnly,
+                    WriteApprovalScope::Production => RepoExecutorApprovalScope::RepoRoot,
+                },
+                approved: approval.issued,
+                product_gate_present: false,
+                note: approval.denial_reason.map(|reason| format!("{reason:?}")),
+            })
         }
 
         fn write_plan_dirty_tree_status(project_root: &Path) -> WritePlanDirtyTreePolicyStatus {
@@ -2457,6 +2752,58 @@ pub mod cortex_handlers {
                 "Write recovery drill status: fixture_only_proof_available preview_events={} fixture_events={} next_blocker=explicit user-approved limited executor enablement",
                 summary.preview_event_count,
                 summary.fixture_event_count,
+            )
+        }
+
+        fn repo_executor_status_summary_text(
+            status: &cortex_core::write_repo_executor::RepoExecutorStatus,
+        ) -> String {
+            format!(
+                "Repo executor status: design_status={design_status:?} gate_status={gate_status:?} execution_enabled={execution_enabled} repo_root_mutation_allowed={repo_root_mutation_allowed} mcp_metadata_only={mcp_metadata_only}",
+                design_status = status.design.design_status,
+                gate_status = status.design.status,
+                execution_enabled = status.policy.execution_enabled,
+                repo_root_mutation_allowed = status.policy.repo_root_mutation_allowed,
+                mcp_metadata_only = status.capabilities.mcp_metadata_only,
+            )
+        }
+
+        fn repo_executor_preflight_summary_text(
+            preflight: &RepoExecutorPreflightDecision,
+        ) -> String {
+            format!(
+                "Repo executor preflight preview: status={status:?} preflight_status={preflight_status:?} tracked_status={tracked_status:?} repo_root_execution_enabled={repo_root_execution_enabled} blockers={blocker_count}",
+                status = preflight.status,
+                preflight_status = preflight.preflight_status,
+                tracked_status = preflight.target_tracked_status,
+                repo_root_execution_enabled = preflight.repo_root_execution_enabled,
+                blocker_count = preflight.blockers.len(),
+            )
+        }
+
+        fn repo_executor_approval_summary_text(
+            decision: &cortex_core::write_repo_executor::RepoExecutorApprovalDecision,
+        ) -> String {
+            format!(
+                "Repo executor approval preview: approval_status={approval_status:?} repo_execution_allowed={repo_execution_allowed} repo_root_execution_enabled={repo_root_execution_enabled} blockers={blocker_count}",
+                approval_status = decision.approval_status,
+                repo_execution_allowed = decision.repo_execution_allowed,
+                repo_root_execution_enabled = decision.repo_root_execution_enabled,
+                blocker_count = decision.blockers.len(),
+            )
+        }
+
+        fn repo_executor_recovery_summary_text(
+            recovery: &cortex_core::write_repo_executor::RepoExecutorRecoveryPlan,
+        ) -> String {
+            format!(
+                "Repo executor recovery requirements: recovery_status={recovery_status:?} recovery_ready={recovery_ready} repo_root_execution_enabled={repo_root_execution_enabled} snapshot_creation={snapshot_creation} secret_reads={secret_reads} blockers={blocker_count}",
+                recovery_status = recovery.recovery_status,
+                recovery_ready = recovery.recovery_ready,
+                repo_root_execution_enabled = recovery.repo_root_execution_enabled,
+                snapshot_creation = recovery.creates_file_snapshots,
+                secret_reads = recovery.reads_secret_files,
+                blocker_count = recovery.blockers.len(),
             )
         }
 
@@ -4323,6 +4670,35 @@ pub mod cortex_handlers {
             result
         }
 
+        fn init_repo_executor_test_repo() -> tempfile::TempDir {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args(["init", "-q"])
+                .status()
+                .unwrap();
+            std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args(["add", "README.md"])
+                .status()
+                .unwrap();
+            std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args([
+                    "-c",
+                    "user.name=cortex",
+                    "-c",
+                    "user.email=cortex@example.com",
+                    "commit",
+                    "-qm",
+                    "init",
+                ])
+                .status()
+                .unwrap();
+            dir
+        }
+
         #[test]
         fn test_dynamic_tools_list_includes_compact_readonly_tools() {
             let handlers = CortexHandlers::new();
@@ -4469,6 +4845,182 @@ pub mod cortex_handlers {
             assert!(!names.iter().any(|name| name.contains("write_now")));
             assert!(!names.iter().any(|name| name.contains("commit")));
             assert!(!names.iter().any(|name| name.contains("save")));
+        }
+
+        #[test]
+        fn test_repo_executor_boundary_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(701),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.repo_executor_status"));
+            assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
+            assert!(names.contains(&"cortex.repo_executor_approval_preview"));
+            assert!(names.contains(&"cortex.repo_executor_recovery_requirements"));
+            assert!(!names.contains(&"cortex.repo_executor_attempt"));
+            assert!(!names.iter().any(|name| name.contains("execute_real")));
+            assert!(!names.iter().any(|name| name.contains("apply")));
+        }
+
+        #[test]
+        fn test_repo_executor_boundary_status_returns_design_gated_metadata() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                702,
+                "cortex.repo_executor_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["repo_root_execution_enabled"], false);
+            assert_eq!(payload["repo_root_mutation_allowed"], false);
+            assert_eq!(payload["status"]["design"]["design_status"], "ready");
+            assert_eq!(payload["status"]["design"]["status"], "disabled_by_default");
+            assert_eq!(payload["status"]["capabilities"]["mcp_metadata_only"], true);
+        }
+
+        #[test]
+        fn test_repo_executor_boundary_preflight_preview_returns_blocked_design() {
+            let repo = init_repo_executor_test_repo();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                703,
+                "cortex.repo_executor_preflight_preview",
+                serde_json::json!({
+                    "project_root": repo.path().to_string_lossy(),
+                    "target": "README.md",
+                    "operation": "replace_file",
+                    "proposed_text": "hello from repo executor\n",
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["repo_root_execution_enabled"], false);
+            assert_eq!(payload["repo_root_mutation_allowed"], false);
+            assert_eq!(payload["production_execution_enabled"], false);
+            assert_eq!(payload["preflight"]["status"], "blocked");
+            assert_eq!(payload["preflight"]["preflight_status"], "blocked_by_design");
+            assert_eq!(payload["preflight"]["target_tracked_status"], "tracked");
+            assert_eq!(payload["preflight"]["repo_root_mutation_allowed"], false);
+        }
+
+        #[test]
+        fn test_repo_executor_boundary_approval_preview_returns_modeled_only_gate() {
+            let repo = init_repo_executor_test_repo();
+            let handlers = CortexHandlers::new();
+            let plan = cortex_core::write_plan::build_dry_run_write_plan(
+                repo.path(),
+                cortex_core::write_plan::WritePlanRequest {
+                    requested_by: "test.mcp.repo_executor_boundary".to_string(),
+                    operation_kind: cortex_core::write_plan::WritePlanOperationKind::Replace,
+                    target_path_display: "README.md".to_string(),
+                    summary: "repo executor boundary approval preview".to_string(),
+                    proposed_text: Some("repo executor candidate\n".to_string()),
+                    max_preview_lines: 12,
+                    dirty_tree_policy_status:
+                        cortex_core::write_repo_executor::detect_repo_executor_dirty_tree_status(
+                            repo.path(),
+                        ),
+                },
+            );
+            let preflight = cortex_core::write_repo_executor::build_repo_executor_preflight(
+                repo.path(),
+                &plan,
+                cortex_core::write_repo_executor::RepoExecutorOperation::ReplaceFile,
+            );
+            let approval = cortex_core::write_repo_executor::RepoExecutorApprovalArtifact {
+                approval_id: Some("repo-root-approval".to_string()),
+                scope: cortex_core::write_repo_executor::RepoExecutorApprovalScope::RepoRoot,
+                approved: true,
+                product_gate_present: true,
+                note: Some("fake repo-root approval".to_string()),
+            };
+
+            let response = handlers.handle(&tool_call_request(
+                704,
+                "cortex.repo_executor_approval_preview",
+                serde_json::json!({
+                    "preflight_json": serde_json::to_string(&preflight).unwrap(),
+                    "approval_json": serde_json::to_string(&approval).unwrap(),
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["approval"]["blockers"].as_array().unwrap();
+            let codes = blockers
+                .iter()
+                .filter_map(|item| item["code"].as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["repo_root_execution_enabled"], false);
+            assert_eq!(payload["repo_execution_allowed"], false);
+            assert_eq!(payload["approval"]["approval_status"], "modeled");
+            assert_eq!(payload["approval"]["repo_execution_allowed"], false);
+            assert!(codes.contains(&"repo_root_executor_not_enabled"));
+        }
+
+        #[test]
+        fn test_repo_executor_boundary_recovery_requirements_remain_metadata_only() {
+            let repo = init_repo_executor_test_repo();
+            let handlers = CortexHandlers::new();
+            let plan = cortex_core::write_plan::build_dry_run_write_plan(
+                repo.path(),
+                cortex_core::write_plan::WritePlanRequest {
+                    requested_by: "test.mcp.repo_executor_boundary.recovery".to_string(),
+                    operation_kind: cortex_core::write_plan::WritePlanOperationKind::Replace,
+                    target_path_display: "README.md".to_string(),
+                    summary: "repo executor boundary recovery preview".to_string(),
+                    proposed_text: Some("repo executor candidate\n".to_string()),
+                    max_preview_lines: 12,
+                    dirty_tree_policy_status:
+                        cortex_core::write_repo_executor::detect_repo_executor_dirty_tree_status(
+                            repo.path(),
+                        ),
+                },
+            );
+            let preflight = cortex_core::write_repo_executor::build_repo_executor_preflight(
+                repo.path(),
+                &plan,
+                cortex_core::write_repo_executor::RepoExecutorOperation::ReplaceFile,
+            );
+
+            let response = handlers.handle(&tool_call_request(
+                705,
+                "cortex.repo_executor_recovery_requirements",
+                serde_json::json!({
+                    "preflight_json": serde_json::to_string(&preflight).unwrap(),
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["repo_root_execution_enabled"], false);
+            assert_eq!(payload["repo_root_mutation_allowed"], false);
+            assert_eq!(payload["recovery"]["recovery_status"], "required_not_enabled");
+            assert_eq!(payload["recovery"]["recovery_ready"], false);
+            assert_eq!(payload["recovery"]["creates_file_snapshots"], false);
+            assert_eq!(payload["recovery"]["reads_secret_files"], false);
         }
 
         #[test]
