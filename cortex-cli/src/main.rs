@@ -2463,6 +2463,15 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview staged write confirmation only (never executes or mutates repo files)")]
+    WriteConfirmationPreview {
+        #[arg(long)]
+        preflight_json: String,
+        #[arg(long)]
+        phrase: Option<String>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Build a write executor decision preview only (never writes files)")]
     WriteExecutorDecision {
         #[arg(long)]
@@ -5038,6 +5047,13 @@ fn run() -> anyhow::Result<()> {
                     json,
                 )?;
             }
+            ToolAction::WriteConfirmationPreview {
+                preflight_json,
+                phrase,
+                json,
+            } => {
+                write_confirmation::run_write_confirmation_preview(&preflight_json, phrase, json)?;
+            }
             ToolAction::WriteExecutorDecision {
                 plan_json,
                 mode,
@@ -7222,6 +7238,33 @@ mod tests {
                 && recovery_json.as_deref() == Some("recovery.json")
                 && fixture_root.as_deref() == Some("/tmp/cortex-fixture")
                 && repo_root == "/tmp/cortex-project"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_confirmation_preview_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-confirmation-preview",
+            "--preflight-json",
+            "preflight.json",
+            "--phrase",
+            "I confirm the fixture-only recovery drill preview",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteConfirmationPreview {
+                    preflight_json,
+                    phrase,
+                    json: true,
+                }
+            } if preflight_json == "preflight.json"
+                && phrase.as_deref() == Some("I confirm the fixture-only recovery drill preview")
         ));
     }
 
