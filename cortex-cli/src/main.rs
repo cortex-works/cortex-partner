@@ -51,6 +51,7 @@ mod partner_workflow;
 mod reliability;
 mod token_bench;
 mod write_approval_issuer;
+mod write_approval_validation;
 mod write_approval;
 mod write_audit;
 mod write_confirmation;
@@ -2559,6 +2560,23 @@ enum ToolAction {
     },
     #[command(about = "Show the draft-only production approval issuer status only (never issues tokens, signs, or mutates repo files)")]
     ApprovalIssuerStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Build the approval validation chain only (never issues, signs, executes, or mutates repo files)")]
+    ApprovalValidationChain {
+        #[arg(long)]
+        preflight_json: String,
+        #[arg(long)]
+        ceremony_json: String,
+        #[arg(long)]
+        issuer_json: String,
+        #[arg(long)]
+        signing_json: String,
+        #[arg(long)]
+        recovery_json: String,
+        #[arg(long)]
+        proof_health_json: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5258,6 +5276,25 @@ fn run() -> anyhow::Result<()> {
             ToolAction::ApprovalIssuerStatus { json } => {
                 write_approval_issuer::run_approval_issuer_status(json)?;
             }
+            ToolAction::ApprovalValidationChain {
+                preflight_json,
+                ceremony_json,
+                issuer_json,
+                signing_json,
+                recovery_json,
+                proof_health_json,
+                json,
+            } => {
+                write_approval_validation::run_approval_validation_chain(
+                    &preflight_json,
+                    &ceremony_json,
+                    &issuer_json,
+                    &signing_json,
+                    &recovery_json,
+                    &proof_health_json,
+                    json,
+                )?;
+            }
             ToolAction::SigningPolicyStatus { json } => {
                 write_signing_policy::run_signing_policy_status(json)?;
             }
@@ -7676,6 +7713,49 @@ mod tests {
             Commands::Tools {
                 action: ToolAction::SigningPolicyStatus { json: true }
             }
+        ));
+    }
+
+    #[test]
+    fn test_tools_approval_validation_chain_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "approval-validation-chain",
+            "--preflight-json",
+            "preflight.json",
+            "--ceremony-json",
+            "ceremony.json",
+            "--issuer-json",
+            "issuer.json",
+            "--signing-json",
+            "signing.json",
+            "--recovery-json",
+            "recovery.json",
+            "--proof-health-json",
+            "proof-health.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::ApprovalValidationChain {
+                    preflight_json,
+                    ceremony_json,
+                    issuer_json,
+                    signing_json,
+                    recovery_json,
+                    proof_health_json,
+                    json: true,
+                }
+            } if preflight_json == "preflight.json"
+                && ceremony_json == "ceremony.json"
+                && issuer_json == "issuer.json"
+                && signing_json == "signing.json"
+                && recovery_json == "recovery.json"
+                && proof_health_json == "proof-health.json"
         ));
     }
 

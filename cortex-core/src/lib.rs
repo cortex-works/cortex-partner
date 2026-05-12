@@ -18,6 +18,7 @@ pub mod tool_call_contract;
 pub mod types;
 pub mod valve;
 pub mod write_approval_issuer;
+pub mod write_approval_validation;
 pub mod write_approval;
 pub mod write_confirmation;
 pub mod write_execute_real;
