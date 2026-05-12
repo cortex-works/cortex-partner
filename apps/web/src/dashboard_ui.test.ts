@@ -1994,6 +1994,11 @@ describe("partner planner readiness panel", () => {
     expect(description?.textContent).toContain("Repository summary, status, high-level files.");
     expect(section?.textContent).toContain("read-only");
     expect(section?.textContent).toContain("write tools disabled");
+    expect(section?.textContent).toContain("Fixture executor: available");
+    expect(section?.textContent).toContain("Fixture rollback: available");
+    expect(section?.textContent).toContain("Repo-root executor: design-gated");
+    expect(section?.textContent).toContain("Repo-root Execute Real: disabled");
+    expect(section?.textContent).toContain("MCP repo executor: metadata-only");
     expect(section?.textContent).toContain("dry-run write planning available");
     expect(section?.textContent).toContain("diff preview: available");
     expect(section?.textContent).toContain("executor status: disabled");
@@ -2009,7 +2014,9 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("production execution: unavailable");
     expect(section?.textContent).toContain("repo mutation: unavailable");
     expect(section?.textContent).toContain("MCP limited executor boundary: available");
-    expect(section?.textContent).toContain("next blocker: production executor not implemented");
+    expect(section?.textContent).toContain(
+      "next blocker: product approval for repo-root executor UX and policy review",
+    );
     expect(section?.textContent).toContain("mocked browser proof");
     expect(section?.textContent).toContain("no live provider calls");
     expect(section?.textContent).toContain("dry_run_plan");
@@ -2053,9 +2060,12 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Partner command proof");
     expect(proofText).toContain("Write plan proof");
     expect(proofText).toContain("Write executor decision proof");
+    expect(proofText).toContain("Fixture executor");
     expect(proofText).toContain("Fixture executor proof");
     expect(proofText).toContain("Fixture apply proof");
+    expect(proofText).toContain("Fixture rollback");
     expect(proofText).toContain("Fixture rollback proof");
+    expect(proofText).toContain("Repo-root executor");
     expect(proofText).toContain("Limited executor chain proof");
     expect(proofText).toContain("Production guard proof");
     expect(proofText).toContain("Write approval issuer proof");
@@ -2074,8 +2084,10 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("MCP resource proof");
     expect(proofText).toContain("Compact snapshot store proof");
     expect(proofText).toContain("Normal verify");
-    expect(proofText).toContain("Execute Real");
+    expect(proofText).toContain("Repo-root Execute Real");
     expect(proofText).toContain("disabled");
+    expect(proofText).toContain("MCP repo executor");
+    expect(proofText).toContain("metadata-only");
     expect(proofText).toContain("Limited executor");
     expect(proofText).toContain("preflight only");
     expect(proofText).toContain("Confirmation");
@@ -2103,7 +2115,9 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Next blocker");
     expect(proofText).toContain("fixture-only preview");
     expect(proofText).toContain("preview/fixture persistent");
-    expect(proofText).toContain("production executor not implemented");
+    expect(proofText).toContain(
+      "product approval for repo-root executor UX and policy review",
+    );
     expect(proofText).toContain("production_blocked / dry_run_plan only");
     expect(proofText).toContain("docs/write-tool-safety-model.md");
     expect(proofText).toContain("./scripts/normal-proof-meta-audit.sh");
