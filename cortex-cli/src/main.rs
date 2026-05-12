@@ -54,6 +54,7 @@ mod write_approval;
 mod write_audit;
 mod write_executor;
 mod write_plan;
+mod write_recovery;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
@@ -2449,6 +2450,13 @@ enum ToolAction {
     },
     #[command(about = "Rollback a fixture-only write execution JSON (never touches repo files)")]
     WriteExecutorFixtureRollback {
+        #[arg(long)]
+        execution_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Build a fixture-only write recovery packet from execution JSON")]
+    WriteRecoveryPacket {
         #[arg(long)]
         execution_json: String,
         #[arg(long, default_value_t = false)]
@@ -4991,6 +4999,12 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_executor::run_write_executor_fixture_rollback(&execution_json, json)?;
             }
+            ToolAction::WriteRecoveryPacket {
+                execution_json,
+                json,
+            } => {
+                write_recovery::run_write_recovery_packet(&execution_json, json)?;
+            }
             ToolAction::WriteExecutorProductionCheck { plan_json, json } => {
                 write_executor::run_write_executor_production_check(&plan_json, json)?;
             }
@@ -7175,6 +7189,29 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::WriteExecutorFixtureRollback {
+                    execution_json,
+                    json: true,
+                }
+            } if execution_json == "execution.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_recovery_packet_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-recovery-packet",
+            "--execution-json",
+            "execution.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteRecoveryPacket {
                     execution_json,
                     json: true,
                 }

@@ -19,3 +19,4 @@ pub mod valve;
 pub mod write_approval;
 pub mod write_executor;
 pub mod write_plan;
+pub mod write_recovery;
