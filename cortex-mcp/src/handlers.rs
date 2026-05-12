@@ -92,6 +92,8 @@ pub mod cortex_handlers {
             WriteApprovalIssueRequest, WriteApprovalIssuerMode, WriteApprovalScope,
             issue_write_approval_token,
         },
+        write_approval_issuer::build_approval_issuer_state,
+        write_approval_validation::build_approval_validation_chain,
         write_confirmation::{WriteConfirmationRequest, build_write_confirmation_preview},
         write_execute_real::build_write_execute_real_state,
         write_executor::{
@@ -113,6 +115,7 @@ pub mod cortex_handlers {
             build_repo_executor_status, detect_repo_executor_dirty_tree_status,
         },
         write_recovery::build_write_recovery_packet,
+        write_signing_policy::build_signing_policy_state,
     };
     use cortex_storage::{
         db::{
@@ -812,6 +815,15 @@ pub mod cortex_handlers {
                 }
                 "cortex.write_production_guard_status" => {
                     self.handle_cortex_write_production_guard_status(request)
+                }
+                "cortex.approval_issuer_status" => {
+                    self.handle_cortex_approval_issuer_status(request)
+                }
+                "cortex.approval_validation_chain" => {
+                    self.handle_cortex_approval_validation_chain(request, &args)
+                }
+                "cortex.signing_policy_status" => {
+                    self.handle_cortex_signing_policy_status(request)
                 }
                 "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
@@ -1861,6 +1873,255 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_approval_issuer_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_approval_issuer_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.approval_issuer_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "approval_issuer_status": status_value
+                        .get("approval_issuer_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "approval_issuer_available": status.approval_issuer_available,
+                    "production_token_issuance_available": status.production_token_issuance_available,
+                    "primary_blocker": status_value
+                        .get("primary_blocker")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "no_token_issued": status.no_token_issued,
+                    "no_signature_created": status.no_signature_created,
+                    "no_write_performed": status.no_write_performed,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::approval_issuer_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_signing_policy_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_signing_policy_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.signing_policy_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "signing_policy_status": status_value
+                        .get("signing_policy_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "signing_available": status.signing_available,
+                    "production_signature_available": status.production_signature_available,
+                    "private_key_material_configured": status.private_key_material_configured,
+                    "primary_blocker": status_value
+                        .get("primary_blocker")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "no_signature_created": status.no_signature_created,
+                    "no_write_performed": status.no_write_performed,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::signing_policy_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_approval_validation_chain(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let preflight_json = match args.get("preflight_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json is required",
+                    );
+                }
+            };
+            let ceremony_json = match args.get("ceremony_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "ceremony_json is required",
+                    );
+                }
+            };
+            let issuer_json = match args.get("issuer_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "issuer_json is required",
+                    );
+                }
+            };
+            let signing_json = match args.get("signing_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "signing_json is required",
+                    );
+                }
+            };
+            let recovery_json = match args.get("recovery_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "recovery_json is required",
+                    );
+                }
+            };
+            let proof_health_json = match args.get("proof_health_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "proof_health_json is required",
+                    );
+                }
+            };
+
+            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json)
+            {
+                Ok(value) => value,
+                Err(_) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json must be valid repo executor preflight JSON",
+                    );
+                }
+            };
+            let ceremony: cortex_core::write_operator_approval::OperatorApprovalCeremony =
+                match serde_json::from_str(ceremony_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "ceremony_json must be valid operator approval ceremony JSON",
+                        );
+                    }
+                };
+            let issuer: cortex_core::write_approval_issuer::ApprovalIssuerState =
+                match serde_json::from_str(issuer_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "issuer_json must be valid approval issuer status JSON",
+                        );
+                    }
+                };
+            let signing: cortex_core::write_signing_policy::SigningPolicyState =
+                match serde_json::from_str(signing_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "signing_json must be valid signing policy status JSON",
+                        );
+                    }
+                };
+            let recovery: cortex_core::write_repo_executor::RepoExecutorRecoveryPlan =
+                match serde_json::from_str(recovery_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "recovery_json must be valid repo executor recovery plan JSON",
+                        );
+                    }
+                };
+            let proof_health: Value = match serde_json::from_str(proof_health_json) {
+                Ok(value) => value,
+                Err(_) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "proof_health_json must be valid proof health JSON",
+                    );
+                }
+            };
+
+            let status = build_approval_validation_chain(
+                &preflight,
+                &ceremony,
+                &issuer,
+                &signing,
+                &recovery,
+                &proof_health,
+            );
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.approval_validation_chain",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "validation_status": status_value
+                        .get("validation_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "token_valid": status.token_valid,
+                    "signature_valid": status.signature_valid,
+                    "production_execution_allowed": status.production_execution_allowed,
+                    "no_token_issued": status.no_token_issued,
+                    "no_signature_created": status.no_signature_created,
+                    "no_write_performed": status.no_write_performed,
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::approval_validation_chain_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
         fn handle_cortex_write_approval_preview(
             &self,
             request: &McpRequest,
@@ -2745,6 +3006,45 @@ pub mod cortex_handlers {
                 repo_root_mutation_allowed = status.repo_root_mutation_allowed,
                 write_tools_enabled = status.write_tools_enabled,
                 primary_reason = status.primary_reason,
+            )
+        }
+
+        fn approval_issuer_status_summary_text(
+            status: &cortex_core::write_approval_issuer::ApprovalIssuerState,
+        ) -> String {
+            format!(
+                "Read-only approval issuer status. mcp_executable_write_tools=false. approval_issuer_status={approval_issuer_status:?}. approval_issuer_available={approval_issuer_available}. production_token_issuance_available={production_token_issuance_available}. primary_blocker={primary_blocker:?}",
+                approval_issuer_status = status.approval_issuer_status,
+                approval_issuer_available = status.approval_issuer_available,
+                production_token_issuance_available = status.production_token_issuance_available,
+                primary_blocker = status.primary_blocker,
+            )
+        }
+
+        fn signing_policy_status_summary_text(
+            status: &cortex_core::write_signing_policy::SigningPolicyState,
+        ) -> String {
+            format!(
+                "Read-only signing policy status. mcp_executable_write_tools=false. signing_policy_status={signing_policy_status:?}. signing_available={signing_available}. production_signature_available={production_signature_available}. private_key_material_configured={private_key_material_configured}. primary_blocker={primary_blocker:?}",
+                signing_policy_status = status.signing_policy_status,
+                signing_available = status.signing_available,
+                production_signature_available = status.production_signature_available,
+                private_key_material_configured = status.private_key_material_configured,
+                primary_blocker = status.primary_blocker,
+            )
+        }
+
+        fn approval_validation_chain_summary_text(
+            status: &cortex_core::write_approval_validation::ApprovalValidationChain,
+        ) -> String {
+            format!(
+                "Read-only approval validation chain. mcp_executable_write_tools=false. validation_status={validation_status:?}. token_valid={token_valid}. signature_valid={signature_valid}. production_execution_allowed={production_execution_allowed}. no_token_issued={no_token_issued}. no_signature_created={no_signature_created}",
+                validation_status = status.validation_status,
+                token_valid = status.token_valid,
+                signature_valid = status.signature_valid,
+                production_execution_allowed = status.production_execution_allowed,
+                no_token_issued = status.no_token_issued,
+                no_signature_created = status.no_signature_created,
             )
         }
 
@@ -4931,6 +5231,81 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_approval_issuer_status_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(682),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.approval_issuer_status"));
+            assert!(!names.contains(&"cortex.issue_production_approval"));
+            assert!(!names.contains(&"cortex.sign_approval"));
+            assert!(!names.contains(&"cortex.verify_and_execute"));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
+        fn test_signing_policy_status_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(683),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.signing_policy_status"));
+            assert!(!names.contains(&"cortex.issue_production_approval"));
+            assert!(!names.contains(&"cortex.sign_approval"));
+            assert!(!names.contains(&"cortex.verify_and_execute"));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
+        fn test_approval_validation_chain_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(684),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.approval_validation_chain"));
+            assert!(!names.contains(&"cortex.issue_production_approval"));
+            assert!(!names.contains(&"cortex.sign_approval"));
+            assert!(!names.contains(&"cortex.verify_and_execute"));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
         fn test_repo_executor_boundary_tools_list_is_metadata_only() {
             let handlers = CortexHandlers::new();
             let response = handlers.handle(&McpRequest {
@@ -5008,6 +5383,132 @@ pub mod cortex_handlers {
             assert_eq!(payload["no_write_performed"], true);
             assert_eq!(payload["status"]["execute_real_status"], "disabled");
             assert_eq!(payload["structuredContent"]["execute_real_status"], "disabled");
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
+        }
+
+        #[test]
+        fn test_approval_issuer_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                704,
+                "cortex.approval_issuer_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["approval_issuer_status"], "draft_only");
+            assert_eq!(payload["approval_issuer_available"], false);
+            assert_eq!(payload["production_token_issuance_available"], false);
+            assert_eq!(payload["primary_blocker"], "production_issuer_not_enabled");
+            assert_eq!(payload["no_token_issued"], true);
+            assert_eq!(payload["no_signature_created"], true);
+            assert_eq!(payload["no_write_performed"], true);
+            assert_eq!(payload["status"]["approval_issuer_status"], "draft_only");
+            assert_eq!(payload["structuredContent"]["approval_issuer_status"], "draft_only");
+            assert!(blocker_values.contains(&"signing_key_not_configured"));
+        }
+
+        #[test]
+        fn test_signing_policy_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                705,
+                "cortex.signing_policy_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["signing_policy_status"], "not_configured");
+            assert_eq!(payload["signing_available"], false);
+            assert_eq!(payload["production_signature_available"], false);
+            assert_eq!(payload["private_key_material_configured"], false);
+            assert_eq!(payload["primary_blocker"], "signing_key_not_configured");
+            assert_eq!(payload["no_signature_created"], true);
+            assert_eq!(payload["no_write_performed"], true);
+            assert_eq!(payload["status"]["signing_policy_status"], "not_configured");
+            assert_eq!(payload["structuredContent"]["signing_policy_status"], "not_configured");
+            assert!(blocker_values.contains(&"signature_verification_rules_missing"));
+            assert!(payload["status"].get("key_id").is_none());
+            assert!(payload["status"].get("fingerprint").is_none());
+            assert!(payload["status"].get("signature").is_none());
+        }
+
+        #[test]
+        fn test_approval_validation_chain_returns_metadata_only_boundary() {
+            let repo = init_repo_executor_test_repo();
+            let handlers = CortexHandlers::new();
+            let preflight = build_repo_executor_preflight(
+                repo.path(),
+                &build_dry_run_write_plan(
+                    repo.path(),
+                    WritePlanRequest {
+                        requested_by: "test.mcp_approval_validation".to_string(),
+                        operation_kind: WritePlanOperationKind::Replace,
+                        target_path_display: "README.md".to_string(),
+                        summary: "mcp approval validation".to_string(),
+                        proposed_text: Some("hello from mcp approval validation\n".to_string()),
+                        max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                        dirty_tree_policy_status: detect_repo_executor_dirty_tree_status(repo.path()),
+                    },
+                ),
+                RepoExecutorOperation::ReplaceFile,
+            );
+            let ceremony = cortex_core::write_operator_approval::build_operator_approval_ceremony(&preflight);
+            let issuer = build_approval_issuer_state();
+            let signing = build_signing_policy_state();
+            let recovery = build_repo_executor_recovery_plan(&preflight);
+            let proof_health = serde_json::json!({
+                "execute_real_status": "disabled",
+                "mcp_execute_real_metadata_only": true,
+            });
+
+            let response = handlers.handle(&tool_call_request(
+                706,
+                "cortex.approval_validation_chain",
+                serde_json::json!({
+                    "preflight_json": serde_json::to_string(&preflight).unwrap(),
+                    "ceremony_json": serde_json::to_string(&ceremony).unwrap(),
+                    "issuer_json": serde_json::to_string(&issuer).unwrap(),
+                    "signing_json": serde_json::to_string(&signing).unwrap(),
+                    "recovery_json": serde_json::to_string(&recovery).unwrap(),
+                    "proof_health_json": serde_json::to_string(&proof_health).unwrap(),
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["validation_status"], "blocked_by_design");
+            assert_eq!(payload["token_valid"], false);
+            assert_eq!(payload["signature_valid"], false);
+            assert_eq!(payload["production_execution_allowed"], false);
+            assert_eq!(payload["no_token_issued"], true);
+            assert_eq!(payload["no_signature_created"], true);
+            assert_eq!(payload["no_write_performed"], true);
+            assert_eq!(payload["status"]["validation_status"], "blocked_by_design");
+            assert_eq!(payload["structuredContent"]["validation_status"], "blocked_by_design");
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
         }
 

@@ -447,6 +447,78 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The disabled Execute Real status metadata" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.approval_issuer_status",
+            "Approval Issuer Status",
+            "Read-only. Returns the draft-only production approval issuer status without exposing issuance, signing, or executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "approval_issuer_status": { "type": "string" },
+                "approval_issuer_available": { "type": "boolean" },
+                "production_token_issuance_available": { "type": "boolean" },
+                "primary_blocker": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "no_token_issued": { "type": "boolean" },
+                "no_signature_created": { "type": "boolean" },
+                "no_write_performed": { "type": "boolean" },
+                "status": { "type": "object", "description": "The draft-only production approval issuer status metadata" },
+            }),
+        ),
+        SchemaForge::define(
+            "cortex.signing_policy_status",
+            "Signing Policy Status",
+            "Read-only. Returns the unconfigured production signing policy status without exposing key material, signatures, or executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "signing_policy_status": { "type": "string" },
+                "signing_available": { "type": "boolean" },
+                "production_signature_available": { "type": "boolean" },
+                "private_key_material_configured": { "type": "boolean" },
+                "primary_blocker": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "no_signature_created": { "type": "boolean" },
+                "no_write_performed": { "type": "boolean" },
+                "status": { "type": "object", "description": "The unconfigured production signing policy status metadata" },
+            }),
+        ),
+        SchemaForge::define_with_required(
+            "cortex.approval_validation_chain",
+            "Approval Validation Chain",
+            "Read-only. Validates the approval and signing chain from provided JSON status inputs without issuing tokens, signing approvals, executing writes, or exposing executable write tools over MCP.",
+            serde_json::json!({
+                "preflight_json": { "type": "string", "description": "Repo executor preflight JSON" },
+                "ceremony_json": { "type": "string", "description": "Operator approval ceremony JSON" },
+                "issuer_json": { "type": "string", "description": "Approval issuer status JSON" },
+                "signing_json": { "type": "string", "description": "Signing policy status JSON" },
+                "recovery_json": { "type": "string", "description": "Repo executor recovery plan JSON" },
+                "proof_health_json": { "type": "string", "description": "Proof health JSON" }
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "validation_status": { "type": "string" },
+                "token_valid": { "type": "boolean" },
+                "signature_valid": { "type": "boolean" },
+                "production_execution_allowed": { "type": "boolean" },
+                "no_token_issued": { "type": "boolean" },
+                "no_signature_created": { "type": "boolean" },
+                "no_write_performed": { "type": "boolean" },
+                "required_blockers": { "type": "array" },
+                "status": { "type": "object", "description": "The approval validation chain metadata" },
+            }),
+            vec![
+                "preflight_json",
+                "ceremony_json",
+                "issuer_json",
+                "signing_json",
+                "recovery_json",
+                "proof_health_json",
+            ],
+        ),
         SchemaForge::define_with_required(
             "cortex.write_approval_preview",
             "Write Approval Preview",
@@ -678,6 +750,9 @@ mod tests {
         assert!(names.contains(&"cortex.batch"));
         assert!(names.contains(&"cortex.resume_context"));
         assert!(names.contains(&"cortex.execute_real_status"));
+        assert!(names.contains(&"cortex.approval_issuer_status"));
+        assert!(names.contains(&"cortex.signing_policy_status"));
+        assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
         assert!(names.contains(&"cortex.repo_executor_approval_preview"));
