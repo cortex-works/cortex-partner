@@ -1,6 +1,6 @@
 # Write Tool Safety Model
 
-Last updated: 2026-05-11
+Last updated: 2026-05-12
 
 ## 1. Non-Goals For Beta Batch A
 
@@ -12,7 +12,7 @@ Last updated: 2026-05-11
 - No live-provider execution.
 - No dashboard button or endpoint that can mutate the repository.
 
-Beta Batch A is design and proof groundwork only. Beta Batch B extends that groundwork with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries. Beta Batch C hardens the same non-executable foundation with temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger views, and explicit disabled-execution visibility. Every surface added in these batches must remain `read_only` or `dry_run_plan`, and `execution_enabled=false` must stay the default.
+Beta Batch A is design and proof groundwork only. Beta Batch B extends that groundwork with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries. Beta Batch C hardens the same non-executable foundation with temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger views, and explicit disabled-execution visibility. Beta Batch D adds a limited executor skeleton with decision previews, fixture-only apply and rollback proofs, a permanent production-disabled check, and MCP/dashboard visibility while still keeping `production_execution_enabled=false`, `repo_mutated=false`, and real repository writes unavailable. Every surface added in these batches must remain `read_only` or `dry_run_plan`, and `execution_enabled=false` must stay the default.
 
 ## 2. Explicitly Forbidden Actions
 
@@ -63,6 +63,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Dry-run plans should include rollback and backup hints even when no write occurs.
 - Batch B exposes rollback manifests as schema-only metadata and must keep `rollback_execution_enabled=false`.
 - Batch C rollback previews may simulate restore behavior only inside temp directories and must keep `production_execution_enabled=false`.
+- Batch D fixture-only apply and rollback may mutate temp fixtures for proof purposes only, but they must keep `production_execution_enabled=false`, `repo_mutated=false`, and `production_mutated=false`.
 - A missing original content hash keeps rollback unavailable even when a future strategy label exists.
 - Release artifacts, screenshots, or ad hoc backup zips are not acceptable substitutes for bounded write snapshots.
 
@@ -75,6 +76,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Approval must never be inferred from MCP transport, dashboard presence, or previous release approval envs.
 - Batch B approval tokens may be previewed for scope, expiry, and plan matching, but they cannot authorize execution.
 - Batch C approval issue previews may explain issuer, expiry, and ledger mode, but they cannot issue or persist a usable approval.
+- Batch D production checks may explain why execution is still blocked, but approvals still cannot enable a real executor path.
 
 ## 8. MCP Exposure Boundaries
 
@@ -85,12 +87,13 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Unsafe paths must return a blocked plan, not a mutation attempt.
 - Batch B MCP planning may accept proposed text and preview limits, but it must still return `execution_enabled=false` and no write-capable tool name.
 - Batch C MCP planning may surface sandbox, rollback, approval-issue, and audit-ledger preview availability, but it still must not expose any write-capable tool.
+- Batch D MCP exposure may add executor decision visibility only as `dry_run` behavior; it must not expose fixture apply, fixture rollback, or production execution over MCP.
 
 ## 9. Dashboard Exposure Boundaries
 
 - The dashboard may display that write tools are disabled.
 - The dashboard may display dry-run planning status and proof commands.
-- The dashboard may display read-only unavailability labels such as `Execute Real: unavailable` and temp-dir preview availability.
+- The dashboard may display disabled executor labels such as `Executor status: disabled`, `Production execution: unavailable`, `Repo mutation: unavailable`, `Approval: preview only`, `Audit ledger: preview only`, and `Next blocker: production executor not implemented`.
 - The dashboard must not render an actionable `Execute Real`, `Write`, `Apply`, `Save`, `Delete`, or similar mutation button or endpoint for this capability.
 - The dashboard must not call a mutation endpoint for write planning.
 - Any future UI must keep dry-run preview distinct from real execution approval.
@@ -103,6 +106,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Audit logs must distinguish blocked plans from approved previews.
 - Batch B audit summaries are metadata-only and non-persistent; they must not mutate production SQLite history.
 - Batch C audit ledger previews remain preview-only and non-persistent; they must not mutate production SQLite history.
+- Batch D fixture executor audit events may describe fixture planning, snapshot capture, apply, rollback, and completion, but they remain non-persistent preview evidence and must not mutate production SQLite history.
 
 ## 11. Rollback Expectations
 
@@ -112,10 +116,11 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Generated outputs must identify the authoritative source used to regenerate them.
 - Batch B rollback manifests may describe future-only delete or snapshot-restore strategies, but `rollback_available` remains false until a future execution path captures the required snapshot data.
 - Batch C sandbox previews may exercise those rollback strategies only in temp directories and never against repository paths.
+- Batch D fixture rollback may restore or delete only inside the recorded fixture root and must reject repo-root or tampered-path targets.
 
 ## Current Write Blocker
 
-The next write-related blocker is no longer dry-run planning shape. The remaining blocker is sandboxed execution proof and a separately reviewed limited executor design that can preserve all of the rules above while still keeping production write execution disabled by default.
+The next write-related blocker is no longer dry-run planning shape or the disabled executor boundary. The remaining blocker is a real executor opt-in design with approval, snapshot, rollback, audit persistence, dirty-tree guard, and user-visible recovery UX.
 
 ## 12. Secret Handling Rules
 
