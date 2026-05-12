@@ -2006,7 +2006,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("production recovery: unavailable");
     expect(section?.textContent).toContain("production execution: unavailable");
     expect(section?.textContent).toContain("repo mutation: unavailable");
-    expect(section?.textContent).toContain("next blocker: limited real executor opt-in design");
+    expect(section?.textContent).toContain("next blocker: explicit user-approved limited executor enablement");
     expect(section?.textContent).toContain("mocked browser proof");
     expect(section?.textContent).toContain("no live provider calls");
     expect(section?.textContent).toContain("dry_run_plan");
@@ -2045,6 +2045,7 @@ describe("partner planner readiness panel", () => {
 
     const proofCard = root.querySelector("[data-testid='partner-planner-proof-status-card']");
     const proofText = proofCard?.textContent ?? "";
+    const proofButtons = Array.from(proofCard?.querySelectorAll("button") ?? []);
 
     expect(proofText).toContain("Partner command proof");
     expect(proofText).toContain("Write plan proof");
@@ -2056,14 +2057,28 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Write audit ledger proof");
     expect(proofText).toContain("Write recovery packet proof");
     expect(proofText).toContain("Fixture safety chain proof");
+    expect(proofText).toContain("Write preflight proof");
+    expect(proofText).toContain("Write confirmation proof");
+    expect(proofText).toContain("Write recovery drill proof");
     expect(proofText).toContain("MCP write plan proof");
     expect(proofText).toContain("MCP executor boundary proof");
     expect(proofText).toContain("MCP write safety metadata proof");
+    expect(proofText).toContain("MCP write preflight metadata proof");
     expect(proofText).toContain("Dashboard API proof");
     expect(proofText).toContain("Browser planner proof");
     expect(proofText).toContain("MCP resource proof");
     expect(proofText).toContain("Compact snapshot store proof");
     expect(proofText).toContain("Normal verify");
+    expect(proofText).toContain("Execute Real");
+    expect(proofText).toContain("disabled");
+    expect(proofText).toContain("Limited executor");
+    expect(proofText).toContain("preflight only");
+    expect(proofText).toContain("Confirmation");
+    expect(proofText).toContain("fixture drill only");
+    expect(proofText).toContain("Recovery drill");
+    expect(proofText).toContain("fixture-only proof available");
+    expect(proofText).toContain("Production apply");
+    expect(proofText).toContain("MCP write tools");
     expect(proofText).toContain("Write tools");
     expect(proofText).toContain("disabled");
     expect(proofText).toContain("Dry-run write plan");
@@ -2082,6 +2097,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Next blocker");
     expect(proofText).toContain("fixture-only preview");
     expect(proofText).toContain("preview/fixture persistent");
+    expect(proofText).toContain("explicit user-approved limited executor enablement");
     expect(proofText).toContain("production_blocked / dry_run_plan only");
     expect(proofText).toContain("docs/write-tool-safety-model.md");
     expect(proofText).toContain("./scripts/normal-proof-meta-audit.sh");
@@ -2095,9 +2111,13 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-confirmation-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-drill-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
     expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
@@ -2110,6 +2130,8 @@ describe("partner planner readiness panel", () => {
     expect(proofText).not.toContain("Save File");
     expect(proofText).not.toContain("Publish");
     expect(proofText).not.toContain("Release");
+    expect(proofText).not.toContain("Enable Writes");
+    expect(proofButtons.find((button) => button.textContent?.includes("Execute Real"))).toBeUndefined();
   });
 
   it("changing workflow calls plan, budget, and route endpoints and updates the workflow description", async () => {
