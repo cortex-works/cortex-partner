@@ -1,13 +1,17 @@
+use std::io::Read;
+
 use anyhow::Result;
 use cortex_core::{
+    write_approval::{WriteApprovalIssueDecision, WriteApprovalScope},
     write_plan::{
         DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlanOperationKind, WritePlanRequest,
         build_dry_run_write_plan,
     },
     write_repo_executor::{
+        RepoExecutorApprovalArtifact, RepoExecutorApprovalDecision, RepoExecutorApprovalScope,
         RepoExecutorOperation, RepoExecutorPreflightDecision, RepoExecutorStatus,
-        build_repo_executor_preflight, build_repo_executor_status,
-        detect_repo_executor_dirty_tree_status,
+        build_repo_executor_approval_decision, build_repo_executor_preflight,
+        build_repo_executor_status, detect_repo_executor_dirty_tree_status,
     },
 };
 
@@ -48,6 +52,27 @@ pub fn run_repo_executor_preflight(
         println!("{}", serde_json::to_string_pretty(&decision)?);
     } else {
         print_repo_executor_preflight(&decision);
+    }
+
+    Ok(())
+}
+
+pub fn run_repo_executor_approval_check(
+    preflight_json: &str,
+    approval_json: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    let preflight_json = read_json_input(preflight_json, "repo executor approval check")?;
+    let preflight: RepoExecutorPreflightDecision = serde_json::from_str(&preflight_json)?;
+    let approval = approval_json
+        .map(|path| parse_repo_executor_approval_artifact(&read_json_input(path, "repo executor approval artifact")?))
+        .transpose()?;
+    let decision = build_repo_executor_approval_decision(&preflight, approval.as_ref());
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&decision)?);
+    } else {
+        print_repo_executor_approval(&decision);
     }
 
     Ok(())
@@ -162,6 +187,84 @@ fn print_repo_executor_preflight(decision: &RepoExecutorPreflightDecision) {
     }
 }
 
+fn print_repo_executor_approval(decision: &RepoExecutorApprovalDecision) {
+    println!("=== Repo Executor Approval ===");
+    println!("status={:?}", decision.status);
+    println!("preflight_status={:?}", decision.preflight_status);
+    println!("approval_status={:?}", decision.approval_status);
+    println!("approval_model_ready={}", decision.approval_model_ready);
+    println!("repo_execution_allowed={}", decision.repo_execution_allowed);
+    println!(
+        "repo_root_execution_enabled={}",
+        decision.repo_root_execution_enabled
+    );
+    println!(
+        "repo_root_mutation_allowed={}",
+        decision.repo_root_mutation_allowed
+    );
+    println!("approval_present={}", decision.approval_present);
+    println!(
+        "approval_scope={}",
+        decision
+            .approval_scope
+            .map(|scope| format!("{scope:?}"))
+            .unwrap_or_else(|| "none".to_string())
+    );
+    println!(
+        "fixture_approval_detected={}",
+        decision.fixture_approval_detected
+    );
+    println!("product_gate_present={}", decision.product_gate_present);
+    println!(
+        "production_executor_implemented={}",
+        decision.production_executor_implemented
+    );
+    println!("approval_summary={}", decision.approval_summary);
+    println!("blocker_count={}", decision.blockers.len());
+    for blocker in &decision.blockers {
+        println!("blocker_code={:?}", blocker.code);
+        println!("blocker_message={}", blocker.message);
+    }
+}
+
+fn parse_repo_executor_approval_artifact(input: &str) -> Result<RepoExecutorApprovalArtifact> {
+    if let Ok(approval) = serde_json::from_str::<RepoExecutorApprovalArtifact>(input) {
+        return Ok(approval);
+    }
+
+    let fixture_approval: WriteApprovalIssueDecision = serde_json::from_str(input)?;
+    Ok(RepoExecutorApprovalArtifact {
+        approval_id: fixture_approval
+            .token
+            .as_ref()
+            .map(|token| token.token_id.clone()),
+        scope: match fixture_approval.scope {
+            WriteApprovalScope::FixtureOnly => RepoExecutorApprovalScope::FixtureOnly,
+            WriteApprovalScope::Production => RepoExecutorApprovalScope::RepoRoot,
+        },
+        approved: fixture_approval.issued,
+        product_gate_present: false,
+        note: fixture_approval.blocked_reason.clone(),
+    })
+}
+
+fn read_json_input(input_path: &str, label: &str) -> Result<String> {
+    if input_path == "-" {
+        let mut input = String::new();
+        std::io::stdin().read_to_string(&mut input)?;
+        if input.trim().is_empty() {
+            anyhow::bail!("{label} requires non-empty JSON input");
+        }
+        return Ok(input);
+    }
+
+    let input = std::fs::read_to_string(input_path)?;
+    if input.trim().is_empty() {
+        anyhow::bail!("{label} requires non-empty JSON input");
+    }
+    Ok(input)
+}
+
 fn write_plan_operation_kind(operation: RepoExecutorOperation) -> WritePlanOperationKind {
     match operation {
         RepoExecutorOperation::ReplaceFile => WritePlanOperationKind::Replace,
@@ -171,14 +274,18 @@ fn write_plan_operation_kind(operation: RepoExecutorOperation) -> WritePlanOpera
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use cortex_core::write_plan::{
         WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
         build_dry_run_write_plan,
     };
     use cortex_core::write_repo_executor::{
+        RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorApprovalStatus,
         RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
         RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
-        RepoExecutorTrackedStatus, build_repo_executor_preflight, build_repo_executor_status,
+        RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
+        build_repo_executor_preflight, build_repo_executor_status,
     };
     use tempfile::tempdir;
 
@@ -263,5 +370,70 @@ mod tests {
             .blockers
             .iter()
             .any(|blocker| blocker.code == RepoExecutorBlockerCode::RepoRootExecutorDisabled));
+    }
+
+    #[test]
+    fn repo_executor_approval_reports_modeled_but_blocked() {
+        let repo_root = tempdir().unwrap();
+        std::fs::write(repo_root.path().join("README.md"), "hello\n").unwrap();
+        std::process::Command::new("git")
+            .current_dir(repo_root.path())
+            .args(["init", "-q"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(repo_root.path())
+            .args(["add", "README.md"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(repo_root.path())
+            .args([
+                "-c",
+                "user.name=cortex",
+                "-c",
+                "user.email=cortex@example.com",
+                "commit",
+                "-qm",
+                "init",
+            ])
+            .status()
+            .unwrap();
+
+        let plan = build_dry_run_write_plan(
+            repo_root.path(),
+            WritePlanRequest {
+                requested_by: "test.repo_executor_approval".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "repo executor approval test".to_string(),
+                proposed_text: Some("next\n".to_string()),
+                max_preview_lines: 12,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preflight = build_repo_executor_preflight(
+            repo_root.path(),
+            &plan,
+            RepoExecutorOperation::ReplaceFile,
+        );
+        let approval = RepoExecutorApprovalArtifact {
+            approval_id: Some("repo-root-approval".to_string()),
+            scope: RepoExecutorApprovalScope::RepoRoot,
+            approved: true,
+            product_gate_present: true,
+            note: Some("fake production approval".to_string()),
+        };
+        let decision = build_repo_executor_approval_decision(&preflight, Some(&approval));
+
+        assert_eq!(decision.approval_status, RepoExecutorApprovalStatus::Modeled);
+        assert!(decision.approval_model_ready);
+        assert!(!decision.repo_execution_allowed);
+        assert_eq!(decision.approval_scope, Some(RepoExecutorApprovalScope::RepoRoot));
+        assert!(decision.product_gate_present);
+        assert!(decision.blockers.iter().any(|blocker| {
+            blocker.code == RepoExecutorBlockerCode::RepoRootExecutorNotEnabled
+        }));
     }
 }

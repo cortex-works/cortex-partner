@@ -58,6 +58,19 @@ pub enum RepoExecutorTrackedStatus {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+pub enum RepoExecutorApprovalScope {
+    FixtureOnly,
+    RepoRoot,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RepoExecutorApprovalStatus {
+    Modeled,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum RepoExecutorBlockerCode {
     RepoRootExecutorDisabled,
     RepoRootExecutorNotEnabled,
@@ -69,6 +82,7 @@ pub enum RepoExecutorBlockerCode {
     SymlinkEscapeBlocked,
     DirtyTreeNotClean,
     MissingApproval,
+    FixtureApprovalInvalid,
     RecoveryPacketRequired,
     AuditLedgerRequired,
     ExplicitProductGateRequired,
@@ -179,6 +193,37 @@ pub struct RepoExecutorPreflightDecision {
     pub blockers: Vec<RepoExecutorBlocker>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct RepoExecutorApprovalArtifact {
+    pub approval_id: Option<String>,
+    pub scope: RepoExecutorApprovalScope,
+    pub approved: bool,
+    pub product_gate_present: bool,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct RepoExecutorApprovalDecision {
+    pub design: RepoExecutorDesign,
+    pub preconditions: RepoExecutorPrecondition,
+    pub policy: RepoExecutorPolicy,
+    pub capabilities: RepoExecutorCapability,
+    pub status: RepoExecutorPreviewState,
+    pub preflight_status: RepoExecutorPreflightStatus,
+    pub approval_status: RepoExecutorApprovalStatus,
+    pub approval_model_ready: bool,
+    pub repo_execution_allowed: bool,
+    pub repo_root_execution_enabled: bool,
+    pub repo_root_mutation_allowed: bool,
+    pub approval_present: bool,
+    pub approval_scope: Option<RepoExecutorApprovalScope>,
+    pub fixture_approval_detected: bool,
+    pub product_gate_present: bool,
+    pub production_executor_implemented: bool,
+    pub approval_summary: String,
+    pub blockers: Vec<RepoExecutorBlocker>,
+}
+
 pub fn build_repo_executor_status() -> RepoExecutorStatus {
     RepoExecutorStatus {
         design: RepoExecutorDesign {
@@ -207,7 +252,7 @@ pub fn build_repo_executor_status() -> RepoExecutorStatus {
         capabilities: RepoExecutorCapability {
             status_command_available: true,
             preflight_preview_available: true,
-            approval_preview_available: false,
+            approval_preview_available: true,
             recovery_requirements_available: false,
             attempt_preview_available: false,
             mcp_metadata_only: true,
@@ -383,6 +428,81 @@ pub fn build_repo_executor_preflight(
     }
 }
 
+pub fn build_repo_executor_approval_decision(
+    preflight: &RepoExecutorPreflightDecision,
+    approval: Option<&RepoExecutorApprovalArtifact>,
+) -> RepoExecutorApprovalDecision {
+    let base_status = build_repo_executor_status();
+    let mut capabilities = base_status.capabilities;
+    capabilities.approval_preview_available = true;
+
+    let mut blockers = base_status.blockers.clone();
+    carry_preflight_blockers(&mut blockers, preflight);
+
+    let approval_present = approval.is_some_and(|candidate| candidate.approved);
+    let approval_scope = approval.map(|candidate| candidate.scope);
+    let fixture_approval_detected = matches!(approval_scope, Some(RepoExecutorApprovalScope::FixtureOnly));
+    let product_gate_present = approval.is_some_and(|candidate| candidate.product_gate_present);
+
+    if !approval_present {
+        ensure_blocker(
+            &mut blockers,
+            RepoExecutorBlockerCode::MissingApproval,
+            "repo-root executor approval preview requires an approval artifact before execution could ever be considered",
+        );
+    }
+
+    if fixture_approval_detected {
+        ensure_blocker(
+            &mut blockers,
+            RepoExecutorBlockerCode::FixtureApprovalInvalid,
+            "fixture-only approval artifacts cannot authorize repo-root execution",
+        );
+    }
+
+    if matches!(approval_scope, Some(RepoExecutorApprovalScope::RepoRoot)) && !product_gate_present {
+        ensure_blocker(
+            &mut blockers,
+            RepoExecutorBlockerCode::ExplicitProductGateRequired,
+            "repo-root approval artifacts still require an explicit product gate before any execution path can exist",
+        );
+    }
+
+    ensure_blocker(
+        &mut blockers,
+        RepoExecutorBlockerCode::RepoRootExecutorNotEnabled,
+        "repo-root executor remains design-gated and is not enabled for execution",
+    );
+    ensure_blocker(
+        &mut blockers,
+        RepoExecutorBlockerCode::ProductionExecutorNotImplemented,
+        "production executor is still not implemented for repo-root execution",
+    );
+
+    RepoExecutorApprovalDecision {
+        design: base_status.design,
+        preconditions: base_status.preconditions,
+        policy: base_status.policy,
+        capabilities,
+        status: RepoExecutorPreviewState::Blocked,
+        preflight_status: preflight.preflight_status,
+        approval_status: RepoExecutorApprovalStatus::Modeled,
+        approval_model_ready: true,
+        repo_execution_allowed: false,
+        repo_root_execution_enabled: false,
+        repo_root_mutation_allowed: false,
+        approval_present,
+        approval_scope,
+        fixture_approval_detected,
+        product_gate_present,
+        production_executor_implemented: false,
+        approval_summary:
+            "modeled_only: repo-root approval is previewable but cannot enable execution in this batch"
+                .to_string(),
+        blockers,
+    }
+}
+
 fn detect_git_repo_root(repo_root: &Path) -> Option<PathBuf> {
     let output = Command::new("git")
         .current_dir(repo_root)
@@ -416,6 +536,37 @@ fn detect_target_tracking(repo_root: &Path, normalized_target: &str) -> RepoExec
     }
 }
 
+fn ensure_blocker(
+    blockers: &mut Vec<RepoExecutorBlocker>,
+    code: RepoExecutorBlockerCode,
+    message: impl Into<String>,
+) {
+    if blockers.iter().any(|blocker| blocker.code == code) {
+        return;
+    }
+
+    blockers.push(RepoExecutorBlocker::new(code, message));
+}
+
+fn carry_preflight_blockers(
+    blockers: &mut Vec<RepoExecutorBlocker>,
+    preflight: &RepoExecutorPreflightDecision,
+) {
+    for blocker in &preflight.blockers {
+        if matches!(
+            blocker.code,
+            RepoExecutorBlockerCode::RepoRootNotDetected
+                | RepoExecutorBlockerCode::TargetOutsideRepoRoot
+                | RepoExecutorBlockerCode::UnsafePath
+                | RepoExecutorBlockerCode::SensitivePathBlocked
+                | RepoExecutorBlockerCode::SymlinkEscapeBlocked
+                | RepoExecutorBlockerCode::DirtyTreeNotClean
+        ) {
+            ensure_blocker(blockers, blocker.code, blocker.message.clone());
+        }
+    }
+}
+
 fn target_under_repo_root(path_status: &WritePlanPathPolicyStatus) -> bool {
     !matches!(
         path_status,
@@ -434,9 +585,11 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
+        RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorApprovalStatus,
         RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
         RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
-        RepoExecutorTrackedStatus, build_repo_executor_preflight, build_repo_executor_status,
+        RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
+        build_repo_executor_preflight, build_repo_executor_status,
         detect_repo_executor_dirty_tree_status,
     };
     use crate::write_plan::{
@@ -581,5 +734,39 @@ mod tests {
             .blockers
             .iter()
             .any(|blocker| blocker.code == RepoExecutorBlockerCode::DirtyTreeNotClean));
+    }
+
+    #[test]
+    fn repo_executor_approval_rejects_fixture_only_artifact() {
+        let repo = init_repo();
+        let plan = sample_plan(
+            repo.path(),
+            "README.md",
+            WritePlanOperationKind::Replace,
+            "repo executor candidate\n",
+        );
+        let preflight = build_repo_executor_preflight(
+            repo.path(),
+            &plan,
+            RepoExecutorOperation::ReplaceFile,
+        );
+
+        let approval = RepoExecutorApprovalArtifact {
+            approval_id: Some("fixture-approval".to_string()),
+            scope: RepoExecutorApprovalScope::FixtureOnly,
+            approved: true,
+            product_gate_present: false,
+            note: Some("fixture approval".to_string()),
+        };
+        let decision = build_repo_executor_approval_decision(&preflight, Some(&approval));
+
+        assert_eq!(decision.approval_status, RepoExecutorApprovalStatus::Modeled);
+        assert!(decision.approval_model_ready);
+        assert!(!decision.repo_execution_allowed);
+        assert!(decision.fixture_approval_detected);
+        assert_eq!(decision.approval_scope, Some(RepoExecutorApprovalScope::FixtureOnly));
+        assert!(decision.blockers.iter().any(|blocker| {
+            blocker.code == RepoExecutorBlockerCode::FixtureApprovalInvalid
+        }));
     }
 }

@@ -2570,6 +2570,15 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview repo-root executor approval only (never executes or mutates repo files)")]
+    RepoExecutorApprovalCheck {
+        #[arg(long)]
+        preflight_json: String,
+        #[arg(long)]
+        approval_json: Option<String>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -5219,6 +5228,17 @@ fn run() -> anyhow::Result<()> {
                     json,
                 )?;
             }
+            ToolAction::RepoExecutorApprovalCheck {
+                preflight_json,
+                approval_json,
+                json,
+            } => {
+                write_repo_executor::run_repo_executor_approval_check(
+                    &preflight_json,
+                    approval_json.as_deref(),
+                    json,
+                )?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -7582,6 +7602,32 @@ mod tests {
                     json: true,
                 }
             } if target == "README.md" && proposed_text == "candidate"
+        ));
+    }
+
+    #[test]
+    fn test_tools_repo_executor_approval_check_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "repo-executor-approval-check",
+            "--preflight-json",
+            "preflight.json",
+            "--approval-json",
+            "approval.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::RepoExecutorApprovalCheck {
+                    preflight_json,
+                    approval_json,
+                    json: true,
+                }
+            } if preflight_json == "preflight.json" && approval_json.as_deref() == Some("approval.json")
         ));
     }
 
