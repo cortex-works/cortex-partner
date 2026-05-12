@@ -60,6 +60,7 @@ mod write_fixture_executor;
 mod write_operator_approval;
 mod write_plan;
 mod write_preflight;
+mod write_production_audit_ledger;
 mod write_repo_executor;
 mod write_recovery;
 mod write_recovery_restore_validation;
@@ -2600,6 +2601,11 @@ enum ToolAction {
         recovery_plan_json: String,
         #[arg(long)]
         snapshot_status_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show the production audit ledger status only (never writes production audit events, exports, or mutates repo files)")]
+    ProductionAuditLedgerStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5332,6 +5338,9 @@ fn run() -> anyhow::Result<()> {
                     json,
                 )?;
             }
+            ToolAction::ProductionAuditLedgerStatus { json } => {
+                write_production_audit_ledger::run_production_audit_ledger_status(json)?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7791,6 +7800,24 @@ mod tests {
             } if preflight_json == "preflight.json"
                 && recovery_plan_json == "recovery.json"
                 && snapshot_status_json == "snapshot.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_production_audit_ledger_status_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "production-audit-ledger-status",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::ProductionAuditLedgerStatus { json: true }
+            }
         ));
     }
 

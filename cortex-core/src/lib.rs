@@ -27,6 +27,7 @@ pub mod write_fixture_executor;
 pub mod write_operator_approval;
 pub mod write_plan;
 pub mod write_preflight;
+pub mod write_production_audit_ledger;
 pub mod write_recovery;
 pub mod write_recovery_restore_validation;
 pub mod write_recovery_snapshot;
