@@ -74,8 +74,13 @@ CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issue-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh
 
 # include clippy, the heavier full Rust suite, and serial tests when needed
 ./scripts/normal-verify.sh --clippy --full-rust --serial-rust
@@ -95,7 +100,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh
 
 ### Dry-Run Write Planning
 
-Write tools remain disabled. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, and Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, a permanent production guard, MCP boundary visibility, and dashboard disabled-executor labels. The remaining blocker is now a real executor opt-in design with approval, snapshot, rollback, audit persistence, dirty-tree guard, and user-visible recovery UX.
+Write tools remain disabled. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, and a permanent production guard, and Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration while production write execution remains unavailable. The next blocker is now a limited real executor opt-in UX with staged confirmations and recovery drill.
 
 ```bash
 # CLI dry-run write plan preview
@@ -131,16 +136,31 @@ CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh
 # CLI audit ledger preview proof
 CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-proof.sh
 
+# CLI approval issuer proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh
+
+# CLI persistent audit ledger proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh
+
+# CLI recovery packet proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh
+
+# Integrated fixture safety chain proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh
+
 # MCP dry-run write planner proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 
 # MCP dry-run executor boundary proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh
+
+# MCP write safety metadata proof
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh
 ```
 
 - Policy anchor: `docs/write-tool-safety-model.md`
-- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, and `docs/beta-batch-d-disabled-executor-closure.md`
-- Dashboard proof card now shows `write tools disabled`, `dry-run write planning available`, `diff preview: available`, `Executor status: disabled`, `Fixture apply proof: available`, `Fixture rollback proof: available`, `Production execution: unavailable`, `Repo mutation: unavailable`, `Approval: preview only`, `Audit ledger: preview only`, `Next blocker: production executor not implemented`, and the normal-mode proof commands.
+- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, `docs/beta-batch-d-disabled-executor-closure.md`, and `docs/beta-batch-e-approval-audit-recovery-closure.md`
+- Dashboard proof card now shows `write tools disabled`, `dry-run write planning available`, `diff preview: available`, `Executor status: disabled`, `Fixture apply proof: available`, `Fixture rollback proof: available`, `Approval issuer: fixture-only preview`, `Audit ledger: preview/fixture persistent`, `Recovery packet: fixture-only`, `Production approval: unavailable`, `Production recovery: unavailable`, `Production execution: unavailable`, `Repo mutation: unavailable`, and `Next blocker: limited real executor opt-in design` alongside the normal-mode proof commands.
 
 ### Release Mode
 
@@ -521,7 +541,7 @@ CORTEX_ENABLE_REAL_EXECUTION=true \
 - Dashboard execution remains safe and mock-first; `Execute Real` is unavailable in the browser
 - CLI real-provider execution remains env-gated behind `CORTEX_ENABLE_REAL_PROVIDERS=true` and `CORTEX_ENABLE_REAL_EXECUTION=true`
 - Local binding enforced by default
-- MCP tools remain read-only, and the only write-adjacent MCP surface is `cortex.write_plan_dry_run`, which is planning-only and non-executable
+- MCP tools remain read-only, and the write-adjacent MCP surfaces are `cortex.write_plan_dry_run`, `cortex.write_executor_decision_dry_run`, `cortex.write_approval_preview`, `cortex.write_audit_status`, and `cortex.write_recovery_preview`; each is non-executable and metadata-only
 
 ## Current Limitations
 

@@ -8,6 +8,7 @@ Last updated: 2026-05-12
 - No tag work, release publish, source archive generation, screenshot or log review artifacts, or live-provider calls.
 - No repository mutation, no production write execution, and no production SQLite execution ledger.
 - Fixture-only execution is permitted only inside explicit temp fixtures for proof coverage.
+- This closure is now the foundation underneath Batch E. The current read-only safety layer adds a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP metadata visibility, readiness-only dashboard status, and proof-health integration. See `docs/beta-batch-e-approval-audit-recovery-closure.md`.
 
 ## 2. Delivered Surfaces
 
@@ -49,4 +50,4 @@ Last updated: 2026-05-12
 
 ## 5. Current Blocker
 
-The next write-related blocker is no longer dry-run planning shape or the disabled executor boundary. The remaining blocker is a real executor opt-in design with approval, snapshot, rollback, audit persistence, dirty-tree guard, and user-visible recovery UX.
+The next write-related blocker is no longer dry-run planning shape or the disabled executor boundary. The remaining blocker is a limited real executor opt-in UX with staged confirmations and recovery drill.

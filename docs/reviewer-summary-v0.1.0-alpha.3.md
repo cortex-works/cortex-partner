@@ -4,7 +4,7 @@ Last updated: 2026-05-12
 
 ## 1. Executive Summary
 
-`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch. Beta Batch A then landed the initial design-only write-safety groundwork, Beta Batch B extended that baseline into a beta-grade dry-run planning system with diff previews, rollback manifests, approval previews, audit summaries, MCP parity, dashboard visibility, and proof-health signals, Beta Batch C hardened the temp-dir sandbox preview boundary, and Beta Batch D proved the disabled executor boundary through decision previews, fixture-only apply and rollback, a permanent production guard, MCP visibility, dashboard state labels, and proof-health coverage, all without enabling real repository mutation.
+`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch. Beta Batch A then landed the initial design-only write-safety groundwork, Beta Batch B extended that baseline into a beta-grade dry-run planning system with diff previews, rollback manifests, approval previews, audit summaries, MCP parity, dashboard visibility, and proof-health signals, Beta Batch C hardened the temp-dir sandbox preview boundary, Beta Batch D proved the disabled executor boundary through decision previews, fixture-only apply and rollback, a permanent production guard, MCP visibility, dashboard state labels, and proof-health coverage, and Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, all without enabling real repository mutation.
 
 ## 2. Published Release Facts
 
@@ -16,7 +16,7 @@ Last updated: 2026-05-12
   - `cortex-partner-phase1.70-review-artifacts.zip`
   - `cortex-partner-code-review-04362ba.zip`
 - Current verifier result: `./scripts/verify-published-release.sh --json` returns `status=pass`
-- Current proof-health result: `./scripts/proof-health-summary.sh --json` returns `status=pass`, `release_mode_blocked=true`, `write_execution_available=false`, `write_executor_state=disabled`, `fixture_apply_preview_available=true`, `fixture_rollback_preview_available=true`, `production_write_executor_available=false`, `repo_mutation_by_executor=false`, `mcp_executable_write_tools=false`, `diff_preview_present=true`, `approval_model_present=true`, `rollback_model_present=true`, `audit_model_present=true`, and `live_providers_called=false`
+- Current proof-health result: `./scripts/proof-health-summary.sh --json` returns `status=pass`, `release_mode_blocked=true`, `write_execution_available=false`, `write_executor_state=disabled`, `fixture_apply_preview_available=true`, `fixture_rollback_preview_available=true`, `production_write_executor_available=false`, `repo_mutation_by_executor=false`, `mcp_executable_write_tools=false`, `write_approval_issuer_status=fixture_preview`, `write_audit_ledger_status=preview_persistent`, `write_recovery_packet_status=fixture_only`, `production_approval_available=false`, `production_recovery_available=false`, `fixture_safety_chain_proof=pass`, `mcp_write_safety_metadata_proof=pass`, and `live_providers_called=false`
 
 ## 3. What Changed After Publish
 
@@ -51,6 +51,10 @@ Last updated: 2026-05-12
   - Purpose: prove write-plan and approval-preview audit summaries stay metadata-only, non-persistent, and free of raw proposed content
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
   - Mutation profile: none
+- `./scripts/write-approval-issuer-proof.sh`, `./scripts/write-audit-ledger-persistence-proof.sh`, `./scripts/write-recovery-packet-proof.sh`, `./scripts/write-fixture-safety-chain-proof.sh`, and `./scripts/mcp-write-safety-metadata-proof.sh`
+  - Purpose: prove the Batch E safety layer stays fixture-only and metadata-only through approval issuance, persistent preview or fixture audit storage, recovery packet generation, integrated fixture rollback, and read-only MCP visibility
+  - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proofs
+  - Mutation profile: local temp fixtures or local SQLite metadata only, no repository mutation
 - `./scripts/mcp-write-plan-proof.sh`
   - Purpose: prove the MCP dry-run write planner stays non-executable, blocks unsafe paths, and leaves files untouched
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
@@ -77,8 +81,13 @@ Heavier normal-mode path behind `--full`:
 - `write-executor-production-guard-proof.sh`
 - `write-approval-model-proof.sh`
 - `write-plan-audit-proof.sh`
+- `write-approval-issuer-proof.sh`
+- `write-audit-ledger-persistence-proof.sh`
+- `write-recovery-packet-proof.sh`
+- `write-fixture-safety-chain-proof.sh`
 - `mcp-write-plan-proof.sh`
 - `mcp-write-executor-boundary-proof.sh`
+- `mcp-write-safety-metadata-proof.sh`
 - `dashboard-partner-api-proof.sh`
 - `dashboard-snapshot-api-proof.sh`
 - `mcp-resource-read-proof.sh`
@@ -100,6 +109,13 @@ Current reviewer-facing state:
 - Fixture rollback proof available: `yes`
 - Production write executor available: `no`
 - Repo mutation by executor: `no`
+- Write approval issuer status: `fixture_preview`
+- Write audit ledger status: `preview_persistent`
+- Write recovery packet status: `fixture_only`
+- Production approval available: `no`
+- Production recovery available: `no`
+- Fixture safety chain proof: `pass`
+- MCP write safety metadata proof: `pass`
 - Diff preview present: `yes`
 - Rollback model present: `yes`
 - Approval model present: `yes`
@@ -118,8 +134,8 @@ Current reviewer-facing state:
 
 - Real write execution is still intentionally disabled; only dry-run planning and disabled executor proofs are available.
 - Dashboard executor status is still disabled and repo mutation remains unavailable.
-- No real executor opt-in design exists yet for approved repository mutation, persistent rollback snapshot storage, durable audit persistence, dirty-tree enforcement, or recovery UX.
-- Audit summaries are still non-persistent metadata rather than a production audit ledger.
+- No limited real executor opt-in UX exists yet for staged approved repository mutation and recovery drill.
+- Persistent audit metadata now exists for preview and fixture flows, but there is still no production audit or execution path.
 - Live-provider execution remains explicit, env-gated, and non-default.
 - Token accounting is still heuristic when provider telemetry is unavailable.
 - Snapshot storage is still local SQLite only.
@@ -132,10 +148,11 @@ Current reviewer-facing state:
 2. Beta Batch B: complete; richer dry-run write planning is in place.
 3. Beta Batch C: complete; temp-dir sandbox previews and preview-only approval or audit flows are in place.
 4. Beta Batch D: complete; the disabled executor boundary is now proof-covered.
-5. Beta Batch E: real executor opt-in design with approval, snapshot, rollback, audit persistence, dirty-tree guard, and user-visible recovery UX.
-6. Beta Batch F: provider token telemetry architecture and storage design.
-7. Beta Batch G: live-provider dogfood stabilization and evidence cleanup.
-8. Beta Batch H: snapshot maintenance UX, including prune/status ergonomics.
+5. Beta Batch E: complete; the safety layer now includes fixture-only approval issuance, persistent preview or fixture audit storage, fixture-only recovery packets, read-only MCP safety metadata, readiness-only dashboard visibility, and proof-health coverage.
+6. Beta Batch F: limited real executor opt-in UX with staged confirmations and recovery drill.
+7. Beta Batch G: provider token telemetry architecture and storage design.
+8. Beta Batch H: live-provider dogfood stabilization and evidence cleanup.
+9. Beta Batch I: snapshot maintenance UX, including prune/status ergonomics.
 
 ## 9. Safe/Non-Safe Execution Boundaries
 
