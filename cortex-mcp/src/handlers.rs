@@ -108,6 +108,7 @@ pub mod cortex_handlers {
             WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
         },
         write_preflight::{WritePreflightRequest, build_write_preflight_decision},
+        write_production_audit_ledger::build_production_audit_ledger_state,
         write_repo_executor::{
             RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorOperation,
             RepoExecutorPreflightDecision, build_repo_executor_approval_decision,
@@ -832,6 +833,9 @@ pub mod cortex_handlers {
                 }
                 "cortex.recovery_restore_validation" => {
                     self.handle_cortex_recovery_restore_validation(request, &args)
+                }
+                "cortex.production_audit_ledger_status" => {
+                    self.handle_cortex_production_audit_ledger_status(request)
                 }
                 "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
@@ -2124,6 +2128,53 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_production_audit_ledger_status(
+            &self,
+            request: &McpRequest,
+        ) -> McpResponse {
+            let status = build_production_audit_ledger_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.production_audit_ledger_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "production_audit_ledger_status": status_value
+                        .get("production_audit_ledger_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "production_audit_write_available": status.production_audit_write_available,
+                    "required_event_kinds": status_value
+                        .get("required_event_kinds")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "tamper_evidence_required": status.tamper_evidence_required,
+                    "append_only_required": status.append_only_required,
+                    "external_export_required": status.external_export_required,
+                    "primary_blocker": status_value
+                        .get("primary_blocker")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "no_production_audit_written": status.no_production_audit_written,
+                    "existing_audit_paths_are_non_production": status.existing_audit_paths_are_non_production,
+                    "repo_mutation_detected": status.repo_mutation_detected,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::production_audit_ledger_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
         fn handle_cortex_approval_validation_chain(
             &self,
             request: &McpRequest,
@@ -3233,6 +3284,20 @@ pub mod cortex_handlers {
                 recovery_plan_ready = status.recovery_plan_ready,
                 restore_allowed = status.restore_allowed,
                 no_restore_performed = status.no_restore_performed,
+            )
+        }
+
+        fn production_audit_ledger_status_summary_text(
+            status: &cortex_core::write_production_audit_ledger::ProductionAuditLedgerState,
+        ) -> String {
+            format!(
+                "Read-only production audit ledger status. mcp_executable_write_tools=false. production_audit_ledger_status={production_audit_ledger_status:?}. production_audit_write_available={production_audit_write_available}. tamper_evidence_required={tamper_evidence_required}. append_only_required={append_only_required}. external_export_required={external_export_required}. primary_blocker={primary_blocker:?}",
+                production_audit_ledger_status = status.production_audit_ledger_status,
+                production_audit_write_available = status.production_audit_write_available,
+                tamper_evidence_required = status.tamper_evidence_required,
+                append_only_required = status.append_only_required,
+                external_export_required = status.external_export_required,
+                primary_blocker = status.primary_blocker,
             )
         }
 
@@ -5508,6 +5573,29 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_production_audit_boundary_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(6832),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.production_audit_ledger_status"));
+            assert!(!names.contains(&"cortex.write_production_audit_event"));
+            assert!(!names.contains(&"cortex.export_production_audit_ledger"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
         fn test_approval_validation_chain_tools_list_is_metadata_only() {
             let handlers = CortexHandlers::new();
             let response = handlers.handle(&McpRequest {
@@ -5776,6 +5864,48 @@ pub mod cortex_handlers {
                 "blocked_by_design"
             );
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
+        }
+
+        #[test]
+        fn test_production_audit_ledger_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                7053,
+                "cortex.production_audit_ledger_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            let event_kinds = payload["required_event_kinds"].as_array().unwrap();
+            let event_kind_values = event_kinds
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(payload["production_audit_write_available"], false);
+            assert_eq!(payload["tamper_evidence_required"], true);
+            assert_eq!(payload["append_only_required"], true);
+            assert_eq!(payload["external_export_required"], true);
+            assert_eq!(payload["primary_blocker"], "write_path_not_enabled");
+            assert_eq!(payload["no_production_audit_written"], true);
+            assert_eq!(payload["existing_audit_paths_are_non_production"], true);
+            assert_eq!(payload["repo_mutation_detected"], false);
+            assert_eq!(payload["status"]["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(payload["structuredContent"]["production_audit_ledger_status"], "modeled_not_enabled");
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
+            assert!(event_kind_values.contains(&"preflight"));
+            assert!(event_kind_values.contains(&"execution_denied"));
+            assert!(payload["status"].get("audit_event_id").is_none());
+            assert!(payload["status"].get("ledger_path").is_none());
+            assert!(payload["status"].get("export_path").is_none());
         }
 
         #[test]

@@ -534,6 +534,28 @@ pub fn mcp_tools() -> Vec<ToolContract> {
             }),
             vec!["preflight_json", "recovery_plan_json", "snapshot_status_json"],
         ),
+        SchemaForge::define(
+            "cortex.production_audit_ledger_status",
+            "Production Audit Ledger Status",
+            "Read-only. Returns the modeled-but-disabled production audit ledger status without writing audit events, exporting ledger data, or exposing executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "production_audit_ledger_status": { "type": "string" },
+                "production_audit_write_available": { "type": "boolean" },
+                "required_event_kinds": { "type": "array" },
+                "tamper_evidence_required": { "type": "boolean" },
+                "append_only_required": { "type": "boolean" },
+                "external_export_required": { "type": "boolean" },
+                "primary_blocker": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "no_production_audit_written": { "type": "boolean" },
+                "existing_audit_paths_are_non_production": { "type": "boolean" },
+                "repo_mutation_detected": { "type": "boolean" },
+                "status": { "type": "object", "description": "The modeled-but-disabled production audit ledger status metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.approval_validation_chain",
             "Approval Validation Chain",
@@ -803,6 +825,7 @@ mod tests {
         assert!(names.contains(&"cortex.signing_policy_status"));
         assert!(names.contains(&"cortex.recovery_snapshot_status"));
         assert!(names.contains(&"cortex.recovery_restore_validation"));
+        assert!(names.contains(&"cortex.production_audit_ledger_status"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
