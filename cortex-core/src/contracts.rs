@@ -556,6 +556,25 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The modeled-but-disabled production audit ledger status metadata" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.patch_application_status",
+            "Patch Application Status",
+            "Read-only. Returns the design-only patch application status without applying patches, writing files, or exposing executable patch tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "patch_application_status": { "type": "string" },
+                "apply_available": { "type": "boolean" },
+                "no_patch_applied": { "type": "boolean" },
+                "supported_patch_formats": { "type": "array" },
+                "required_checks": { "type": "array" },
+                "primary_blocker": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "repo_mutation_detected": { "type": "boolean" },
+                "status": { "type": "object", "description": "The design-only patch application status metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.approval_validation_chain",
             "Approval Validation Chain",
@@ -826,6 +845,7 @@ mod tests {
         assert!(names.contains(&"cortex.recovery_snapshot_status"));
         assert!(names.contains(&"cortex.recovery_restore_validation"));
         assert!(names.contains(&"cortex.production_audit_ledger_status"));
+        assert!(names.contains(&"cortex.patch_application_status"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));

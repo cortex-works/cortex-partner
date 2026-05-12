@@ -107,6 +107,7 @@ pub mod cortex_handlers {
             DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
             WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
         },
+        write_patch_application::build_patch_application_state,
         write_preflight::{WritePreflightRequest, build_write_preflight_decision},
         write_production_audit_ledger::build_production_audit_ledger_state,
         write_repo_executor::{
@@ -836,6 +837,9 @@ pub mod cortex_handlers {
                 }
                 "cortex.production_audit_ledger_status" => {
                     self.handle_cortex_production_audit_ledger_status(request)
+                }
+                "cortex.patch_application_status" => {
+                    self.handle_cortex_patch_application_status(request)
                 }
                 "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
@@ -2175,6 +2179,50 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_patch_application_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_patch_application_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.patch_application_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "patch_application_status": status_value
+                        .get("patch_application_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "apply_available": status.apply_available,
+                    "no_patch_applied": status.no_patch_applied,
+                    "supported_patch_formats": status_value
+                        .get("supported_patch_formats")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "required_checks": status_value
+                        .get("required_checks")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "primary_blocker": status_value
+                        .get("primary_blocker")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "repo_mutation_detected": status.repo_mutation_detected,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::patch_application_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
         fn handle_cortex_approval_validation_chain(
             &self,
             request: &McpRequest,
@@ -3297,6 +3345,18 @@ pub mod cortex_handlers {
                 tamper_evidence_required = status.tamper_evidence_required,
                 append_only_required = status.append_only_required,
                 external_export_required = status.external_export_required,
+                primary_blocker = status.primary_blocker,
+            )
+        }
+
+        fn patch_application_status_summary_text(
+            status: &cortex_core::write_patch_application::PatchApplicationState,
+        ) -> String {
+            format!(
+                "Read-only patch application status. mcp_executable_write_tools=false. patch_application_status={patch_application_status:?}. apply_available={apply_available}. no_patch_applied={no_patch_applied}. primary_blocker={primary_blocker:?}",
+                patch_application_status = status.patch_application_status,
+                apply_available = status.apply_available,
+                no_patch_applied = status.no_patch_applied,
                 primary_blocker = status.primary_blocker,
             )
         }
@@ -5596,6 +5656,29 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_patch_application_boundary_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(6833),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.patch_application_status"));
+            assert!(!names.contains(&"cortex.apply_reviewed_patch"));
+            assert!(!names.contains(&"cortex.write_patch_set"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
         fn test_approval_validation_chain_tools_list_is_metadata_only() {
             let handlers = CortexHandlers::new();
             let response = handlers.handle(&McpRequest {
@@ -5906,6 +5989,51 @@ pub mod cortex_handlers {
             assert!(payload["status"].get("audit_event_id").is_none());
             assert!(payload["status"].get("ledger_path").is_none());
             assert!(payload["status"].get("export_path").is_none());
+        }
+
+        #[test]
+        fn test_patch_application_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                7054,
+                "cortex.patch_application_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            let formats = payload["supported_patch_formats"].as_array().unwrap();
+            let format_values = formats
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            let checks = payload["required_checks"].as_array().unwrap();
+            let check_values = checks
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["patch_application_status"], "design_only");
+            assert_eq!(payload["apply_available"], false);
+            assert_eq!(payload["no_patch_applied"], true);
+            assert_eq!(payload["primary_blocker"], "apply_not_enabled");
+            assert_eq!(payload["repo_mutation_detected"], false);
+            assert_eq!(payload["status"]["patch_application_status"], "design_only");
+            assert_eq!(payload["structuredContent"]["patch_application_status"], "design_only");
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
+            assert!(format_values.contains(&"unified_diff"));
+            assert!(format_values.contains(&"structured_file_ops"));
+            assert!(check_values.contains(&"path_policy"));
+            assert!(check_values.contains(&"audit_ledger_available"));
+            assert!(payload["status"].get("apply_result").is_none());
+            assert!(payload["status"].get("patch_path").is_none());
+            assert!(payload["status"].get("target_path").is_none());
         }
 
         #[test]
