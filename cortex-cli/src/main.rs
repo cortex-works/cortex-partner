@@ -54,6 +54,7 @@ mod write_approval;
 mod write_audit;
 mod write_confirmation;
 mod write_executor;
+mod write_fixture_executor;
 mod write_plan;
 mod write_preflight;
 mod write_recovery;
