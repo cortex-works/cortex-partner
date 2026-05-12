@@ -2,6 +2,9 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use cortex_core::write_execute_real::{
+    WriteExecuteRealState, build_write_execute_real_state,
+};
 use cortex_core::write_executor::{
     WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode,
     WriteProductionGuardStatus, build_write_execution_decision,
@@ -78,6 +81,17 @@ pub fn run_write_production_guard(json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&status)?);
     } else {
         print_write_production_guard(&status);
+    }
+    Ok(())
+}
+
+pub fn run_execute_real_status(json: bool) -> Result<()> {
+    let status = build_write_execute_real_state();
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&status)?);
+    } else {
+        print_write_execute_real_status(&status);
     }
     Ok(())
 }
@@ -168,6 +182,34 @@ fn print_write_production_guard(status: &WriteProductionGuardStatus) {
         println!("blocker_code={:?}", blocker.code);
         println!("blocker_message={}", blocker.message);
     }
+}
+
+fn print_write_execute_real_status(status: &WriteExecuteRealState) {
+    println!("=== Execute Real Status ===");
+    println!("execute_real_status={:?}", status.execute_real_status);
+    println!("execute_real_available={}", status.execute_real_available);
+    println!(
+        "repo_root_execution_enabled={}",
+        status.repo_root_execution_enabled
+    );
+    println!(
+        "repo_root_mutation_allowed={}",
+        status.repo_root_mutation_allowed
+    );
+    println!("write_tools_enabled={}", status.write_tools_enabled);
+    println!("primary_reason={:?}", status.primary_reason);
+    println!("required_blocker_count={}", status.required_blockers.len());
+    println!("required_approval_count={}", status.required_approvals.len());
+    println!("required_proof_count={}", status.required_proofs.len());
+    println!("proof_command_count={}", status.proof_commands.len());
+    println!(
+        "required_recovery_capability_count={}",
+        status.required_recovery_capabilities.len()
+    );
+    println!("docs_reference_count={}", status.docs_references.len());
+    println!("next_human_action={}", status.next_human_action);
+    println!("no_action_control={}", status.no_action_control);
+    println!("no_write_performed={}", status.no_write_performed);
 }
 
 #[cfg(test)]

@@ -2554,6 +2554,11 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Show the disabled Execute Real status only (never executes or mutates repo files)")]
+    ExecuteRealStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show the repo-root executor design gate status")]
     RepoExecutorStatus {
         #[arg(long, default_value_t = false)]
@@ -5230,6 +5235,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteProductionGuard { json } => {
                 write_executor::run_write_production_guard(json)?;
             }
+            ToolAction::ExecuteRealStatus { json } => {
+                write_executor::run_execute_real_status(json)?;
+            }
             ToolAction::RepoExecutorStatus { json } => {
                 write_repo_executor::run_repo_executor_status(json)?;
             }
@@ -7596,6 +7604,19 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::WriteProductionGuard { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_execute_real_status_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "execute-real-status", "--json"])
+            .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::ExecuteRealStatus { json: true }
             }
         ));
     }
