@@ -2559,6 +2559,17 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview repo-root executor preflight only (never executes or mutates repo files)")]
+    RepoExecutorPreflight {
+        #[arg(long)]
+        target: String,
+        #[arg(long, value_enum)]
+        operation: RepoExecutorOperationArg,
+        #[arg(long)]
+        proposed_text: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -2637,6 +2648,14 @@ enum WriteExecutorModeArg {
     Production,
 }
 
+#[derive(Clone, Debug, ValueEnum)]
+enum RepoExecutorOperationArg {
+    #[value(name = "replace_file")]
+    ReplaceFile,
+    #[value(name = "create_file")]
+    CreateFile,
+}
+
 impl From<WritePlanKindArg> for cortex_core::write_plan::WritePlanOperationKind {
     fn from(value: WritePlanKindArg) -> Self {
         match value {
@@ -2674,6 +2693,15 @@ impl From<WriteExecutorModeArg> for cortex_core::write_executor::WriteExecutorMo
             WriteExecutorModeArg::Disabled => Self::Disabled,
             WriteExecutorModeArg::FixtureOnly => Self::FixtureOnly,
             WriteExecutorModeArg::Production => Self::ProductionBlocked,
+        }
+    }
+}
+
+impl From<RepoExecutorOperationArg> for cortex_core::write_repo_executor::RepoExecutorOperation {
+    fn from(value: RepoExecutorOperationArg) -> Self {
+        match value {
+            RepoExecutorOperationArg::ReplaceFile => Self::ReplaceFile,
+            RepoExecutorOperationArg::CreateFile => Self::CreateFile,
         }
     }
 }
@@ -5178,6 +5206,19 @@ fn run() -> anyhow::Result<()> {
             ToolAction::RepoExecutorStatus { json } => {
                 write_repo_executor::run_repo_executor_status(json)?;
             }
+            ToolAction::RepoExecutorPreflight {
+                target,
+                operation,
+                proposed_text,
+                json,
+            } => {
+                write_repo_executor::run_repo_executor_preflight(
+                    &target,
+                    operation.into(),
+                    &proposed_text,
+                    json,
+                )?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -7512,6 +7553,35 @@ mod tests {
             Commands::Tools {
                 action: ToolAction::RepoExecutorStatus { json: true }
             }
+        ));
+    }
+
+    #[test]
+    fn test_tools_repo_executor_preflight_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "repo-executor-preflight",
+            "--target",
+            "README.md",
+            "--operation",
+            "replace_file",
+            "--proposed-text",
+            "candidate",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::RepoExecutorPreflight {
+                    target,
+                    operation: RepoExecutorOperationArg::ReplaceFile,
+                    proposed_text,
+                    json: true,
+                }
+            } if target == "README.md" && proposed_text == "candidate"
         ));
     }
 
