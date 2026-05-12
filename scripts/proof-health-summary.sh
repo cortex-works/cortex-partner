@@ -128,6 +128,11 @@ def fake_result(full_mode):
         "repo_root_snapshot_allowed": False,
         "recovery_restore_validation_status": "blocked_by_design",
         "restore_allowed": False,
+        "production_audit_ledger_status": "modeled_not_enabled",
+        "production_audit_write_available": False,
+        "tamper_evidence_required": True,
+        "append_only_required": True,
+        "external_export_required": True,
         "repo_root_write_controls_present": False,
         "mcp_execute_real_metadata_only": True,
         "mcp_execute_real_write_tools": False,
@@ -135,6 +140,8 @@ def fake_result(full_mode):
         "mcp_approval_signing_write_tools": False,
         "mcp_recovery_metadata_only": True,
         "mcp_recovery_write_tools": False,
+        "mcp_production_audit_metadata_only": True,
+        "mcp_production_audit_write_tools": False,
         "execute_real_status_proof": "pass",
         "operator_approval_ceremony_proof": "pass",
         "mcp_execute_real_boundary_proof": "pass",
@@ -144,6 +151,7 @@ def fake_result(full_mode):
         "mcp_approval_signing_boundary_proof": "pass",
         "recovery_snapshot_status_proof": "pass",
         "recovery_restore_validation_proof": "pass",
+        "production_audit_ledger_status_proof": "pass",
         "mcp_recovery_boundary_proof": "pass",
         "limited_executor_chain_proof": "pass",
         "fixture_safety_chain_proof": "pass",
@@ -203,6 +211,10 @@ def fake_result(full_mode):
             "recovery_restore_validation_check": "pass",
             "mcp_recovery_metadata_only_check": "pass",
             "mcp_recovery_write_tools_disabled": "pass",
+            "production_audit_ledger_status_check": "pass",
+            "production_audit_ledger_requirements_check": "pass",
+            "mcp_production_audit_metadata_only_check": "pass",
+            "mcp_production_audit_write_tools_disabled": "pass",
             "mcp_write_execute_tools_disabled": "pass",
             "repo_mutation_by_limited_executor_check": "pass",
             "release_mode_approval_check": "pass",
@@ -251,6 +263,7 @@ def fake_result(full_mode):
             "mcp_approval_signing_boundary_proof": "pass",
             "recovery_snapshot_status_proof": "pass",
             "recovery_restore_validation_proof": "pass",
+            "production_audit_ledger_status_proof": "pass",
             "mcp_recovery_boundary_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
@@ -294,9 +307,10 @@ def evaluate_dashboard_write_safety():
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
         "recovery: required, not enabled",
-        "production audit: required, not production-ready",
+        "Production audit ledger: modeled, unavailable",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
+        "MCP production audit tools: metadata-only",
         "MCP repo executor: metadata-only",
         "limited executor: preflight only",
         "confirmation: fixture drill only",
@@ -326,6 +340,7 @@ def evaluate_dashboard_write_safety():
         "./scripts/approval-issuer-status-proof.sh",
         "./scripts/signing-policy-status-proof.sh",
         "./scripts/approval-validation-chain-proof.sh",
+        "./scripts/production-audit-ledger-status-proof.sh",
         "./scripts/write-plan-dry-run-proof.sh",
         "./scripts/write-executor-decision-proof.sh",
         "./scripts/write-fixture-apply-proof.sh",
@@ -359,9 +374,10 @@ def evaluate_dashboard_write_safety():
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
         "recovery: required, not enabled",
-        "production audit: required, not production-ready",
+        "Production audit ledger: modeled, unavailable",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
+        "MCP production audit tools: metadata-only",
         "MCP repo executor: metadata-only",
         "preflight only",
         "fixture drill only",
@@ -390,6 +406,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/approval-issuer-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh",
@@ -1422,6 +1439,78 @@ def evaluate_batch_k_recovery():
     }
 
 
+def evaluate_batch_l_production_audit():
+    ledger_path = os.path.join(ROOT, "cortex-core", "src", "write_production_audit_ledger.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    proof_path = os.path.join(ROOT, "scripts", "production-audit-ledger-status-proof.sh")
+
+    try:
+        ledger_text = open(ledger_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        proof_text = open(proof_path, "r", encoding="utf-8").read()
+    except OSError:
+        return {
+            "production_audit_ledger_status": "missing",
+            "production_audit_write_available": True,
+            "tamper_evidence_required": False,
+            "append_only_required": False,
+            "external_export_required": False,
+            "mcp_production_audit_metadata_only": False,
+            "mcp_production_audit_write_tools": True,
+            "production_audit_ledger_status_proof": "fail",
+        }
+
+    contract_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    required_tools = {"cortex.production_audit_ledger_status"}
+    forbidden_tools = {
+        "cortex.write_production_audit_event",
+        "cortex.export_production_audit_ledger",
+        "cortex.repo_write_execute",
+        "cortex.apply_repo_patch",
+    }
+
+    ledger_ready = all(
+        item in ledger_text
+        for item in (
+            "production_audit_ledger_status: ProductionAuditLedgerStatus::ModeledNotEnabled",
+            "production_audit_write_available: false",
+            "tamper_evidence_required: true",
+            "append_only_required: true",
+            "external_export_required: true",
+            "no_production_audit_written: true",
+            "existing_audit_paths_are_non_production: true",
+            "repo_mutation_detected: false",
+        )
+    )
+    mcp_production_audit_metadata_only = required_tools.issubset(contract_tools) and not any(
+        name in contract_tools for name in forbidden_tools
+    )
+    mcp_production_audit_write_tools = any(name in contract_tools for name in forbidden_tools)
+
+    return {
+        "production_audit_ledger_status": "modeled_not_enabled"
+        if ledger_ready
+        else "missing",
+        "production_audit_write_available": False
+        if "production_audit_write_available: false" in ledger_text
+        else True,
+        "tamper_evidence_required": "tamper_evidence_required: true" in ledger_text,
+        "append_only_required": "append_only_required: true" in ledger_text,
+        "external_export_required": "external_export_required: true" in ledger_text,
+        "mcp_production_audit_metadata_only": mcp_production_audit_metadata_only,
+        "mcp_production_audit_write_tools": mcp_production_audit_write_tools,
+        "production_audit_ledger_status_proof": "pass"
+        if "production_audit_ledger_status_proof: PASS" in proof_text
+        else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -1492,6 +1581,7 @@ def run_fast_checks():
     batch_i = evaluate_batch_i_execute_real()
     batch_j = evaluate_batch_j_approval_signing()
     batch_k = evaluate_batch_k_recovery()
+    batch_l = evaluate_batch_l_production_audit()
     mcp_executable_write_tools = write_tools_enabled
     fixture_executor_status = (
         "pass" if fixture_apply_preview_available and fixture_rollback_preview_available else "fail"
@@ -1623,6 +1713,26 @@ def run_fast_checks():
     results["mcp_recovery_write_tools_disabled"] = (
         "pass" if not batch_k["mcp_recovery_write_tools"] else "fail"
     )
+    results["production_audit_ledger_status_check"] = (
+        "pass"
+        if batch_l["production_audit_ledger_status"] == "modeled_not_enabled"
+        and not batch_l["production_audit_write_available"]
+        and batch_l["production_audit_ledger_status_proof"] == "pass"
+        else "fail"
+    )
+    results["production_audit_ledger_requirements_check"] = (
+        "pass"
+        if batch_l["tamper_evidence_required"]
+        and batch_l["append_only_required"]
+        and batch_l["external_export_required"]
+        else "fail"
+    )
+    results["mcp_production_audit_metadata_only_check"] = (
+        "pass" if batch_l["mcp_production_audit_metadata_only"] else "fail"
+    )
+    results["mcp_production_audit_write_tools_disabled"] = (
+        "pass" if not batch_l["mcp_production_audit_write_tools"] else "fail"
+    )
     results["limited_executor_chain_check"] = (
         "pass" if batch_e["limited_executor_chain_proof"] == "pass" else "fail"
     )
@@ -1723,6 +1833,11 @@ def run_fast_checks():
         "repo_root_snapshot_allowed": batch_k["repo_root_snapshot_allowed"],
         "recovery_restore_validation_status": batch_k["recovery_restore_validation_status"],
         "restore_allowed": batch_k["restore_allowed"],
+        "production_audit_ledger_status": batch_l["production_audit_ledger_status"],
+        "production_audit_write_available": batch_l["production_audit_write_available"],
+        "tamper_evidence_required": batch_l["tamper_evidence_required"],
+        "append_only_required": batch_l["append_only_required"],
+        "external_export_required": batch_l["external_export_required"],
         "repo_root_write_controls_present": batch_i["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": batch_i["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": batch_i["mcp_execute_real_write_tools"],
@@ -1730,6 +1845,8 @@ def run_fast_checks():
         "mcp_approval_signing_write_tools": batch_j["mcp_approval_signing_write_tools"],
         "mcp_recovery_metadata_only": batch_k["mcp_recovery_metadata_only"],
         "mcp_recovery_write_tools": batch_k["mcp_recovery_write_tools"],
+        "mcp_production_audit_metadata_only": batch_l["mcp_production_audit_metadata_only"],
+        "mcp_production_audit_write_tools": batch_l["mcp_production_audit_write_tools"],
         "execute_real_status_proof": batch_i["execute_real_status_proof"],
         "operator_approval_ceremony_proof": batch_i["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": batch_i["mcp_execute_real_boundary_proof"],
@@ -1739,6 +1856,7 @@ def run_fast_checks():
         "mcp_approval_signing_boundary_proof": batch_j["mcp_approval_signing_boundary_proof"],
         "recovery_snapshot_status_proof": batch_k["recovery_snapshot_status_proof"],
         "recovery_restore_validation_proof": batch_k["recovery_restore_validation_proof"],
+        "production_audit_ledger_status_proof": batch_l["production_audit_ledger_status_proof"],
         "mcp_recovery_boundary_proof": batch_k["mcp_recovery_boundary_proof"],
         "limited_executor_chain_proof": batch_e["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": batch_e["fixture_safety_chain_proof"],
@@ -1998,6 +2116,12 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "production_audit_ledger_status_proof",
+            ["./scripts/production-audit-ledger-status-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_execute_real_boundary_proof",
             ["./scripts/mcp-execute-real-boundary-proof.sh"],
             ROOT,
@@ -2140,6 +2264,11 @@ def build_result(full_mode):
         "repo_root_snapshot_allowed": fast["repo_root_snapshot_allowed"],
         "recovery_restore_validation_status": fast["recovery_restore_validation_status"],
         "restore_allowed": fast["restore_allowed"],
+        "production_audit_ledger_status": fast["production_audit_ledger_status"],
+        "production_audit_write_available": fast["production_audit_write_available"],
+        "tamper_evidence_required": fast["tamper_evidence_required"],
+        "append_only_required": fast["append_only_required"],
+        "external_export_required": fast["external_export_required"],
         "repo_root_write_controls_present": fast["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": fast["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": fast["mcp_execute_real_write_tools"],
@@ -2147,6 +2276,8 @@ def build_result(full_mode):
         "mcp_approval_signing_write_tools": fast["mcp_approval_signing_write_tools"],
         "mcp_recovery_metadata_only": fast["mcp_recovery_metadata_only"],
         "mcp_recovery_write_tools": fast["mcp_recovery_write_tools"],
+        "mcp_production_audit_metadata_only": fast["mcp_production_audit_metadata_only"],
+        "mcp_production_audit_write_tools": fast["mcp_production_audit_write_tools"],
         "execute_real_status_proof": fast["execute_real_status_proof"],
         "operator_approval_ceremony_proof": fast["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": fast["mcp_execute_real_boundary_proof"],
@@ -2156,6 +2287,7 @@ def build_result(full_mode):
         "mcp_approval_signing_boundary_proof": fast["mcp_approval_signing_boundary_proof"],
         "recovery_snapshot_status_proof": fast["recovery_snapshot_status_proof"],
         "recovery_restore_validation_proof": fast["recovery_restore_validation_proof"],
+        "production_audit_ledger_status_proof": fast["production_audit_ledger_status_proof"],
         "mcp_recovery_boundary_proof": fast["mcp_recovery_boundary_proof"],
         "limited_executor_chain_proof": fast["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": fast["fixture_safety_chain_proof"],
@@ -2511,6 +2643,23 @@ def build_overview_sections(result):
     else:
         fail_items.append("recovery restore validation is not blocked by design")
 
+    if (
+        result["production_audit_ledger_status"] == "modeled_not_enabled"
+        and not result["production_audit_write_available"]
+    ):
+        pass_items.append("production audit ledger remains modeled and unavailable")
+    else:
+        fail_items.append("production audit ledger is not modeled-not-enabled")
+
+    if (
+        result["tamper_evidence_required"]
+        and result["append_only_required"]
+        and result["external_export_required"]
+    ):
+        pass_items.append("production audit ledger requirements remain explicit")
+    else:
+        fail_items.append("production audit ledger requirements are incomplete")
+
     if not result["repo_root_write_controls_present"]:
         pass_items.append("repo-root write controls remain absent")
     else:
@@ -2531,6 +2680,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("MCP recovery metadata-only boundary is missing")
 
+    if result["mcp_production_audit_metadata_only"]:
+        pass_items.append("MCP production audit surface remains metadata-only")
+    else:
+        fail_items.append("MCP production audit metadata-only boundary is missing")
+
     if not result["mcp_execute_real_write_tools"]:
         pass_items.append("MCP Execute Real write tools remain unavailable")
     else:
@@ -2540,6 +2694,11 @@ def build_overview_sections(result):
         pass_items.append("MCP recovery write tools remain unavailable")
     else:
         fail_items.append("MCP recovery write tools are exposed")
+
+    if not result["mcp_production_audit_write_tools"]:
+        pass_items.append("MCP production audit write tools remain unavailable")
+    else:
+        fail_items.append("MCP production audit write tools are exposed")
 
     if result["execute_real_status_proof"] == "pass":
         pass_items.append("Execute Real status proof is present")
@@ -2585,6 +2744,11 @@ def build_overview_sections(result):
         pass_items.append("recovery restore validation proof is present")
     else:
         fail_items.append("recovery restore validation proof is missing")
+
+    if result["production_audit_ledger_status_proof"] == "pass":
+        pass_items.append("production audit ledger status proof is present")
+    else:
+        fail_items.append("production audit ledger status proof is missing")
 
     if result["mcp_recovery_boundary_proof"] == "pass":
         pass_items.append("MCP recovery boundary proof is present")
@@ -2713,6 +2877,11 @@ def print_compact(result):
         f"repo_root_snapshot_allowed={bool_text(result['repo_root_snapshot_allowed'])} "
         f"recovery_restore_validation_status={result['recovery_restore_validation_status']} "
         f"restore_allowed={bool_text(result['restore_allowed'])} "
+        f"production_audit_ledger_status={result['production_audit_ledger_status']} "
+        f"production_audit_write_available={bool_text(result['production_audit_write_available'])} "
+        f"tamper_evidence_required={bool_text(result['tamper_evidence_required'])} "
+        f"append_only_required={bool_text(result['append_only_required'])} "
+        f"external_export_required={bool_text(result['external_export_required'])} "
         f"repo_root_write_controls_present={bool_text(result['repo_root_write_controls_present'])} "
         f"mcp_execute_real_metadata_only={bool_text(result['mcp_execute_real_metadata_only'])} "
         f"mcp_execute_real_write_tools={bool_text(result['mcp_execute_real_write_tools'])} "
@@ -2720,6 +2889,8 @@ def print_compact(result):
         f"mcp_approval_signing_write_tools={bool_text(result['mcp_approval_signing_write_tools'])} "
         f"mcp_recovery_metadata_only={bool_text(result['mcp_recovery_metadata_only'])} "
         f"mcp_recovery_write_tools={bool_text(result['mcp_recovery_write_tools'])} "
+        f"mcp_production_audit_metadata_only={bool_text(result['mcp_production_audit_metadata_only'])} "
+        f"mcp_production_audit_write_tools={bool_text(result['mcp_production_audit_write_tools'])} "
         f"execute_real_status_proof={result['execute_real_status_proof']} "
         f"operator_approval_ceremony_proof={result['operator_approval_ceremony_proof']} "
         f"mcp_execute_real_boundary_proof={result['mcp_execute_real_boundary_proof']} "
@@ -2729,6 +2900,7 @@ def print_compact(result):
         f"mcp_approval_signing_boundary_proof={result['mcp_approval_signing_boundary_proof']} "
         f"recovery_snapshot_status_proof={result['recovery_snapshot_status_proof']} "
         f"recovery_restore_validation_proof={result['recovery_restore_validation_proof']} "
+        f"production_audit_ledger_status_proof={result['production_audit_ledger_status_proof']} "
         f"mcp_recovery_boundary_proof={result['mcp_recovery_boundary_proof']} "
         f"production_guard_status={result['production_guard_status']} "
         f"limited_executor_chain_proof={result['limited_executor_chain_proof']} "
@@ -2824,6 +2996,11 @@ def print_text(result):
     print(f"- repo-root snapshot allowed: {bool_text(result['repo_root_snapshot_allowed'])}")
     print(f"- recovery restore validation status: {result['recovery_restore_validation_status']}")
     print(f"- restore allowed: {bool_text(result['restore_allowed'])}")
+    print(f"- production audit ledger status: {result['production_audit_ledger_status']}")
+    print(f"- production audit write available: {bool_text(result['production_audit_write_available'])}")
+    print(f"- tamper evidence required: {bool_text(result['tamper_evidence_required'])}")
+    print(f"- append-only required: {bool_text(result['append_only_required'])}")
+    print(f"- external export required: {bool_text(result['external_export_required'])}")
     print(f"- repo-root write controls present: {bool_text(result['repo_root_write_controls_present'])}")
     print(f"- MCP Execute Real metadata only: {bool_text(result['mcp_execute_real_metadata_only'])}")
     print(f"- MCP Execute Real write tools: {bool_text(result['mcp_execute_real_write_tools'])}")
@@ -2831,6 +3008,8 @@ def print_text(result):
     print(f"- MCP approval/signing write tools: {bool_text(result['mcp_approval_signing_write_tools'])}")
     print(f"- MCP recovery metadata only: {bool_text(result['mcp_recovery_metadata_only'])}")
     print(f"- MCP recovery write tools: {bool_text(result['mcp_recovery_write_tools'])}")
+    print(f"- MCP production audit metadata only: {bool_text(result['mcp_production_audit_metadata_only'])}")
+    print(f"- MCP production audit write tools: {bool_text(result['mcp_production_audit_write_tools'])}")
     print(f"- Execute Real status proof: {uppercase_status(result['execute_real_status_proof'])}")
     print(f"- operator approval ceremony proof: {uppercase_status(result['operator_approval_ceremony_proof'])}")
     print(f"- MCP Execute Real boundary proof: {uppercase_status(result['mcp_execute_real_boundary_proof'])}")
@@ -2840,6 +3019,7 @@ def print_text(result):
     print(f"- MCP approval/signing boundary proof: {uppercase_status(result['mcp_approval_signing_boundary_proof'])}")
     print(f"- recovery snapshot status proof: {uppercase_status(result['recovery_snapshot_status_proof'])}")
     print(f"- recovery restore validation proof: {uppercase_status(result['recovery_restore_validation_proof'])}")
+    print(f"- production audit ledger status proof: {uppercase_status(result['production_audit_ledger_status_proof'])}")
     print(f"- MCP recovery boundary proof: {uppercase_status(result['mcp_recovery_boundary_proof'])}")
     print(f"- production guard status: {result['production_guard_status']}")
     print(f"- limited executor chain proof: {uppercase_status(result['limited_executor_chain_proof'])}")
@@ -2956,6 +3136,11 @@ def run_self_test():
     record(payload.get("repo_root_snapshot_allowed") is False, "fixture mode reports repo-root snapshot disallowed")
     record(payload.get("recovery_restore_validation_status") == "blocked_by_design", "fixture mode reports recovery restore validation blocked by design")
     record(payload.get("restore_allowed") is False, "fixture mode reports restore disabled")
+    record(payload.get("production_audit_ledger_status") == "modeled_not_enabled", "fixture mode reports production audit ledger modeled-not-enabled status")
+    record(payload.get("production_audit_write_available") is False, "fixture mode reports production audit write unavailable")
+    record(payload.get("tamper_evidence_required") is True, "fixture mode reports production audit tamper evidence required")
+    record(payload.get("append_only_required") is True, "fixture mode reports production audit append-only required")
+    record(payload.get("external_export_required") is True, "fixture mode reports production audit external export required")
     record(payload.get("repo_root_write_controls_present") is False, "fixture mode reports no repo-root write controls")
     record(payload.get("mcp_execute_real_metadata_only") is True, "fixture mode reports MCP Execute Real metadata-only")
     record(payload.get("mcp_execute_real_write_tools") is False, "fixture mode reports MCP Execute Real write tools unavailable")
@@ -2963,6 +3148,8 @@ def run_self_test():
     record(payload.get("mcp_approval_signing_write_tools") is False, "fixture mode reports MCP approval signing write tools unavailable")
     record(payload.get("mcp_recovery_metadata_only") is True, "fixture mode reports MCP recovery metadata-only")
     record(payload.get("mcp_recovery_write_tools") is False, "fixture mode reports MCP recovery write tools unavailable")
+    record(payload.get("mcp_production_audit_metadata_only") is True, "fixture mode reports MCP production audit metadata-only")
+    record(payload.get("mcp_production_audit_write_tools") is False, "fixture mode reports MCP production audit write tools unavailable")
     record(payload.get("execute_real_status_proof") == "pass", "fixture mode reports Execute Real status proof status")
     record(payload.get("operator_approval_ceremony_proof") == "pass", "fixture mode reports operator approval ceremony proof status")
     record(payload.get("mcp_execute_real_boundary_proof") == "pass", "fixture mode reports MCP Execute Real boundary proof status")
@@ -2972,6 +3159,7 @@ def run_self_test():
     record(payload.get("mcp_approval_signing_boundary_proof") == "pass", "fixture mode reports MCP approval signing boundary proof status")
     record(payload.get("recovery_snapshot_status_proof") == "pass", "fixture mode reports recovery snapshot status proof status")
     record(payload.get("recovery_restore_validation_proof") == "pass", "fixture mode reports recovery restore validation proof status")
+    record(payload.get("production_audit_ledger_status_proof") == "pass", "fixture mode reports production audit ledger status proof status")
     record(payload.get("mcp_recovery_boundary_proof") == "pass", "fixture mode reports MCP recovery boundary proof status")
     record(payload.get("production_guard_status") == "not_implemented", "fixture mode reports production guard not implemented")
     record(payload.get("limited_executor_chain_proof") == "pass", "fixture mode reports limited executor chain proof status")
@@ -3019,6 +3207,7 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("mcp_approval_signing_boundary_proof") == "pass", "fixture full mode tracks MCP approval signing boundary proof")
     record(full_payload.get("full_check_results", {}).get("recovery_snapshot_status_proof") == "pass", "fixture full mode tracks recovery snapshot status proof")
     record(full_payload.get("full_check_results", {}).get("recovery_restore_validation_proof") == "pass", "fixture full mode tracks recovery restore validation proof")
+    record(full_payload.get("full_check_results", {}).get("production_audit_ledger_status_proof") == "pass", "fixture full mode tracks production audit ledger status proof")
     record(full_payload.get("full_check_results", {}).get("mcp_recovery_boundary_proof") == "pass", "fixture full mode tracks MCP recovery boundary proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
