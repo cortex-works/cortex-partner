@@ -61,6 +61,7 @@ mod write_plan;
 mod write_preflight;
 mod write_repo_executor;
 mod write_recovery;
+mod write_signing_policy;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
@@ -2558,6 +2559,11 @@ enum ToolAction {
     },
     #[command(about = "Show the draft-only production approval issuer status only (never issues tokens, signs, or mutates repo files)")]
     ApprovalIssuerStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show the production signing policy status only (never signs, emits key material, or mutates repo files)")]
+    SigningPolicyStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5252,6 +5258,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::ApprovalIssuerStatus { json } => {
                 write_approval_issuer::run_approval_issuer_status(json)?;
             }
+            ToolAction::SigningPolicyStatus { json } => {
+                write_signing_policy::run_signing_policy_status(json)?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7653,6 +7662,19 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::ApprovalIssuerStatus { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_signing_policy_status_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "signing-policy-status", "--json"])
+            .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::SigningPolicyStatus { json: true }
             }
         ));
     }
