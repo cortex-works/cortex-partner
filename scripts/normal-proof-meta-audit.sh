@@ -34,9 +34,13 @@ key_scripts=(
   scripts/write-audit-ledger-persistence-proof.sh
   scripts/write-recovery-packet-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
+  scripts/write-preflight-proof.sh
+  scripts/write-confirmation-proof.sh
+  scripts/write-recovery-drill-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
+  scripts/mcp-write-preflight-metadata-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/dashboard-planner-browser-proof.sh
@@ -67,9 +71,13 @@ cortex_bin_scripts=(
   scripts/write-audit-ledger-persistence-proof.sh
   scripts/write-recovery-packet-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
+  scripts/write-preflight-proof.sh
+  scripts/write-confirmation-proof.sh
+  scripts/write-recovery-drill-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
+  scripts/mcp-write-preflight-metadata-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/mcp-resource-read-proof.sh
@@ -97,9 +105,13 @@ json_scripts=(
   scripts/write-audit-ledger-persistence-proof.sh
   scripts/write-recovery-packet-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
+  scripts/write-preflight-proof.sh
+  scripts/write-confirmation-proof.sh
+  scripts/write-recovery-drill-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
+  scripts/mcp-write-preflight-metadata-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/mcp-resource-read-proof.sh
@@ -127,9 +139,13 @@ local_only_scripts=(
   scripts/write-audit-ledger-persistence-proof.sh
   scripts/write-recovery-packet-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
+  scripts/write-preflight-proof.sh
+  scripts/write-confirmation-proof.sh
+  scripts/write-recovery-drill-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
+  scripts/mcp-write-preflight-metadata-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/dashboard-planner-browser-proof.sh
@@ -402,8 +418,12 @@ require_contains_fixed scripts/proof-health-summary.sh "write_approval_issuer_pr
 require_contains_fixed scripts/proof-health-summary.sh "write_audit_ledger_persistence_proof" "proof health summary tracks persistent audit ledger proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_recovery_packet_proof" "proof health summary tracks recovery packet proof"
 require_contains_fixed scripts/proof-health-summary.sh "fixture_safety_chain_proof" "proof health summary tracks fixture safety chain proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_preflight_proof" "proof health summary tracks write preflight proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_confirmation_proof" "proof health summary tracks write confirmation proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_recovery_drill_proof" "proof health summary tracks write recovery drill proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_executor_boundary_proof" "proof health summary tracks MCP write executor boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_safety_metadata_proof" "proof health summary tracks MCP write safety metadata proof"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_write_preflight_metadata_proof" "proof health summary tracks MCP write preflight metadata proof"
 require_contains_fixed scripts/proof-health-summary.sh "sandbox_preview_available" "proof health summary reports sandbox preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_state" "proof health summary reports write executor state"
 require_contains_fixed scripts/proof-health-summary.sh "fixture_apply_preview_available" "proof health summary reports fixture apply proof availability"
@@ -413,11 +433,18 @@ require_contains_fixed scripts/proof-health-summary.sh "audit_ledger_preview_ava
 require_contains_fixed scripts/proof-health-summary.sh "write_approval_issuer_status" "proof health summary reports approval issuer status"
 require_contains_fixed scripts/proof-health-summary.sh "write_audit_ledger_status" "proof health summary reports audit ledger status"
 require_contains_fixed scripts/proof-health-summary.sh "write_recovery_packet_status" "proof health summary reports recovery packet status"
+require_contains_fixed scripts/proof-health-summary.sh "limited_executor_preflight_status" "proof health summary reports limited executor preflight status"
+require_contains_fixed scripts/proof-health-summary.sh "staged_confirmation_status" "proof health summary reports staged confirmation status"
+require_contains_fixed scripts/proof-health-summary.sh "recovery_drill_status" "proof health summary reports recovery drill status"
 require_contains_fixed scripts/proof-health-summary.sh "production_approval_available" "proof health summary reports production approval availability"
 require_contains_fixed scripts/proof-health-summary.sh "production_recovery_available" "proof health summary reports production recovery availability"
+require_contains_fixed scripts/proof-health-summary.sh "production_execute_real_available" "proof health summary reports Execute Real availability"
+require_contains_fixed scripts/proof-health-summary.sh "execute_real_button_present" "proof health summary reports Execute Real button presence"
 require_contains_fixed scripts/proof-health-summary.sh "production_execution_enabled" "proof health summary keeps production execution disabled"
 require_contains_fixed scripts/proof-health-summary.sh "production_write_executor_available" "proof health summary reports production executor availability"
 require_contains_fixed scripts/proof-health-summary.sh "repo_mutation_by_executor" "proof health summary reports repo mutation by executor"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_write_execute_tools" "proof health summary reports MCP write execute tools state"
+require_contains_fixed scripts/proof-health-summary.sh "repo_mutation_by_limited_executor" "proof health summary reports limited executor repo mutation state"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_executable_write_tools" "proof health summary reports MCP executable write tools state"
 require_contains_fixed scripts/package-code-review-bundle.sh "BASE_REF" "code review bundle supports BASE_REF"
 require_contains_fixed scripts/package-code-review-bundle.sh "large_file_patches" "code review bundle has patch-only large-file handling"

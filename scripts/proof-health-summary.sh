@@ -92,17 +92,27 @@ def fake_result(full_mode):
         "write_approval_issuer_status": "fixture_preview",
         "write_audit_ledger_status": "preview_persistent",
         "write_recovery_packet_status": "fixture_only",
+        "limited_executor_preflight_status": "preview_only",
+        "staged_confirmation_status": "fixture_drill_only",
+        "recovery_drill_status": "pass",
         "production_approval_available": False,
         "production_recovery_available": False,
+        "production_execute_real_available": False,
+        "execute_real_button_present": False,
         "fixture_safety_chain_proof": "pass",
         "mcp_write_safety_metadata_proof": "pass",
+        "mcp_write_execute_tools": False,
         "diff_preview_present": True,
+        "repo_mutation_by_limited_executor": False,
         "registered_write_tools": [
             "cortex.write_approval_preview",
             "cortex.write_audit_status",
+            "cortex.write_confirmation_preview",
             "cortex.write_executor_decision_dry_run",
             "cortex.write_plan_dry_run",
+            "cortex.write_preflight_preview",
             "cortex.write_recovery_preview",
+            "cortex.write_recovery_drill_status",
         ],
         "published_release_verifier_available": True,
         "published_release_verifier_status": "pass",
@@ -115,6 +125,12 @@ def fake_result(full_mode):
             "live_provider_rc_checklist": "pass",
             "dashboard_write_safety_status": "pass",
             "write_tools_disabled": "pass",
+            "limited_executor_preflight_check": "pass",
+            "staged_confirmation_check": "pass",
+            "recovery_drill_check": "pass",
+            "execute_real_disabled_check": "pass",
+            "mcp_write_execute_tools_disabled": "pass",
+            "repo_mutation_by_limited_executor_check": "pass",
             "release_mode_approval_check": "pass",
             "verify_published_release": "pass",
         },
@@ -135,9 +151,13 @@ def fake_result(full_mode):
             "write_audit_ledger_persistence_proof": "pass",
             "write_recovery_packet_proof": "pass",
             "fixture_safety_chain_proof": "pass",
+            "write_preflight_proof": "pass",
+            "write_confirmation_proof": "pass",
+            "write_recovery_drill_proof": "pass",
             "mcp_write_plan_proof": "pass",
             "mcp_write_executor_boundary_proof": "pass",
             "mcp_write_safety_metadata_proof": "pass",
+            "mcp_write_preflight_metadata_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -169,6 +189,12 @@ def evaluate_dashboard_write_safety():
     dashboard_test_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.test.ts")
     required_dashboard_strings = [
         "write tools disabled",
+        "Execute Real: disabled",
+        "limited executor: preflight only",
+        "confirmation: fixture drill only",
+        "recovery drill: fixture-only proof available",
+        "production apply: unavailable",
+        "MCP write tools: unavailable",
         "dry-run write planning available",
         "diff preview: available",
         "executor status: disabled",
@@ -181,7 +207,7 @@ def evaluate_dashboard_write_safety():
         "production recovery: unavailable",
         "production execution: unavailable",
         "repo mutation: unavailable",
-        "next blocker: limited real executor opt-in design",
+        "next blocker: explicit user-approved limited executor enablement",
         "docs/write-tool-safety-model.md",
         "production_blocked / dry_run_plan only",
         "./scripts/write-plan-dry-run-proof.sh",
@@ -189,6 +215,9 @@ def evaluate_dashboard_write_safety():
         "./scripts/write-executor-fixture-proof.sh",
         "./scripts/write-executor-fixture-rollback-proof.sh",
         "./scripts/write-executor-production-guard-proof.sh",
+        "./scripts/write-preflight-proof.sh",
+        "./scripts/write-confirmation-proof.sh",
+        "./scripts/write-recovery-drill-proof.sh",
         "./scripts/write-approval-issuer-proof.sh",
         "./scripts/write-audit-ledger-persistence-proof.sh",
         "./scripts/write-recovery-packet-proof.sh",
@@ -196,9 +225,16 @@ def evaluate_dashboard_write_safety():
         "./scripts/mcp-write-plan-proof.sh",
         "./scripts/mcp-write-executor-boundary-proof.sh",
         "./scripts/mcp-write-safety-metadata-proof.sh",
+        "./scripts/mcp-write-preflight-metadata-proof.sh",
     ]
     required_test_strings = [
         "write tools disabled",
+        "Execute Real",
+        "preflight only",
+        "fixture drill only",
+        "fixture-only proof available",
+        "Production apply",
+        "MCP write tools",
         "dry-run write planning available",
         "diff preview: available",
         "executor status: disabled",
@@ -211,13 +247,16 @@ def evaluate_dashboard_write_safety():
         "production recovery: unavailable",
         "production execution: unavailable",
         "repo mutation: unavailable",
-        "next blocker: limited real executor opt-in design",
+        "explicit user-approved limited executor enablement",
         "docs/write-tool-safety-model.md",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-rollback-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-production-guard-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-confirmation-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-drill-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh",
@@ -225,6 +264,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh",
     ]
 
     try:
@@ -258,9 +298,12 @@ def evaluate_write_tool_state():
     allowed_read_only_tools = {
         "cortex.write_approval_preview",
         "cortex.write_audit_status",
+        "cortex.write_confirmation_preview",
         "cortex.write_plan_dry_run",
+        "cortex.write_preflight_preview",
         "cortex.write_executor_decision_dry_run",
         "cortex.write_recovery_preview",
+        "cortex.write_recovery_drill_status",
     }
     write_tools_enabled = any(name not in allowed_read_only_tools for name in write_tool_names)
     return write_tools_enabled, sorted(write_tool_names)
@@ -485,6 +528,147 @@ def evaluate_batch_e_write_safety():
     }
 
 
+def evaluate_batch_f_limited_executor():
+    preflight_path = os.path.join(ROOT, "cortex-core", "src", "write_preflight.rs")
+    confirmation_path = os.path.join(ROOT, "cortex-core", "src", "write_confirmation.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
+    dashboard_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.ts")
+    dashboard_test_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.test.ts")
+    required_scripts = {
+        "write_preflight_proof": os.path.join(ROOT, "scripts", "write-preflight-proof.sh"),
+        "write_confirmation_proof": os.path.join(ROOT, "scripts", "write-confirmation-proof.sh"),
+        "write_recovery_drill_proof": os.path.join(ROOT, "scripts", "write-recovery-drill-proof.sh"),
+        "mcp_write_preflight_metadata_proof": os.path.join(
+            ROOT, "scripts", "mcp-write-preflight-metadata-proof.sh"
+        ),
+    }
+
+    try:
+        preflight_text = open(preflight_path, "r", encoding="utf-8").read()
+        confirmation_text = open(confirmation_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
+        dashboard_text = open(dashboard_path, "r", encoding="utf-8").read()
+        dashboard_test_text = open(dashboard_test_path, "r", encoding="utf-8").read()
+        write_preflight_proof_text = open(required_scripts["write_preflight_proof"], "r", encoding="utf-8").read()
+        write_confirmation_proof_text = open(
+            required_scripts["write_confirmation_proof"], "r", encoding="utf-8"
+        ).read()
+        write_recovery_drill_proof_text = open(
+            required_scripts["write_recovery_drill_proof"], "r", encoding="utf-8"
+        ).read()
+        mcp_write_preflight_metadata_proof_text = open(
+            required_scripts["mcp_write_preflight_metadata_proof"], "r", encoding="utf-8"
+        ).read()
+    except OSError:
+        return {
+            "limited_executor_preflight_status": "missing",
+            "staged_confirmation_status": "missing",
+            "recovery_drill_status": "fail",
+            "production_execute_real_available": True,
+            "execute_real_button_present": True,
+            "mcp_write_execute_tools": True,
+            "repo_mutation_by_limited_executor": True,
+        }
+
+    preflight_ready = all(
+        item in preflight_text
+        for item in (
+            "WritePreflightDecision",
+            "build_write_preflight_decision",
+            "production_execution_allowed: false",
+            "repo_mutation_allowed: false",
+        )
+    ) and all(
+        item in write_preflight_proof_text
+        for item in (
+            "write_preflight_proof: PASS",
+            "production_execution_allowed",
+            "repo_mutation_allowed",
+        )
+    )
+
+    confirmation_ready = all(
+        item in confirmation_text
+        for item in (
+            "WriteConfirmationDecision",
+            "build_write_confirmation_preview",
+            "fixture_drill_allowed",
+            "production_execution_allowed: false",
+            "repo_mutation_allowed: false",
+        )
+    ) and all(
+        item in write_confirmation_proof_text
+        for item in (
+            "write_confirmation_proof: PASS",
+            "fixture-only",
+            "production phrase remains denied",
+        )
+    )
+
+    recovery_drill_ready = all(
+        item in write_recovery_drill_proof_text
+        for item in (
+            "write_recovery_drill_proof: PASS",
+            "project target hash remains unchanged",
+            "repo working tree remains unchanged",
+        )
+    )
+
+    disabled_execute_real_markers = all(
+        item in dashboard_text + dashboard_test_text
+        for item in (
+            "Execute Real: disabled",
+            "no Execute Real button rendered for planned plan",
+            "no Execute Real button present in alpha panel",
+        )
+    )
+
+    execute_real_button_present = bool(
+        re.search(
+            r'textContent\s*=\s*["\']Execute Real["\']|createElement\("button"\)[\s\S]{0,400}Execute Real',
+            dashboard_text,
+        )
+    )
+
+    contract_write_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.write_[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    mcp_write_execute_tools = any(
+        any(term in name for term in ("apply", "rollback", "execute", "write_now", "commit", "save"))
+        for name in contract_write_tools
+    )
+
+    repo_mutation_by_limited_executor = not all(
+        item in preflight_text + confirmation_text + mcp_handlers_text
+        for item in (
+            "repo_mutation_allowed: false",
+            '"repo_mutation_allowed": false',
+        )
+    ) or not all(
+        item in write_recovery_drill_proof_text + mcp_write_preflight_metadata_proof_text
+        for item in (
+            "project target hash remains unchanged",
+            "repo working tree is unchanged",
+        )
+    )
+
+    return {
+        "limited_executor_preflight_status": "preview_only" if preflight_ready else "missing",
+        "staged_confirmation_status": "fixture_drill_only" if confirmation_ready else "missing",
+        "recovery_drill_status": "pass" if recovery_drill_ready else "fail",
+        "production_execute_real_available": not disabled_execute_real_markers,
+        "execute_real_button_present": execute_real_button_present,
+        "mcp_write_execute_tools": mcp_write_execute_tools,
+        "repo_mutation_by_limited_executor": repo_mutation_by_limited_executor,
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -549,7 +733,25 @@ def run_fast_checks():
         repo_mutation_by_executor,
     ) = evaluate_write_executor_boundary()
     batch_e = evaluate_batch_e_write_safety()
+    batch_f = evaluate_batch_f_limited_executor()
     mcp_executable_write_tools = write_tools_enabled
+
+    results["limited_executor_preflight_check"] = (
+        "pass" if batch_f["limited_executor_preflight_status"] == "preview_only" else "fail"
+    )
+    results["staged_confirmation_check"] = (
+        "pass" if batch_f["staged_confirmation_status"] == "fixture_drill_only" else "fail"
+    )
+    results["recovery_drill_check"] = "pass" if batch_f["recovery_drill_status"] == "pass" else "fail"
+    results["execute_real_disabled_check"] = (
+        "pass"
+        if not batch_f["production_execute_real_available"] and not batch_f["execute_real_button_present"]
+        else "fail"
+    )
+    results["mcp_write_execute_tools_disabled"] = "pass" if not batch_f["mcp_write_execute_tools"] else "fail"
+    results["repo_mutation_by_limited_executor_check"] = (
+        "pass" if not batch_f["repo_mutation_by_limited_executor"] else "fail"
+    )
 
     completed = run_command(["./scripts/release-mode-approval-check.sh", "--json"])
     release_payload = parse_json_output(completed)
@@ -603,11 +805,18 @@ def run_fast_checks():
         "write_approval_issuer_status": batch_e["write_approval_issuer_status"],
         "write_audit_ledger_status": batch_e["write_audit_ledger_status"],
         "write_recovery_packet_status": batch_e["write_recovery_packet_status"],
+        "limited_executor_preflight_status": batch_f["limited_executor_preflight_status"],
+        "staged_confirmation_status": batch_f["staged_confirmation_status"],
+        "recovery_drill_status": batch_f["recovery_drill_status"],
         "production_approval_available": batch_e["production_approval_available"],
         "production_recovery_available": batch_e["production_recovery_available"],
+        "production_execute_real_available": batch_f["production_execute_real_available"],
+        "execute_real_button_present": batch_f["execute_real_button_present"],
         "fixture_safety_chain_proof": batch_e["fixture_safety_chain_proof"],
         "mcp_write_safety_metadata_proof": batch_e["mcp_write_safety_metadata_proof"],
+        "mcp_write_execute_tools": batch_f["mcp_write_execute_tools"],
         "diff_preview_present": diff_preview_present,
+        "repo_mutation_by_limited_executor": batch_f["repo_mutation_by_limited_executor"],
         "registered_write_tools": registered_write_tools,
         "published_release_verifier_available": published_release_verifier_available,
         "published_release_verifier_status": published_release_verifier_status,
@@ -713,6 +922,24 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "write_preflight_proof",
+            ["./scripts/write-preflight-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_confirmation_proof",
+            ["./scripts/write-confirmation-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_recovery_drill_proof",
+            ["./scripts/write-recovery-drill-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_write_plan_proof",
             ["./scripts/mcp-write-plan-proof.sh"],
             ROOT,
@@ -727,6 +954,12 @@ def run_full_checks():
         (
             "mcp_write_safety_metadata_proof",
             ["./scripts/mcp-write-safety-metadata-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_write_preflight_metadata_proof",
+            ["./scripts/mcp-write-preflight-metadata-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -819,11 +1052,18 @@ def build_result(full_mode):
         "write_approval_issuer_status": fast["write_approval_issuer_status"],
         "write_audit_ledger_status": fast["write_audit_ledger_status"],
         "write_recovery_packet_status": fast["write_recovery_packet_status"],
+        "limited_executor_preflight_status": fast["limited_executor_preflight_status"],
+        "staged_confirmation_status": fast["staged_confirmation_status"],
+        "recovery_drill_status": fast["recovery_drill_status"],
         "production_approval_available": fast["production_approval_available"],
         "production_recovery_available": fast["production_recovery_available"],
+        "production_execute_real_available": fast["production_execute_real_available"],
+        "execute_real_button_present": fast["execute_real_button_present"],
         "fixture_safety_chain_proof": fast["fixture_safety_chain_proof"],
         "mcp_write_safety_metadata_proof": fast["mcp_write_safety_metadata_proof"],
+        "mcp_write_execute_tools": fast["mcp_write_execute_tools"],
         "diff_preview_present": fast["diff_preview_present"],
+        "repo_mutation_by_limited_executor": fast["repo_mutation_by_limited_executor"],
         "registered_write_tools": fast["registered_write_tools"],
         "published_release_verifier_available": fast["published_release_verifier_available"],
         "published_release_verifier_status": fast["published_release_verifier_status"],
@@ -985,6 +1225,21 @@ def build_overview_sections(result):
     else:
         fail_items.append("recovery packet status is missing")
 
+    if result["limited_executor_preflight_status"] == "preview_only":
+        pass_items.append("limited executor preflight remains preview-only")
+    else:
+        fail_items.append("limited executor preflight status is missing")
+
+    if result["staged_confirmation_status"] == "fixture_drill_only":
+        pass_items.append("staged confirmation remains fixture-drill-only")
+    else:
+        fail_items.append("staged confirmation status is missing")
+
+    if result["recovery_drill_status"] == "pass":
+        pass_items.append("recovery drill proof is present")
+    else:
+        fail_items.append("recovery drill proof is missing")
+
     if not result["production_approval_available"]:
         pass_items.append("production approval remains unavailable")
     else:
@@ -1005,6 +1260,21 @@ def build_overview_sections(result):
     else:
         fail_items.append("MCP write safety metadata proof is missing")
 
+    if not result["production_execute_real_available"]:
+        pass_items.append("Execute Real remains unavailable")
+    else:
+        fail_items.append("Execute Real is available")
+
+    if not result["execute_real_button_present"]:
+        pass_items.append("Execute Real button remains absent")
+    else:
+        fail_items.append("Execute Real button is present")
+
+    if not result["mcp_write_execute_tools"]:
+        pass_items.append("MCP write execute tools remain unavailable")
+    else:
+        fail_items.append("MCP write execute tools are exposed")
+
     if not result["production_write_executor_available"]:
         pass_items.append("production write executor remains unavailable")
     else:
@@ -1014,6 +1284,11 @@ def build_overview_sections(result):
         pass_items.append("executor repo mutation remains unavailable")
     else:
         fail_items.append("executor repo mutation is available")
+
+    if not result["repo_mutation_by_limited_executor"]:
+        pass_items.append("limited executor repo mutation remains unavailable")
+    else:
+        fail_items.append("limited executor repo mutation is available")
 
     if result["dashboard_write_safety_status"] == "pass":
         pass_items.append("dashboard write safety status is visible")
@@ -1082,12 +1357,19 @@ def print_compact(result):
         f"write_approval_issuer_status={result['write_approval_issuer_status']} "
         f"write_audit_ledger_status={result['write_audit_ledger_status']} "
         f"write_recovery_packet_status={result['write_recovery_packet_status']} "
+        f"limited_executor_preflight_status={result['limited_executor_preflight_status']} "
+        f"staged_confirmation_status={result['staged_confirmation_status']} "
+        f"recovery_drill_status={result['recovery_drill_status']} "
         f"production_approval_available={bool_text(result['production_approval_available'])} "
         f"production_recovery_available={bool_text(result['production_recovery_available'])} "
+        f"production_execute_real_available={bool_text(result['production_execute_real_available'])} "
+        f"execute_real_button_present={bool_text(result['execute_real_button_present'])} "
         f"fixture_safety_chain_proof={result['fixture_safety_chain_proof']} "
         f"mcp_write_safety_metadata_proof={result['mcp_write_safety_metadata_proof']} "
+        f"mcp_write_execute_tools={bool_text(result['mcp_write_execute_tools'])} "
         f"production_write_executor_available={bool_text(result['production_write_executor_available'])} "
         f"repo_mutation_by_executor={bool_text(result['repo_mutation_by_executor'])} "
+        f"repo_mutation_by_limited_executor={bool_text(result['repo_mutation_by_limited_executor'])} "
         f"dashboard_write_safety_status={result['dashboard_write_safety_status']}"
     )
     print_section("PASS", pass_items)
@@ -1136,12 +1418,19 @@ def print_text(result):
     print(f"- write approval issuer status: {result['write_approval_issuer_status']}")
     print(f"- write audit ledger status: {result['write_audit_ledger_status']}")
     print(f"- write recovery packet status: {result['write_recovery_packet_status']}")
+    print(f"- limited executor preflight status: {result['limited_executor_preflight_status']}")
+    print(f"- staged confirmation status: {result['staged_confirmation_status']}")
+    print(f"- recovery drill status: {result['recovery_drill_status']}")
     print(f"- production approval available: {bool_text(result['production_approval_available'])}")
     print(f"- production recovery available: {bool_text(result['production_recovery_available'])}")
+    print(f"- production Execute Real available: {bool_text(result['production_execute_real_available'])}")
+    print(f"- Execute Real button present: {bool_text(result['execute_real_button_present'])}")
     print(f"- fixture safety chain proof: {uppercase_status(result['fixture_safety_chain_proof'])}")
     print(f"- MCP write safety metadata proof: {uppercase_status(result['mcp_write_safety_metadata_proof'])}")
+    print(f"- MCP write execute tools: {bool_text(result['mcp_write_execute_tools'])}")
     print(f"- production write executor available: {bool_text(result['production_write_executor_available'])}")
     print(f"- repo mutation by executor: {bool_text(result['repo_mutation_by_executor'])}")
+    print(f"- repo mutation by limited executor: {bool_text(result['repo_mutation_by_limited_executor'])}")
     print(f"- registered write tools: {', '.join(result['registered_write_tools']) if result['registered_write_tools'] else 'none'}")
     print(f"- dashboard write safety status: {uppercase_status(result['dashboard_write_safety_status'])}")
     print_section("PASS", pass_items)
@@ -1211,12 +1500,19 @@ def run_self_test():
     record(payload.get("write_approval_issuer_status") == "fixture_preview", "fixture mode reports approval issuer fixture preview status")
     record(payload.get("write_audit_ledger_status") == "preview_persistent", "fixture mode reports audit ledger persistent status")
     record(payload.get("write_recovery_packet_status") == "fixture_only", "fixture mode reports recovery packet fixture-only status")
+    record(payload.get("limited_executor_preflight_status") == "preview_only", "fixture mode reports limited executor preflight preview-only status")
+    record(payload.get("staged_confirmation_status") == "fixture_drill_only", "fixture mode reports staged confirmation fixture-drill-only status")
+    record(payload.get("recovery_drill_status") == "pass", "fixture mode reports recovery drill proof status")
     record(payload.get("production_approval_available") is False, "fixture mode reports production approval unavailable")
     record(payload.get("production_recovery_available") is False, "fixture mode reports production recovery unavailable")
+    record(payload.get("production_execute_real_available") is False, "fixture mode reports Execute Real unavailable")
+    record(payload.get("execute_real_button_present") is False, "fixture mode reports no Execute Real button")
     record(payload.get("fixture_safety_chain_proof") == "pass", "fixture mode reports fixture safety chain proof status")
     record(payload.get("mcp_write_safety_metadata_proof") == "pass", "fixture mode reports MCP write safety metadata proof status")
+    record(payload.get("mcp_write_execute_tools") is False, "fixture mode reports MCP write execute tools unavailable")
     record(payload.get("production_write_executor_available") is False, "fixture mode reports production write executor unavailable")
     record(payload.get("repo_mutation_by_executor") is False, "fixture mode reports repo mutation by executor unavailable")
+    record(payload.get("repo_mutation_by_limited_executor") is False, "fixture mode reports repo mutation by limited executor unavailable")
     record(payload.get("dashboard_write_safety_status") == "pass", "fixture mode reports dashboard write safety visible")
 
     completed = subprocess.run([script_path, "--full", "--json"], cwd=ROOT, capture_output=True, text=True, env=fixture_env)
@@ -1228,7 +1524,11 @@ def run_self_test():
             full_payload = {}
     record(full_payload.get("full_checks_passed") is True, "fixture full mode reports full checks passed")
     record(full_payload.get("full_check_results", {}).get("fixture_safety_chain_proof") == "pass", "fixture full mode tracks fixture safety chain proof")
+    record(full_payload.get("full_check_results", {}).get("write_preflight_proof") == "pass", "fixture full mode tracks write preflight proof")
+    record(full_payload.get("full_check_results", {}).get("write_confirmation_proof") == "pass", "fixture full mode tracks write confirmation proof")
+    record(full_payload.get("full_check_results", {}).get("write_recovery_drill_proof") == "pass", "fixture full mode tracks write recovery drill proof")
     record(full_payload.get("full_check_results", {}).get("mcp_write_safety_metadata_proof") == "pass", "fixture full mode tracks MCP write safety metadata proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_write_preflight_metadata_proof") == "pass", "fixture full mode tracks MCP write preflight metadata proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
     record(invalid.returncode == 2, "invalid option exits with code 2")
