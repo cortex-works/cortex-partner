@@ -19,6 +19,7 @@ pub mod types;
 pub mod valve;
 pub mod write_approval;
 pub mod write_confirmation;
+pub mod write_execute_real;
 pub mod write_executor;
 pub mod write_fixture_executor;
 pub mod write_plan;

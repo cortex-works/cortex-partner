@@ -183,6 +183,10 @@ mod tests {
         WriteExecutionRequest, WriteExecutorMode, WriteExecutorState,
         build_write_execution_decision, build_write_production_guard_status,
     };
+    use cortex_core::write_execute_real::{
+        ExecuteRealApprovalRequirement, ExecuteRealDisabledReason, ExecuteRealStatus,
+        build_write_execute_real_state,
+    };
     use cortex_core::write_plan::{
         WriteApprovalStatus, WritePlan, WritePlanApproval, WritePlanDirtyTreePolicyStatus,
         WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
@@ -378,6 +382,26 @@ mod tests {
         assert!(!status.production_execute_real_available);
         assert!(!status.repo_root_write_allowed);
         assert!(codes.contains(&WriteExecutionBlockerCode::ProductionExecutorNotImplemented));
+    }
+
+    #[test]
+    fn execute_real_state_reports_design_gated_disabled_status() {
+        let state = build_write_execute_real_state();
+
+        assert_eq!(state.execute_real_status, ExecuteRealStatus::Disabled);
+        assert!(!state.execute_real_available);
+        assert!(!state.repo_root_execution_enabled);
+        assert!(!state.repo_root_mutation_allowed);
+        assert!(!state.write_tools_enabled);
+        assert_eq!(
+            state.primary_reason,
+            ExecuteRealDisabledReason::RepoRootExecutorDesignGated
+        );
+        assert!(state
+            .required_approvals
+            .contains(&ExecuteRealApprovalRequirement::OperatorApprovalCeremonyDraft));
+        assert!(state.no_action_control);
+        assert!(state.no_write_performed);
     }
 
     #[test]
