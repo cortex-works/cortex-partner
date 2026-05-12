@@ -427,6 +427,26 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The hard production-execution guard status" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.execute_real_status",
+            "Execute Real Status",
+            "Read-only. Returns the disabled Execute Real status and blockers without exposing executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "execute_real_status": { "type": "string" },
+                "execute_real_available": { "type": "boolean" },
+                "repo_root_execution_enabled": { "type": "boolean" },
+                "repo_root_mutation_allowed": { "type": "boolean" },
+                "write_tools_enabled": { "type": "boolean" },
+                "primary_reason": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "no_action_control": { "type": "boolean" },
+                "no_write_performed": { "type": "boolean" },
+                "status": { "type": "object", "description": "The disabled Execute Real status metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.write_approval_preview",
             "Write Approval Preview",
@@ -657,6 +677,7 @@ mod tests {
         assert!(names.contains(&"cortex.run"));
         assert!(names.contains(&"cortex.batch"));
         assert!(names.contains(&"cortex.resume_context"));
+        assert!(names.contains(&"cortex.execute_real_status"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
         assert!(names.contains(&"cortex.repo_executor_approval_preview"));

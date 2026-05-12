@@ -107,7 +107,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.repo_executor_status' in names; assert 'cortex.repo_executor_preflight_preview' in names; assert 'cortex.repo_executor_approval_preview' in names; assert 'cortex.repo_executor_recovery_requirements' in names; assert 'cortex.repo_executor_attempt' not in names; assert all('execute_real' not in name for name in names); assert all('repo_executor_apply' not in name for name in names)"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.repo_executor_status' in names; assert 'cortex.repo_executor_preflight_preview' in names; assert 'cortex.repo_executor_approval_preview' in names; assert 'cortex.repo_executor_recovery_requirements' in names; assert 'cortex.execute_real_status' in names; assert 'cortex.repo_executor_attempt' not in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names; assert 'cortex.confirm_write' not in names; assert 'cortex.rollback_repo_write' not in names; assert all('repo_executor_apply' not in name for name in names)"; then
   pass "tools/list keeps repo executor MCP surfaces metadata-only"
 else
   printf '%s\n' "$TOOLS_OUT"

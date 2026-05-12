@@ -93,6 +93,7 @@ pub mod cortex_handlers {
             issue_write_approval_token,
         },
         write_confirmation::{WriteConfirmationRequest, build_write_confirmation_preview},
+        write_execute_real::build_write_execute_real_state,
         write_executor::{
             WriteExecutionBlocker, WriteExecutionDecision, WriteExecutionResult,
             WriteExecutorMode,
@@ -812,6 +813,7 @@ pub mod cortex_handlers {
                 "cortex.write_production_guard_status" => {
                     self.handle_cortex_write_production_guard_status(request)
                 }
+                "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
                     self.handle_cortex_write_approval_preview(request, &args)
                 }
@@ -1820,6 +1822,45 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_execute_real_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_write_execute_real_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.execute_real_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "execute_real_status": status_value
+                        .get("execute_real_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "execute_real_available": status.execute_real_available,
+                    "repo_root_execution_enabled": status.repo_root_execution_enabled,
+                    "repo_root_mutation_allowed": status.repo_root_mutation_allowed,
+                    "write_tools_enabled": status.write_tools_enabled,
+                    "primary_reason": status_value
+                        .get("primary_reason")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "no_action_control": status.no_action_control,
+                    "no_write_performed": status.no_write_performed,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::execute_real_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
         fn handle_cortex_write_approval_preview(
             &self,
             request: &McpRequest,
@@ -2690,6 +2731,20 @@ pub mod cortex_handlers {
                 production_executor_status = status.production_executor_status,
                 production_attempt_result = status.production_attempt_result,
                 blockers = blocker_codes,
+            )
+        }
+
+        fn execute_real_status_summary_text(
+            status: &cortex_core::write_execute_real::WriteExecuteRealState,
+        ) -> String {
+            format!(
+                "Read-only Execute Real status. mcp_executable_write_tools=false. execute_real_status={execute_real_status:?}. execute_real_available={execute_real_available}. repo_root_execution_enabled={repo_root_execution_enabled}. repo_root_mutation_allowed={repo_root_mutation_allowed}. write_tools_enabled={write_tools_enabled}. primary_reason={primary_reason:?}",
+                execute_real_status = status.execute_real_status,
+                execute_real_available = status.execute_real_available,
+                repo_root_execution_enabled = status.repo_root_execution_enabled,
+                repo_root_mutation_allowed = status.repo_root_mutation_allowed,
+                write_tools_enabled = status.write_tools_enabled,
+                primary_reason = status.primary_reason,
             )
         }
 
@@ -4841,10 +4896,38 @@ pub mod cortex_handlers {
             assert!(names.contains(&"cortex.write_preflight_preview"));
             assert!(names.contains(&"cortex.write_confirmation_preview"));
             assert!(names.contains(&"cortex.write_recovery_drill_status"));
-            assert!(!names.iter().any(|name| name.contains("execute")));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+            assert!(!names.contains(&"cortex.confirm_write"));
+            assert!(!names.contains(&"cortex.rollback_repo_write"));
             assert!(!names.iter().any(|name| name.contains("write_now")));
             assert!(!names.iter().any(|name| name.contains("commit")));
             assert!(!names.iter().any(|name| name.contains("save")));
+        }
+
+        #[test]
+        fn test_execute_real_status_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(681),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.execute_real_status"));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+            assert!(!names.contains(&"cortex.confirm_write"));
+            assert!(!names.contains(&"cortex.rollback_repo_write"));
         }
 
         #[test]
@@ -4867,9 +4950,14 @@ pub mod cortex_handlers {
             assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
             assert!(names.contains(&"cortex.repo_executor_approval_preview"));
             assert!(names.contains(&"cortex.repo_executor_recovery_requirements"));
+            assert!(names.contains(&"cortex.execute_real_status"));
             assert!(!names.contains(&"cortex.repo_executor_attempt"));
-            assert!(!names.iter().any(|name| name.contains("execute_real")));
-            assert!(!names.iter().any(|name| name.contains("apply")));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+            assert!(!names.contains(&"cortex.confirm_write"));
+            assert!(!names.contains(&"cortex.rollback_repo_write"));
+            assert!(!names.iter().any(|name| name.contains("repo_executor_apply")));
         }
 
         #[test]
@@ -4890,6 +4978,37 @@ pub mod cortex_handlers {
             assert_eq!(payload["status"]["design"]["design_status"], "ready");
             assert_eq!(payload["status"]["design"]["status"], "disabled_by_default");
             assert_eq!(payload["status"]["capabilities"]["mcp_metadata_only"], true);
+        }
+
+        #[test]
+        fn test_execute_real_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                703,
+                "cortex.execute_real_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["execute_real_status"], "disabled");
+            assert_eq!(payload["execute_real_available"], false);
+            assert_eq!(payload["repo_root_execution_enabled"], false);
+            assert_eq!(payload["repo_root_mutation_allowed"], false);
+            assert_eq!(payload["write_tools_enabled"], false);
+            assert_eq!(payload["primary_reason"], "repo_root_executor_design_gated");
+            assert_eq!(payload["no_action_control"], true);
+            assert_eq!(payload["no_write_performed"], true);
+            assert_eq!(payload["status"]["execute_real_status"], "disabled");
+            assert_eq!(payload["structuredContent"]["execute_real_status"], "disabled");
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
         }
 
         #[test]
