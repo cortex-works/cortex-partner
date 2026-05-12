@@ -9,8 +9,9 @@ use cortex_core::{
     },
     write_repo_executor::{
         RepoExecutorApprovalArtifact, RepoExecutorApprovalDecision, RepoExecutorApprovalScope,
-        RepoExecutorOperation, RepoExecutorPreflightDecision, RepoExecutorStatus,
-        build_repo_executor_approval_decision, build_repo_executor_preflight,
+        RepoExecutorOperation, RepoExecutorPreflightDecision, RepoExecutorRecoveryPlan,
+        RepoExecutorStatus, build_repo_executor_approval_decision,
+        build_repo_executor_preflight, build_repo_executor_recovery_plan,
         build_repo_executor_status, detect_repo_executor_dirty_tree_status,
     },
 };
@@ -73,6 +74,20 @@ pub fn run_repo_executor_approval_check(
         println!("{}", serde_json::to_string_pretty(&decision)?);
     } else {
         print_repo_executor_approval(&decision);
+    }
+
+    Ok(())
+}
+
+pub fn run_repo_executor_recovery_plan(preflight_json: &str, json: bool) -> Result<()> {
+    let preflight_json = read_json_input(preflight_json, "repo executor recovery plan")?;
+    let preflight: RepoExecutorPreflightDecision = serde_json::from_str(&preflight_json)?;
+    let plan = build_repo_executor_recovery_plan(&preflight);
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&plan)?);
+    } else {
+        print_repo_executor_recovery_plan(&plan);
     }
 
     Ok(())
@@ -227,6 +242,43 @@ fn print_repo_executor_approval(decision: &RepoExecutorApprovalDecision) {
     }
 }
 
+fn print_repo_executor_recovery_plan(plan: &RepoExecutorRecoveryPlan) {
+    println!("=== Repo Executor Recovery Plan ===");
+    println!("status={:?}", plan.status);
+    println!("preflight_status={:?}", plan.preflight_status);
+    println!("recovery_status={:?}", plan.recovery_status);
+    println!("recovery_ready={}", plan.recovery_ready);
+    println!(
+        "fixture_recovery_available={}",
+        plan.fixture_recovery_available
+    );
+    println!(
+        "unsupported_until_product_gate={}",
+        plan.unsupported_until_product_gate
+    );
+    println!("creates_file_snapshots={}", plan.creates_file_snapshots);
+    println!("reads_secret_files={}", plan.reads_secret_files);
+    println!("mutates_repo={}", plan.mutates_repo);
+    println!(
+        "repo_root_execution_enabled={}",
+        plan.repo_root_execution_enabled
+    );
+    println!(
+        "repo_root_mutation_allowed={}",
+        plan.repo_root_mutation_allowed
+    );
+    println!(
+        "required_recovery_step_count={}",
+        plan.required_recovery_steps.len()
+    );
+    println!("recovery_summary={}", plan.recovery_summary);
+    println!("blocker_count={}", plan.blockers.len());
+    for blocker in &plan.blockers {
+        println!("blocker_code={:?}", blocker.code);
+        println!("blocker_message={}", blocker.message);
+    }
+}
+
 fn parse_repo_executor_approval_artifact(input: &str) -> Result<RepoExecutorApprovalArtifact> {
     if let Ok(approval) = serde_json::from_str::<RepoExecutorApprovalArtifact>(input) {
         return Ok(approval);
@@ -284,8 +336,10 @@ mod tests {
         RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorApprovalStatus,
         RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
         RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
+        RepoExecutorRecoveryStatus,
         RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
-        build_repo_executor_preflight, build_repo_executor_status,
+        build_repo_executor_preflight, build_repo_executor_recovery_plan,
+        build_repo_executor_status,
     };
     use tempfile::tempdir;
 
@@ -435,5 +489,60 @@ mod tests {
         assert!(decision.blockers.iter().any(|blocker| {
             blocker.code == RepoExecutorBlockerCode::RepoRootExecutorNotEnabled
         }));
+    }
+
+    #[test]
+    fn repo_executor_recovery_plan_reports_required_not_enabled() {
+        let repo_root = tempdir().unwrap();
+        std::fs::write(repo_root.path().join("README.md"), "hello\n").unwrap();
+        std::process::Command::new("git")
+            .current_dir(repo_root.path())
+            .args(["init", "-q"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(repo_root.path())
+            .args(["add", "README.md"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(repo_root.path())
+            .args([
+                "-c",
+                "user.name=cortex",
+                "-c",
+                "user.email=cortex@example.com",
+                "commit",
+                "-qm",
+                "init",
+            ])
+            .status()
+            .unwrap();
+
+        let plan = build_dry_run_write_plan(
+            repo_root.path(),
+            WritePlanRequest {
+                requested_by: "test.repo_executor_recovery".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "repo executor recovery test".to_string(),
+                proposed_text: Some("next\n".to_string()),
+                max_preview_lines: 12,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+
+        let preflight = build_repo_executor_preflight(
+            repo_root.path(),
+            &plan,
+            RepoExecutorOperation::ReplaceFile,
+        );
+        let recovery = build_repo_executor_recovery_plan(&preflight);
+
+        assert_eq!(recovery.recovery_status, RepoExecutorRecoveryStatus::RequiredNotEnabled);
+        assert!(!recovery.recovery_ready);
+        assert!(recovery.fixture_recovery_available);
+        assert!(recovery.unsupported_until_product_gate);
+        assert!(!recovery.mutates_repo);
     }
 }

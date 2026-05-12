@@ -71,6 +71,12 @@ pub enum RepoExecutorApprovalStatus {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+pub enum RepoExecutorRecoveryStatus {
+    RequiredNotEnabled,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum RepoExecutorBlockerCode {
     RepoRootExecutorDisabled,
     RepoRootExecutorNotEnabled,
@@ -224,6 +230,28 @@ pub struct RepoExecutorApprovalDecision {
     pub blockers: Vec<RepoExecutorBlocker>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct RepoExecutorRecoveryPlan {
+    pub design: RepoExecutorDesign,
+    pub preconditions: RepoExecutorPrecondition,
+    pub policy: RepoExecutorPolicy,
+    pub capabilities: RepoExecutorCapability,
+    pub status: RepoExecutorPreviewState,
+    pub preflight_status: RepoExecutorPreflightStatus,
+    pub recovery_status: RepoExecutorRecoveryStatus,
+    pub recovery_ready: bool,
+    pub fixture_recovery_available: bool,
+    pub unsupported_until_product_gate: bool,
+    pub creates_file_snapshots: bool,
+    pub reads_secret_files: bool,
+    pub mutates_repo: bool,
+    pub repo_root_execution_enabled: bool,
+    pub repo_root_mutation_allowed: bool,
+    pub required_recovery_steps: Vec<String>,
+    pub recovery_summary: String,
+    pub blockers: Vec<RepoExecutorBlocker>,
+}
+
 pub fn build_repo_executor_status() -> RepoExecutorStatus {
     RepoExecutorStatus {
         design: RepoExecutorDesign {
@@ -253,7 +281,7 @@ pub fn build_repo_executor_status() -> RepoExecutorStatus {
             status_command_available: true,
             preflight_preview_available: true,
             approval_preview_available: true,
-            recovery_requirements_available: false,
+            recovery_requirements_available: true,
             attempt_preview_available: false,
             mcp_metadata_only: true,
             fixture_executor_available: true,
@@ -503,6 +531,60 @@ pub fn build_repo_executor_approval_decision(
     }
 }
 
+pub fn build_repo_executor_recovery_plan(
+    preflight: &RepoExecutorPreflightDecision,
+) -> RepoExecutorRecoveryPlan {
+    let base_status = build_repo_executor_status();
+    let mut capabilities = base_status.capabilities;
+    capabilities.recovery_requirements_available = true;
+
+    let mut blockers = base_status.blockers.clone();
+    carry_preflight_blockers(&mut blockers, preflight);
+    ensure_blocker(
+        &mut blockers,
+        RepoExecutorBlockerCode::RecoveryPacketRequired,
+        "repo-root execution requires a recovery plan design before any mutation path can exist",
+    );
+    ensure_blocker(
+        &mut blockers,
+        RepoExecutorBlockerCode::RepoRootExecutorNotEnabled,
+        "repo-root executor remains design-gated and is not enabled for execution",
+    );
+    ensure_blocker(
+        &mut blockers,
+        RepoExecutorBlockerCode::ProductionExecutorNotImplemented,
+        "production executor is still not implemented for repo-root execution",
+    );
+
+    RepoExecutorRecoveryPlan {
+        design: base_status.design,
+        preconditions: base_status.preconditions,
+        policy: base_status.policy,
+        capabilities,
+        status: RepoExecutorPreviewState::Blocked,
+        preflight_status: preflight.preflight_status,
+        recovery_status: RepoExecutorRecoveryStatus::RequiredNotEnabled,
+        recovery_ready: false,
+        fixture_recovery_available: true,
+        unsupported_until_product_gate: true,
+        creates_file_snapshots: false,
+        reads_secret_files: false,
+        mutates_repo: false,
+        repo_root_execution_enabled: false,
+        repo_root_mutation_allowed: false,
+        required_recovery_steps: vec![
+            "Capture a reviewed repo-root snapshot design before any future execution batch.".to_string(),
+            "Define secret-safe snapshot filtering so excluded and sensitive files are never read into recovery material.".to_string(),
+            "Require audit ledger correlation between proposed mutation, approval artifact, and rollback strategy.".to_string(),
+            "Require product-approved repo-root executor UX and policy review before any recovery step can become executable.".to_string(),
+        ],
+        recovery_summary:
+            "required_not_enabled: repo-root recovery is modeled as required metadata only and cannot run in this batch"
+                .to_string(),
+        blockers,
+    }
+}
+
 fn detect_git_repo_root(repo_root: &Path) -> Option<PathBuf> {
     let output = Command::new("git")
         .current_dir(repo_root)
@@ -588,8 +670,10 @@ mod tests {
         RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorApprovalStatus,
         RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
         RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
+        RepoExecutorRecoveryStatus,
         RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
-        build_repo_executor_preflight, build_repo_executor_status,
+        build_repo_executor_preflight, build_repo_executor_recovery_plan,
+        build_repo_executor_status,
         detect_repo_executor_dirty_tree_status,
     };
     use crate::write_plan::{
@@ -768,5 +852,33 @@ mod tests {
         assert!(decision.blockers.iter().any(|blocker| {
             blocker.code == RepoExecutorBlockerCode::FixtureApprovalInvalid
         }));
+    }
+
+    #[test]
+    fn repo_executor_recovery_plan_stays_required_not_enabled() {
+        let repo = init_repo();
+        let plan = sample_plan(
+            repo.path(),
+            "README.md",
+            WritePlanOperationKind::Replace,
+            "repo executor candidate\n",
+        );
+        let preflight = build_repo_executor_preflight(
+            repo.path(),
+            &plan,
+            RepoExecutorOperation::ReplaceFile,
+        );
+        let recovery = build_repo_executor_recovery_plan(&preflight);
+
+        assert_eq!(recovery.recovery_status, RepoExecutorRecoveryStatus::RequiredNotEnabled);
+        assert!(!recovery.recovery_ready);
+        assert!(recovery.fixture_recovery_available);
+        assert!(recovery.unsupported_until_product_gate);
+        assert!(!recovery.creates_file_snapshots);
+        assert!(!recovery.reads_secret_files);
+        assert!(!recovery.mutates_repo);
+        assert!(!recovery.repo_root_execution_enabled);
+        assert!(!recovery.repo_root_mutation_allowed);
+        assert!(!recovery.required_recovery_steps.is_empty());
     }
 }

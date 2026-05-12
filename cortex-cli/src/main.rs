@@ -2579,6 +2579,13 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview repo-root recovery requirements only (never executes or mutates repo files)")]
+    RepoExecutorRecoveryPlan {
+        #[arg(long)]
+        preflight_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -5239,6 +5246,12 @@ fn run() -> anyhow::Result<()> {
                     json,
                 )?;
             }
+            ToolAction::RepoExecutorRecoveryPlan {
+                preflight_json,
+                json,
+            } => {
+                write_repo_executor::run_repo_executor_recovery_plan(&preflight_json, json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -7628,6 +7641,29 @@ mod tests {
                     json: true,
                 }
             } if preflight_json == "preflight.json" && approval_json.as_deref() == Some("approval.json")
+        ));
+    }
+
+    #[test]
+    fn test_tools_repo_executor_recovery_plan_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "repo-executor-recovery-plan",
+            "--preflight-json",
+            "preflight.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::RepoExecutorRecoveryPlan {
+                    preflight_json,
+                    json: true,
+                }
+            } if preflight_json == "preflight.json"
         ));
     }
 
