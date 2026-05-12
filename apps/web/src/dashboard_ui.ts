@@ -1352,6 +1352,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-limited-executor-boundary-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh",
     "./scripts/dashboard-planner-browser-proof.sh",

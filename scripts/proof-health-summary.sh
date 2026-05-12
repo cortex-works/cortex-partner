@@ -94,6 +94,16 @@ def fake_result(full_mode):
         "write_approval_issuer_status": "fixture_preview",
         "write_audit_ledger_status": "preview_persistent",
         "write_recovery_packet_status": "fixture_only",
+        "repo_executor_design_status": "ready",
+        "repo_executor_preflight_status": "blocked_by_design",
+        "repo_executor_approval_status": "modeled",
+        "repo_executor_recovery_status": "required_not_enabled",
+        "repo_root_execution_enabled": False,
+        "repo_root_mutation_allowed": False,
+        "mcp_repo_executor_metadata_only": True,
+        "mcp_repo_executor_write_tools": False,
+        "mcp_repo_executor_boundary_proof": "pass",
+        "fixture_executor_status": "pass",
         "limited_executor_preflight_status": "preview_only",
         "staged_confirmation_status": "fixture_drill_only",
         "recovery_drill_status": "pass",
@@ -133,6 +143,11 @@ def fake_result(full_mode):
             "live_provider_rc_checklist": "pass",
             "dashboard_write_safety_status": "pass",
             "write_tools_disabled": "pass",
+            "repo_executor_design_check": "pass",
+            "repo_executor_preflight_check": "pass",
+            "repo_executor_approval_check": "pass",
+            "repo_executor_recovery_check": "pass",
+            "mcp_repo_executor_metadata_only_check": "pass",
             "limited_executor_preflight_check": "pass",
             "staged_confirmation_check": "pass",
             "recovery_drill_check": "pass",
@@ -162,6 +177,10 @@ def fake_result(full_mode):
             "write_approval_issuer_proof": "pass",
             "write_audit_ledger_persistence_proof": "pass",
             "write_recovery_packet_proof": "pass",
+            "repo_executor_preflight_proof": "pass",
+            "repo_executor_approval_proof": "pass",
+            "repo_executor_recovery_plan_proof": "pass",
+            "repo_executor_disabled_proof": "pass",
             "fixture_safety_chain_proof": "pass",
             "write_preflight_proof": "pass",
             "write_confirmation_proof": "pass",
@@ -171,6 +190,7 @@ def fake_result(full_mode):
             "mcp_limited_executor_boundary_proof": "pass",
             "mcp_write_safety_metadata_proof": "pass",
             "mcp_write_preflight_metadata_proof": "pass",
+            "mcp_repo_executor_boundary_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -202,7 +222,11 @@ def evaluate_dashboard_write_safety():
     dashboard_test_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.test.ts")
     required_dashboard_strings = [
         "write tools disabled",
-        "Execute Real: disabled",
+        "Fixture executor: available",
+        "Fixture rollback: available",
+        "Repo-root executor: design-gated",
+        "Repo-root Execute Real: disabled",
+        "MCP repo executor: metadata-only",
         "limited executor: preflight only",
         "confirmation: fixture drill only",
         "recovery drill: fixture-only proof available",
@@ -223,7 +247,7 @@ def evaluate_dashboard_write_safety():
         "production execution: unavailable",
         "repo mutation: unavailable",
         "MCP limited executor boundary: available",
-        "next blocker: production executor not implemented",
+        "next blocker: product approval for repo-root executor UX and policy review",
         "docs/write-tool-safety-model.md",
         "production_blocked / dry_run_plan only",
         "./scripts/write-plan-dry-run-proof.sh",
@@ -243,10 +267,15 @@ def evaluate_dashboard_write_safety():
         "./scripts/mcp-limited-executor-boundary-proof.sh",
         "./scripts/mcp-write-safety-metadata-proof.sh",
         "./scripts/mcp-write-preflight-metadata-proof.sh",
+        "./scripts/mcp-repo-executor-boundary-proof.sh",
     ]
     required_test_strings = [
         "write tools disabled",
-        "Execute Real",
+        "Fixture executor: available",
+        "Fixture rollback: available",
+        "Repo-root executor: design-gated",
+        "Repo-root Execute Real: disabled",
+        "MCP repo executor: metadata-only",
         "preflight only",
         "fixture drill only",
         "fixture-only proof available",
@@ -267,7 +296,7 @@ def evaluate_dashboard_write_safety():
         "production execution: unavailable",
         "repo mutation: unavailable",
         "MCP limited executor boundary: available",
-        "production executor not implemented",
+        "product approval for repo-root executor UX and policy review",
         "docs/write-tool-safety-model.md",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
@@ -286,6 +315,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-limited-executor-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh",
     ]
 
     try:
@@ -749,6 +779,176 @@ def evaluate_batch_f_limited_executor():
     }
 
 
+def evaluate_batch_h_repo_executor():
+    core_path = os.path.join(ROOT, "cortex-core", "src", "write_repo_executor.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
+    required_scripts = {
+        "repo_executor_preflight_proof": os.path.join(ROOT, "scripts", "repo-executor-preflight-proof.sh"),
+        "repo_executor_approval_proof": os.path.join(ROOT, "scripts", "repo-executor-approval-proof.sh"),
+        "repo_executor_recovery_plan_proof": os.path.join(ROOT, "scripts", "repo-executor-recovery-plan-proof.sh"),
+        "repo_executor_disabled_proof": os.path.join(ROOT, "scripts", "repo-executor-disabled-proof.sh"),
+        "mcp_repo_executor_boundary_proof": os.path.join(ROOT, "scripts", "mcp-repo-executor-boundary-proof.sh"),
+    }
+
+    try:
+        core_text = open(core_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
+        preflight_proof_text = open(required_scripts["repo_executor_preflight_proof"], "r", encoding="utf-8").read()
+        approval_proof_text = open(required_scripts["repo_executor_approval_proof"], "r", encoding="utf-8").read()
+        recovery_proof_text = open(required_scripts["repo_executor_recovery_plan_proof"], "r", encoding="utf-8").read()
+        mcp_repo_proof_text = open(required_scripts["mcp_repo_executor_boundary_proof"], "r", encoding="utf-8").read()
+    except OSError:
+        return {
+            "repo_executor_design_status": "missing",
+            "repo_executor_preflight_status": "missing",
+            "repo_executor_approval_status": "missing",
+            "repo_executor_recovery_status": "missing",
+            "repo_root_execution_enabled": False,
+            "repo_root_mutation_allowed": False,
+            "mcp_repo_executor_metadata_only": False,
+            "mcp_repo_executor_write_tools": True,
+            "mcp_repo_executor_boundary_proof": "fail",
+        }
+
+    design_ready = all(
+        item in core_text
+        for item in (
+            "RepoExecutorStatus",
+            "RepoExecutorDesignStatus",
+            "build_repo_executor_status",
+            "DisabledByDefault",
+        )
+    )
+
+    preflight_ready = all(
+        item in core_text
+        for item in (
+            "RepoExecutorPreflightDecision",
+            "RepoExecutorPreflightStatus",
+            "build_repo_executor_preflight",
+            "RepoExecutorPreflightStatus::BlockedByDesign",
+        )
+    ) and all(
+        item in preflight_proof_text
+        for item in (
+            "repo_executor_preflight_proof: PASS",
+            "payload['preflight_status'] == 'blocked_by_design'",
+            "payload['repo_root_execution_enabled'] is False",
+            "payload['repo_root_mutation_allowed'] is False",
+        )
+    )
+
+    approval_ready = all(
+        item in core_text
+        for item in (
+            "RepoExecutorApprovalDecision",
+            "RepoExecutorApprovalStatus",
+            "build_repo_executor_approval_decision",
+            "RepoExecutorApprovalStatus::Modeled",
+        )
+    ) and all(
+        item in approval_proof_text
+        for item in (
+            "payload['approval_status'] == 'modeled'",
+            "payload['approval_model_ready'] is True",
+            "payload['repo_execution_allowed'] is False",
+        )
+    )
+
+    recovery_ready = all(
+        item in core_text
+        for item in (
+            "RepoExecutorRecoveryPlan",
+            "RepoExecutorRecoveryStatus",
+            "build_repo_executor_recovery_plan",
+        )
+    ) and all(
+        item in recovery_proof_text
+        for item in (
+            "repo_executor_recovery_plan_proof: PASS",
+            "creates_file_snapshots",
+            "reads_secret_files",
+        )
+    )
+
+    repo_root_execution_enabled = not all(
+        item in core_text
+        for item in (
+            "execution_enabled: false",
+            "repo_root_execution_enabled: false",
+        )
+    )
+    repo_root_mutation_allowed = not all(
+        item in core_text
+        for item in (
+            "repo_root_mutation_allowed: false",
+            "mutates_repo: false",
+        )
+    )
+
+    repo_executor_tool_names = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.repo_executor_[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    allowed_repo_executor_tools = {
+        "cortex.repo_executor_status",
+        "cortex.repo_executor_preflight_preview",
+        "cortex.repo_executor_approval_preview",
+        "cortex.repo_executor_recovery_requirements",
+    }
+    mcp_repo_executor_write_tools = any(
+        name not in allowed_repo_executor_tools for name in repo_executor_tool_names
+    )
+    mcp_repo_executor_metadata_only = (
+        allowed_repo_executor_tools.issubset(repo_executor_tool_names)
+        and not mcp_repo_executor_write_tools
+        and all(
+            item in contracts_text + mcp_handlers_text
+            for item in (
+                "cortex.repo_executor_status",
+                "handle_cortex_repo_executor_status",
+                "cortex.repo_executor_preflight_preview",
+                "handle_cortex_repo_executor_preflight_preview",
+                "cortex.repo_executor_approval_preview",
+                "handle_cortex_repo_executor_approval_preview",
+                "cortex.repo_executor_recovery_requirements",
+                "handle_cortex_repo_executor_recovery_requirements",
+            )
+        )
+    )
+
+    mcp_repo_executor_boundary_ready = (
+        all(
+            item in mcp_repo_proof_text
+            for item in (
+                "mcp_repo_executor_boundary_proof: PASS",
+                "cortex.repo_executor_status",
+                "cortex.repo_executor_preflight_preview",
+                "cortex.repo_executor_approval_preview",
+                "cortex.repo_executor_recovery_requirements",
+            )
+        )
+        and mcp_repo_executor_metadata_only
+    )
+
+    return {
+        "repo_executor_design_status": "ready" if design_ready else "missing",
+        "repo_executor_preflight_status": "blocked_by_design" if preflight_ready else "missing",
+        "repo_executor_approval_status": "modeled" if approval_ready else "missing",
+        "repo_executor_recovery_status": "required_not_enabled" if recovery_ready else "missing",
+        "repo_root_execution_enabled": repo_root_execution_enabled,
+        "repo_root_mutation_allowed": repo_root_mutation_allowed,
+        "mcp_repo_executor_metadata_only": mcp_repo_executor_metadata_only,
+        "mcp_repo_executor_write_tools": mcp_repo_executor_write_tools,
+        "mcp_repo_executor_boundary_proof": "pass" if mcp_repo_executor_boundary_ready else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -815,7 +1015,31 @@ def run_fast_checks():
     ) = evaluate_write_executor_boundary()
     batch_e = evaluate_batch_e_write_safety()
     batch_f = evaluate_batch_f_limited_executor()
+    batch_h = evaluate_batch_h_repo_executor()
     mcp_executable_write_tools = write_tools_enabled
+    fixture_executor_status = (
+        "pass" if fixture_apply_preview_available and fixture_rollback_preview_available else "fail"
+    )
+
+    results["repo_executor_design_check"] = (
+        "pass" if batch_h["repo_executor_design_status"] == "ready" else "fail"
+    )
+    results["repo_executor_preflight_check"] = (
+        "pass" if batch_h["repo_executor_preflight_status"] == "blocked_by_design" else "fail"
+    )
+    results["repo_executor_approval_check"] = (
+        "pass" if batch_h["repo_executor_approval_status"] == "modeled" else "fail"
+    )
+    results["repo_executor_recovery_check"] = (
+        "pass" if batch_h["repo_executor_recovery_status"] == "required_not_enabled" else "fail"
+    )
+    results["mcp_repo_executor_metadata_only_check"] = (
+        "pass"
+        if batch_h["mcp_repo_executor_metadata_only"]
+        and not batch_h["mcp_repo_executor_write_tools"]
+        and batch_h["mcp_repo_executor_boundary_proof"] == "pass"
+        else "fail"
+    )
 
     results["limited_executor_preflight_check"] = (
         "pass" if batch_f["limited_executor_preflight_status"] == "preview_only" else "fail"
@@ -894,6 +1118,16 @@ def run_fast_checks():
         "write_approval_issuer_status": batch_e["write_approval_issuer_status"],
         "write_audit_ledger_status": batch_e["write_audit_ledger_status"],
         "write_recovery_packet_status": batch_e["write_recovery_packet_status"],
+        "repo_executor_design_status": batch_h["repo_executor_design_status"],
+        "repo_executor_preflight_status": batch_h["repo_executor_preflight_status"],
+        "repo_executor_approval_status": batch_h["repo_executor_approval_status"],
+        "repo_executor_recovery_status": batch_h["repo_executor_recovery_status"],
+        "repo_root_execution_enabled": batch_h["repo_root_execution_enabled"],
+        "repo_root_mutation_allowed": batch_h["repo_root_mutation_allowed"],
+        "mcp_repo_executor_metadata_only": batch_h["mcp_repo_executor_metadata_only"],
+        "mcp_repo_executor_write_tools": batch_h["mcp_repo_executor_write_tools"],
+        "mcp_repo_executor_boundary_proof": batch_h["mcp_repo_executor_boundary_proof"],
+        "fixture_executor_status": fixture_executor_status,
         "limited_executor_preflight_status": batch_f["limited_executor_preflight_status"],
         "staged_confirmation_status": batch_f["staged_confirmation_status"],
         "recovery_drill_status": batch_f["recovery_drill_status"],
@@ -1033,6 +1267,30 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "repo_executor_preflight_proof",
+            ["./scripts/repo-executor-preflight-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "repo_executor_approval_proof",
+            ["./scripts/repo-executor-approval-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "repo_executor_recovery_plan_proof",
+            ["./scripts/repo-executor-recovery-plan-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "repo_executor_disabled_proof",
+            ["./scripts/repo-executor-disabled-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "fixture_safety_chain_proof",
             ["./scripts/write-fixture-safety-chain-proof.sh"],
             ROOT,
@@ -1083,6 +1341,12 @@ def run_full_checks():
         (
             "mcp_write_preflight_metadata_proof",
             ["./scripts/mcp-write-preflight-metadata-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_repo_executor_boundary_proof",
+            ["./scripts/mcp-repo-executor-boundary-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -1177,6 +1441,16 @@ def build_result(full_mode):
         "write_approval_issuer_status": fast["write_approval_issuer_status"],
         "write_audit_ledger_status": fast["write_audit_ledger_status"],
         "write_recovery_packet_status": fast["write_recovery_packet_status"],
+        "repo_executor_design_status": fast["repo_executor_design_status"],
+        "repo_executor_preflight_status": fast["repo_executor_preflight_status"],
+        "repo_executor_approval_status": fast["repo_executor_approval_status"],
+        "repo_executor_recovery_status": fast["repo_executor_recovery_status"],
+        "repo_root_execution_enabled": fast["repo_root_execution_enabled"],
+        "repo_root_mutation_allowed": fast["repo_root_mutation_allowed"],
+        "mcp_repo_executor_metadata_only": fast["mcp_repo_executor_metadata_only"],
+        "mcp_repo_executor_write_tools": fast["mcp_repo_executor_write_tools"],
+        "mcp_repo_executor_boundary_proof": fast["mcp_repo_executor_boundary_proof"],
+        "fixture_executor_status": fast["fixture_executor_status"],
         "limited_executor_preflight_status": fast["limited_executor_preflight_status"],
         "staged_confirmation_status": fast["staged_confirmation_status"],
         "recovery_drill_status": fast["recovery_drill_status"],
@@ -1359,6 +1633,56 @@ def build_overview_sections(result):
     else:
         fail_items.append("recovery packet status is missing")
 
+    if result["repo_executor_design_status"] == "ready":
+        pass_items.append("repo-root executor design status is ready")
+    else:
+        fail_items.append("repo-root executor design status is missing")
+
+    if result["repo_executor_preflight_status"] == "blocked_by_design":
+        pass_items.append("repo-root executor preflight stays blocked by design")
+    else:
+        fail_items.append("repo-root executor preflight status is missing")
+
+    if result["repo_executor_approval_status"] == "modeled":
+        pass_items.append("repo-root executor approval remains modeled-only")
+    else:
+        fail_items.append("repo-root executor approval status is missing")
+
+    if result["repo_executor_recovery_status"] == "required_not_enabled":
+        pass_items.append("repo-root executor recovery stays required and not enabled")
+    else:
+        fail_items.append("repo-root executor recovery status is missing")
+
+    if not result["repo_root_execution_enabled"]:
+        pass_items.append("repo-root execution remains disabled")
+    else:
+        fail_items.append("repo-root execution is enabled")
+
+    if not result["repo_root_mutation_allowed"]:
+        pass_items.append("repo-root mutation remains disabled")
+    else:
+        fail_items.append("repo-root mutation is allowed")
+
+    if result["fixture_executor_status"] == "pass":
+        pass_items.append("fixture executor status remains pass")
+    else:
+        fail_items.append("fixture executor status is failing")
+
+    if result["mcp_repo_executor_metadata_only"]:
+        pass_items.append("MCP repo executor remains metadata-only")
+    else:
+        fail_items.append("MCP repo executor metadata-only boundary is missing")
+
+    if not result["mcp_repo_executor_write_tools"]:
+        pass_items.append("MCP repo executor write tools remain unavailable")
+    else:
+        fail_items.append("MCP repo executor write tools are exposed")
+
+    if result["mcp_repo_executor_boundary_proof"] == "pass":
+        pass_items.append("MCP repo executor boundary proof is present")
+    else:
+        fail_items.append("MCP repo executor boundary proof is missing")
+
     if result["limited_executor_preflight_status"] == "preview_only":
         pass_items.append("limited executor preflight remains preview-only")
     else:
@@ -1517,6 +1841,16 @@ def print_compact(result):
         f"write_approval_issuer_status={result['write_approval_issuer_status']} "
         f"write_audit_ledger_status={result['write_audit_ledger_status']} "
         f"write_recovery_packet_status={result['write_recovery_packet_status']} "
+        f"repo_executor_design_status={result['repo_executor_design_status']} "
+        f"repo_executor_preflight_status={result['repo_executor_preflight_status']} "
+        f"repo_executor_approval_status={result['repo_executor_approval_status']} "
+        f"repo_executor_recovery_status={result['repo_executor_recovery_status']} "
+        f"repo_root_execution_enabled={bool_text(result['repo_root_execution_enabled'])} "
+        f"repo_root_mutation_allowed={bool_text(result['repo_root_mutation_allowed'])} "
+        f"fixture_executor_status={result['fixture_executor_status']} "
+        f"mcp_repo_executor_metadata_only={bool_text(result['mcp_repo_executor_metadata_only'])} "
+        f"mcp_repo_executor_write_tools={bool_text(result['mcp_repo_executor_write_tools'])} "
+        f"mcp_repo_executor_boundary_proof={result['mcp_repo_executor_boundary_proof']} "
         f"limited_executor_preflight_status={result['limited_executor_preflight_status']} "
         f"staged_confirmation_status={result['staged_confirmation_status']} "
         f"recovery_drill_status={result['recovery_drill_status']} "
@@ -1584,6 +1918,16 @@ def print_text(result):
     print(f"- write approval issuer status: {result['write_approval_issuer_status']}")
     print(f"- write audit ledger status: {result['write_audit_ledger_status']}")
     print(f"- write recovery packet status: {result['write_recovery_packet_status']}")
+    print(f"- repo executor design status: {result['repo_executor_design_status']}")
+    print(f"- repo executor preflight status: {result['repo_executor_preflight_status']}")
+    print(f"- repo executor approval status: {result['repo_executor_approval_status']}")
+    print(f"- repo executor recovery status: {result['repo_executor_recovery_status']}")
+    print(f"- repo-root execution enabled: {bool_text(result['repo_root_execution_enabled'])}")
+    print(f"- repo-root mutation allowed: {bool_text(result['repo_root_mutation_allowed'])}")
+    print(f"- fixture executor status: {result['fixture_executor_status']}")
+    print(f"- MCP repo executor metadata only: {bool_text(result['mcp_repo_executor_metadata_only'])}")
+    print(f"- MCP repo executor write tools: {bool_text(result['mcp_repo_executor_write_tools'])}")
+    print(f"- MCP repo executor boundary proof: {uppercase_status(result['mcp_repo_executor_boundary_proof'])}")
     print(f"- limited executor preflight status: {result['limited_executor_preflight_status']}")
     print(f"- staged confirmation status: {result['staged_confirmation_status']}")
     print(f"- recovery drill status: {result['recovery_drill_status']}")
@@ -1672,6 +2016,16 @@ def run_self_test():
     record(payload.get("write_approval_issuer_status") == "fixture_preview", "fixture mode reports approval issuer fixture preview status")
     record(payload.get("write_audit_ledger_status") == "preview_persistent", "fixture mode reports audit ledger persistent status")
     record(payload.get("write_recovery_packet_status") == "fixture_only", "fixture mode reports recovery packet fixture-only status")
+    record(payload.get("repo_executor_design_status") == "ready", "fixture mode reports repo executor design ready")
+    record(payload.get("repo_executor_preflight_status") == "blocked_by_design", "fixture mode reports repo executor preflight blocked by design")
+    record(payload.get("repo_executor_approval_status") == "modeled", "fixture mode reports repo executor approval modeled")
+    record(payload.get("repo_executor_recovery_status") == "required_not_enabled", "fixture mode reports repo executor recovery required not enabled")
+    record(payload.get("repo_root_execution_enabled") is False, "fixture mode reports repo-root execution disabled")
+    record(payload.get("repo_root_mutation_allowed") is False, "fixture mode reports repo-root mutation disabled")
+    record(payload.get("mcp_repo_executor_metadata_only") is True, "fixture mode reports MCP repo executor metadata-only")
+    record(payload.get("mcp_repo_executor_write_tools") is False, "fixture mode reports MCP repo executor write tools unavailable")
+    record(payload.get("mcp_repo_executor_boundary_proof") == "pass", "fixture mode reports MCP repo executor boundary proof status")
+    record(payload.get("fixture_executor_status") == "pass", "fixture mode reports fixture executor status pass")
     record(payload.get("limited_executor_preflight_status") == "preview_only", "fixture mode reports limited executor preflight preview-only status")
     record(payload.get("staged_confirmation_status") == "fixture_drill_only", "fixture mode reports staged confirmation fixture-drill-only status")
     record(payload.get("recovery_drill_status") == "pass", "fixture mode reports recovery drill proof status")
@@ -1704,6 +2058,10 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("write_fixture_rollback_proof") == "pass", "fixture full mode tracks Batch G fixture rollback proof")
     record(full_payload.get("full_check_results", {}).get("write_production_guard_proof") == "pass", "fixture full mode tracks Batch G production guard proof")
     record(full_payload.get("full_check_results", {}).get("limited_executor_chain_proof") == "pass", "fixture full mode tracks limited executor chain proof")
+    record(full_payload.get("full_check_results", {}).get("repo_executor_preflight_proof") == "pass", "fixture full mode tracks repo executor preflight proof")
+    record(full_payload.get("full_check_results", {}).get("repo_executor_approval_proof") == "pass", "fixture full mode tracks repo executor approval proof")
+    record(full_payload.get("full_check_results", {}).get("repo_executor_recovery_plan_proof") == "pass", "fixture full mode tracks repo executor recovery proof")
+    record(full_payload.get("full_check_results", {}).get("repo_executor_disabled_proof") == "pass", "fixture full mode tracks repo executor disabled proof")
     record(full_payload.get("full_check_results", {}).get("fixture_safety_chain_proof") == "pass", "fixture full mode tracks fixture safety chain proof")
     record(full_payload.get("full_check_results", {}).get("write_preflight_proof") == "pass", "fixture full mode tracks write preflight proof")
     record(full_payload.get("full_check_results", {}).get("write_confirmation_proof") == "pass", "fixture full mode tracks write confirmation proof")
@@ -1711,6 +2069,7 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("mcp_limited_executor_boundary_proof") == "pass", "fixture full mode tracks MCP limited executor boundary proof")
     record(full_payload.get("full_check_results", {}).get("mcp_write_safety_metadata_proof") == "pass", "fixture full mode tracks MCP write safety metadata proof")
     record(full_payload.get("full_check_results", {}).get("mcp_write_preflight_metadata_proof") == "pass", "fixture full mode tracks MCP write preflight metadata proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_repo_executor_boundary_proof") == "pass", "fixture full mode tracks MCP repo executor boundary proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
     record(invalid.returncode == 2, "invalid option exits with code 2")
