@@ -55,6 +55,7 @@ mod write_audit;
 mod write_confirmation;
 mod write_executor;
 mod write_fixture_executor;
+mod write_operator_approval;
 mod write_plan;
 mod write_preflight;
 mod write_repo_executor;
@@ -2556,6 +2557,13 @@ enum ToolAction {
     },
     #[command(about = "Show the disabled Execute Real status only (never executes or mutates repo files)")]
     ExecuteRealStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Preview the operator approval ceremony only (never signs, issues, executes, or mutates repo files)")]
+    OperatorApprovalCeremony {
+        #[arg(long)]
+        preflight_json: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5238,6 +5246,12 @@ fn run() -> anyhow::Result<()> {
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
+            ToolAction::OperatorApprovalCeremony {
+                preflight_json,
+                json,
+            } => {
+                write_operator_approval::run_operator_approval_ceremony(&preflight_json, json)?;
+            }
             ToolAction::RepoExecutorStatus { json } => {
                 write_repo_executor::run_repo_executor_status(json)?;
             }
@@ -7618,6 +7632,29 @@ mod tests {
             Commands::Tools {
                 action: ToolAction::ExecuteRealStatus { json: true }
             }
+        ));
+    }
+
+    #[test]
+    fn test_tools_operator_approval_ceremony_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "operator-approval-ceremony",
+            "--preflight-json",
+            "preflight.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::OperatorApprovalCeremony {
+                    preflight_json,
+                    json: true,
+                }
+            } if preflight_json == "preflight.json"
         ));
     }
 

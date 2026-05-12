@@ -22,6 +22,7 @@ pub mod write_confirmation;
 pub mod write_execute_real;
 pub mod write_executor;
 pub mod write_fixture_executor;
+pub mod write_operator_approval;
 pub mod write_plan;
 pub mod write_preflight;
 pub mod write_recovery;
