@@ -20,6 +20,10 @@ warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
 
 key_scripts=(
   scripts/write-plan-dry-run-proof.sh
+  scripts/write-executor-decision-proof.sh
+  scripts/write-executor-fixture-proof.sh
+  scripts/write-executor-fixture-rollback-proof.sh
+  scripts/write-executor-production-guard-proof.sh
   scripts/write-sandbox-preview-proof.sh
   scripts/write-rollback-preview-proof.sh
   scripts/write-approval-model-proof.sh
@@ -27,6 +31,7 @@ key_scripts=(
   scripts/write-plan-audit-proof.sh
   scripts/write-audit-ledger-proof.sh
   scripts/mcp-write-plan-proof.sh
+  scripts/mcp-write-executor-boundary-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/dashboard-planner-browser-proof.sh
@@ -43,6 +48,10 @@ key_scripts=(
 
 cortex_bin_scripts=(
   scripts/write-plan-dry-run-proof.sh
+  scripts/write-executor-decision-proof.sh
+  scripts/write-executor-fixture-proof.sh
+  scripts/write-executor-fixture-rollback-proof.sh
+  scripts/write-executor-production-guard-proof.sh
   scripts/write-sandbox-preview-proof.sh
   scripts/write-rollback-preview-proof.sh
   scripts/write-approval-model-proof.sh
@@ -50,6 +59,7 @@ cortex_bin_scripts=(
   scripts/write-plan-audit-proof.sh
   scripts/write-audit-ledger-proof.sh
   scripts/mcp-write-plan-proof.sh
+  scripts/mcp-write-executor-boundary-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/mcp-resource-read-proof.sh
@@ -63,6 +73,10 @@ cortex_bin_scripts=(
 
 json_scripts=(
   scripts/write-plan-dry-run-proof.sh
+  scripts/write-executor-decision-proof.sh
+  scripts/write-executor-fixture-proof.sh
+  scripts/write-executor-fixture-rollback-proof.sh
+  scripts/write-executor-production-guard-proof.sh
   scripts/write-sandbox-preview-proof.sh
   scripts/write-rollback-preview-proof.sh
   scripts/write-approval-model-proof.sh
@@ -70,6 +84,7 @@ json_scripts=(
   scripts/write-plan-audit-proof.sh
   scripts/write-audit-ledger-proof.sh
   scripts/mcp-write-plan-proof.sh
+  scripts/mcp-write-executor-boundary-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/mcp-resource-read-proof.sh
@@ -83,6 +98,10 @@ json_scripts=(
 
 local_only_scripts=(
   scripts/write-plan-dry-run-proof.sh
+  scripts/write-executor-decision-proof.sh
+  scripts/write-executor-fixture-proof.sh
+  scripts/write-executor-fixture-rollback-proof.sh
+  scripts/write-executor-production-guard-proof.sh
   scripts/write-sandbox-preview-proof.sh
   scripts/write-rollback-preview-proof.sh
   scripts/write-approval-model-proof.sh
@@ -90,6 +109,7 @@ local_only_scripts=(
   scripts/write-plan-audit-proof.sh
   scripts/write-audit-ledger-proof.sh
   scripts/mcp-write-plan-proof.sh
+  scripts/mcp-write-executor-boundary-proof.sh
   scripts/dashboard-snapshot-api-proof.sh
   scripts/dashboard-partner-api-proof.sh
   scripts/dashboard-planner-browser-proof.sh
@@ -351,13 +371,24 @@ require_contains_fixed scripts/compact-snapshot-store-proof.sh "read_mode" "comp
 require_contains_fixed scripts/mcp-ide-dogfood-proof.sh "--json" "MCP IDE dogfood proof supports --json"
 require_contains_fixed scripts/normal-verify.sh "dashboard-snapshot-api-proof.sh" "normal verify includes dashboard snapshot API proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_sandbox_preview_proof" "proof health summary tracks sandbox preview proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_executor_decision_proof" "proof health summary tracks write executor decision proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_executor_fixture_apply_proof" "proof health summary tracks fixture apply proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_executor_fixture_rollback_proof" "proof health summary tracks fixture rollback proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_executor_production_guard_proof" "proof health summary tracks production guard proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_rollback_preview_proof" "proof health summary tracks rollback preview proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_approval_issue_proof" "proof health summary tracks approval issue proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_audit_ledger_proof" "proof health summary tracks audit ledger proof"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_write_executor_boundary_proof" "proof health summary tracks MCP write executor boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "sandbox_preview_available" "proof health summary reports sandbox preview availability"
+require_contains_fixed scripts/proof-health-summary.sh "write_executor_state" "proof health summary reports write executor state"
+require_contains_fixed scripts/proof-health-summary.sh "fixture_apply_preview_available" "proof health summary reports fixture apply proof availability"
+require_contains_fixed scripts/proof-health-summary.sh "fixture_rollback_preview_available" "proof health summary reports fixture rollback proof availability"
 require_contains_fixed scripts/proof-health-summary.sh "approval_issue_preview_available" "proof health summary reports approval issue preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "audit_ledger_preview_available" "proof health summary reports audit ledger preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "production_execution_enabled" "proof health summary keeps production execution disabled"
+require_contains_fixed scripts/proof-health-summary.sh "production_write_executor_available" "proof health summary reports production executor availability"
+require_contains_fixed scripts/proof-health-summary.sh "repo_mutation_by_executor" "proof health summary reports repo mutation by executor"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_executable_write_tools" "proof health summary reports MCP executable write tools state"
 require_contains_fixed scripts/package-code-review-bundle.sh "BASE_REF" "code review bundle supports BASE_REF"
 require_contains_fixed scripts/package-code-review-bundle.sh "large_file_patches" "code review bundle has patch-only large-file handling"
 require_contains_fixed scripts/package-code-review-bundle.sh "full_file_max_bytes" "code review bundle records full_file_max_bytes"

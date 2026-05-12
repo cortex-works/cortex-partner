@@ -76,7 +76,13 @@ def fake_result(full_mode):
         "write_tools_enabled": False,
         "write_execution_available": False,
         "production_execution_enabled": False,
+        "write_executor_state": "disabled",
         "sandbox_preview_available": True,
+        "fixture_apply_preview_available": True,
+        "fixture_rollback_preview_available": True,
+        "production_write_executor_available": False,
+        "repo_mutation_by_executor": False,
+        "mcp_executable_write_tools": False,
         "approval_model_present": True,
         "rollback_model_present": True,
         "audit_model_present": True,
@@ -84,7 +90,10 @@ def fake_result(full_mode):
         "approval_issue_preview_available": True,
         "audit_ledger_preview_available": True,
         "diff_preview_present": True,
-        "registered_write_tools": ["cortex.write_plan_dry_run"],
+        "registered_write_tools": [
+            "cortex.write_executor_decision_dry_run",
+            "cortex.write_plan_dry_run",
+        ],
         "published_release_verifier_available": True,
         "published_release_verifier_status": "pass",
         "published_release_tag": "v0.1.0-alpha.3",
@@ -102,6 +111,10 @@ def fake_result(full_mode):
         "full_check_results": {
             "normal_verify_fast": "pass",
             "write_plan_dry_run_proof": "pass",
+            "write_executor_decision_proof": "pass",
+            "write_executor_fixture_apply_proof": "pass",
+            "write_executor_fixture_rollback_proof": "pass",
+            "write_executor_production_guard_proof": "pass",
             "write_sandbox_preview_proof": "pass",
             "write_rollback_preview_proof": "pass",
             "write_approval_model_proof": "pass",
@@ -109,6 +122,7 @@ def fake_result(full_mode):
             "write_plan_audit_proof": "pass",
             "write_audit_ledger_proof": "pass",
             "mcp_write_plan_proof": "pass",
+            "mcp_write_executor_boundary_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -142,34 +156,48 @@ def evaluate_dashboard_write_safety():
         "write tools disabled",
         "dry-run write planning available",
         "diff preview: available",
-        "sandbox preview: available, temp-dir only",
-        "rollback preview: available, temp-dir only",
-        "approval issuer: preview-only",
-        "audit ledger: preview-only",
-        "production execution: disabled",
-        "Execute Real: unavailable",
+        "executor status: disabled",
+        "fixture apply proof: available",
+        "fixture rollback proof: available",
+        "approval: preview only",
+        "audit ledger: preview only",
+        "production execution: unavailable",
+        "repo mutation: unavailable",
+        "next blocker: production executor not implemented",
         "docs/write-tool-safety-model.md",
         "release_mode_blocked / dry_run_plan only",
         "./scripts/write-plan-dry-run-proof.sh",
+        "./scripts/write-executor-decision-proof.sh",
+        "./scripts/write-executor-fixture-proof.sh",
+        "./scripts/write-executor-fixture-rollback-proof.sh",
+        "./scripts/write-executor-production-guard-proof.sh",
         "./scripts/write-approval-model-proof.sh",
         "./scripts/write-plan-audit-proof.sh",
         "./scripts/mcp-write-plan-proof.sh",
+        "./scripts/mcp-write-executor-boundary-proof.sh",
     ]
     required_test_strings = [
         "write tools disabled",
         "dry-run write planning available",
         "diff preview: available",
-        "sandbox preview: available, temp-dir only",
-        "rollback preview: available, temp-dir only",
-        "approval issuer: preview-only",
-        "audit ledger: preview-only",
-        "production execution: disabled",
-        "Execute Real: unavailable",
+        "executor status: disabled",
+        "fixture apply proof: available",
+        "fixture rollback proof: available",
+        "approval: preview only",
+        "audit ledger: preview only",
+        "production execution: unavailable",
+        "repo mutation: unavailable",
+        "next blocker: production executor not implemented",
         "docs/write-tool-safety-model.md",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-rollback-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-production-guard-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh",
     ]
 
     try:
@@ -197,7 +225,11 @@ def evaluate_write_tool_state():
             continue
         write_tool_names.update(re.findall(r'"(cortex\.write_[a-z0-9_]+)"', text))
 
-    write_tools_enabled = any(name != "cortex.write_plan_dry_run" for name in write_tool_names)
+    allowed_read_only_tools = {
+        "cortex.write_plan_dry_run",
+        "cortex.write_executor_decision_dry_run",
+    }
+    write_tools_enabled = any(name not in allowed_read_only_tools for name in write_tool_names)
     return write_tools_enabled, sorted(write_tool_names)
 
 
@@ -245,6 +277,56 @@ def evaluate_write_safety_models():
         approval_issue_preview_available,
         audit_model_present,
         audit_ledger_preview_available,
+    )
+
+
+def evaluate_write_executor_boundary():
+    core_path = os.path.join(ROOT, "cortex-core", "src", "write_executor.rs")
+    required_scripts = {
+        "write_executor_fixture_apply_proof": os.path.join(ROOT, "scripts", "write-executor-fixture-proof.sh"),
+        "write_executor_fixture_rollback_proof": os.path.join(ROOT, "scripts", "write-executor-fixture-rollback-proof.sh"),
+    }
+    try:
+        core_text = open(core_path, "r", encoding="utf-8").read()
+    except OSError:
+        return "unknown", False, False, True, True
+
+    write_executor_state = (
+        "disabled"
+        if all(
+            item in core_text
+            for item in (
+                "WriteExecutorMode::Disabled",
+                "build_write_execution_production_check",
+                "ProductionExecutorNotImplemented",
+            )
+        )
+        else "unknown"
+    )
+    fixture_apply_preview_available = all(
+        item in core_text for item in ("execute_write_plan_in_fixture", "AppliedInFixture")
+    ) and os.path.exists(required_scripts["write_executor_fixture_apply_proof"])
+    fixture_rollback_preview_available = all(
+        item in core_text for item in ("rollback_write_execution_in_fixture", "CompletedFixtureOnly")
+    ) and os.path.exists(required_scripts["write_executor_fixture_rollback_proof"])
+    production_write_executor_available = not all(
+        item in core_text
+        for item in ("ProductionExecutorNotImplemented", "build_write_execution_production_check")
+    )
+    repo_mutation_by_executor = not all(
+        item in core_text
+        for item in (
+            "repo_mutated: false",
+            "result.repo_mutated = false",
+            "result.production_mutated = false",
+        )
+    )
+    return (
+        write_executor_state,
+        fixture_apply_preview_available,
+        fixture_rollback_preview_available,
+        production_write_executor_available,
+        repo_mutation_by_executor,
     )
 
 
@@ -304,6 +386,14 @@ def run_fast_checks():
         audit_model_present,
         audit_ledger_preview_available,
     ) = evaluate_write_safety_models()
+    (
+        write_executor_state,
+        fixture_apply_preview_available,
+        fixture_rollback_preview_available,
+        production_write_executor_available,
+        repo_mutation_by_executor,
+    ) = evaluate_write_executor_boundary()
+    mcp_executable_write_tools = write_tools_enabled
 
     completed = run_command(["./scripts/release-mode-approval-check.sh", "--json"])
     release_payload = parse_json_output(completed)
@@ -341,7 +431,13 @@ def run_fast_checks():
         "write_tools_enabled": write_tools_enabled,
         "write_execution_available": False,
         "production_execution_enabled": False,
+        "write_executor_state": write_executor_state,
         "sandbox_preview_available": sandbox_preview_available,
+        "fixture_apply_preview_available": fixture_apply_preview_available,
+        "fixture_rollback_preview_available": fixture_rollback_preview_available,
+        "production_write_executor_available": production_write_executor_available,
+        "repo_mutation_by_executor": repo_mutation_by_executor,
+        "mcp_executable_write_tools": mcp_executable_write_tools,
         "approval_model_present": approval_model_present,
         "rollback_model_present": rollback_model_present,
         "audit_model_present": audit_model_present,
@@ -366,6 +462,30 @@ def run_full_checks():
         (
             "write_plan_dry_run_proof",
             ["./scripts/write-plan-dry-run-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_executor_decision_proof",
+            ["./scripts/write-executor-decision-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_executor_fixture_apply_proof",
+            ["./scripts/write-executor-fixture-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_executor_fixture_rollback_proof",
+            ["./scripts/write-executor-fixture-rollback-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_executor_production_guard_proof",
+            ["./scripts/write-executor-production-guard-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -408,6 +528,12 @@ def run_full_checks():
         (
             "mcp_write_plan_proof",
             ["./scripts/mcp-write-plan-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_write_executor_boundary_proof",
+            ["./scripts/mcp-write-executor-boundary-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -484,7 +610,13 @@ def build_result(full_mode):
         "write_tools_enabled": fast["write_tools_enabled"],
         "write_execution_available": fast["write_execution_available"],
         "production_execution_enabled": fast["production_execution_enabled"],
+        "write_executor_state": fast["write_executor_state"],
         "sandbox_preview_available": fast["sandbox_preview_available"],
+        "fixture_apply_preview_available": fast["fixture_apply_preview_available"],
+        "fixture_rollback_preview_available": fast["fixture_rollback_preview_available"],
+        "production_write_executor_available": fast["production_write_executor_available"],
+        "repo_mutation_by_executor": fast["repo_mutation_by_executor"],
+        "mcp_executable_write_tools": fast["mcp_executable_write_tools"],
         "approval_model_present": fast["approval_model_present"],
         "rollback_model_present": fast["rollback_model_present"],
         "audit_model_present": fast["audit_model_present"],
@@ -568,6 +700,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("write tools are enabled")
 
+    if not result["mcp_executable_write_tools"]:
+        pass_items.append("MCP executable write tools remain unavailable")
+    else:
+        fail_items.append("MCP executable write tools are exposed")
+
     if not result["write_execution_available"]:
         pass_items.append("write execution remains unavailable")
     else:
@@ -578,6 +715,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("production write execution is enabled")
 
+    if result["write_executor_state"] == "disabled":
+        pass_items.append("write executor state remains disabled")
+    else:
+        fail_items.append("write executor state is not disabled")
+
     if result["diff_preview_present"]:
         pass_items.append("diff preview model is present")
     else:
@@ -587,6 +729,16 @@ def build_overview_sections(result):
         pass_items.append("sandbox preview is available")
     else:
         fail_items.append("sandbox preview is missing")
+
+    if result["fixture_apply_preview_available"]:
+        pass_items.append("fixture apply proof is available")
+    else:
+        fail_items.append("fixture apply proof is missing")
+
+    if result["fixture_rollback_preview_available"]:
+        pass_items.append("fixture rollback proof is available")
+    else:
+        fail_items.append("fixture rollback proof is missing")
 
     if result["rollback_model_present"]:
         pass_items.append("rollback manifest model is present")
@@ -617,6 +769,16 @@ def build_overview_sections(result):
         pass_items.append("audit ledger preview is available")
     else:
         fail_items.append("audit ledger preview is missing")
+
+    if not result["production_write_executor_available"]:
+        pass_items.append("production write executor remains unavailable")
+    else:
+        fail_items.append("production write executor is available")
+
+    if not result["repo_mutation_by_executor"]:
+        pass_items.append("executor repo mutation remains unavailable")
+    else:
+        fail_items.append("executor repo mutation is available")
 
     if result["dashboard_write_safety_status"] == "pass":
         pass_items.append("dashboard write safety status is visible")
@@ -668,16 +830,22 @@ def print_compact(result):
         f"live_providers_callable={bool_text(result['live_providers_callable'])} "
         f"live_providers_called={bool_text(result['live_providers_called'])} "
         f"write_tools_enabled={bool_text(result['write_tools_enabled'])} "
+        f"mcp_executable_write_tools={bool_text(result['mcp_executable_write_tools'])} "
         f"write_execution_available={bool_text(result['write_execution_available'])} "
         f"production_execution_enabled={bool_text(result['production_execution_enabled'])} "
+        f"write_executor_state={result['write_executor_state']} "
         f"diff_preview_present={bool_text(result['diff_preview_present'])} "
         f"sandbox_preview_available={bool_text(result['sandbox_preview_available'])} "
+        f"fixture_apply_preview_available={bool_text(result['fixture_apply_preview_available'])} "
+        f"fixture_rollback_preview_available={bool_text(result['fixture_rollback_preview_available'])} "
         f"rollback_model_present={bool_text(result['rollback_model_present'])} "
         f"rollback_preview_available={bool_text(result['rollback_preview_available'])} "
         f"approval_model_present={bool_text(result['approval_model_present'])} "
         f"approval_issue_preview_available={bool_text(result['approval_issue_preview_available'])} "
         f"audit_model_present={bool_text(result['audit_model_present'])} "
         f"audit_ledger_preview_available={bool_text(result['audit_ledger_preview_available'])} "
+        f"production_write_executor_available={bool_text(result['production_write_executor_available'])} "
+        f"repo_mutation_by_executor={bool_text(result['repo_mutation_by_executor'])} "
         f"dashboard_write_safety_status={result['dashboard_write_safety_status']}"
     )
     print_section("PASS", pass_items)
@@ -709,16 +877,22 @@ def print_text(result):
     print(f"- live providers called: {bool_text(result['live_providers_called'])}")
     print(f"- live provider reason: {result['live_provider_reason']}")
     print(f"- write tools enabled: {bool_text(result['write_tools_enabled'])}")
+    print(f"- MCP executable write tools: {bool_text(result['mcp_executable_write_tools'])}")
     print(f"- write execution available: {bool_text(result['write_execution_available'])}")
     print(f"- production execution enabled: {bool_text(result['production_execution_enabled'])}")
+    print(f"- write executor state: {result['write_executor_state']}")
     print(f"- diff preview present: {bool_text(result['diff_preview_present'])}")
     print(f"- sandbox preview available: {bool_text(result['sandbox_preview_available'])}")
+    print(f"- fixture apply proof available: {bool_text(result['fixture_apply_preview_available'])}")
+    print(f"- fixture rollback proof available: {bool_text(result['fixture_rollback_preview_available'])}")
     print(f"- rollback model present: {bool_text(result['rollback_model_present'])}")
     print(f"- rollback preview available: {bool_text(result['rollback_preview_available'])}")
     print(f"- approval model present: {bool_text(result['approval_model_present'])}")
     print(f"- approval issue preview available: {bool_text(result['approval_issue_preview_available'])}")
     print(f"- audit model present: {bool_text(result['audit_model_present'])}")
     print(f"- audit ledger preview available: {bool_text(result['audit_ledger_preview_available'])}")
+    print(f"- production write executor available: {bool_text(result['production_write_executor_available'])}")
+    print(f"- repo mutation by executor: {bool_text(result['repo_mutation_by_executor'])}")
     print(f"- registered write tools: {', '.join(result['registered_write_tools']) if result['registered_write_tools'] else 'none'}")
     print(f"- dashboard write safety status: {uppercase_status(result['dashboard_write_safety_status'])}")
     print_section("PASS", pass_items)
@@ -771,16 +945,22 @@ def run_self_test():
     record(payload.get("live_providers_called") is False, "fixture mode reports no live provider calls")
     record(payload.get("live_providers_callable") is False, "fixture mode reports live providers are not callable")
     record(payload.get("write_tools_enabled") is False, "fixture mode reports write tools disabled")
+    record(payload.get("mcp_executable_write_tools") is False, "fixture mode reports MCP executable write tools disabled")
     record(payload.get("write_execution_available") is False, "fixture mode reports write execution unavailable")
     record(payload.get("production_execution_enabled") is False, "fixture mode reports production execution disabled")
+    record(payload.get("write_executor_state") == "disabled", "fixture mode reports write executor disabled")
     record(payload.get("diff_preview_present") is True, "fixture mode reports diff preview present")
     record(payload.get("sandbox_preview_available") is True, "fixture mode reports sandbox preview available")
+    record(payload.get("fixture_apply_preview_available") is True, "fixture mode reports fixture apply proof available")
+    record(payload.get("fixture_rollback_preview_available") is True, "fixture mode reports fixture rollback proof available")
     record(payload.get("rollback_model_present") is True, "fixture mode reports rollback model present")
     record(payload.get("rollback_preview_available") is True, "fixture mode reports rollback preview available")
     record(payload.get("approval_model_present") is True, "fixture mode reports approval model present")
     record(payload.get("approval_issue_preview_available") is True, "fixture mode reports approval issue preview available")
     record(payload.get("audit_model_present") is True, "fixture mode reports audit model present")
     record(payload.get("audit_ledger_preview_available") is True, "fixture mode reports audit ledger preview available")
+    record(payload.get("production_write_executor_available") is False, "fixture mode reports production write executor unavailable")
+    record(payload.get("repo_mutation_by_executor") is False, "fixture mode reports repo mutation by executor unavailable")
     record(payload.get("dashboard_write_safety_status") == "pass", "fixture mode reports dashboard write safety visible")
 
     completed = subprocess.run([script_path, "--full", "--json"], cwd=ROOT, capture_output=True, text=True, env=fixture_env)
