@@ -214,16 +214,19 @@ def evaluate_dashboard_write_safety():
 
 
 def evaluate_write_tool_state():
-    write_tool_names = set()
-    for path in (
-        os.path.join(ROOT, "cortex-core", "src", "contracts.rs"),
-        os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs"),
-    ):
-        try:
-            text = open(path, "r", encoding="utf-8").read()
-        except OSError:
-            continue
-        write_tool_names.update(re.findall(r'"(cortex\.write_[a-z0-9_]+)"', text))
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    try:
+        text = open(contracts_path, "r", encoding="utf-8").read()
+    except OSError:
+        return False, []
+
+    write_tool_names = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.write_[a-z0-9_]+)"',
+            text,
+        )
+    }
 
     allowed_read_only_tools = {
         "cortex.write_plan_dry_run",
