@@ -1935,12 +1935,14 @@ describe("Real Execution Status panel (rendered via app)", () => {
     }
   });
 
-  it("surfaces Execute Real as unavailable", async () => {
+  it("surfaces the disabled executor status", async () => {
     const root = document.createElement("div");
     root.id = "app";
     document.body.appendChild(root);
     await mountDashboard(root, mockApi());
-    expect(root.textContent).toContain("Execute Real: unavailable");
+    expect(root.textContent).toContain("executor status: disabled");
+    expect(root.textContent).toContain("repo mutation: unavailable");
+    expect(root.textContent).not.toContain("Execute Real: unavailable");
   });
 
   it("shows gate status from feature flags", async () => {
@@ -1994,12 +1996,14 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("write tools disabled");
     expect(section?.textContent).toContain("dry-run write planning available");
     expect(section?.textContent).toContain("diff preview: available");
-    expect(section?.textContent).toContain("sandbox preview: available, temp-dir only");
-    expect(section?.textContent).toContain("rollback preview: available, temp-dir only");
-    expect(section?.textContent).toContain("approval issuer: preview-only");
-    expect(section?.textContent).toContain("audit ledger: preview-only");
-    expect(section?.textContent).toContain("production execution: disabled");
-    expect(section?.textContent).toContain("Execute Real: unavailable");
+    expect(section?.textContent).toContain("executor status: disabled");
+    expect(section?.textContent).toContain("fixture apply proof: available");
+    expect(section?.textContent).toContain("fixture rollback proof: available");
+    expect(section?.textContent).toContain("approval: preview only");
+    expect(section?.textContent).toContain("audit ledger: preview only");
+    expect(section?.textContent).toContain("production execution: unavailable");
+    expect(section?.textContent).toContain("repo mutation: unavailable");
+    expect(section?.textContent).toContain("next blocker: production executor not implemented");
     expect(section?.textContent).toContain("mocked browser proof");
     expect(section?.textContent).toContain("no live provider calls");
     expect(section?.textContent).toContain("no release artifacts");
@@ -2009,7 +2013,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("selected_provider");
     expect(section?.textContent).toContain("Omitted items");
     expect(options.length).toBe(10);
-    expect(root.textContent).toContain("Execute Real: unavailable");
+    expect(root.textContent).toContain("executor status: disabled");
     expect(root.textContent).not.toContain("Write Now");
   });
 
@@ -2042,9 +2046,14 @@ describe("partner planner readiness panel", () => {
 
     expect(proofText).toContain("Partner command proof");
     expect(proofText).toContain("Write plan proof");
+    expect(proofText).toContain("Write executor decision proof");
+    expect(proofText).toContain("Fixture apply proof");
+    expect(proofText).toContain("Fixture rollback proof");
+    expect(proofText).toContain("Production guard proof");
     expect(proofText).toContain("Write approval proof");
     expect(proofText).toContain("Write audit proof");
     expect(proofText).toContain("MCP write plan proof");
+    expect(proofText).toContain("MCP executor boundary proof");
     expect(proofText).toContain("Dashboard API proof");
     expect(proofText).toContain("Browser planner proof");
     expect(proofText).toContain("MCP resource proof");
@@ -2055,27 +2064,34 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Dry-run write plan");
     expect(proofText).toContain("available");
     expect(proofText).toContain("Diff preview");
-    expect(proofText).toContain("Sandbox preview");
-    expect(proofText).toContain("Rollback preview");
-    expect(proofText).toContain("Approval issuer");
+    expect(proofText).toContain("Executor status");
+    expect(proofText).toContain("Fixture apply proof");
+    expect(proofText).toContain("Fixture rollback proof");
+    expect(proofText).toContain("Approval");
     expect(proofText).toContain("Audit ledger");
     expect(proofText).toContain("Production execution");
-    expect(proofText).toContain("temp-dir only");
-    expect(proofText).toContain("preview-only");
+    expect(proofText).toContain("Repo mutation");
+    expect(proofText).toContain("Next blocker");
+    expect(proofText).toContain("preview only");
     expect(proofText).toContain("release_mode_blocked / dry_run_plan only");
     expect(proofText).toContain("docs/write-tool-safety-model.md");
     expect(proofText).toContain("./scripts/normal-proof-meta-audit.sh");
     expect(proofText).toContain("./scripts/normal-verify.sh --fast --serial-rust");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-rollback-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-production-guard-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
     expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh");
-    expect(proofText).toContain("Execute Real: unavailable");
+    expect(proofText).not.toContain("Execute Real: unavailable");
     expect(proofText).not.toContain("Write Now");
   });
 
