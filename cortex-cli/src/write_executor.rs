@@ -135,6 +135,10 @@ fn print_write_executor_result(result: &WriteExecutionResult) {
 mod tests {
     use tempfile::tempdir;
 
+    use cortex_core::write_approval::{
+        WriteApprovalDenialReason, WriteApprovalIssueRequest, WriteApprovalIssuerMode,
+        WriteApprovalScope, issue_write_approval_token,
+    };
     use cortex_core::write_executor::{
         WriteExecutionBlocker, WriteExecutionBlockerCode, WriteExecutionDecision,
         WriteExecutionRequest, WriteExecutorMode, WriteExecutorState,
@@ -321,5 +325,120 @@ mod tests {
         assert!(codes.contains(&WriteExecutionBlockerCode::MissingRollbackManifest));
         assert!(codes.contains(&WriteExecutionBlockerCode::MissingAuditPlan));
         assert!(codes.contains(&WriteExecutionBlockerCode::SandboxIneligible));
+    }
+
+    #[test]
+    fn write_approval_issuer_defaults_disabled() {
+        let request = WriteApprovalIssueRequest::default();
+
+        assert_eq!(request.issuer_mode, WriteApprovalIssuerMode::Disabled);
+        assert_eq!(request.scope, WriteApprovalScope::FixtureOnly);
+        assert_eq!(request.ttl_seconds, 0);
+    }
+
+    #[test]
+    fn write_approval_fixture_only_token_issues_for_safe_fixture_decision() {
+        let plan = sample_plan();
+        let decision = build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly);
+        let request = WriteApprovalIssueRequest::from_decision(
+            &decision,
+            WriteApprovalScope::FixtureOnly,
+            300,
+            WriteApprovalIssuerMode::FixtureOnly,
+            "test.write_approval",
+        );
+
+        let issued = issue_write_approval_token(&decision, request);
+        let token = issued.token.as_ref().expect("fixture token should be present");
+        let token_json = serde_json::to_string(token).unwrap();
+
+        assert!(issued.issued);
+        assert!(issued.denial_reason.is_none());
+        assert!(!token.production_allowed);
+        assert!(token.fixture_only);
+        assert_eq!(token.scope, WriteApprovalScope::FixtureOnly);
+        assert_eq!(token.issuer_mode, WriteApprovalIssuerMode::FixtureOnly);
+        assert_eq!(token.plan_id, plan.plan_id);
+        assert_eq!(token.decision_id.as_deref(), Some(decision.execution_id.as_str()));
+        assert!(token.execution_id.is_none());
+        assert!(token.repo_context_hash.is_some());
+        assert!(!token.proof_hash.is_empty());
+        assert!(!token_json.contains("hello from executor"));
+        assert!(!token_json.contains("sk-"));
+    }
+
+    #[test]
+    fn write_approval_production_scope_is_always_denied() {
+        let plan = sample_plan();
+        let decision = build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly);
+        let request = WriteApprovalIssueRequest::from_decision(
+            &decision,
+            WriteApprovalScope::Production,
+            300,
+            WriteApprovalIssuerMode::FixtureOnly,
+            "test.write_approval",
+        );
+
+        let issued = issue_write_approval_token(&decision, request);
+
+        assert!(!issued.issued);
+        assert!(issued.token.is_none());
+        assert_eq!(
+            issued.denial_reason,
+            Some(WriteApprovalDenialReason::ProductionApprovalUnavailable)
+        );
+    }
+
+    #[test]
+    fn write_approval_blocked_decision_is_denied() {
+        let mut plan = sample_plan();
+        plan.approval_required = WritePlanApproval::UserConfirmedSingleFile;
+        plan.approval_request.status = WriteApprovalStatus::BlockedMissingApproval;
+        let decision = build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly);
+        let request = WriteApprovalIssueRequest::from_decision(
+            &decision,
+            WriteApprovalScope::FixtureOnly,
+            300,
+            WriteApprovalIssuerMode::FixtureOnly,
+            "test.write_approval",
+        );
+
+        let issued = issue_write_approval_token(&decision, request);
+
+        assert!(!issued.issued);
+        assert!(issued.token.is_none());
+        assert_eq!(issued.denial_reason, Some(WriteApprovalDenialReason::BlockedDecision));
+    }
+
+    #[test]
+    fn write_approval_token_is_unique_per_issue_call() {
+        let plan = sample_plan();
+        let decision = build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly);
+        let first_request = WriteApprovalIssueRequest::from_decision(
+            &decision,
+            WriteApprovalScope::FixtureOnly,
+            300,
+            WriteApprovalIssuerMode::FixtureOnly,
+            "test.write_approval",
+        );
+        let second_request = WriteApprovalIssueRequest::from_decision(
+            &decision,
+            WriteApprovalScope::FixtureOnly,
+            300,
+            WriteApprovalIssuerMode::FixtureOnly,
+            "test.write_approval",
+        );
+
+        let first = issue_write_approval_token(&decision, first_request);
+        let second = issue_write_approval_token(&decision, second_request);
+
+        assert_ne!(
+            first.token.as_ref().unwrap().token_id,
+            second.token.as_ref().unwrap().token_id
+        );
+        assert_eq!(
+            first.token.as_ref().unwrap().repo_context_hash,
+            second.token.as_ref().unwrap().repo_context_hash
+        );
     }
 }
