@@ -78,8 +78,10 @@ def fake_result(full_mode):
         "production_execution_enabled": False,
         "write_executor_state": "disabled",
         "sandbox_preview_available": True,
+        "fixture_executor_proof_available": True,
         "fixture_apply_preview_available": True,
         "fixture_rollback_preview_available": True,
+        "production_guard_status": "not_implemented",
         "production_write_executor_available": False,
         "repo_mutation_by_executor": False,
         "mcp_executable_write_tools": False,
@@ -99,7 +101,11 @@ def fake_result(full_mode):
         "production_recovery_available": False,
         "production_execute_real_available": False,
         "execute_real_button_present": False,
+        "limited_executor_chain_proof": "pass",
         "fixture_safety_chain_proof": "pass",
+        "mcp_fixture_executor_status_available": True,
+        "mcp_production_guard_status_available": True,
+        "mcp_limited_executor_boundary_proof": "pass",
         "mcp_write_safety_metadata_proof": "pass",
         "mcp_write_execute_tools": False,
         "diff_preview_present": True,
@@ -109,8 +115,10 @@ def fake_result(full_mode):
             "cortex.write_audit_status",
             "cortex.write_confirmation_preview",
             "cortex.write_executor_decision_dry_run",
+            "cortex.write_fixture_executor_status",
             "cortex.write_plan_dry_run",
             "cortex.write_preflight_preview",
+            "cortex.write_production_guard_status",
             "cortex.write_recovery_preview",
             "cortex.write_recovery_drill_status",
         ],
@@ -138,6 +146,10 @@ def fake_result(full_mode):
             "normal_verify_fast": "pass",
             "write_plan_dry_run_proof": "pass",
             "write_executor_decision_proof": "pass",
+            "write_fixture_apply_proof": "pass",
+            "write_fixture_rollback_proof": "pass",
+            "write_production_guard_proof": "pass",
+            "limited_executor_chain_proof": "pass",
             "write_executor_fixture_apply_proof": "pass",
             "write_executor_fixture_rollback_proof": "pass",
             "write_executor_production_guard_proof": "pass",
@@ -156,6 +168,7 @@ def fake_result(full_mode):
             "write_recovery_drill_proof": "pass",
             "mcp_write_plan_proof": "pass",
             "mcp_write_executor_boundary_proof": "pass",
+            "mcp_limited_executor_boundary_proof": "pass",
             "mcp_write_safety_metadata_proof": "pass",
             "mcp_write_preflight_metadata_proof": "pass",
             "dashboard_partner_api_proof": "pass",
@@ -198,8 +211,10 @@ def evaluate_dashboard_write_safety():
         "dry-run write planning available",
         "diff preview: available",
         "executor status: disabled",
+        "fixture executor proof: available",
         "fixture apply proof: available",
         "fixture rollback proof: available",
+        "limited executor chain: available",
         "approval issuer: fixture-only preview",
         "audit ledger: preview/fixture persistent",
         "recovery packet: fixture-only",
@@ -207,23 +222,25 @@ def evaluate_dashboard_write_safety():
         "production recovery: unavailable",
         "production execution: unavailable",
         "repo mutation: unavailable",
-        "next blocker: explicit user-approved limited executor enablement",
+        "MCP limited executor boundary: available",
+        "next blocker: production executor not implemented",
         "docs/write-tool-safety-model.md",
         "production_blocked / dry_run_plan only",
         "./scripts/write-plan-dry-run-proof.sh",
         "./scripts/write-executor-decision-proof.sh",
-        "./scripts/write-executor-fixture-proof.sh",
-        "./scripts/write-executor-fixture-rollback-proof.sh",
-        "./scripts/write-executor-production-guard-proof.sh",
+        "./scripts/write-fixture-apply-proof.sh",
+        "./scripts/write-fixture-rollback-proof.sh",
+        "./scripts/write-production-guard-proof.sh",
         "./scripts/write-preflight-proof.sh",
         "./scripts/write-confirmation-proof.sh",
         "./scripts/write-recovery-drill-proof.sh",
         "./scripts/write-approval-issuer-proof.sh",
         "./scripts/write-audit-ledger-persistence-proof.sh",
         "./scripts/write-recovery-packet-proof.sh",
-        "./scripts/write-fixture-safety-chain-proof.sh",
+        "./scripts/write-limited-executor-chain-proof.sh",
         "./scripts/mcp-write-plan-proof.sh",
         "./scripts/mcp-write-executor-boundary-proof.sh",
+        "./scripts/mcp-limited-executor-boundary-proof.sh",
         "./scripts/mcp-write-safety-metadata-proof.sh",
         "./scripts/mcp-write-preflight-metadata-proof.sh",
     ]
@@ -238,8 +255,10 @@ def evaluate_dashboard_write_safety():
         "dry-run write planning available",
         "diff preview: available",
         "executor status: disabled",
+        "fixture executor proof: available",
         "fixture apply proof: available",
         "fixture rollback proof: available",
+        "limited executor chain: available",
         "approval issuer: fixture-only preview",
         "audit ledger: preview/fixture persistent",
         "recovery packet: fixture-only",
@@ -247,22 +266,24 @@ def evaluate_dashboard_write_safety():
         "production recovery: unavailable",
         "production execution: unavailable",
         "repo mutation: unavailable",
-        "explicit user-approved limited executor enablement",
+        "MCP limited executor boundary: available",
+        "production executor not implemented",
         "docs/write-tool-safety-model.md",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
-        "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-proof.sh",
-        "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-rollback-proof.sh",
-        "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-production-guard-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-rollback-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-production-guard-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-confirmation-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-drill-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh",
-        "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-limited-executor-chain-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-limited-executor-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh",
     ]
@@ -302,6 +323,8 @@ def evaluate_write_tool_state():
         "cortex.write_plan_dry_run",
         "cortex.write_preflight_preview",
         "cortex.write_executor_decision_dry_run",
+        "cortex.write_fixture_executor_status",
+        "cortex.write_production_guard_status",
         "cortex.write_recovery_preview",
         "cortex.write_recovery_drill_status",
     }
@@ -357,20 +380,23 @@ def evaluate_write_safety_models():
 
 
 def evaluate_write_executor_boundary():
-    core_path = os.path.join(ROOT, "cortex-core", "src", "write_executor.rs")
+    fixture_core_path = os.path.join(ROOT, "cortex-core", "src", "write_fixture_executor.rs")
+    production_core_path = os.path.join(ROOT, "cortex-core", "src", "write_executor.rs")
     required_scripts = {
-        "write_executor_fixture_apply_proof": os.path.join(ROOT, "scripts", "write-executor-fixture-proof.sh"),
-        "write_executor_fixture_rollback_proof": os.path.join(ROOT, "scripts", "write-executor-fixture-rollback-proof.sh"),
+        "write_fixture_apply_proof": os.path.join(ROOT, "scripts", "write-fixture-apply-proof.sh"),
+        "write_fixture_rollback_proof": os.path.join(ROOT, "scripts", "write-fixture-rollback-proof.sh"),
+        "write_production_guard_proof": os.path.join(ROOT, "scripts", "write-production-guard-proof.sh"),
     }
     try:
-        core_text = open(core_path, "r", encoding="utf-8").read()
+        fixture_text = open(fixture_core_path, "r", encoding="utf-8").read()
+        production_text = open(production_core_path, "r", encoding="utf-8").read()
     except OSError:
-        return "unknown", False, False, True, True
+        return "unknown", False, False, False, True, True
 
     write_executor_state = (
         "disabled"
         if all(
-            item in core_text
+            item in production_text
             for item in (
                 "WriteExecutorMode::Disabled",
                 "build_write_execution_production_check",
@@ -380,27 +406,37 @@ def evaluate_write_executor_boundary():
         else "unknown"
     )
     fixture_apply_preview_available = all(
-        item in core_text for item in ("execute_write_plan_in_fixture", "AppliedInFixture")
-    ) and os.path.exists(required_scripts["write_executor_fixture_apply_proof"])
+        item in fixture_text for item in ("execute_fixture_executor_request", "AppliedFixtureOnly")
+    ) and os.path.exists(required_scripts["write_fixture_apply_proof"])
     fixture_rollback_preview_available = all(
-        item in core_text for item in ("rollback_write_execution_in_fixture", "CompletedFixtureOnly")
-    ) and os.path.exists(required_scripts["write_executor_fixture_rollback_proof"])
+        item in fixture_text for item in ("rollback_fixture_executor_result", "RolledBackFixtureOnly")
+    ) and os.path.exists(required_scripts["write_fixture_rollback_proof"])
+    production_guard_status = (
+        "not_implemented"
+        if all(
+            item in production_text
+            for item in (
+                "build_write_production_guard_status",
+                "WriteProductionGuardStatus",
+                "NotImplemented",
+            )
+        )
+        and os.path.exists(required_scripts["write_production_guard_proof"])
+        else "missing"
+    )
     production_write_executor_available = not all(
-        item in core_text
-        for item in ("ProductionExecutorNotImplemented", "build_write_execution_production_check")
+        item in production_text
+        for item in ("WriteProductionGuardStatus", "build_write_production_guard_status", "NotImplemented")
     )
     repo_mutation_by_executor = not all(
-        item in core_text
-        for item in (
-            "repo_mutated: false",
-            "result.repo_mutated = false",
-            "result.production_mutated = false",
-        )
+        item in fixture_text + production_text
+        for item in ("result.repo_mutation = false", "result.production_execution = false", "repo_root_write_allowed: false")
     )
     return (
         write_executor_state,
         fixture_apply_preview_available,
         fixture_rollback_preview_available,
+        production_guard_status,
         production_write_executor_available,
         repo_mutation_by_executor,
     )
@@ -421,6 +457,8 @@ def evaluate_batch_e_write_safety():
         ),
         "write_recovery_packet_proof": os.path.join(ROOT, "scripts", "write-recovery-packet-proof.sh"),
         "fixture_safety_chain_proof": os.path.join(ROOT, "scripts", "write-fixture-safety-chain-proof.sh"),
+        "limited_executor_chain_proof": os.path.join(ROOT, "scripts", "write-limited-executor-chain-proof.sh"),
+        "mcp_limited_executor_boundary_proof": os.path.join(ROOT, "scripts", "mcp-limited-executor-boundary-proof.sh"),
         "mcp_write_safety_metadata_proof": os.path.join(ROOT, "scripts", "mcp-write-safety-metadata-proof.sh"),
     }
 
@@ -440,6 +478,10 @@ def evaluate_batch_e_write_safety():
             "production_approval_available": False,
             "production_recovery_available": False,
             "fixture_safety_chain_proof": "fail",
+            "limited_executor_chain_proof": "fail",
+            "mcp_fixture_executor_status_available": False,
+            "mcp_production_guard_status_available": False,
+            "mcp_limited_executor_boundary_proof": "fail",
             "mcp_write_safety_metadata_proof": "fail",
         }
 
@@ -496,6 +538,40 @@ def evaluate_batch_e_write_safety():
         )
     )
 
+    limited_executor_chain_ready = os.path.exists(required_scripts["limited_executor_chain_proof"]) and all(
+        item in open(required_scripts["limited_executor_chain_proof"], "r", encoding="utf-8").read()
+        for item in (
+            "limited_executor_chain_proof: PASS",
+            "limited_executor_chain_repo_mutated: false",
+            "limited_executor_chain_fixture_apply_completed: true",
+            "limited_executor_chain_fixture_rollback_completed: true",
+        )
+    )
+
+    mcp_fixture_executor_status_available = all(
+        item in contracts_text + mcp_handlers_text
+        for item in ("cortex.write_fixture_executor_status", "handle_cortex_write_fixture_executor_status")
+    )
+
+    mcp_production_guard_status_available = all(
+        item in contracts_text + mcp_handlers_text
+        for item in ("cortex.write_production_guard_status", "handle_cortex_write_production_guard_status")
+    )
+
+    mcp_limited_executor_boundary_ready = (
+        os.path.exists(required_scripts["mcp_limited_executor_boundary_proof"])
+        and all(
+            item in open(required_scripts["mcp_limited_executor_boundary_proof"], "r", encoding="utf-8").read()
+            for item in (
+                "mcp_limited_executor_boundary_proof: PASS",
+                "mcp_fixture_executor_status_available: true",
+                "mcp_production_guard_status_available: true",
+            )
+        )
+        and mcp_fixture_executor_status_available
+        and mcp_production_guard_status_available
+    )
+
     mcp_safety_metadata_ready = (
         os.path.exists(required_scripts["mcp_write_safety_metadata_proof"])
         and all(
@@ -524,6 +600,10 @@ def evaluate_batch_e_write_safety():
         "production_approval_available": production_approval_available,
         "production_recovery_available": production_recovery_available,
         "fixture_safety_chain_proof": "pass" if fixture_safety_chain_ready else "fail",
+        "limited_executor_chain_proof": "pass" if limited_executor_chain_ready else "fail",
+        "mcp_fixture_executor_status_available": mcp_fixture_executor_status_available,
+        "mcp_production_guard_status_available": mcp_production_guard_status_available,
+        "mcp_limited_executor_boundary_proof": "pass" if mcp_limited_executor_boundary_ready else "fail",
         "mcp_write_safety_metadata_proof": "pass" if mcp_safety_metadata_ready else "fail",
     }
 
@@ -729,6 +809,7 @@ def run_fast_checks():
         write_executor_state,
         fixture_apply_preview_available,
         fixture_rollback_preview_available,
+        production_guard_status,
         production_write_executor_available,
         repo_mutation_by_executor,
     ) = evaluate_write_executor_boundary()
@@ -747,6 +828,12 @@ def run_fast_checks():
         "pass"
         if not batch_f["production_execute_real_available"] and not batch_f["execute_real_button_present"]
         else "fail"
+    )
+    results["limited_executor_chain_check"] = (
+        "pass" if batch_e["limited_executor_chain_proof"] == "pass" else "fail"
+    )
+    results["mcp_limited_executor_boundary_check"] = (
+        "pass" if batch_e["mcp_limited_executor_boundary_proof"] == "pass" else "fail"
     )
     results["mcp_write_execute_tools_disabled"] = "pass" if not batch_f["mcp_write_execute_tools"] else "fail"
     results["repo_mutation_by_limited_executor_check"] = (
@@ -791,8 +878,10 @@ def run_fast_checks():
         "production_execution_enabled": False,
         "write_executor_state": write_executor_state,
         "sandbox_preview_available": sandbox_preview_available,
+        "fixture_executor_proof_available": fixture_apply_preview_available and fixture_rollback_preview_available,
         "fixture_apply_preview_available": fixture_apply_preview_available,
         "fixture_rollback_preview_available": fixture_rollback_preview_available,
+        "production_guard_status": production_guard_status,
         "production_write_executor_available": production_write_executor_available,
         "repo_mutation_by_executor": repo_mutation_by_executor,
         "mcp_executable_write_tools": mcp_executable_write_tools,
@@ -812,7 +901,11 @@ def run_fast_checks():
         "production_recovery_available": batch_e["production_recovery_available"],
         "production_execute_real_available": batch_f["production_execute_real_available"],
         "execute_real_button_present": batch_f["execute_real_button_present"],
+        "limited_executor_chain_proof": batch_e["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": batch_e["fixture_safety_chain_proof"],
+        "mcp_fixture_executor_status_available": batch_e["mcp_fixture_executor_status_available"],
+        "mcp_production_guard_status_available": batch_e["mcp_production_guard_status_available"],
+        "mcp_limited_executor_boundary_proof": batch_e["mcp_limited_executor_boundary_proof"],
         "mcp_write_safety_metadata_proof": batch_e["mcp_write_safety_metadata_proof"],
         "mcp_write_execute_tools": batch_f["mcp_write_execute_tools"],
         "diff_preview_present": diff_preview_present,
@@ -840,6 +933,30 @@ def run_full_checks():
         (
             "write_executor_decision_proof",
             ["./scripts/write-executor-decision-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_fixture_apply_proof",
+            ["./scripts/write-fixture-apply-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_fixture_rollback_proof",
+            ["./scripts/write-fixture-rollback-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_production_guard_proof",
+            ["./scripts/write-production-guard-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "limited_executor_chain_proof",
+            ["./scripts/write-limited-executor-chain-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -952,6 +1069,12 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "mcp_limited_executor_boundary_proof",
+            ["./scripts/mcp-limited-executor-boundary-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_write_safety_metadata_proof",
             ["./scripts/mcp-write-safety-metadata-proof.sh"],
             ROOT,
@@ -1038,8 +1161,10 @@ def build_result(full_mode):
         "production_execution_enabled": fast["production_execution_enabled"],
         "write_executor_state": fast["write_executor_state"],
         "sandbox_preview_available": fast["sandbox_preview_available"],
+        "fixture_executor_proof_available": fast["fixture_executor_proof_available"],
         "fixture_apply_preview_available": fast["fixture_apply_preview_available"],
         "fixture_rollback_preview_available": fast["fixture_rollback_preview_available"],
+        "production_guard_status": fast["production_guard_status"],
         "production_write_executor_available": fast["production_write_executor_available"],
         "repo_mutation_by_executor": fast["repo_mutation_by_executor"],
         "mcp_executable_write_tools": fast["mcp_executable_write_tools"],
@@ -1059,7 +1184,11 @@ def build_result(full_mode):
         "production_recovery_available": fast["production_recovery_available"],
         "production_execute_real_available": fast["production_execute_real_available"],
         "execute_real_button_present": fast["execute_real_button_present"],
+        "limited_executor_chain_proof": fast["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": fast["fixture_safety_chain_proof"],
+        "mcp_fixture_executor_status_available": fast["mcp_fixture_executor_status_available"],
+        "mcp_production_guard_status_available": fast["mcp_production_guard_status_available"],
+        "mcp_limited_executor_boundary_proof": fast["mcp_limited_executor_boundary_proof"],
         "mcp_write_safety_metadata_proof": fast["mcp_write_safety_metadata_proof"],
         "mcp_write_execute_tools": fast["mcp_write_execute_tools"],
         "diff_preview_present": fast["diff_preview_present"],
@@ -1170,6 +1299,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("sandbox preview is missing")
 
+    if result["fixture_executor_proof_available"]:
+        pass_items.append("fixture executor proof coverage is available")
+    else:
+        fail_items.append("fixture executor proof coverage is missing")
+
     if result["fixture_apply_preview_available"]:
         pass_items.append("fixture apply proof is available")
     else:
@@ -1250,10 +1384,35 @@ def build_overview_sections(result):
     else:
         fail_items.append("production recovery is available")
 
+    if result["production_guard_status"] == "not_implemented":
+        pass_items.append("production guard remains not implemented")
+    else:
+        fail_items.append("production guard status is missing")
+
+    if result["limited_executor_chain_proof"] == "pass":
+        pass_items.append("limited executor chain proof is present")
+    else:
+        fail_items.append("limited executor chain proof is missing")
+
     if result["fixture_safety_chain_proof"] == "pass":
         pass_items.append("fixture safety chain proof is present")
     else:
         fail_items.append("fixture safety chain proof is missing")
+
+    if result["mcp_fixture_executor_status_available"]:
+        pass_items.append("MCP fixture executor status tool is available")
+    else:
+        fail_items.append("MCP fixture executor status tool is missing")
+
+    if result["mcp_production_guard_status_available"]:
+        pass_items.append("MCP production guard status tool is available")
+    else:
+        fail_items.append("MCP production guard status tool is missing")
+
+    if result["mcp_limited_executor_boundary_proof"] == "pass":
+        pass_items.append("MCP limited executor boundary proof is present")
+    else:
+        fail_items.append("MCP limited executor boundary proof is missing")
 
     if result["mcp_write_safety_metadata_proof"] == "pass":
         pass_items.append("MCP write safety metadata proof is present")
@@ -1346,6 +1505,7 @@ def print_compact(result):
         f"write_executor_state={result['write_executor_state']} "
         f"diff_preview_present={bool_text(result['diff_preview_present'])} "
         f"sandbox_preview_available={bool_text(result['sandbox_preview_available'])} "
+        f"fixture_executor_proof_available={bool_text(result['fixture_executor_proof_available'])} "
         f"fixture_apply_preview_available={bool_text(result['fixture_apply_preview_available'])} "
         f"fixture_rollback_preview_available={bool_text(result['fixture_rollback_preview_available'])} "
         f"rollback_model_present={bool_text(result['rollback_model_present'])} "
@@ -1364,7 +1524,12 @@ def print_compact(result):
         f"production_recovery_available={bool_text(result['production_recovery_available'])} "
         f"production_execute_real_available={bool_text(result['production_execute_real_available'])} "
         f"execute_real_button_present={bool_text(result['execute_real_button_present'])} "
+        f"production_guard_status={result['production_guard_status']} "
+        f"limited_executor_chain_proof={result['limited_executor_chain_proof']} "
         f"fixture_safety_chain_proof={result['fixture_safety_chain_proof']} "
+        f"mcp_fixture_executor_status_available={bool_text(result['mcp_fixture_executor_status_available'])} "
+        f"mcp_production_guard_status_available={bool_text(result['mcp_production_guard_status_available'])} "
+        f"mcp_limited_executor_boundary_proof={result['mcp_limited_executor_boundary_proof']} "
         f"mcp_write_safety_metadata_proof={result['mcp_write_safety_metadata_proof']} "
         f"mcp_write_execute_tools={bool_text(result['mcp_write_execute_tools'])} "
         f"production_write_executor_available={bool_text(result['production_write_executor_available'])} "
@@ -1407,6 +1572,7 @@ def print_text(result):
     print(f"- write executor state: {result['write_executor_state']}")
     print(f"- diff preview present: {bool_text(result['diff_preview_present'])}")
     print(f"- sandbox preview available: {bool_text(result['sandbox_preview_available'])}")
+    print(f"- fixture executor proof available: {bool_text(result['fixture_executor_proof_available'])}")
     print(f"- fixture apply proof available: {bool_text(result['fixture_apply_preview_available'])}")
     print(f"- fixture rollback proof available: {bool_text(result['fixture_rollback_preview_available'])}")
     print(f"- rollback model present: {bool_text(result['rollback_model_present'])}")
@@ -1425,7 +1591,12 @@ def print_text(result):
     print(f"- production recovery available: {bool_text(result['production_recovery_available'])}")
     print(f"- production Execute Real available: {bool_text(result['production_execute_real_available'])}")
     print(f"- Execute Real button present: {bool_text(result['execute_real_button_present'])}")
+    print(f"- production guard status: {result['production_guard_status']}")
+    print(f"- limited executor chain proof: {uppercase_status(result['limited_executor_chain_proof'])}")
     print(f"- fixture safety chain proof: {uppercase_status(result['fixture_safety_chain_proof'])}")
+    print(f"- MCP fixture executor status available: {bool_text(result['mcp_fixture_executor_status_available'])}")
+    print(f"- MCP production guard status available: {bool_text(result['mcp_production_guard_status_available'])}")
+    print(f"- MCP limited executor boundary proof: {uppercase_status(result['mcp_limited_executor_boundary_proof'])}")
     print(f"- MCP write safety metadata proof: {uppercase_status(result['mcp_write_safety_metadata_proof'])}")
     print(f"- MCP write execute tools: {bool_text(result['mcp_write_execute_tools'])}")
     print(f"- production write executor available: {bool_text(result['production_write_executor_available'])}")
@@ -1489,6 +1660,7 @@ def run_self_test():
     record(payload.get("write_executor_state") == "disabled", "fixture mode reports write executor disabled")
     record(payload.get("diff_preview_present") is True, "fixture mode reports diff preview present")
     record(payload.get("sandbox_preview_available") is True, "fixture mode reports sandbox preview available")
+    record(payload.get("fixture_executor_proof_available") is True, "fixture mode reports fixture executor proof available")
     record(payload.get("fixture_apply_preview_available") is True, "fixture mode reports fixture apply proof available")
     record(payload.get("fixture_rollback_preview_available") is True, "fixture mode reports fixture rollback proof available")
     record(payload.get("rollback_model_present") is True, "fixture mode reports rollback model present")
@@ -1507,7 +1679,12 @@ def run_self_test():
     record(payload.get("production_recovery_available") is False, "fixture mode reports production recovery unavailable")
     record(payload.get("production_execute_real_available") is False, "fixture mode reports Execute Real unavailable")
     record(payload.get("execute_real_button_present") is False, "fixture mode reports no Execute Real button")
+    record(payload.get("production_guard_status") == "not_implemented", "fixture mode reports production guard not implemented")
+    record(payload.get("limited_executor_chain_proof") == "pass", "fixture mode reports limited executor chain proof status")
     record(payload.get("fixture_safety_chain_proof") == "pass", "fixture mode reports fixture safety chain proof status")
+    record(payload.get("mcp_fixture_executor_status_available") is True, "fixture mode reports MCP fixture executor status availability")
+    record(payload.get("mcp_production_guard_status_available") is True, "fixture mode reports MCP production guard status availability")
+    record(payload.get("mcp_limited_executor_boundary_proof") == "pass", "fixture mode reports MCP limited executor boundary proof status")
     record(payload.get("mcp_write_safety_metadata_proof") == "pass", "fixture mode reports MCP write safety metadata proof status")
     record(payload.get("mcp_write_execute_tools") is False, "fixture mode reports MCP write execute tools unavailable")
     record(payload.get("production_write_executor_available") is False, "fixture mode reports production write executor unavailable")
@@ -1523,10 +1700,15 @@ def run_self_test():
         except json.JSONDecodeError:
             full_payload = {}
     record(full_payload.get("full_checks_passed") is True, "fixture full mode reports full checks passed")
+    record(full_payload.get("full_check_results", {}).get("write_fixture_apply_proof") == "pass", "fixture full mode tracks Batch G fixture apply proof")
+    record(full_payload.get("full_check_results", {}).get("write_fixture_rollback_proof") == "pass", "fixture full mode tracks Batch G fixture rollback proof")
+    record(full_payload.get("full_check_results", {}).get("write_production_guard_proof") == "pass", "fixture full mode tracks Batch G production guard proof")
+    record(full_payload.get("full_check_results", {}).get("limited_executor_chain_proof") == "pass", "fixture full mode tracks limited executor chain proof")
     record(full_payload.get("full_check_results", {}).get("fixture_safety_chain_proof") == "pass", "fixture full mode tracks fixture safety chain proof")
     record(full_payload.get("full_check_results", {}).get("write_preflight_proof") == "pass", "fixture full mode tracks write preflight proof")
     record(full_payload.get("full_check_results", {}).get("write_confirmation_proof") == "pass", "fixture full mode tracks write confirmation proof")
     record(full_payload.get("full_check_results", {}).get("write_recovery_drill_proof") == "pass", "fixture full mode tracks write recovery drill proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_limited_executor_boundary_proof") == "pass", "fixture full mode tracks MCP limited executor boundary proof")
     record(full_payload.get("full_check_results", {}).get("mcp_write_safety_metadata_proof") == "pass", "fixture full mode tracks MCP write safety metadata proof")
     record(full_payload.get("full_check_results", {}).get("mcp_write_preflight_metadata_proof") == "pass", "fixture full mode tracks MCP write preflight metadata proof")
 

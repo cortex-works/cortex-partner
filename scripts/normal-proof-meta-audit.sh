@@ -21,6 +21,10 @@ warn() { echo "  WARN: $1"; WARN=$((WARN + 1)); }
 key_scripts=(
   scripts/write-plan-dry-run-proof.sh
   scripts/write-executor-decision-proof.sh
+  scripts/write-fixture-apply-proof.sh
+  scripts/write-fixture-rollback-proof.sh
+  scripts/write-production-guard-proof.sh
+  scripts/write-limited-executor-chain-proof.sh
   scripts/write-executor-fixture-proof.sh
   scripts/write-executor-fixture-rollback-proof.sh
   scripts/write-executor-production-guard-proof.sh
@@ -37,6 +41,7 @@ key_scripts=(
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
   scripts/write-recovery-drill-proof.sh
+  scripts/mcp-limited-executor-boundary-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
@@ -58,6 +63,10 @@ key_scripts=(
 cortex_bin_scripts=(
   scripts/write-plan-dry-run-proof.sh
   scripts/write-executor-decision-proof.sh
+  scripts/write-fixture-apply-proof.sh
+  scripts/write-fixture-rollback-proof.sh
+  scripts/write-production-guard-proof.sh
+  scripts/write-limited-executor-chain-proof.sh
   scripts/write-executor-fixture-proof.sh
   scripts/write-executor-fixture-rollback-proof.sh
   scripts/write-executor-production-guard-proof.sh
@@ -74,6 +83,7 @@ cortex_bin_scripts=(
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
   scripts/write-recovery-drill-proof.sh
+  scripts/mcp-limited-executor-boundary-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
@@ -92,6 +102,10 @@ cortex_bin_scripts=(
 json_scripts=(
   scripts/write-plan-dry-run-proof.sh
   scripts/write-executor-decision-proof.sh
+  scripts/write-fixture-apply-proof.sh
+  scripts/write-fixture-rollback-proof.sh
+  scripts/write-production-guard-proof.sh
+  scripts/write-limited-executor-chain-proof.sh
   scripts/write-executor-fixture-proof.sh
   scripts/write-executor-fixture-rollback-proof.sh
   scripts/write-executor-production-guard-proof.sh
@@ -108,6 +122,7 @@ json_scripts=(
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
   scripts/write-recovery-drill-proof.sh
+  scripts/mcp-limited-executor-boundary-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
@@ -126,6 +141,10 @@ json_scripts=(
 local_only_scripts=(
   scripts/write-plan-dry-run-proof.sh
   scripts/write-executor-decision-proof.sh
+  scripts/write-fixture-apply-proof.sh
+  scripts/write-fixture-rollback-proof.sh
+  scripts/write-production-guard-proof.sh
+  scripts/write-limited-executor-chain-proof.sh
   scripts/write-executor-fixture-proof.sh
   scripts/write-executor-fixture-rollback-proof.sh
   scripts/write-executor-production-guard-proof.sh
@@ -142,6 +161,7 @@ local_only_scripts=(
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
   scripts/write-recovery-drill-proof.sh
+  scripts/mcp-limited-executor-boundary-proof.sh
   scripts/mcp-write-plan-proof.sh
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
@@ -408,6 +428,10 @@ require_contains_fixed scripts/mcp-ide-dogfood-proof.sh "--json" "MCP IDE dogfoo
 require_contains_fixed scripts/normal-verify.sh "dashboard-snapshot-api-proof.sh" "normal verify includes dashboard snapshot API proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_sandbox_preview_proof" "proof health summary tracks sandbox preview proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_decision_proof" "proof health summary tracks write executor decision proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_fixture_apply_proof" "proof health summary tracks Batch G fixture apply proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_fixture_rollback_proof" "proof health summary tracks Batch G fixture rollback proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_production_guard_proof" "proof health summary tracks Batch G production guard proof"
+require_contains_fixed scripts/proof-health-summary.sh "limited_executor_chain_proof" "proof health summary tracks limited executor chain proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_fixture_apply_proof" "proof health summary tracks fixture apply proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_fixture_rollback_proof" "proof health summary tracks fixture rollback proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_production_guard_proof" "proof health summary tracks production guard proof"
@@ -421,6 +445,7 @@ require_contains_fixed scripts/proof-health-summary.sh "fixture_safety_chain_pro
 require_contains_fixed scripts/proof-health-summary.sh "write_preflight_proof" "proof health summary tracks write preflight proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_confirmation_proof" "proof health summary tracks write confirmation proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_recovery_drill_proof" "proof health summary tracks write recovery drill proof"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_limited_executor_boundary_proof" "proof health summary tracks MCP limited executor boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_executor_boundary_proof" "proof health summary tracks MCP write executor boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_safety_metadata_proof" "proof health summary tracks MCP write safety metadata proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_preflight_metadata_proof" "proof health summary tracks MCP write preflight metadata proof"
@@ -428,14 +453,17 @@ require_contains_fixed scripts/proof-health-summary.sh "sandbox_preview_availabl
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_state" "proof health summary reports write executor state"
 require_contains_fixed scripts/proof-health-summary.sh "fixture_apply_preview_available" "proof health summary reports fixture apply proof availability"
 require_contains_fixed scripts/proof-health-summary.sh "fixture_rollback_preview_available" "proof health summary reports fixture rollback proof availability"
+require_contains_fixed scripts/proof-health-summary.sh "fixture_executor_proof_available" "proof health summary reports fixture executor proof availability"
 require_contains_fixed scripts/proof-health-summary.sh "approval_issue_preview_available" "proof health summary reports approval issue preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "audit_ledger_preview_available" "proof health summary reports audit ledger preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "write_approval_issuer_status" "proof health summary reports approval issuer status"
 require_contains_fixed scripts/proof-health-summary.sh "write_audit_ledger_status" "proof health summary reports audit ledger status"
 require_contains_fixed scripts/proof-health-summary.sh "write_recovery_packet_status" "proof health summary reports recovery packet status"
+require_contains_fixed scripts/proof-health-summary.sh "production_guard_status" "proof health summary reports production guard status"
 require_contains_fixed scripts/proof-health-summary.sh "limited_executor_preflight_status" "proof health summary reports limited executor preflight status"
 require_contains_fixed scripts/proof-health-summary.sh "staged_confirmation_status" "proof health summary reports staged confirmation status"
 require_contains_fixed scripts/proof-health-summary.sh "recovery_drill_status" "proof health summary reports recovery drill status"
+require_contains_fixed scripts/proof-health-summary.sh "limited_executor_chain_proof" "proof health summary reports limited executor chain proof"
 require_contains_fixed scripts/proof-health-summary.sh "production_approval_available" "proof health summary reports production approval availability"
 require_contains_fixed scripts/proof-health-summary.sh "production_recovery_available" "proof health summary reports production recovery availability"
 require_contains_fixed scripts/proof-health-summary.sh "production_execute_real_available" "proof health summary reports Execute Real availability"
@@ -446,6 +474,8 @@ require_contains_fixed scripts/proof-health-summary.sh "repo_mutation_by_executo
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_execute_tools" "proof health summary reports MCP write execute tools state"
 require_contains_fixed scripts/proof-health-summary.sh "repo_mutation_by_limited_executor" "proof health summary reports limited executor repo mutation state"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_executable_write_tools" "proof health summary reports MCP executable write tools state"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_fixture_executor_status_available" "proof health summary reports MCP fixture executor status availability"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_production_guard_status_available" "proof health summary reports MCP production guard status availability"
 require_contains_fixed scripts/package-code-review-bundle.sh "BASE_REF" "code review bundle supports BASE_REF"
 require_contains_fixed scripts/package-code-review-bundle.sh "large_file_patches" "code review bundle has patch-only large-file handling"
 require_contains_fixed scripts/package-code-review-bundle.sh "full_file_max_bytes" "code review bundle records full_file_max_bytes"
