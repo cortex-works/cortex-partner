@@ -115,6 +115,8 @@ pub mod cortex_handlers {
             build_repo_executor_status, detect_repo_executor_dirty_tree_status,
         },
         write_recovery::build_write_recovery_packet,
+        write_recovery_restore_validation::build_recovery_restore_validation,
+        write_recovery_snapshot::build_recovery_snapshot_state,
         write_signing_policy::build_signing_policy_state,
     };
     use cortex_storage::{
@@ -824,6 +826,12 @@ pub mod cortex_handlers {
                 }
                 "cortex.signing_policy_status" => {
                     self.handle_cortex_signing_policy_status(request)
+                }
+                "cortex.recovery_snapshot_status" => {
+                    self.handle_cortex_recovery_snapshot_status(request)
+                }
+                "cortex.recovery_restore_validation" => {
+                    self.handle_cortex_recovery_restore_validation(request, &args)
                 }
                 "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
@@ -1949,6 +1957,173 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_recovery_snapshot_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_recovery_snapshot_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.recovery_snapshot_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "recovery_snapshot_status": status_value
+                        .get("recovery_snapshot_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "snapshot_capture_available": status.snapshot_capture_available,
+                    "restore_available": status.restore_available,
+                    "repo_root_snapshot_allowed": status.repo_root_snapshot_allowed,
+                    "required_snapshot_types": status_value
+                        .get("required_snapshot_types")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "primary_blocker": status_value
+                        .get("primary_blocker")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "no_snapshot_captured": status.no_snapshot_captured,
+                    "target_files_copied": status.target_files_copied,
+                    "repo_mutation_detected": status.repo_mutation_detected,
+                    "no_restore_performed": status.no_restore_performed,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::recovery_snapshot_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_recovery_restore_validation(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let preflight_json = match args.get("preflight_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json is required",
+                    );
+                }
+            };
+            let recovery_plan_json = match args
+                .get("recovery_plan_json")
+                .and_then(|value| value.as_str())
+            {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "recovery_plan_json is required",
+                    );
+                }
+            };
+            let snapshot_status_json = match args
+                .get("snapshot_status_json")
+                .and_then(|value| value.as_str())
+            {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "snapshot_status_json is required",
+                    );
+                }
+            };
+
+            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json)
+            {
+                Ok(value) => value,
+                Err(_) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "preflight_json must be valid repo executor preflight JSON",
+                    );
+                }
+            };
+            let recovery_plan: cortex_core::write_repo_executor::RepoExecutorRecoveryPlan =
+                match serde_json::from_str(recovery_plan_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "recovery_plan_json must be valid repo executor recovery plan JSON",
+                        );
+                    }
+                };
+            let snapshot_status: cortex_core::write_recovery_snapshot::RecoverySnapshotState =
+                match serde_json::from_str(snapshot_status_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "snapshot_status_json must be valid recovery snapshot status JSON",
+                        );
+                    }
+                };
+
+            let status = build_recovery_restore_validation(
+                &preflight,
+                &recovery_plan,
+                &snapshot_status,
+            );
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.recovery_restore_validation",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "recovery_restore_validation_status": status_value
+                        .get("recovery_restore_validation_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "recovery_status": status_value
+                        .get("recovery_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "recovery_snapshot_status": status_value
+                        .get("recovery_snapshot_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "snapshot_capture_available": status.snapshot_capture_available,
+                    "restore_available": status.restore_available,
+                    "repo_root_snapshot_allowed": status.repo_root_snapshot_allowed,
+                    "recovery_plan_ready": status.recovery_plan_ready,
+                    "restore_allowed": status.restore_allowed,
+                    "no_restore_performed": status.no_restore_performed,
+                    "no_write_performed": status.no_write_performed,
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::recovery_restore_validation_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
         fn handle_cortex_approval_validation_chain(
             &self,
             request: &McpRequest,
@@ -3031,6 +3206,33 @@ pub mod cortex_handlers {
                 production_signature_available = status.production_signature_available,
                 private_key_material_configured = status.private_key_material_configured,
                 primary_blocker = status.primary_blocker,
+            )
+        }
+
+        fn recovery_snapshot_status_summary_text(
+            status: &cortex_core::write_recovery_snapshot::RecoverySnapshotState,
+        ) -> String {
+            format!(
+                "Read-only recovery snapshot status. mcp_executable_write_tools=false. recovery_snapshot_status={recovery_snapshot_status:?}. snapshot_capture_available={snapshot_capture_available}. restore_available={restore_available}. repo_root_snapshot_allowed={repo_root_snapshot_allowed}. primary_blocker={primary_blocker:?}",
+                recovery_snapshot_status = status.recovery_snapshot_status,
+                snapshot_capture_available = status.snapshot_capture_available,
+                restore_available = status.restore_available,
+                repo_root_snapshot_allowed = status.repo_root_snapshot_allowed,
+                primary_blocker = status.primary_blocker,
+            )
+        }
+
+        fn recovery_restore_validation_summary_text(
+            status: &cortex_core::write_recovery_restore_validation::RecoveryRestoreValidation,
+        ) -> String {
+            format!(
+                "Read-only recovery restore validation. mcp_executable_write_tools=false. recovery_restore_validation_status={recovery_restore_validation_status:?}. recovery_status={recovery_status:?}. recovery_snapshot_status={recovery_snapshot_status:?}. recovery_plan_ready={recovery_plan_ready}. restore_allowed={restore_allowed}. no_restore_performed={no_restore_performed}",
+                recovery_restore_validation_status = status.recovery_restore_validation_status,
+                recovery_status = status.recovery_status,
+                recovery_snapshot_status = status.recovery_snapshot_status,
+                recovery_plan_ready = status.recovery_plan_ready,
+                restore_allowed = status.restore_allowed,
+                no_restore_performed = status.no_restore_performed,
             )
         }
 
@@ -5281,6 +5483,31 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_recovery_boundary_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(6831),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.recovery_snapshot_status"));
+            assert!(names.contains(&"cortex.recovery_restore_validation"));
+            assert!(!names.contains(&"cortex.capture_repo_snapshot"));
+            assert!(!names.contains(&"cortex.restore_repo_snapshot"));
+            assert!(!names.contains(&"cortex.rollback_repo_write"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
         fn test_approval_validation_chain_tools_list_is_metadata_only() {
             let handlers = CortexHandlers::new();
             let response = handlers.handle(&McpRequest {
@@ -5447,6 +5674,108 @@ pub mod cortex_handlers {
             assert!(payload["status"].get("key_id").is_none());
             assert!(payload["status"].get("fingerprint").is_none());
             assert!(payload["status"].get("signature").is_none());
+        }
+
+        #[test]
+        fn test_recovery_snapshot_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                7051,
+                "cortex.recovery_snapshot_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            let snapshot_types = payload["required_snapshot_types"].as_array().unwrap();
+            let snapshot_type_values = snapshot_types
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
+            assert_eq!(payload["snapshot_capture_available"], false);
+            assert_eq!(payload["restore_available"], false);
+            assert_eq!(payload["repo_root_snapshot_allowed"], false);
+            assert_eq!(payload["primary_blocker"], "snapshot_capture_not_enabled");
+            assert_eq!(payload["no_snapshot_captured"], true);
+            assert_eq!(payload["target_files_copied"], false);
+            assert_eq!(payload["repo_mutation_detected"], false);
+            assert_eq!(payload["no_restore_performed"], true);
+            assert_eq!(payload["status"]["recovery_snapshot_status"], "modeled_not_enabled");
+            assert_eq!(payload["structuredContent"]["recovery_snapshot_status"], "modeled_not_enabled");
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
+            assert!(snapshot_type_values.contains(&"clean_tree_reference"));
+            assert!(snapshot_type_values.contains(&"audit_checkpoint"));
+        }
+
+        #[test]
+        fn test_recovery_restore_validation_returns_metadata_only_boundary() {
+            let repo = init_repo_executor_test_repo();
+            let handlers = CortexHandlers::new();
+            let preflight = build_repo_executor_preflight(
+                repo.path(),
+                &build_dry_run_write_plan(
+                    repo.path(),
+                    WritePlanRequest {
+                        requested_by: "test.mcp_recovery_restore_validation".to_string(),
+                        operation_kind: WritePlanOperationKind::Replace,
+                        target_path_display: "README.md".to_string(),
+                        summary: "mcp recovery restore validation".to_string(),
+                        proposed_text: Some("hello from mcp recovery validation\n".to_string()),
+                        max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
+                        dirty_tree_policy_status: detect_repo_executor_dirty_tree_status(repo.path()),
+                    },
+                ),
+                RepoExecutorOperation::ReplaceFile,
+            );
+            let recovery_plan = build_repo_executor_recovery_plan(&preflight);
+            let snapshot_status = build_recovery_snapshot_state();
+
+            let response = handlers.handle(&tool_call_request(
+                7052,
+                "cortex.recovery_restore_validation",
+                serde_json::json!({
+                    "preflight_json": serde_json::to_string(&preflight).unwrap(),
+                    "recovery_plan_json": serde_json::to_string(&recovery_plan).unwrap(),
+                    "snapshot_status_json": serde_json::to_string(&snapshot_status).unwrap(),
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["recovery_restore_validation_status"], "blocked_by_design");
+            assert_eq!(payload["recovery_status"], "required_not_enabled");
+            assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
+            assert_eq!(payload["snapshot_capture_available"], false);
+            assert_eq!(payload["restore_available"], false);
+            assert_eq!(payload["repo_root_snapshot_allowed"], false);
+            assert_eq!(payload["recovery_plan_ready"], false);
+            assert_eq!(payload["restore_allowed"], false);
+            assert_eq!(payload["no_restore_performed"], true);
+            assert_eq!(payload["no_write_performed"], true);
+            assert_eq!(
+                payload["status"]["recovery_restore_validation_status"],
+                "blocked_by_design"
+            );
+            assert_eq!(
+                payload["structuredContent"]["recovery_restore_validation_status"],
+                "blocked_by_design"
+            );
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
         }
 
         #[test]

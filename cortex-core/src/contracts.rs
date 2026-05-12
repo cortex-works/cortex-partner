@@ -485,6 +485,55 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The unconfigured production signing policy status metadata" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.recovery_snapshot_status",
+            "Recovery Snapshot Status",
+            "Read-only. Returns the modeled-but-disabled recovery snapshot status without exposing capture, restore, rollback, or executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "recovery_snapshot_status": { "type": "string" },
+                "snapshot_capture_available": { "type": "boolean" },
+                "restore_available": { "type": "boolean" },
+                "repo_root_snapshot_allowed": { "type": "boolean" },
+                "required_snapshot_types": { "type": "array" },
+                "primary_blocker": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "no_snapshot_captured": { "type": "boolean" },
+                "target_files_copied": { "type": "boolean" },
+                "repo_mutation_detected": { "type": "boolean" },
+                "no_restore_performed": { "type": "boolean" },
+                "status": { "type": "object", "description": "The modeled-but-disabled recovery snapshot status metadata" },
+            }),
+        ),
+        SchemaForge::define_with_required(
+            "cortex.recovery_restore_validation",
+            "Recovery Restore Validation",
+            "Read-only. Validates recovery restore prerequisites from provided JSON status inputs without capturing snapshots, restoring repo files, rolling back writes, or exposing executable write tools over MCP.",
+            serde_json::json!({
+                "preflight_json": { "type": "string", "description": "Repo executor preflight JSON" },
+                "recovery_plan_json": { "type": "string", "description": "Repo executor recovery plan JSON" },
+                "snapshot_status_json": { "type": "string", "description": "Recovery snapshot status JSON" }
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "recovery_restore_validation_status": { "type": "string" },
+                "recovery_status": { "type": "string" },
+                "recovery_snapshot_status": { "type": "string" },
+                "snapshot_capture_available": { "type": "boolean" },
+                "restore_available": { "type": "boolean" },
+                "repo_root_snapshot_allowed": { "type": "boolean" },
+                "recovery_plan_ready": { "type": "boolean" },
+                "restore_allowed": { "type": "boolean" },
+                "no_restore_performed": { "type": "boolean" },
+                "no_write_performed": { "type": "boolean" },
+                "required_blockers": { "type": "array" },
+                "status": { "type": "object", "description": "The recovery restore validation metadata" },
+            }),
+            vec!["preflight_json", "recovery_plan_json", "snapshot_status_json"],
+        ),
         SchemaForge::define_with_required(
             "cortex.approval_validation_chain",
             "Approval Validation Chain",
@@ -752,6 +801,8 @@ mod tests {
         assert!(names.contains(&"cortex.execute_real_status"));
         assert!(names.contains(&"cortex.approval_issuer_status"));
         assert!(names.contains(&"cortex.signing_policy_status"));
+        assert!(names.contains(&"cortex.recovery_snapshot_status"));
+        assert!(names.contains(&"cortex.recovery_restore_validation"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
