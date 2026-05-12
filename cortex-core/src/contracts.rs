@@ -367,6 +367,34 @@ pub fn mcp_tools() -> Vec<ToolContract> {
             }),
             vec!["path", "summary"],
         ),
+        SchemaForge::define_with_required(
+            "cortex.write_executor_decision_dry_run",
+            "Write Executor Decision Dry Run",
+            "Dry-run only. Returns a read-only executor boundary decision built from a dry-run write plan. Never writes files and never exposes executable write tools over MCP.",
+            serde_json::json!({
+                "path": { "type": "string", "description": "Target path to evaluate within the project root" },
+                "kind": { "type": "string", "enum": ["replace", "patch", "create", "delete"], "default": "replace" },
+                "summary": { "type": "string", "description": "Human summary of the requested write" },
+                "proposed_text": { "type": "string", "description": "Optional in-memory proposed text for diff preview generation" },
+                "max_preview_lines": { "type": "integer", "description": "Optional maximum number of diff preview lines to return", "default": 48, "minimum": 1 },
+                "project_root": { "type": "string", "description": "Optional project root to evaluate against", "default": "." },
+                "mode": { "type": "string", "enum": ["disabled", "fixture_only", "production_check"], "default": "fixture_only", "description": "Executor decision mode to preview without enabling writes" },
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "execution_enabled": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "executor_mode": { "type": "string" },
+                "executor_state": { "type": "string" },
+                "fixture_execution_enabled": { "type": "boolean" },
+                "production_execution_enabled": { "type": "boolean" },
+                "repo_mutation_allowed": { "type": "boolean" },
+                "blockers": { "type": "array" },
+                "plan": { "type": "object", "description": "The dry-run write plan used to build the executor decision" },
+                "decision": { "type": "object", "description": "The executor boundary decision preview" },
+            }),
+            vec!["path", "summary"],
+        ),
     ]
 }
 

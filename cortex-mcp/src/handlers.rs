@@ -88,6 +88,10 @@ pub mod cortex_handlers {
         tool_broker::local_readonly_tools,
         types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
         valve::{ContextFitter, hash_input},
+        write_executor::{
+            WriteExecutionBlocker, WriteExecutionDecision, WriteExecutorMode,
+            build_write_execution_decision, build_write_execution_production_check,
+        },
         write_plan::{
             DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
             WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
@@ -782,6 +786,9 @@ pub mod cortex_handlers {
                 "cortex.resume_context" => self.handle_cortex_resume_context(request, &args),
                 "cortex.write_plan_dry_run" => {
                     self.handle_cortex_write_plan_dry_run(request, &args)
+                }
+                "cortex.write_executor_decision_dry_run" => {
+                    self.handle_cortex_write_executor_decision_dry_run(request, &args)
                 }
                 _ => {
                     if let Some(result) = try_dynamic_tool(
@@ -1610,91 +1617,14 @@ pub mod cortex_handlers {
             request: &McpRequest,
             args: &Value,
         ) -> McpResponse {
-            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            if path.is_empty() {
-                return McpResponse::error(request.id.clone(), -32602, "path is required");
-            }
-
-            let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
-            if summary.is_empty() {
-                return McpResponse::error(request.id.clone(), -32602, "summary is required");
-            }
-
-            let operation_kind = match args
-                .get("kind")
-                .and_then(|v| v.as_str())
-                .unwrap_or("replace")
-            {
-                "replace" => WritePlanOperationKind::Replace,
-                "patch" => WritePlanOperationKind::Patch,
-                "create" => WritePlanOperationKind::Create,
-                "delete" => WritePlanOperationKind::Delete,
-                _ => {
-                    return McpResponse::error(
-                        request.id.clone(),
-                        -32602,
-                        "kind must be one of replace, patch, create, delete",
-                    );
-                }
+            let plan = match Self::build_mcp_write_plan(
+                request,
+                args,
+                "mcp.cortex.write_plan_dry_run",
+            ) {
+                Ok(plan) => plan,
+                Err(response) => return response,
             };
-
-            let project_root = args
-                .get("project_root")
-                .and_then(|v| v.as_str())
-                .unwrap_or(".");
-            let project_root = PathBuf::from(project_root);
-            let proposed_text = args
-                .get("proposed_text")
-                .and_then(|value| value.as_str())
-                .map(ToString::to_string);
-            if proposed_text
-                .as_deref()
-                .is_some_and(|content| scan_text(content, SecretScanMode::Block).raw_secret_present)
-            {
-                return McpResponse::error(
-                    request.id.clone(),
-                    -32602,
-                    "proposed_text looks like a secret and cannot be previewed",
-                );
-            }
-            let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
-                Some(0) => {
-                    return McpResponse::error(
-                        request.id.clone(),
-                        -32602,
-                        "max_preview_lines must be greater than zero",
-                    );
-                }
-                Some(value) => value as usize,
-                None => DEFAULT_DIFF_PREVIEW_MAX_LINES,
-            };
-            if !project_root.exists() {
-                return McpResponse::error(
-                    request.id.clone(),
-                    -32602,
-                    &format!("project_root does not exist: {}", project_root.display()),
-                );
-            }
-            if !project_root.is_dir() {
-                return McpResponse::error(
-                    request.id.clone(),
-                    -32602,
-                    &format!("project_root is not a directory: {}", project_root.display()),
-                );
-            }
-
-            let plan = build_dry_run_write_plan(
-                &project_root,
-                WritePlanRequest {
-                    requested_by: "mcp.cortex.write_plan_dry_run".to_string(),
-                    operation_kind,
-                    target_path_display: path.to_string(),
-                    summary: summary.to_string(),
-                    proposed_text,
-                    max_preview_lines,
-                    dirty_tree_policy_status: Self::write_plan_dirty_tree_status(&project_root),
-                },
-            );
             let plan_value = serde_json::to_value(&plan).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
@@ -1722,6 +1652,161 @@ pub mod cortex_handlers {
                     }],
                 }),
             )
+        }
+
+        fn handle_cortex_write_executor_decision_dry_run(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let plan = match Self::build_mcp_write_plan(
+                request,
+                args,
+                "mcp.cortex.write_executor_decision_dry_run",
+            ) {
+                Ok(plan) => plan,
+                Err(response) => return response,
+            };
+            let requested_mode = args
+                .get("mode")
+                .and_then(|value| value.as_str())
+                .unwrap_or("fixture_only");
+            let decision = match requested_mode {
+                "disabled" => build_write_execution_decision(&plan, WriteExecutorMode::Disabled),
+                "fixture_only" => {
+                    build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly)
+                }
+                "production_check" => build_write_execution_production_check(&plan),
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "mode must be one of disabled, fixture_only, production_check",
+                    );
+                }
+            };
+            let plan_value = serde_json::to_value(&plan).unwrap_or_else(|_| serde_json::json!({}));
+            let decision_value = serde_json::to_value(&decision)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_executor_decision_dry_run",
+                    "dry_run_only": true,
+                    "execution_enabled": false,
+                    "mcp_executable_write_tools": false,
+                    "executor_mode": requested_mode,
+                    "executor_state": decision.state,
+                    "fixture_execution_enabled": decision.fixture_execution_enabled,
+                    "production_execution_enabled": decision.production_execution_enabled,
+                    "repo_mutation_allowed": decision.repo_mutation_allowed,
+                    "write_tools_enabled": plan.write_tools_enabled,
+                    "blockers": decision.blockers,
+                    "plan": plan_value.clone(),
+                    "decision": decision_value.clone(),
+                    "structuredContent": {
+                        "plan": plan_value,
+                        "decision": decision_value,
+                    },
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_executor_decision_summary_text(&decision, requested_mode),
+                    }],
+                }),
+            )
+        }
+
+        fn build_mcp_write_plan(
+            request: &McpRequest,
+            args: &Value,
+            requested_by: &str,
+        ) -> Result<WritePlan, McpResponse> {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if path.is_empty() {
+                return Err(McpResponse::error(request.id.clone(), -32602, "path is required"));
+            }
+
+            let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+            if summary.is_empty() {
+                return Err(McpResponse::error(request.id.clone(), -32602, "summary is required"));
+            }
+
+            let operation_kind = match args
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("replace")
+            {
+                "replace" => WritePlanOperationKind::Replace,
+                "patch" => WritePlanOperationKind::Patch,
+                "create" => WritePlanOperationKind::Create,
+                "delete" => WritePlanOperationKind::Delete,
+                _ => {
+                    return Err(McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "kind must be one of replace, patch, create, delete",
+                    ));
+                }
+            };
+
+            let project_root = args
+                .get("project_root")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let project_root = PathBuf::from(project_root);
+            let proposed_text = args
+                .get("proposed_text")
+                .and_then(|value| value.as_str())
+                .map(ToString::to_string);
+            if proposed_text
+                .as_deref()
+                .is_some_and(|content| scan_text(content, SecretScanMode::Block).raw_secret_present)
+            {
+                return Err(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    "proposed_text looks like a secret and cannot be previewed",
+                ));
+            }
+            let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
+                Some(0) => {
+                    return Err(McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "max_preview_lines must be greater than zero",
+                    ));
+                }
+                Some(value) => value as usize,
+                None => DEFAULT_DIFF_PREVIEW_MAX_LINES,
+            };
+            if !project_root.exists() {
+                return Err(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    &format!("project_root does not exist: {}", project_root.display()),
+                ));
+            }
+            if !project_root.is_dir() {
+                return Err(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    &format!("project_root is not a directory: {}", project_root.display()),
+                ));
+            }
+
+            Ok(build_dry_run_write_plan(
+                &project_root,
+                WritePlanRequest {
+                    requested_by: requested_by.to_string(),
+                    operation_kind,
+                    target_path_display: path.to_string(),
+                    summary: summary.to_string(),
+                    proposed_text,
+                    max_preview_lines,
+                    dirty_tree_policy_status: Self::write_plan_dirty_tree_status(&project_root),
+                },
+            ))
         }
 
         fn write_plan_dirty_tree_status(project_root: &Path) -> WritePlanDirtyTreePolicyStatus {
@@ -1762,6 +1847,26 @@ pub mod cortex_handlers {
                 rollback_strategy = plan.rollback_manifest.strategy,
                 approval_scope = plan.approval_request.approval_scope,
                 audit_events = plan.audit_summary.event_count,
+            )
+        }
+
+        fn write_executor_decision_summary_text(
+            decision: &WriteExecutionDecision,
+            requested_mode: &str,
+        ) -> String {
+            let blocker_codes = decision
+                .blockers
+                .iter()
+                .map(|blocker: &WriteExecutionBlocker| format!("{:?}", blocker.code))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "Dry-run executor boundary only. mcp_executable_write_tools=false. requested_mode={requested_mode}. state={state:?}. execution_enabled=false. fixture_execution_enabled={fixture_execution_enabled}. production_execution_enabled={production_execution_enabled}. repo_mutation_allowed={repo_mutation_allowed}. blockers={blockers}",
+                state = decision.state,
+                fixture_execution_enabled = decision.fixture_execution_enabled,
+                production_execution_enabled = decision.production_execution_enabled,
+                repo_mutation_allowed = decision.repo_mutation_allowed,
+                blockers = blocker_codes,
             )
         }
 
@@ -3634,6 +3739,100 @@ pub mod cortex_handlers {
                 .as_str()
                 .unwrap()
                 .contains("Dry-run only"));
+        }
+
+        #[test]
+        fn test_tools_list_includes_write_executor_decision_dry_run_tool() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(52),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+            let decision_tool = tools
+                .iter()
+                .find(|tool| tool["name"] == "cortex.write_executor_decision_dry_run")
+                .unwrap();
+            assert!(decision_tool["description"]
+                .as_str()
+                .unwrap()
+                .contains("Dry-run only"));
+            assert!(!names.contains(&"cortex.write_executor_fixture_apply"));
+            assert!(!names.contains(&"cortex.write_executor_fixture_rollback"));
+            assert!(!names.contains(&"cortex.write_executor_production_check"));
+        }
+
+        #[test]
+        fn test_write_executor_decision_dry_run_returns_non_executable_boundary() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                53,
+                "cortex.write_executor_decision_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "preview executor boundary",
+                    "proposed_text": "hello from executor\n",
+                    "mode": "fixture_only"
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["execution_enabled"], false);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["executor_mode"], "fixture_only");
+            assert_eq!(payload["executor_state"], "planned");
+            assert_eq!(payload["fixture_execution_enabled"], true);
+            assert_eq!(payload["production_execution_enabled"], false);
+            assert_eq!(payload["repo_mutation_allowed"], false);
+            assert_eq!(payload["decision"]["mode"], "fixture_only");
+            assert_eq!(payload["decision"]["state"], "planned");
+            assert_eq!(payload["plan"]["requested_by"], "mcp.cortex.write_executor_decision_dry_run");
+        }
+
+        #[test]
+        fn test_write_executor_decision_dry_run_reports_production_guard() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                54,
+                "cortex.write_executor_decision_dry_run",
+                serde_json::json!({
+                    "project_root": dir.path().to_string_lossy(),
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "preview production guard",
+                    "proposed_text": "hello from executor\n",
+                    "mode": "production_check"
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["decision"]["blockers"].as_array().unwrap();
+            let codes = blockers
+                .iter()
+                .filter_map(|item| item["code"].as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["production_execution_enabled"], false);
+            assert_eq!(payload["decision"]["state"], "blocked");
+            assert!(codes.contains(&"production_executor_not_implemented"));
+            assert!(codes.contains(&"write_tools_disabled"));
         }
 
         #[test]
