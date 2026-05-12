@@ -1997,7 +1997,11 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Fixture executor: available");
     expect(section?.textContent).toContain("Fixture rollback: available");
     expect(section?.textContent).toContain("Repo-root executor: design-gated");
-    expect(section?.textContent).toContain("Repo-root Execute Real: disabled");
+    expect(section?.textContent).toContain("Execute Real: disabled");
+    expect(section?.textContent).toContain("approval ceremony: draft-only");
+    expect(section?.textContent).toContain("recovery: required, not enabled");
+    expect(section?.textContent).toContain("production audit: required, not production-ready");
+    expect(section?.textContent).toContain("MCP tools: metadata-only");
     expect(section?.textContent).toContain("MCP repo executor: metadata-only");
     expect(section?.textContent).toContain("dry-run write planning available");
     expect(section?.textContent).toContain("diff preview: available");
@@ -2015,7 +2019,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("repo mutation: unavailable");
     expect(section?.textContent).toContain("MCP limited executor boundary: available");
     expect(section?.textContent).toContain(
-      "next blocker: product approval for repo-root executor UX and policy review",
+      "next blocker: product approval for real Execute Real UX and policy review",
     );
     expect(section?.textContent).toContain("mocked browser proof");
     expect(section?.textContent).toContain("no live provider calls");
@@ -2058,6 +2062,8 @@ describe("partner planner readiness panel", () => {
     const proofButtons = Array.from(proofCard?.querySelectorAll("button") ?? []);
 
     expect(proofText).toContain("Partner command proof");
+    expect(proofText).toContain("Execute Real status proof");
+    expect(proofText).toContain("Operator approval ceremony proof");
     expect(proofText).toContain("Write plan proof");
     expect(proofText).toContain("Write executor decision proof");
     expect(proofText).toContain("Fixture executor");
@@ -2084,8 +2090,15 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("MCP resource proof");
     expect(proofText).toContain("Compact snapshot store proof");
     expect(proofText).toContain("Normal verify");
-    expect(proofText).toContain("Repo-root Execute Real");
+    expect(proofText).toContain("Execute Real");
     expect(proofText).toContain("disabled");
+    expect(proofText).toContain("Approval ceremony");
+    expect(proofText).toContain("draft-only");
+    expect(proofText).toContain("Recovery");
+    expect(proofText).toContain("required, not enabled");
+    expect(proofText).toContain("Production audit");
+    expect(proofText).toContain("required, not production-ready");
+    expect(proofText).toContain("MCP tools");
     expect(proofText).toContain("MCP repo executor");
     expect(proofText).toContain("metadata-only");
     expect(proofText).toContain("Limited executor");
@@ -2116,12 +2129,14 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("fixture-only preview");
     expect(proofText).toContain("preview/fixture persistent");
     expect(proofText).toContain(
-      "product approval for repo-root executor UX and policy review",
+      "product approval for real Execute Real UX and policy review",
     );
     expect(proofText).toContain("production_blocked / dry_run_plan only");
     expect(proofText).toContain("docs/write-tool-safety-model.md");
     expect(proofText).toContain("./scripts/normal-proof-meta-audit.sh");
     expect(proofText).toContain("./scripts/normal-verify.sh --fast --serial-rust");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/execute-real-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh");
@@ -2154,6 +2169,11 @@ describe("partner planner readiness panel", () => {
     expect(proofText).not.toContain("Release");
     expect(proofText).not.toContain("Enable Writes");
     expect(proofButtons.find((button) => button.textContent?.includes("Execute Real"))).toBeUndefined();
+    expect(proofButtons.find((button) => button.textContent?.includes("Apply"))).toBeUndefined();
+    expect(proofButtons.find((button) => button.textContent?.includes("Rollback"))).toBeUndefined();
+    expect(proofButtons.find((button) => button.textContent?.includes("Confirm Write"))).toBeUndefined();
+    expect(proofButtons.find((button) => button.textContent?.includes("Publish"))).toBeUndefined();
+    expect(proofButtons.find((button) => button.textContent?.includes("Tag"))).toBeUndefined();
   });
 
   it("changing workflow calls plan, budget, and route endpoints and updates the workflow description", async () => {
