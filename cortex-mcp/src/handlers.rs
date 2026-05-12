@@ -97,7 +97,9 @@ pub mod cortex_handlers {
             WriteExecutionBlocker, WriteExecutionDecision, WriteExecutionResult,
             WriteExecutorMode,
             build_write_execution_decision, build_write_execution_production_check,
+            build_write_production_guard_status,
         },
+        write_fixture_executor::build_fixture_executor_status,
         write_plan::{
             DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
             WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
@@ -797,6 +799,12 @@ pub mod cortex_handlers {
                 }
                 "cortex.write_executor_decision_dry_run" => {
                     self.handle_cortex_write_executor_decision_dry_run(request, &args)
+                }
+                "cortex.write_fixture_executor_status" => {
+                    self.handle_cortex_write_fixture_executor_status(request)
+                }
+                "cortex.write_production_guard_status" => {
+                    self.handle_cortex_write_production_guard_status(request)
                 }
                 "cortex.write_approval_preview" => {
                     self.handle_cortex_write_approval_preview(request, &args)
@@ -1741,6 +1749,61 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_write_fixture_executor_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_fixture_executor_status();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_fixture_executor_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "cli_apply_available": status.cli_apply_available,
+                    "cli_rollback_available": status.cli_rollback_available,
+                    "temp_fixture_root_only": status.temp_fixture_root_only,
+                    "repo_root_write_allowed": status.repo_root_write_allowed,
+                    "production_execution_allowed": status.production_execution_allowed,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_fixture_executor_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_write_production_guard_status(
+            &self,
+            request: &McpRequest,
+        ) -> McpResponse {
+            let status = build_write_production_guard_status();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_production_guard_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "production_execute_real_available": status.production_execute_real_available,
+                    "repo_root_write_allowed": status.repo_root_write_allowed,
+                    "production_executor_status": status.production_executor_status,
+                    "production_attempt_result": status.production_attempt_result,
+                    "blockers": status.blockers,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_production_guard_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
         fn handle_cortex_write_approval_preview(
             &self,
             request: &McpRequest,
@@ -2299,6 +2362,38 @@ pub mod cortex_handlers {
                 fixture_execution_enabled = decision.fixture_execution_enabled,
                 production_execution_enabled = decision.production_execution_enabled,
                 repo_mutation_allowed = decision.repo_mutation_allowed,
+                blockers = blocker_codes,
+            )
+        }
+
+        fn write_fixture_executor_status_summary_text(
+            status: &cortex_core::write_fixture_executor::FixtureExecutorStatus,
+        ) -> String {
+            format!(
+                "Read-only fixture executor status. mcp_executable_write_tools=false. cli_apply_available={cli_apply_available}. cli_rollback_available={cli_rollback_available}. temp_fixture_root_only={temp_fixture_root_only}. repo_root_write_allowed={repo_root_write_allowed}. production_execution_allowed={production_execution_allowed}",
+                cli_apply_available = status.cli_apply_available,
+                cli_rollback_available = status.cli_rollback_available,
+                temp_fixture_root_only = status.temp_fixture_root_only,
+                repo_root_write_allowed = status.repo_root_write_allowed,
+                production_execution_allowed = status.production_execution_allowed,
+            )
+        }
+
+        fn write_production_guard_status_summary_text(
+            status: &cortex_core::write_executor::WriteProductionGuardStatus,
+        ) -> String {
+            let blocker_codes = status
+                .blockers
+                .iter()
+                .map(|blocker: &WriteExecutionBlocker| format!("{:?}", blocker.code))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "Read-only production guard status. mcp_executable_write_tools=false. production_execute_real_available={production_execute_real_available}. repo_root_write_allowed={repo_root_write_allowed}. production_executor_status={production_executor_status:?}. production_attempt_result={production_attempt_result:?}. blockers={blockers}",
+                production_execute_real_available = status.production_execute_real_available,
+                repo_root_write_allowed = status.repo_root_write_allowed,
+                production_executor_status = status.production_executor_status,
+                production_attempt_result = status.production_attempt_result,
                 blockers = blocker_codes,
             )
         }
@@ -4337,6 +4432,8 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
+            assert!(names.contains(&"cortex.write_fixture_executor_status"));
+            assert!(names.contains(&"cortex.write_production_guard_status"));
             assert!(names.contains(&"cortex.write_approval_preview"));
             assert!(names.contains(&"cortex.write_audit_status"));
             assert!(names.contains(&"cortex.write_recovery_preview"));
@@ -4344,6 +4441,9 @@ pub mod cortex_handlers {
             assert!(!names.contains(&"cortex.write_recovery_packet"));
             assert!(!names.contains(&"cortex.write_executor_fixture_apply"));
             assert!(!names.contains(&"cortex.write_executor_fixture_rollback"));
+            assert!(!names.contains(&"cortex.write_fixture_apply"));
+            assert!(!names.contains(&"cortex.write_fixture_rollback"));
+            assert!(!names.contains(&"cortex.write_production_guard"));
         }
 
         #[test]
@@ -4435,6 +4535,54 @@ pub mod cortex_handlers {
             assert_eq!(payload["decision"]["state"], "blocked");
             assert!(codes.contains(&"production_executor_not_implemented"));
             assert!(codes.contains(&"write_tools_disabled"));
+        }
+
+        #[test]
+        fn test_write_fixture_executor_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                541,
+                "cortex.write_fixture_executor_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["cli_apply_available"], true);
+            assert_eq!(payload["cli_rollback_available"], true);
+            assert_eq!(payload["temp_fixture_root_only"], true);
+            assert_eq!(payload["repo_root_write_allowed"], false);
+            assert_eq!(payload["production_execution_allowed"], false);
+            assert_eq!(payload["status"]["repo_root_write_allowed"], false);
+        }
+
+        #[test]
+        fn test_write_production_guard_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+
+            let response = handlers.handle(&tool_call_request(
+                542,
+                "cortex.write_production_guard_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["blockers"].as_array().unwrap();
+            let codes = blockers
+                .iter()
+                .filter_map(|item| item["code"].as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["production_execute_real_available"], false);
+            assert_eq!(payload["repo_root_write_allowed"], false);
+            assert_eq!(payload["production_executor_status"], "not_implemented");
+            assert_eq!(payload["production_attempt_result"], "blocked");
+            assert!(codes.contains(&"production_executor_not_implemented"));
         }
 
         #[test]

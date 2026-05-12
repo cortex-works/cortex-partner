@@ -155,6 +155,15 @@ pub struct FixtureExecutorResult {
     pub blocked_reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct FixtureExecutorStatus {
+    pub cli_apply_available: bool,
+    pub cli_rollback_available: bool,
+    pub temp_fixture_root_only: bool,
+    pub repo_root_write_allowed: bool,
+    pub production_execution_allowed: bool,
+}
+
 impl FixtureExecutorResult {
     fn from_request(request: &FixtureExecutorRequest) -> Self {
         Self {
@@ -173,6 +182,16 @@ impl FixtureExecutorResult {
             blockers: Vec::new(),
             blocked_reason: None,
         }
+    }
+}
+
+pub fn build_fixture_executor_status() -> FixtureExecutorStatus {
+    FixtureExecutorStatus {
+        cli_apply_available: true,
+        cli_rollback_available: true,
+        temp_fixture_root_only: true,
+        repo_root_write_allowed: false,
+        production_execution_allowed: false,
     }
 }
 
