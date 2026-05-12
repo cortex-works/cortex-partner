@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::write_plan::{
-    WritePlanApproval, WritePlanDirtyTreePolicyStatus, WritePlanPathPolicyStatus,
+    WriteApprovalStatus, WritePlan, WritePlanApproval, WritePlanDirtyTreePolicyStatus,
+    WritePlanPathPolicyStatus, WritePlanSecretScanStatus,
 };
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -269,6 +270,113 @@ impl WriteExecutionDecision {
             );
         }
     }
+}
+
+pub fn build_write_execution_decision(
+    plan: &WritePlan,
+    mode: WriteExecutorMode,
+) -> WriteExecutionDecision {
+    let request = WriteExecutionRequest {
+        plan_id: plan.plan_id.clone(),
+        requested_by: plan.requested_by.clone(),
+        mode,
+        path_policy_status: plan.path_policy.status.clone(),
+        dirty_tree_policy_status: plan.safety_report.dirty_tree_policy_status.clone(),
+        approval_required: plan.approval_required.clone(),
+        allow_fixture_dirty_tree: matches!(mode, WriteExecutorMode::FixtureOnly),
+        requires_clean_tree: true,
+        requires_approval: requires_approval(plan),
+        requires_snapshot: true,
+        requires_audit: true,
+        ..WriteExecutionRequest::default()
+    };
+
+    let mut decision = WriteExecutionDecision::from_request(&request);
+
+    if !matches!(plan.path_policy.status, WritePlanPathPolicyStatus::Allowed) {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::UnsafePath,
+            plan.path_policy
+                .blocked_reason
+                .clone()
+                .unwrap_or_else(|| "write plan path policy blocked execution".to_string()),
+        ));
+    }
+
+    if matches!(
+        plan.safety_report.secret_scan_status,
+        WritePlanSecretScanStatus::BlockedSecretContent
+    ) || plan.audit_summary.raw_secret_present
+    {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::SecretContentDetected,
+            "write plan contains raw secret-like content and cannot enter the executor boundary",
+        ));
+    }
+
+    if request.requires_approval && !approval_satisfied(plan) {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::MissingApproval,
+            format!(
+                "approval status {:?} does not satisfy required scope {:?}",
+                plan.approval_request.status, plan.approval_required
+            ),
+        ));
+    }
+
+    if missing_rollback_manifest(plan) {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::MissingRollbackManifest,
+            "rollback manifest is missing required preview entries or does not match the plan",
+        ));
+    }
+
+    if missing_audit_plan(plan) {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::MissingAuditPlan,
+            "audit plan is missing required preview events or does not match the plan",
+        ));
+    }
+
+    if matches!(mode, WriteExecutorMode::FixtureOnly) && !plan.sandbox_eligible {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::SandboxIneligible,
+            plan.sandbox_reason.clone(),
+        ));
+    }
+
+    if request.requires_clean_tree {
+        decision.add_blockers(WriteExecutionDecision::dirty_tree_blockers(
+            mode,
+            plan.safety_report.dirty_tree_policy_status.clone(),
+            request.allow_fixture_dirty_tree,
+        ));
+    }
+
+    decision
+}
+
+fn requires_approval(plan: &WritePlan) -> bool {
+    matches!(
+        plan.approval_required,
+        WritePlanApproval::UserConfirmedSingleFile
+            | WritePlanApproval::UserConfirmedMultiFile
+            | WritePlanApproval::RepoOwnerConfirmed
+    )
+}
+
+fn approval_satisfied(plan: &WritePlan) -> bool {
+    matches!(plan.approval_request.status, WriteApprovalStatus::PreviewOnlySatisfied)
+}
+
+fn missing_rollback_manifest(plan: &WritePlan) -> bool {
+    plan.rollback_manifest.plan_id != plan.plan_id || plan.rollback_manifest.entries.is_empty()
+}
+
+fn missing_audit_plan(plan: &WritePlan) -> bool {
+    plan.audit_summary.plan_id != plan.plan_id
+        || plan.audit_summary.event_count == 0
+        || plan.audit_summary.events.is_empty()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

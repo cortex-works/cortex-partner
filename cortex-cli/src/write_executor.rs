@@ -1,11 +1,81 @@
+use std::io::Read;
+
+use anyhow::{Context, Result};
+use cortex_core::write_executor::{
+    WriteExecutionDecision, WriteExecutorMode, build_write_execution_decision,
+};
+use cortex_core::write_plan::WritePlan;
+
+pub fn run_write_executor_decision(plan_json: &str, mode: WriteExecutorMode, json: bool) -> Result<()> {
+    let plan_json = read_json_input(plan_json, "write executor decision")?;
+    let plan: WritePlan = serde_json::from_str(&plan_json)
+        .context("write executor decision expects valid write plan JSON")?;
+    let decision = build_write_execution_decision(&plan, mode);
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&decision)?);
+    } else {
+        print_write_executor_decision(&decision);
+    }
+    Ok(())
+}
+
+fn read_json_input(input_path: &str, label: &str) -> Result<String> {
+    if input_path == "-" {
+        let mut input = String::new();
+        std::io::stdin()
+            .read_to_string(&mut input)
+            .with_context(|| format!("failed to read {} JSON from stdin", label))?;
+        if input.trim().is_empty() {
+            anyhow::bail!("{} requires non-empty plan JSON input", label);
+        }
+        Ok(input)
+    } else {
+        let input = std::fs::read_to_string(input_path)
+            .with_context(|| format!("failed to read plan JSON from {}", input_path))?;
+        if input.trim().is_empty() {
+            anyhow::bail!("{} requires non-empty plan JSON input", label);
+        }
+        Ok(input)
+    }
+}
+
+fn print_write_executor_decision(decision: &WriteExecutionDecision) {
+    println!("=== Write Executor Decision ===");
+    println!("plan_id={}", decision.plan_id);
+    println!("mode={:?}", decision.mode);
+    println!("state={:?}", decision.state);
+    println!("execution_enabled={}", decision.execution_enabled);
+    println!(
+        "production_execution_enabled={}",
+        decision.production_execution_enabled
+    );
+    println!("fixture_execution_enabled={}", decision.fixture_execution_enabled);
+    println!("repo_mutation_allowed={}", decision.repo_mutation_allowed);
+    println!("requires_clean_tree={}", decision.requires_clean_tree);
+    println!("requires_approval={}", decision.requires_approval);
+    println!("requires_snapshot={}", decision.requires_snapshot);
+    println!("requires_audit={}", decision.requires_audit);
+    println!("blocker_count={}", decision.blockers.len());
+    for blocker in &decision.blockers {
+        println!("blocker_code={:?}", blocker.code);
+        println!("blocker_message={}", blocker.message);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use tempfile::tempdir;
+
     use cortex_core::write_executor::{
         WriteExecutionBlocker, WriteExecutionBlockerCode, WriteExecutionDecision,
         WriteExecutionRequest, WriteExecutorMode, WriteExecutorState,
+        build_write_execution_decision,
     };
     use cortex_core::write_plan::{
-        WritePlanApproval, WritePlanDirtyTreePolicyStatus, WritePlanPathPolicyStatus,
+        WriteApprovalStatus, WritePlan, WritePlanApproval, WritePlanDirtyTreePolicyStatus,
+        WritePlanOperationKind, WritePlanPathPolicyStatus, WritePlanRequest,
+        WritePlanSecretScanStatus, build_dry_run_write_plan,
     };
 
     fn fixture_request() -> WriteExecutionRequest {
@@ -19,6 +89,23 @@ mod tests {
             allow_fixture_dirty_tree: true,
             ..WriteExecutionRequest::default()
         }
+    }
+
+    fn sample_plan() -> WritePlan {
+        let root = tempdir().unwrap();
+        std::fs::write(root.path().join("README.md"), "hello\n").unwrap();
+        build_dry_run_write_plan(
+            root.path(),
+            WritePlanRequest {
+                requested_by: "test.write_executor".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "executor decision test".to_string(),
+                proposed_text: Some("hello from executor\n".to_string()),
+                max_preview_lines: 12,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        )
     }
 
     #[test]
@@ -127,5 +214,44 @@ mod tests {
         assert!(!disabled.production_execution_enabled);
         assert!(!fixture.production_execution_enabled);
         assert!(!production.production_execution_enabled);
+    }
+
+    #[test]
+    fn write_executor_decision_fixture_only_safe_plan_is_planned() {
+        let plan = sample_plan();
+        let decision = build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly);
+
+        assert_eq!(decision.state, WriteExecutorState::Planned);
+        assert!(decision.blockers.is_empty());
+        assert!(decision.fixture_execution_enabled);
+        assert!(!decision.repo_mutation_allowed);
+    }
+
+    #[test]
+    fn write_executor_decision_collects_multiple_blockers() {
+        let mut plan = sample_plan();
+        plan.sandbox_eligible = false;
+        plan.sandbox_reason = "fixture execution is not allowed".to_string();
+        plan.safety_report.secret_scan_status = WritePlanSecretScanStatus::BlockedSecretContent;
+        plan.audit_summary.raw_secret_present = true;
+        plan.approval_required = WritePlanApproval::UserConfirmedSingleFile;
+        plan.approval_request.status = WriteApprovalStatus::BlockedMissingApproval;
+        plan.rollback_manifest.entries.clear();
+        plan.audit_summary.events.clear();
+        plan.audit_summary.event_count = 0;
+
+        let decision = build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly);
+        let codes = decision
+            .blockers
+            .iter()
+            .map(|blocker| blocker.code)
+            .collect::<Vec<_>>();
+
+        assert_eq!(decision.state, WriteExecutorState::Blocked);
+        assert!(codes.contains(&WriteExecutionBlockerCode::SecretContentDetected));
+        assert!(codes.contains(&WriteExecutionBlockerCode::MissingApproval));
+        assert!(codes.contains(&WriteExecutionBlockerCode::MissingRollbackManifest));
+        assert!(codes.contains(&WriteExecutionBlockerCode::MissingAuditPlan));
+        assert!(codes.contains(&WriteExecutionBlockerCode::SandboxIneligible));
     }
 }

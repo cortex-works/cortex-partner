@@ -2397,6 +2397,15 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Build a write executor decision preview only (never writes files)")]
+    WriteExecutorDecision {
+        #[arg(long)]
+        plan_json: String,
+        #[arg(long, value_enum)]
+        mode: WriteExecutorModeArg,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -2462,6 +2471,13 @@ enum WriteApprovalScopeArg {
     RepoOwner,
 }
 
+#[derive(Clone, Debug, ValueEnum)]
+enum WriteExecutorModeArg {
+    Disabled,
+    FixtureOnly,
+    Production,
+}
+
 impl From<WritePlanKindArg> for cortex_core::write_plan::WritePlanOperationKind {
     fn from(value: WritePlanKindArg) -> Self {
         match value {
@@ -2480,6 +2496,16 @@ impl From<WriteApprovalScopeArg> for cortex_core::write_plan::WriteApprovalScope
             WriteApprovalScopeArg::SingleFile => Self::SingleFile,
             WriteApprovalScopeArg::MultiFile => Self::MultiFile,
             WriteApprovalScopeArg::RepoOwner => Self::RepoOwner,
+        }
+    }
+}
+
+impl From<WriteExecutorModeArg> for cortex_core::write_executor::WriteExecutorMode {
+    fn from(value: WriteExecutorModeArg) -> Self {
+        match value {
+            WriteExecutorModeArg::Disabled => Self::Disabled,
+            WriteExecutorModeArg::FixtureOnly => Self::FixtureOnly,
+            WriteExecutorModeArg::Production => Self::ProductionBlocked,
         }
     }
 }
@@ -4853,6 +4879,13 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteAuditLedgerPreview { plan_json, json } => {
                 write_plan::run_write_audit_ledger_preview(&plan_json, json)?;
             }
+            ToolAction::WriteExecutorDecision {
+                plan_json,
+                mode,
+                json,
+            } => {
+                write_executor::run_write_executor_decision(&plan_json, mode.into(), json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -6873,6 +6906,32 @@ mod tests {
             Commands::Tools {
                 action: ToolAction::WriteAuditLedgerPreview {
                     plan_json,
+                    json: true,
+                }
+            } if plan_json == "plan.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_executor_decision_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-executor-decision",
+            "--plan-json",
+            "plan.json",
+            "--mode",
+            "fixture-only",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteExecutorDecision {
+                    plan_json,
+                    mode: WriteExecutorModeArg::FixtureOnly,
                     json: true,
                 }
             } if plan_json == "plan.json"
