@@ -62,6 +62,7 @@ mod write_plan;
 mod write_preflight;
 mod write_repo_executor;
 mod write_recovery;
+mod write_recovery_restore_validation;
 mod write_recovery_snapshot;
 mod write_signing_policy;
 
@@ -2588,6 +2589,17 @@ enum ToolAction {
     },
     #[command(about = "Show the recovery snapshot status only (never captures snapshots, restores, or mutates repo files)")]
     RecoverySnapshotStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Validate restore prerequisites only (never restores, executes, or mutates repo files)")]
+    RecoveryRestoreValidation {
+        #[arg(long)]
+        preflight_json: String,
+        #[arg(long)]
+        recovery_plan_json: String,
+        #[arg(long)]
+        snapshot_status_json: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5307,6 +5319,19 @@ fn run() -> anyhow::Result<()> {
             ToolAction::RecoverySnapshotStatus { json } => {
                 write_recovery_snapshot::run_recovery_snapshot_status(json)?;
             }
+            ToolAction::RecoveryRestoreValidation {
+                preflight_json,
+                recovery_plan_json,
+                snapshot_status_json,
+                json,
+            } => {
+                write_recovery_restore_validation::run_recovery_restore_validation(
+                    &preflight_json,
+                    &recovery_plan_json,
+                    &snapshot_status_json,
+                    json,
+                )?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7735,6 +7760,37 @@ mod tests {
             Commands::Tools {
                 action: ToolAction::RecoverySnapshotStatus { json: true }
             }
+        ));
+    }
+
+    #[test]
+    fn test_tools_recovery_restore_validation_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "recovery-restore-validation",
+            "--preflight-json",
+            "preflight.json",
+            "--recovery-plan-json",
+            "recovery.json",
+            "--snapshot-status-json",
+            "snapshot.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::RecoveryRestoreValidation {
+                    preflight_json,
+                    recovery_plan_json,
+                    snapshot_status_json,
+                    json: true,
+                }
+            } if preflight_json == "preflight.json"
+                && recovery_plan_json == "recovery.json"
+                && snapshot_status_json == "snapshot.json"
         ));
     }
 
