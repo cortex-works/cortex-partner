@@ -105,6 +105,20 @@ impl WriteExecutionBlocker {
             "working tree is dirty and the executor policy requires a clean tree",
         )
     }
+
+    pub fn write_tools_disabled() -> Self {
+        Self::new(
+            WriteExecutionBlockerCode::WriteToolsDisabled,
+            "write tools remain disabled for real execution in this batch",
+        )
+    }
+
+    pub fn production_executor_not_implemented() -> Self {
+        Self::new(
+            WriteExecutionBlockerCode::ProductionExecutorNotImplemented,
+            "production executor is not implemented in this batch",
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -374,6 +388,20 @@ pub fn build_write_execution_decision(
         ));
     }
 
+    decision
+}
+
+pub fn build_write_execution_production_check(plan: &WritePlan) -> WriteExecutionDecision {
+    let mut decision = build_write_execution_decision(plan, WriteExecutorMode::ProductionBlocked);
+    decision.add_blocker(WriteExecutionBlocker::production_executor_not_implemented());
+
+    if !plan.write_tools_enabled {
+        decision.add_blocker(WriteExecutionBlocker::write_tools_disabled());
+    }
+
+    decision.production_execution_enabled = false;
+    decision.execution_enabled = false;
+    decision.repo_mutation_allowed = false;
     decision
 }
 

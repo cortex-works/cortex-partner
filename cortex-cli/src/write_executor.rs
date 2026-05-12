@@ -4,8 +4,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use cortex_core::write_executor::{
     WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode,
-    build_write_execution_decision, execute_write_plan_in_fixture,
-    rollback_write_execution_in_fixture,
+    build_write_execution_decision, build_write_execution_production_check,
+    execute_write_plan_in_fixture, rollback_write_execution_in_fixture,
 };
 use cortex_core::write_plan::WritePlan;
 
@@ -47,6 +47,20 @@ pub fn run_write_executor_fixture_rollback(execution_json: &str, json: bool) -> 
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
         print_write_executor_result(&result);
+    }
+    Ok(())
+}
+
+pub fn run_write_executor_production_check(plan_json: &str, json: bool) -> Result<()> {
+    let plan_json = read_json_input(plan_json, "write executor production check")?;
+    let plan: WritePlan = serde_json::from_str(&plan_json)
+        .context("write executor production check expects valid write plan JSON")?;
+    let decision = build_write_execution_production_check(&plan);
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&decision)?);
+    } else {
+        print_write_executor_decision(&decision);
     }
     Ok(())
 }

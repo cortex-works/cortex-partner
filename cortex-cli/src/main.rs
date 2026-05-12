@@ -2422,6 +2422,13 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Show why production execution remains unavailable")]
+    WriteExecutorProductionCheck {
+        #[arg(long)]
+        plan_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -4915,6 +4922,9 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_executor::run_write_executor_fixture_rollback(&execution_json, json)?;
             }
+            ToolAction::WriteExecutorProductionCheck { plan_json, json } => {
+                write_executor::run_write_executor_production_check(&plan_json, json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -7013,6 +7023,29 @@ mod tests {
                     json: true,
                 }
             } if execution_json == "execution.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_executor_production_check_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-executor-production-check",
+            "--plan-json",
+            "plan.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteExecutorProductionCheck {
+                    plan_json,
+                    json: true,
+                }
+            } if plan_json == "plan.json"
         ));
     }
 
