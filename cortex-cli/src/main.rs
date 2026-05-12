@@ -2556,6 +2556,11 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Show the draft-only production approval issuer status only (never issues tokens, signs, or mutates repo files)")]
+    ApprovalIssuerStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show the disabled Execute Real status only (never executes or mutates repo files)")]
     ExecuteRealStatus {
         #[arg(long, default_value_t = false)]
@@ -5244,6 +5249,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteProductionGuard { json } => {
                 write_executor::run_write_production_guard(json)?;
             }
+            ToolAction::ApprovalIssuerStatus { json } => {
+                write_approval_issuer::run_approval_issuer_status(json)?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7632,6 +7640,19 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::ExecuteRealStatus { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_approval_issuer_status_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "approval-issuer-status", "--json"])
+            .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::ApprovalIssuerStatus { json: true }
             }
         ));
     }

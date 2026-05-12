@@ -1,6 +1,6 @@
 use anyhow::Result;
 use cortex_core::write_approval_issuer::{
-    ApprovalIssuerState, ApprovalIssuerStatus, build_approval_issuer_state,
+    ApprovalIssuerState, build_approval_issuer_state,
 };
 
 pub fn run_approval_issuer_status(json: bool) -> Result<()> {
