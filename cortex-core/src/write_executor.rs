@@ -57,6 +57,18 @@ pub enum WriteExecutionBlockerCode {
     NotFixtureExecution,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteProductionExecutorStatus {
+    NotImplemented,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteProductionAttemptResult {
+    Blocked,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct WriteExecutionBlocker {
     pub code: WriteExecutionBlockerCode,
@@ -221,6 +233,15 @@ pub struct WriteExecutionDecision {
     pub requires_audit: bool,
     pub blockers: Vec<WriteExecutionBlocker>,
     pub blocked_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct WriteProductionGuardStatus {
+    pub production_execute_real_available: bool,
+    pub repo_root_write_allowed: bool,
+    pub production_executor_status: WriteProductionExecutorStatus,
+    pub production_attempt_result: WriteProductionAttemptResult,
+    pub blockers: Vec<WriteExecutionBlocker>,
 }
 
 impl Default for WriteExecutionDecision {
@@ -403,6 +424,16 @@ pub fn build_write_execution_production_check(plan: &WritePlan) -> WriteExecutio
     decision.execution_enabled = false;
     decision.repo_mutation_allowed = false;
     decision
+}
+
+pub fn build_write_production_guard_status() -> WriteProductionGuardStatus {
+    WriteProductionGuardStatus {
+        production_execute_real_available: false,
+        repo_root_write_allowed: false,
+        production_executor_status: WriteProductionExecutorStatus::NotImplemented,
+        production_attempt_result: WriteProductionAttemptResult::Blocked,
+        blockers: vec![WriteExecutionBlocker::production_executor_not_implemented()],
+    }
 }
 
 fn requires_approval(plan: &WritePlan) -> bool {

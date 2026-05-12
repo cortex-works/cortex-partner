@@ -4,7 +4,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use cortex_core::write_executor::{
     WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode,
-    build_write_execution_decision, build_write_execution_production_check,
+    WriteProductionGuardStatus, build_write_execution_decision,
+    build_write_execution_production_check, build_write_production_guard_status,
     execute_write_plan_in_fixture, rollback_write_execution_in_fixture,
 };
 use cortex_core::write_plan::WritePlan;
@@ -66,6 +67,17 @@ pub fn run_write_executor_production_check(plan_json: &str, json: bool) -> Resul
         println!("{}", serde_json::to_string_pretty(&decision)?);
     } else {
         print_write_executor_decision(&decision);
+    }
+    Ok(())
+}
+
+pub fn run_write_production_guard(json: bool) -> Result<()> {
+    let status = build_write_production_guard_status();
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&status)?);
+    } else {
+        print_write_production_guard(&status);
     }
     Ok(())
 }
@@ -136,6 +148,28 @@ fn print_write_executor_result(result: &WriteExecutionResult) {
     }
 }
 
+fn print_write_production_guard(status: &WriteProductionGuardStatus) {
+    println!("=== Write Production Guard ===");
+    println!(
+        "production_execute_real_available={}",
+        status.production_execute_real_available
+    );
+    println!("repo_root_write_allowed={}", status.repo_root_write_allowed);
+    println!(
+        "production_executor_status={:?}",
+        status.production_executor_status
+    );
+    println!(
+        "production_attempt_result={:?}",
+        status.production_attempt_result
+    );
+    println!("blocker_count={}", status.blockers.len());
+    for blocker in &status.blockers {
+        println!("blocker_code={:?}", blocker.code);
+        println!("blocker_message={}", blocker.message);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use tempfile::tempdir;
@@ -147,7 +181,7 @@ mod tests {
     use cortex_core::write_executor::{
         WriteExecutionBlocker, WriteExecutionBlockerCode, WriteExecutionDecision,
         WriteExecutionRequest, WriteExecutorMode, WriteExecutorState,
-        build_write_execution_decision,
+        build_write_execution_decision, build_write_production_guard_status,
     };
     use cortex_core::write_plan::{
         WriteApprovalStatus, WritePlan, WritePlanApproval, WritePlanDirtyTreePolicyStatus,
@@ -330,6 +364,20 @@ mod tests {
         assert!(codes.contains(&WriteExecutionBlockerCode::MissingRollbackManifest));
         assert!(codes.contains(&WriteExecutionBlockerCode::MissingAuditPlan));
         assert!(codes.contains(&WriteExecutionBlockerCode::SandboxIneligible));
+    }
+
+    #[test]
+    fn write_production_guard_reports_not_implemented() {
+        let status = build_write_production_guard_status();
+        let codes = status
+            .blockers
+            .iter()
+            .map(|blocker| blocker.code)
+            .collect::<Vec<_>>();
+
+        assert!(!status.production_execute_real_available);
+        assert!(!status.repo_root_write_allowed);
+        assert!(codes.contains(&WriteExecutionBlockerCode::ProductionExecutorNotImplemented));
     }
 
     #[test]

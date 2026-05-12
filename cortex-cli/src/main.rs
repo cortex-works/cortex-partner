@@ -2548,6 +2548,11 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Show the hard production-execution guard status")]
+    WriteProductionGuard {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -5161,6 +5166,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteExecutorProductionCheck { plan_json, json } => {
                 write_executor::run_write_executor_production_check(&plan_json, json)?;
             }
+            ToolAction::WriteProductionGuard { json } => {
+                write_executor::run_write_production_guard(json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -7469,6 +7477,19 @@ mod tests {
             } if apply_result_json == "apply.json"
                 && recovery_json == "recovery.json"
                 && fixture_root == "/tmp/cortex-fixture"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_production_guard_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "write-production-guard", "--json"])
+            .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteProductionGuard { json: true }
+            }
         ));
     }
 
