@@ -54,6 +54,7 @@ mod write_approval;
 mod write_audit;
 mod write_executor;
 mod write_plan;
+mod write_preflight;
 mod write_recovery;
 
 use council::collector::collect_council_outputs;
@@ -2368,7 +2369,9 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview issuing a non-persistent approval token only (never approves or executes)")]
+    #[command(
+        about = "Preview issuing a non-persistent approval token only (never approves or executes)"
+    )]
     WriteApprovalIssuePreview {
         #[arg(long)]
         plan_json: String,
@@ -2379,7 +2382,9 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Issue a fixture-only approval token for an executor decision (never enables production writes)")]
+    #[command(
+        about = "Issue a fixture-only approval token for an executor decision (never enables production writes)"
+    )]
     WriteApprovalIssue {
         #[arg(long)]
         decision_json: String,
@@ -2390,21 +2395,27 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview applying a write plan inside a temp-dir sandbox only (never touches repo files)")]
+    #[command(
+        about = "Preview applying a write plan inside a temp-dir sandbox only (never touches repo files)"
+    )]
     WriteSandboxPreview {
         #[arg(long)]
         plan_json: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview rolling back a temp-dir sandbox result only (never touches repo files)")]
+    #[command(
+        about = "Preview rolling back a temp-dir sandbox result only (never touches repo files)"
+    )]
     WriteRollbackPreview {
         #[arg(long)]
         sandbox_result_json: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview an audit ledger for a write plan only (never writes files or SQLite)")]
+    #[command(
+        about = "Preview an audit ledger for a write plan only (never writes files or SQLite)"
+    )]
     WriteAuditLedgerPreview {
         #[arg(long)]
         plan_json: String,
@@ -4946,7 +4957,12 @@ fn run() -> anyhow::Result<()> {
                 issuer,
                 json,
             } => {
-                write_plan::run_write_approval_issue_preview(&plan_json, scope.into(), &issuer, json)?;
+                write_plan::run_write_approval_issue_preview(
+                    &plan_json,
+                    scope.into(),
+                    &issuer,
+                    json,
+                )?;
             }
             ToolAction::WriteApprovalIssue {
                 decision_json,
@@ -6836,7 +6852,8 @@ mod tests {
             summary: "dry run only".to_string(),
             proposed_text: None,
             max_preview_lines: cortex_core::write_plan::DEFAULT_DIFF_PREVIEW_MAX_LINES,
-            dirty_tree_policy_status: cortex_core::write_plan::WritePlanDirtyTreePolicyStatus::Clean,
+            dirty_tree_policy_status:
+                cortex_core::write_plan::WritePlanDirtyTreePolicyStatus::Clean,
         };
 
         let plan = cortex_core::write_plan::build_dry_run_write_plan(temp.path(), request);
