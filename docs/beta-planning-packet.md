@@ -25,7 +25,7 @@ Last updated: 2026-05-12
 - Compact snapshot, dashboard, MCP, token, and context-budget proof scripts are stable normal-mode surfaces
 - `docs/write-tool-safety-model.md` is the policy anchor for any future write-tool work
 - Dry-run write planning is now proof-covered in both CLI and MCP while real mutation remains disabled
-- Diff previews, temp-dir sandbox and rollback previews, approval previews, approval issue previews, audit summaries or ledger previews, disabled executor decision or fixture proofs, fixture-only approval issuance, persistent preview or fixture audit storage, fixture-only recovery packets, and read-only MCP safety metadata now share one non-executable schema foundation across CLI and MCP
+- Diff previews, temp-dir sandbox and rollback previews, approval previews, approval issue previews, audit summaries or ledger previews, disabled executor decision or fixture proofs, fixture-only approval issuance, persistent preview or fixture audit storage, fixture-only recovery packets, limited-executor preflight, staged confirmation, fixture-only recovery drill, and read-only MCP safety metadata now share one non-executable schema foundation across CLI and MCP
 - `verify-published-release.sh` is the read-only source of truth for published alpha.3 state
 - `proof-health-summary.sh` is the preferred summary front door for normal-mode health
 - Changed-files review bundle packaging is the default review artifact path
@@ -33,8 +33,8 @@ Last updated: 2026-05-12
 ## 4. Unsafe Or Unimplemented Areas
 
 - Write tools remain disabled
-- Dashboard executor status remains disabled and repo mutation remains unavailable
-- No limited real executor opt-in UX review exists yet for staged approved repository mutation and recovery drill flows
+- `Execute Real` remains disabled, production apply remains unavailable, and repo mutation remains unavailable
+- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, and recovery drill status
 - Live-provider execution remains env-gated and non-default
 - Token accounting remains heuristic when provider telemetry is unavailable
 - Snapshot storage remains local SQLite only
@@ -43,7 +43,7 @@ Last updated: 2026-05-12
 
 ## 5. Beta Milestone Candidates
 
-1. Limited real executor opt-in UX with staged confirmations and recovery drill
+1. One explicit user-approved limited executor enablement batch
 2. Only after that, guarded repository mutation progression with no implicit enablement
 3. Provider telemetry architecture and storage design
 4. Live-provider dogfood stabilization and evidence cleanup
@@ -73,15 +73,17 @@ Lower risk:
 3. Beta Batch C is closed: the planning system is now hardened into a temp-dir sandbox preview foundation with preview-only approval issue and audit ledger coverage while execution stays disabled. See `docs/beta-batch-c-sandbox-preview-closure.md`.
 4. Beta Batch D is closed: the disabled executor boundary is now proved through decision previews, fixture-only apply and rollback, a permanent production guard, MCP visibility, dashboard state labels, and proof-health coverage. See `docs/beta-batch-d-disabled-executor-closure.md`.
 5. Beta Batch E is closed: the safety layer now includes a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard visibility, and proof-health coverage. See `docs/beta-batch-e-approval-audit-recovery-closure.md`.
-6. Use Beta Batch F to settle the limited real executor opt-in UX with staged confirmations and recovery drill before any enablement work is considered.
-7. Defer Beta Batch G until the design surfaces above are stable; live-provider stabilization is expensive and environment-dependent.
-8. Run Beta Batch H after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
+6. Beta Batch F is closed: limited-executor preflight, staged confirmation, fixture-only recovery drill, disabled `Execute Real` dashboard UX, metadata-only MCP status surfaces, and proof-health coverage are in place without production writes. See `docs/beta-batch-f-limited-executor-preflight-closure.md`.
+7. Use Beta Batch G as the single explicit approval batch required before any limited executor enablement work is considered.
+8. Defer Beta Batch H until the design surfaces above are stable; provider telemetry architecture and storage design should stay read-only.
+9. Run Beta Batch I after the telemetry boundary is settled so live-provider stabilization can use the final safety model.
+10. Run Beta Batch J after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
 
 ## 8. Recommended Future Prompts
 
-- Prompt for Batch F:
-  - "Continue from the verified alpha.3 baseline and the approval-audit-recovery closure. Normal mode only. Design a limited real executor opt-in UX with staged confirmations and recovery drill, without enabling repository mutation by default."
 - Prompt for Batch G:
+  - "Continue from the verified alpha.3 baseline and the limited-executor preflight closure. Normal mode only. Define the one explicit approval batch required before any limited executor enablement, while keeping Execute Real disabled, production apply unavailable, and MCP write surfaces metadata-only by default."
+- Prompt for Batch H:
   - "Continue from the verified alpha.3 baseline. Normal mode only. Define provider token telemetry architecture and storage semantics so future billing-accurate accounting can replace the current heuristic estimates without weakening the compact-result safety model."
 
 Archived closure note:
@@ -89,6 +91,7 @@ Archived closure note:
 - Beta Batch C completed as a sandbox-preview hardening batch. Use `docs/beta-batch-c-sandbox-preview-closure.md` as the closure record instead of reopening the original prompt.
 - Beta Batch D completed as a disabled-executor batch. Use `docs/beta-batch-d-disabled-executor-closure.md` as the closure record instead of reopening the original prompt.
 - Beta Batch E completed as an approval, audit, recovery, and read-only visibility batch. Use `docs/beta-batch-e-approval-audit-recovery-closure.md` as the closure record instead of reopening the original prompt.
+- Beta Batch F completed as a limited-executor preflight, confirmation, recovery-drill, and metadata-only visibility batch. Use `docs/beta-batch-f-limited-executor-preflight-closure.md` as the closure record instead of reopening the original prompt.
 
 ## 9. What Should Not Be Re-Audited Again
 
@@ -115,4 +118,4 @@ Archived closure note:
 - The normal-mode proof entrance is `proof-health-summary.sh`; treat its green state as the default baseline unless your change touches one of the underlying proof scripts.
 - The uploaded alpha.3 assets were already audited and are not an open question.
 - Live-provider paths are intentionally excluded from default proof flows.
-- Write-capable execution is intentionally disabled and must remain so until a design-first batch explicitly changes that status.
+- Write-capable execution is intentionally disabled; limited-executor preflight exists, but any future enablement still requires one explicit user-approved batch.

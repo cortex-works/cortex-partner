@@ -2,7 +2,7 @@ cortex-partner
 
 cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
 
-Status: Cortex Partner `v0.1.0-alpha.3` is published as a GitHub pre-release. The repository is back in normal development mode, the dashboard remains safe and mock-first, CLI real-provider execution remains env-gated, and beta follow-up work is tracked in [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md). Beta Batch A, Beta Batch B, Beta Batch C, and Beta Batch D closed the dry-run write-safety, sandbox-preview, and disabled-executor groundwork without enabling repository mutation: see [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md), [docs/beta-batch-a-write-safety-closure.md](docs/beta-batch-a-write-safety-closure.md), [docs/beta-batch-b-write-planning-closure.md](docs/beta-batch-b-write-planning-closure.md), [docs/beta-batch-c-sandbox-preview-closure.md](docs/beta-batch-c-sandbox-preview-closure.md), and [docs/beta-batch-d-disabled-executor-closure.md](docs/beta-batch-d-disabled-executor-closure.md). See [Published Alpha.3 Release Notes](docs/github-release-v0.1.0-alpha.3.md), [Release Candidate Readiness](docs/release-candidate-readiness.md), [Alpha Known Limitations](docs/alpha-known-limitations.md), [Future Release Draft](docs/github-release-draft-v0.1.0-alpha-next.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
+Status: Cortex Partner `v0.1.0-alpha.3` is published as a GitHub pre-release. The repository is back in normal development mode, the dashboard remains safe and mock-first, CLI real-provider execution remains env-gated, and beta follow-up work is tracked in [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md). Beta Batch A through Beta Batch F closed the dry-run write-safety, sandbox-preview, disabled-executor, approval-audit-recovery, and limited-executor preflight groundwork without enabling repository mutation: see [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md), [docs/beta-batch-a-write-safety-closure.md](docs/beta-batch-a-write-safety-closure.md), [docs/beta-batch-b-write-planning-closure.md](docs/beta-batch-b-write-planning-closure.md), [docs/beta-batch-c-sandbox-preview-closure.md](docs/beta-batch-c-sandbox-preview-closure.md), [docs/beta-batch-d-disabled-executor-closure.md](docs/beta-batch-d-disabled-executor-closure.md), [docs/beta-batch-e-approval-audit-recovery-closure.md](docs/beta-batch-e-approval-audit-recovery-closure.md), and [docs/beta-batch-f-limited-executor-preflight-closure.md](docs/beta-batch-f-limited-executor-preflight-closure.md). See [Published Alpha.3 Release Notes](docs/github-release-v0.1.0-alpha.3.md), [Release Candidate Readiness](docs/release-candidate-readiness.md), [Alpha Known Limitations](docs/alpha-known-limitations.md), [Future Release Draft](docs/github-release-draft-v0.1.0-alpha-next.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
 
 ## Supported Providers
 
@@ -78,9 +78,13 @@ CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-confirmation-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-drill-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 
 # include clippy, the heavier full Rust suite, and serial tests when needed
 ./scripts/normal-verify.sh --clippy --full-rust --serial-rust
@@ -100,7 +104,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh
 
 ### Dry-Run Write Planning
 
-Write tools remain disabled. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, and a permanent production guard, and Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration while production write execution remains unavailable. The next blocker is now a limited real executor opt-in UX with staged confirmations and recovery drill.
+Write tools remain disabled. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, and a permanent production guard, Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, and Beta Batch F added limited-executor preflight previews, staged confirmation previews, a fixture-only recovery drill proof, preview-only MCP preflight metadata, and disabled `Execute Real` dashboard status while production apply remains unavailable. The next blocker is one explicit user-approved limited executor enablement batch.
 
 ```bash
 # CLI dry-run write plan preview
@@ -148,6 +152,15 @@ CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh
 # Integrated fixture safety chain proof
 CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh
 
+# CLI limited executor preflight proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh
+
+# CLI staged confirmation proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-confirmation-proof.sh
+
+# CLI fixture-only recovery drill proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-drill-proof.sh
+
 # MCP dry-run write planner proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 
@@ -156,11 +169,14 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh
 
 # MCP write safety metadata proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh
+
+# MCP limited executor preflight metadata proof
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 ```
 
 - Policy anchor: `docs/write-tool-safety-model.md`
-- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, `docs/beta-batch-d-disabled-executor-closure.md`, and `docs/beta-batch-e-approval-audit-recovery-closure.md`
-- Dashboard proof card now shows `write tools disabled`, `dry-run write planning available`, `diff preview: available`, `Executor status: disabled`, `Fixture apply proof: available`, `Fixture rollback proof: available`, `Approval issuer: fixture-only preview`, `Audit ledger: preview/fixture persistent`, `Recovery packet: fixture-only`, `Production approval: unavailable`, `Production recovery: unavailable`, `Production execution: unavailable`, `Repo mutation: unavailable`, and `Next blocker: limited real executor opt-in design` alongside the normal-mode proof commands.
+- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, `docs/beta-batch-d-disabled-executor-closure.md`, `docs/beta-batch-e-approval-audit-recovery-closure.md`, and `docs/beta-batch-f-limited-executor-preflight-closure.md`
+- Dashboard proof card now shows `write tools disabled`, `Execute Real: disabled`, `limited executor: preflight only`, `confirmation: fixture drill only`, `recovery drill: fixture-only proof available`, `production apply: unavailable`, `MCP write tools: unavailable`, `Approval issuer: fixture-only preview`, `Audit ledger: preview/fixture persistent`, `Recovery packet: fixture-only`, `Production approval: unavailable`, `Production recovery: unavailable`, `Production execution: unavailable`, `Repo mutation: unavailable`, and `Next blocker: explicit user-approved limited executor enablement` alongside the normal-mode proof commands.
 
 ### Release Mode
 

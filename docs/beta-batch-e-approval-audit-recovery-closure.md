@@ -56,4 +56,14 @@ Last updated: 2026-05-12
 
 ## 5. Current Blocker
 
-The next write-related blocker is no longer dry-run planning shape, preview coverage, or the disabled executor boundary. The remaining blocker is a limited real executor opt-in UX with staged confirmations and recovery drill.
+## 5. Follow-On Status After Batch F
+
+- Limited-executor preflight now exists as a preview-only CLI or MCP surface with `production_execution_allowed=false` and `repo_mutation_allowed=false`.
+- Staged confirmation now exists as a fixture-drill-only preview that validates the exact drill phrase and keeps production apply unavailable.
+- The fixture-only recovery drill proof now exists and keeps the repository working tree unchanged.
+- The dashboard now shows `Execute Real: disabled`, `Limited executor: preflight only`, `Confirmation: fixture drill only`, `Recovery drill: fixture-only proof available`, `Production apply: unavailable`, and `MCP write tools: unavailable` without exposing actionable write controls.
+- MCP remains metadata-only for write-related surfaces, including the new preflight, confirmation, and recovery-drill status tools.
+
+## 6. Current Blocker
+
+The next write-related blocker is no longer dry-run planning shape, preview coverage, or the disabled executor boundary. The remaining blocker is one explicit user-approved limited executor enablement batch.
