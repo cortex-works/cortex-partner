@@ -57,6 +57,7 @@ mod write_executor;
 mod write_fixture_executor;
 mod write_plan;
 mod write_preflight;
+mod write_repo_executor;
 mod write_recovery;
 
 use council::collector::collect_council_outputs;
@@ -2550,6 +2551,11 @@ enum ToolAction {
     },
     #[command(about = "Show the hard production-execution guard status")]
     WriteProductionGuard {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show the repo-root executor design gate status")]
+    RepoExecutorStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5169,6 +5175,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteProductionGuard { json } => {
                 write_executor::run_write_production_guard(json)?;
             }
+            ToolAction::RepoExecutorStatus { json } => {
+                write_repo_executor::run_repo_executor_status(json)?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -7489,6 +7498,19 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::WriteProductionGuard { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_repo_executor_design_status_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "repo-executor-status", "--json"])
+            .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::RepoExecutorStatus { json: true }
             }
         ));
     }

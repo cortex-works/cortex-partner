@@ -9,6 +9,7 @@ pub mod execution;
 pub mod limits;
 pub mod matchmaker;
 pub mod registry;
+pub mod write_repo_executor;
 pub mod routing;
 pub mod secret_scan;
 pub mod synthesis;
