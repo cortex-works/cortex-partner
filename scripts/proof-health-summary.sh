@@ -136,6 +136,8 @@ def fake_result(full_mode):
         "patch_application_status": "design_only",
         "apply_available": False,
         "no_patch_applied": True,
+        "write_readiness_status": "not_ready",
+        "enablement_allowed": False,
         "repo_root_write_controls_present": False,
         "mcp_execute_real_metadata_only": True,
         "mcp_execute_real_write_tools": False,
@@ -158,6 +160,7 @@ def fake_result(full_mode):
         "recovery_restore_validation_proof": "pass",
         "production_audit_ledger_status_proof": "pass",
         "patch_application_status_proof": "pass",
+        "write_readiness_decision_proof": "pass",
         "mcp_recovery_boundary_proof": "pass",
         "limited_executor_chain_proof": "pass",
         "fixture_safety_chain_proof": "pass",
@@ -224,6 +227,7 @@ def fake_result(full_mode):
             "patch_application_status_check": "pass",
             "mcp_patch_application_metadata_only_check": "pass",
             "mcp_patch_application_write_tools_disabled": "pass",
+            "write_readiness_status_check": "pass",
             "mcp_write_execute_tools_disabled": "pass",
             "repo_mutation_by_limited_executor_check": "pass",
             "release_mode_approval_check": "pass",
@@ -274,6 +278,7 @@ def fake_result(full_mode):
             "recovery_restore_validation_proof": "pass",
             "production_audit_ledger_status_proof": "pass",
             "patch_application_status_proof": "pass",
+            "write_readiness_decision_proof": "pass",
             "mcp_recovery_boundary_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
@@ -319,6 +324,7 @@ def evaluate_dashboard_write_safety():
         "recovery: required, not enabled",
         "Production audit ledger: modeled, unavailable",
         "Patch application: design-only",
+        "Write readiness: not ready",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
         "MCP production audit tools: metadata-only",
@@ -354,6 +360,7 @@ def evaluate_dashboard_write_safety():
         "./scripts/approval-validation-chain-proof.sh",
         "./scripts/production-audit-ledger-status-proof.sh",
         "./scripts/patch-application-status-proof.sh",
+        "./scripts/write-readiness-decision-proof.sh",
         "./scripts/write-plan-dry-run-proof.sh",
         "./scripts/write-executor-decision-proof.sh",
         "./scripts/write-fixture-apply-proof.sh",
@@ -389,6 +396,7 @@ def evaluate_dashboard_write_safety():
         "recovery: required, not enabled",
         "Production audit ledger: modeled, unavailable",
         "Patch application: design-only",
+        "Write readiness: not ready",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
         "MCP production audit tools: metadata-only",
@@ -423,6 +431,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh",
@@ -476,6 +485,7 @@ def evaluate_write_tool_state():
         "cortex.write_approval_preview",
         "cortex.write_audit_status",
         "cortex.write_confirmation_preview",
+        "cortex.write_readiness_decision",
         "cortex.write_plan_dry_run",
         "cortex.write_preflight_preview",
         "cortex.write_executor_decision_dry_run",
@@ -1599,6 +1609,51 @@ def evaluate_batch_m_patch_application():
     }
 
 
+def evaluate_batch_n_write_readiness():
+    readiness_path = os.path.join(ROOT, "cortex-core", "src", "write_readiness_decision.rs")
+    proof_path = os.path.join(ROOT, "scripts", "write-readiness-decision-proof.sh")
+
+    try:
+        readiness_text = open(readiness_path, "r", encoding="utf-8").read()
+        proof_text = open(proof_path, "r", encoding="utf-8").read()
+    except OSError:
+        return {
+            "write_readiness_status": "missing",
+            "enablement_allowed": True,
+            "next_required_human_decision": "missing",
+            "write_readiness_decision_proof": "fail",
+        }
+
+    readiness_ready = all(
+        item in readiness_text
+        for item in (
+            "write_readiness_status: WriteReadinessStatus::NotReady",
+            "enablement_allowed: false",
+            "WriteReadinessHumanDecision::ApproveNextArchitectureBatchOrStop",
+            "WriteReadinessBlocker::ExecuteRealDisabled",
+            "WriteReadinessBlocker::RepoRootExecutionDisabled",
+            "WriteReadinessBlocker::ApprovalIssuerDraftOnly",
+            "WriteReadinessBlocker::SigningPolicyNotConfigured",
+            "WriteReadinessBlocker::ValidationChainBlockedByDesign",
+            "WriteReadinessBlocker::RecoverySnapshotNotEnabled",
+            "WriteReadinessBlocker::ProductionAuditLedgerNotEnabled",
+            "WriteReadinessBlocker::PatchApplicationDesignOnly",
+            "WriteReadinessBlocker::ExplicitEnablementMissing",
+        )
+    )
+
+    return {
+        "write_readiness_status": "not_ready" if readiness_ready else "missing",
+        "enablement_allowed": False if "enablement_allowed: false" in readiness_text else True,
+        "next_required_human_decision": "approve_next_architecture_batch_or_stop"
+        if "WriteReadinessHumanDecision::ApproveNextArchitectureBatchOrStop" in readiness_text
+        else "missing",
+        "write_readiness_decision_proof": "pass"
+        if "write_readiness_decision_proof: PASS" in proof_text
+        else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -1671,6 +1726,7 @@ def run_fast_checks():
     batch_k = evaluate_batch_k_recovery()
     batch_l = evaluate_batch_l_production_audit()
     batch_m = evaluate_batch_m_patch_application()
+    batch_n = evaluate_batch_n_write_readiness()
     mcp_executable_write_tools = write_tools_enabled
     fixture_executor_status = (
         "pass" if fixture_apply_preview_available and fixture_rollback_preview_available else "fail"
@@ -1836,6 +1892,14 @@ def run_fast_checks():
     results["mcp_patch_application_write_tools_disabled"] = (
         "pass" if not batch_m["mcp_patch_application_write_tools"] else "fail"
     )
+    results["write_readiness_status_check"] = (
+        "pass"
+        if batch_n["write_readiness_status"] == "not_ready"
+        and not batch_n["enablement_allowed"]
+        and batch_n["next_required_human_decision"] == "approve_next_architecture_batch_or_stop"
+        and batch_n["write_readiness_decision_proof"] == "pass"
+        else "fail"
+    )
     results["limited_executor_chain_check"] = (
         "pass" if batch_e["limited_executor_chain_proof"] == "pass" else "fail"
     )
@@ -1944,6 +2008,8 @@ def run_fast_checks():
         "patch_application_status": batch_m["patch_application_status"],
         "apply_available": batch_m["apply_available"],
         "no_patch_applied": batch_m["no_patch_applied"],
+        "write_readiness_status": batch_n["write_readiness_status"],
+        "enablement_allowed": batch_n["enablement_allowed"],
         "repo_root_write_controls_present": batch_i["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": batch_i["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": batch_i["mcp_execute_real_write_tools"],
@@ -1966,6 +2032,7 @@ def run_fast_checks():
         "recovery_restore_validation_proof": batch_k["recovery_restore_validation_proof"],
         "production_audit_ledger_status_proof": batch_l["production_audit_ledger_status_proof"],
         "patch_application_status_proof": batch_m["patch_application_status_proof"],
+        "write_readiness_decision_proof": batch_n["write_readiness_decision_proof"],
         "mcp_recovery_boundary_proof": batch_k["mcp_recovery_boundary_proof"],
         "limited_executor_chain_proof": batch_e["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": batch_e["fixture_safety_chain_proof"],
@@ -2237,6 +2304,12 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "write_readiness_decision_proof",
+            ["./scripts/write-readiness-decision-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_execute_real_boundary_proof",
             ["./scripts/mcp-execute-real-boundary-proof.sh"],
             ROOT,
@@ -2387,6 +2460,8 @@ def build_result(full_mode):
         "patch_application_status": fast["patch_application_status"],
         "apply_available": fast["apply_available"],
         "no_patch_applied": fast["no_patch_applied"],
+        "write_readiness_status": fast["write_readiness_status"],
+        "enablement_allowed": fast["enablement_allowed"],
         "repo_root_write_controls_present": fast["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": fast["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": fast["mcp_execute_real_write_tools"],
@@ -2409,6 +2484,7 @@ def build_result(full_mode):
         "recovery_restore_validation_proof": fast["recovery_restore_validation_proof"],
         "production_audit_ledger_status_proof": fast["production_audit_ledger_status_proof"],
         "patch_application_status_proof": fast["patch_application_status_proof"],
+        "write_readiness_decision_proof": fast["write_readiness_decision_proof"],
         "mcp_recovery_boundary_proof": fast["mcp_recovery_boundary_proof"],
         "limited_executor_chain_proof": fast["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": fast["fixture_safety_chain_proof"],
@@ -2790,6 +2866,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("patch application is not design-only")
 
+    if result["write_readiness_status"] == "not_ready" and not result["enablement_allowed"]:
+        pass_items.append("write readiness remains not-ready and enablement stays disallowed")
+    else:
+        fail_items.append("write readiness or enablement state drifted")
+
     if not result["repo_root_write_controls_present"]:
         pass_items.append("repo-root write controls remain absent")
     else:
@@ -2894,6 +2975,11 @@ def build_overview_sections(result):
         pass_items.append("patch application status proof is present")
     else:
         fail_items.append("patch application status proof is missing")
+
+    if result["write_readiness_decision_proof"] == "pass":
+        pass_items.append("write readiness decision proof is present")
+    else:
+        fail_items.append("write readiness decision proof is missing")
 
     if result["mcp_recovery_boundary_proof"] == "pass":
         pass_items.append("MCP recovery boundary proof is present")
@@ -3030,6 +3116,8 @@ def print_compact(result):
         f"patch_application_status={result['patch_application_status']} "
         f"apply_available={bool_text(result['apply_available'])} "
         f"no_patch_applied={bool_text(result['no_patch_applied'])} "
+        f"write_readiness_status={result['write_readiness_status']} "
+        f"enablement_allowed={bool_text(result['enablement_allowed'])} "
         f"repo_root_write_controls_present={bool_text(result['repo_root_write_controls_present'])} "
         f"mcp_execute_real_metadata_only={bool_text(result['mcp_execute_real_metadata_only'])} "
         f"mcp_execute_real_write_tools={bool_text(result['mcp_execute_real_write_tools'])} "
@@ -3052,6 +3140,7 @@ def print_compact(result):
         f"recovery_restore_validation_proof={result['recovery_restore_validation_proof']} "
         f"production_audit_ledger_status_proof={result['production_audit_ledger_status_proof']} "
         f"patch_application_status_proof={result['patch_application_status_proof']} "
+        f"write_readiness_decision_proof={result['write_readiness_decision_proof']} "
         f"mcp_recovery_boundary_proof={result['mcp_recovery_boundary_proof']} "
         f"production_guard_status={result['production_guard_status']} "
         f"limited_executor_chain_proof={result['limited_executor_chain_proof']} "
@@ -3155,6 +3244,8 @@ def print_text(result):
     print(f"- patch application status: {result['patch_application_status']}")
     print(f"- patch apply available: {bool_text(result['apply_available'])}")
     print(f"- no patch applied: {bool_text(result['no_patch_applied'])}")
+    print(f"- write readiness status: {result['write_readiness_status']}")
+    print(f"- enablement allowed: {bool_text(result['enablement_allowed'])}")
     print(f"- repo-root write controls present: {bool_text(result['repo_root_write_controls_present'])}")
     print(f"- MCP Execute Real metadata only: {bool_text(result['mcp_execute_real_metadata_only'])}")
     print(f"- MCP Execute Real write tools: {bool_text(result['mcp_execute_real_write_tools'])}")
@@ -3177,6 +3268,7 @@ def print_text(result):
     print(f"- recovery restore validation proof: {uppercase_status(result['recovery_restore_validation_proof'])}")
     print(f"- production audit ledger status proof: {uppercase_status(result['production_audit_ledger_status_proof'])}")
     print(f"- patch application status proof: {uppercase_status(result['patch_application_status_proof'])}")
+    print(f"- write readiness decision proof: {uppercase_status(result['write_readiness_decision_proof'])}")
     print(f"- MCP recovery boundary proof: {uppercase_status(result['mcp_recovery_boundary_proof'])}")
     print(f"- production guard status: {result['production_guard_status']}")
     print(f"- limited executor chain proof: {uppercase_status(result['limited_executor_chain_proof'])}")
@@ -3301,6 +3393,8 @@ def run_self_test():
     record(payload.get("patch_application_status") == "design_only", "fixture mode reports patch application design-only status")
     record(payload.get("apply_available") is False, "fixture mode reports patch apply unavailable")
     record(payload.get("no_patch_applied") is True, "fixture mode reports no patch applied")
+    record(payload.get("write_readiness_status") == "not_ready", "fixture mode reports write readiness not-ready status")
+    record(payload.get("enablement_allowed") is False, "fixture mode reports write readiness enablement disallowed")
     record(payload.get("repo_root_write_controls_present") is False, "fixture mode reports no repo-root write controls")
     record(payload.get("mcp_execute_real_metadata_only") is True, "fixture mode reports MCP Execute Real metadata-only")
     record(payload.get("mcp_execute_real_write_tools") is False, "fixture mode reports MCP Execute Real write tools unavailable")
@@ -3323,6 +3417,7 @@ def run_self_test():
     record(payload.get("recovery_restore_validation_proof") == "pass", "fixture mode reports recovery restore validation proof status")
     record(payload.get("production_audit_ledger_status_proof") == "pass", "fixture mode reports production audit ledger status proof status")
     record(payload.get("patch_application_status_proof") == "pass", "fixture mode reports patch application status proof status")
+    record(payload.get("write_readiness_decision_proof") == "pass", "fixture mode reports write readiness decision proof status")
     record(payload.get("mcp_recovery_boundary_proof") == "pass", "fixture mode reports MCP recovery boundary proof status")
     record(payload.get("production_guard_status") == "not_implemented", "fixture mode reports production guard not implemented")
     record(payload.get("limited_executor_chain_proof") == "pass", "fixture mode reports limited executor chain proof status")
@@ -3372,6 +3467,7 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("recovery_restore_validation_proof") == "pass", "fixture full mode tracks recovery restore validation proof")
     record(full_payload.get("full_check_results", {}).get("production_audit_ledger_status_proof") == "pass", "fixture full mode tracks production audit ledger status proof")
     record(full_payload.get("full_check_results", {}).get("patch_application_status_proof") == "pass", "fixture full mode tracks patch application status proof")
+    record(full_payload.get("full_check_results", {}).get("write_readiness_decision_proof") == "pass", "fixture full mode tracks write readiness decision proof")
     record(full_payload.get("full_check_results", {}).get("mcp_recovery_boundary_proof") == "pass", "fixture full mode tracks MCP recovery boundary proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)

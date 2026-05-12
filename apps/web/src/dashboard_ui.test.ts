@@ -2011,6 +2011,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Restore validation: blocked by design");
     expect(section?.textContent).toContain("Production audit ledger: modeled, unavailable");
     expect(section?.textContent).toContain("Patch application: design-only");
+    expect(section?.textContent).toContain("Write readiness: not ready");
     expect(section?.textContent).toContain("MCP tools: metadata-only");
     expect(section?.textContent).toContain("MCP approval/signing tools: metadata-only");
     expect(section?.textContent).toContain("MCP production audit tools: metadata-only");
@@ -2122,6 +2123,8 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("modeled, unavailable");
     expect(proofText).toContain("Patch application");
     expect(proofText).toContain("design-only");
+    expect(proofText).toContain("Write readiness");
+    expect(proofText).toContain("not ready");
     expect(proofText).toContain("MCP tools");
     expect(proofText).toContain("MCP approval/signing tools");
     expect(proofText).toContain("MCP production audit tools");
@@ -2169,6 +2172,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh");

@@ -6,7 +6,7 @@ Last updated: 2026-05-13
 
 - `v0.1.0-alpha.3` is published as a GitHub pre-release.
 - Dynamic tools remain read-only and compact by default.
-- Dry-run write planning, limited-executor preflight, staged confirmation, disabled executor boundary proofs, fixture-only apply and rollback proofs, fixture-only approval issuance, persistent preview or fixture audit ledger coverage, fixture-only recovery packets, fixture-only recovery drill proof, the Batch H repo-root executor design gate, and the Batch I disabled Execute Real UX plus draft-only operator approval ceremony are available through CLI, MCP, dashboard, and proof-health surfaces while real repository mutation remains disabled.
+- Dry-run write planning, limited-executor preflight, staged confirmation, disabled executor boundary proofs, fixture-only apply and rollback proofs, fixture-only approval issuance, persistent preview or fixture audit ledger coverage, fixture-only recovery packets, fixture-only recovery drill proof, the repo-root executor design gate, the disabled Execute Real UX and draft-only approval ceremony, approval/signing readiness, recovery snapshot modeling, production audit ledger modeling, patch application modeling, and the final write-readiness decision packet are available through CLI, MCP, dashboard, and proof-health surfaces while real repository mutation remains disabled.
 - Snapshot resources are available through local status/list/read flows.
 - Dashboard planner and snapshot UI surfaces are implemented and proof-covered.
 - MCP resource read/list/templates flows are implemented and validated.
@@ -17,9 +17,12 @@ Last updated: 2026-05-13
 - Execute Real UX is visible only as disabled or inert status, production apply remains unavailable, and repo mutation remains unavailable.
 - The repo-root executor is design-gated only; `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false` remain enforced.
 - The operator approval ceremony is modeled but draft-only, no production approval token exists, no production signature exists, and no execution path exists.
-- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, and `cortex.execute_real_status`.
+- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, `cortex.execute_real_status`, and `cortex.write_readiness_decision`.
+- The final write-readiness packet reports `write_readiness_status=not_ready` and `enablement_allowed=false`.
+- Exact modeled blockers remain `execute_real_disabled`, `repo_root_execution_disabled`, `approval_issuer_draft_only`, `signing_policy_not_configured`, `validation_chain_blocked_by_design`, `recovery_snapshot_not_enabled`, `production_audit_ledger_not_enabled`, `patch_application_design_only`, and `explicit_enablement_missing`.
+- All major write-related models now exist only as metadata or status surfaces; no production enablement exists.
 - Fixture execution remains the only mutation-capable proof path.
-- Product approval for real Execute Real UX, policy review for real repo-root writes, production approval issuer or signing, recovery snapshot or restore implementation, durable production audit ledger support, dirty-tree and rollback operator UX, reviewed patch application approval, explicit enablement approval, and final explicit approval are all still required before any repository mutation work can be considered.
+- The only next required human decision is to approve the next architecture batch or stop.
 - Live providers remain env-gated and non-default.
 - Token usage remains heuristic when provider telemetry is unavailable.
 - Snapshot storage remains local SQLite only.
@@ -28,8 +31,9 @@ Last updated: 2026-05-13
 
 ## 3. Beta Exit Criteria
 
-- Product-approved repo-root executor UX, policy review, and final explicit approval exist before any repo-root write enablement work.
+- Product-approved next architecture work exists before any repo-root write enablement discussion continues.
 - Any future repository-mutation UX remains disabled until `repo_root_execution_enabled` and `repo_root_mutation_allowed` can remain policy-compliant.
+- The exact modeled blockers from the write-readiness packet are resolved before any real repo-root write path is considered.
 - Production approval issuer or signing, recovery snapshot or restore implementation, and durable audit ledger support are decided and documented before any real repo-root write path.
 - Provider token telemetry architecture is decided and documented.
 - The live-provider dogfood matrix is green or explicitly scoped out of beta.
@@ -47,9 +51,12 @@ Last updated: 2026-05-13
 - Beta Batch G: completed; temp-fixture execution, rollback proof, production guard visibility, and metadata-only MCP status surfaces are in place without repository writes.
 - Beta Batch H: completed; repo-root executor design-gate modeling, disabled proof coverage, metadata-only MCP repo-executor surfaces, dashboard design-gated status, and proof-health visibility are in place without repo-root writes.
 - Beta Batch I: completed; Execute Real UX is visible only as disabled or inert status, the operator approval ceremony is modeled but draft-only, the MCP Execute Real surface is metadata-only, and proof-health tracks the disabled state without enabling repo-root writes.
-- Beta Batch J: provider token telemetry architecture and storage design.
-- Beta Batch K: live-provider dogfood stabilization and evidence cleanup.
-- Beta Batch L: snapshot store maintenance UX, including prune/status ergonomics.
+- Beta Batch J: completed; approval issuer, signing policy, and validation-chain readiness are modeled only as status or metadata and remain blocked by design.
+- Beta Batch K: completed; recovery snapshot and restore validation are modeled only as status or metadata and remain disabled.
+- Beta Batch L: completed; production audit ledger readiness is modeled only as status or metadata and remains disabled.
+- Beta Batch M: completed; patch application readiness is modeled only as status or metadata and remains design-only.
+- Beta Batch N: completed; write readiness is now aggregated into the final `not_ready` decision packet with `enablement_allowed=false` and exact modeled blockers.
+- No production enablement batch is scheduled. The only next human option is to approve the next architecture batch or stop.
 
 ## 5. Explicit Non-Goals
 

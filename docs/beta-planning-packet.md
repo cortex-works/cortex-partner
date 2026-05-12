@@ -10,7 +10,7 @@ Last updated: 2026-05-13
 - `./scripts/verify-published-release.sh --json` returns `status=pass`
 - `./scripts/normal-proof-meta-audit.sh --self-test` passes
 - `cd apps/web && npm run typecheck` passes
-- Batch I disabled Execute Real UX closure is reflected in CLI, MCP, dashboard, and proof-health docs
+- Batch N final write-readiness closure is reflected in CLI, MCP, dashboard, and proof-health docs
 
 ## 2. Published Alpha State
 
@@ -37,7 +37,9 @@ Last updated: 2026-05-13
 - Execute Real UX is visible only as disabled or inert status, production apply remains unavailable, and repo mutation remains unavailable
 - The repo-root executor is design-gated only; `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false` remain enforced
 - The operator approval ceremony is modeled but draft-only, no production approval token exists, no production signature exists, and no execution path exists
-- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, and `cortex.execute_real_status`
+- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, `cortex.execute_real_status`, and `cortex.write_readiness_decision`
+- The final write-readiness packet reports `write_readiness_status=not_ready` and `enablement_allowed=false`
+- All major write-related models now exist only as metadata or status surfaces; no production enablement exists
 - Fixture execution remains the only mutation-capable proof path
 - Live-provider execution remains env-gated and non-default
 - Token accounting remains heuristic when provider telemetry is unavailable
@@ -47,11 +49,9 @@ Last updated: 2026-05-13
 
 ## 5. Beta Milestone Candidates
 
-1. Product approval for real Execute Real UX before any repo-root write enablement
-2. Policy review for real repo-root writes, including reviewed patch application approval
-3. Production approval issuer or signing, durable production audit ledger support, explicit enablement approval, and final explicit approval before any write enablement
-4. Recovery snapshot or restore implementation plus dirty-tree and rollback operator UX for repo-root writes
-5. Provider telemetry architecture and storage design after the Execute Real UX design-only closure remains stable
+1. Exact modeled blockers remain `execute_real_disabled`, `repo_root_execution_disabled`, `approval_issuer_draft_only`, `signing_policy_not_configured`, `validation_chain_blocked_by_design`, `recovery_snapshot_not_enabled`, `production_audit_ledger_not_enabled`, `patch_application_design_only`, and `explicit_enablement_missing`
+2. No production enablement exists; all major write-related surfaces remain metadata or status only
+3. The next required human decision is to approve the next architecture batch or stop
 
 ## 6. Risk Ranking
 
@@ -81,14 +81,17 @@ Lower risk:
 7. Beta Batch G is closed: the explicit temp-fixture executor, rollback proof, production guard visibility, and MCP boundary status surfaces are in place while repository writes remain unavailable. See `docs/beta-batch-g-fixture-executor-closure.md`.
 8. Beta Batch H is closed: the repo-root executor design gate, modeled preflight or approval or recovery requirements, disabled repo-root proof set, metadata-only MCP repo-executor boundary, dashboard design-gated status, and proof-health coverage are in place without repo-root writes. See `docs/beta-batch-h-repo-executor-gate-closure.md`.
 9. Beta Batch I is closed: Execute Real UX is visible only as disabled or inert status, the operator approval ceremony is modeled but draft-only, the MCP Execute Real surface is metadata-only, and proof-health tracks `execute_real_status=disabled` without enabling repo-root writes. See `docs/beta-batch-i-execute-real-ux-closure.md`.
-10. Use Beta Batch J for provider telemetry architecture and storage design after the Execute Real UX closure remains stable and read-only.
-11. Run Beta Batch K after the telemetry boundary is settled so live-provider stabilization can use the final safety model.
-12. Run Beta Batch L after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
+10. Beta Batch J is closed: approval issuer, signing policy, and validation-chain readiness remain metadata-only and blocked by design without enabling repo-root writes. See `docs/beta-batch-j-approval-signing-closure.md`.
+11. Beta Batch K is closed: recovery snapshot and restore validation remain modeled but disabled, metadata-only, and non-executable. See `docs/beta-batch-k-recovery-model-closure.md`.
+12. Beta Batch L is closed: production audit ledger requirements remain modeled but disabled, metadata-only, and non-executable. See `docs/beta-batch-l-production-audit-closure.md`.
+13. Beta Batch M is closed: patch application remains design-only, metadata-only, and non-executable. See `docs/beta-batch-m-patch-application-closure.md`.
+14. Beta Batch N is closed: the final write-readiness decision packet reports `write_readiness_status=not_ready`, `enablement_allowed=false`, exact modeled blockers, and the next human option to approve the next architecture batch or stop. See `docs/write-readiness-decision-packet.md` and `docs/beta-batch-n-write-readiness-closure.md`.
+15. No production enablement batch is approved. The only next human option is to approve the next architecture batch or stop.
 
 ## 8. Recommended Future Prompts
 
-- Prompt for Batch J:
-  - "Continue from the verified alpha.3 baseline and the Execute Real UX closure. Normal mode only. Define provider token telemetry architecture and storage semantics so future billing-accurate accounting can replace the current heuristic estimates without weakening the compact-result safety model or the write-safety boundary."
+- If work continues, require an explicit human approval for the next architecture batch before opening any new write-readiness scope.
+- If no such approval exists, stop at the current `write_readiness_status=not_ready` boundary.
 
 Archived closure note:
 - Beta Batch A completed as a design-only, non-executable batch. Use `docs/beta-batch-a-write-safety-closure.md` as the closure record instead of reopening the original prompt.

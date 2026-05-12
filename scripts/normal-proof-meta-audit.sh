@@ -50,6 +50,7 @@ key_scripts=(
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
   scripts/patch-application-status-proof.sh
+  scripts/write-readiness-decision-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -109,6 +110,7 @@ cortex_bin_scripts=(
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
   scripts/patch-application-status-proof.sh
+  scripts/write-readiness-decision-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -165,6 +167,7 @@ json_scripts=(
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
   scripts/patch-application-status-proof.sh
+  scripts/write-readiness-decision-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -221,6 +224,7 @@ local_only_scripts=(
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
   scripts/patch-application-status-proof.sh
+  scripts/write-readiness-decision-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -547,6 +551,8 @@ require_contains_fixed scripts/proof-health-summary.sh "external_export_required
 require_contains_fixed scripts/proof-health-summary.sh "patch_application_status" "proof health summary reports patch application status"
 require_contains_fixed scripts/proof-health-summary.sh "apply_available" "proof health summary reports patch apply availability"
 require_contains_fixed scripts/proof-health-summary.sh "no_patch_applied" "proof health summary reports no patch applied state"
+require_contains_fixed scripts/proof-health-summary.sh "write_readiness_status" "proof health summary reports write readiness status"
+require_contains_fixed scripts/proof-health-summary.sh "enablement_allowed" "proof health summary reports enablement allowance"
 require_contains_fixed scripts/proof-health-summary.sh "repo_root_write_controls_present" "proof health summary reports repo-root write control presence"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_execute_real_metadata_only" "proof health summary reports MCP Execute Real metadata-only state"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_execute_real_write_tools" "proof health summary reports MCP Execute Real write tool state"
@@ -569,6 +575,7 @@ require_contains_fixed scripts/proof-health-summary.sh "recovery_snapshot_status
 require_contains_fixed scripts/proof-health-summary.sh "recovery_restore_validation_proof" "proof health summary tracks recovery restore validation proof"
 require_contains_fixed scripts/proof-health-summary.sh "production_audit_ledger_status_proof" "proof health summary tracks production audit ledger status proof"
 require_contains_fixed scripts/proof-health-summary.sh "patch_application_status_proof" "proof health summary tracks patch application status proof"
+require_contains_fixed scripts/proof-health-summary.sh "write_readiness_decision_proof" "proof health summary tracks write readiness decision proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_recovery_boundary_proof" "proof health summary tracks MCP recovery boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "sandbox_preview_available" "proof health summary reports sandbox preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_state" "proof health summary reports write executor state"
