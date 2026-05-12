@@ -65,9 +65,9 @@ Default mode for everyday work.
 # dry-run write planning proofs
 CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh
-CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-proof.sh
-CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-rollback-proof.sh
-CORTEX_BIN=target/debug/cortex ./scripts/write-executor-production-guard-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-rollback-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-production-guard-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-sandbox-preview-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-rollback-preview-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh
@@ -77,12 +77,13 @@ CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh
-CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-limited-executor-chain-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-confirmation-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-drill-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-limited-executor-boundary-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 
@@ -104,7 +105,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 
 ### Dry-Run Write Planning
 
-Write tools remain disabled. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, and a permanent production guard, Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, and Beta Batch F added limited-executor preflight previews, staged confirmation previews, a fixture-only recovery drill proof, preview-only MCP preflight metadata, and disabled `Execute Real` dashboard status while production apply remains unavailable. The next blocker is one explicit user-approved limited executor enablement batch.
+Write tools remain disabled for repository paths. Beta Batch A established the planning-only baseline, Beta Batch B added bounded diff previews, rollback manifests, approval previews, and audit summaries, Beta Batch C hardened that baseline with shared secret scanning, stricter path policy, temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger previews, MCP visibility flags, and dashboard disabled-execution labels, Beta Batch D proved the limited executor boundary through decision previews, fixture-only apply and rollback proofs, and a permanent production guard, Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, Beta Batch F added limited-executor preflight previews, staged confirmation previews, a fixture-only recovery drill proof, preview-only MCP preflight metadata, and disabled `Execute Real` dashboard status, and Beta Batch G adds the first limited local executor for explicit temp fixture roots only, fixture-only rollback, a CLI production guard status, metadata-only MCP fixture executor and production guard status tools, updated dashboard proof visibility, and proof-health tracking for the new chain and MCP boundary proofs. Repository writes remain unavailable because the production executor is still not implemented.
 
 ```bash
 # CLI dry-run write plan preview
@@ -114,13 +115,13 @@ cortex tools write-plan --path README.md --kind replace --summary "example dry r
 CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh
 
 # CLI fixture-only apply proof
-CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh
 
 # CLI fixture-only rollback proof
-CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-rollback-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-rollback-proof.sh
 
 # CLI production guard proof
-CORTEX_BIN=target/debug/cortex ./scripts/write-executor-production-guard-proof.sh
+CORTEX_BIN=target/debug/cortex ./scripts/write-production-guard-proof.sh
 
 # CLI approval preview proof
 CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh
@@ -149,8 +150,8 @@ CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh
 # CLI recovery packet proof
 CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh
 
-# Integrated fixture safety chain proof
-CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh
+# Integrated limited executor chain proof
+CORTEX_BIN=target/debug/cortex ./scripts/write-limited-executor-chain-proof.sh
 
 # CLI limited executor preflight proof
 CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh
@@ -167,6 +168,9 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh
 # MCP dry-run executor boundary proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh
 
+# MCP limited executor status boundary proof
+CORTEX_BIN=target/debug/cortex ./scripts/mcp-limited-executor-boundary-proof.sh
+
 # MCP write safety metadata proof
 CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh
 
@@ -175,8 +179,8 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 ```
 
 - Policy anchor: `docs/write-tool-safety-model.md`
-- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, `docs/beta-batch-d-disabled-executor-closure.md`, `docs/beta-batch-e-approval-audit-recovery-closure.md`, and `docs/beta-batch-f-limited-executor-preflight-closure.md`
-- Dashboard proof card now shows `write tools disabled`, `Execute Real: disabled`, `limited executor: preflight only`, `confirmation: fixture drill only`, `recovery drill: fixture-only proof available`, `production apply: unavailable`, `MCP write tools: unavailable`, `Approval issuer: fixture-only preview`, `Audit ledger: preview/fixture persistent`, `Recovery packet: fixture-only`, `Production approval: unavailable`, `Production recovery: unavailable`, `Production execution: unavailable`, `Repo mutation: unavailable`, and `Next blocker: explicit user-approved limited executor enablement` alongside the normal-mode proof commands.
+- Closure notes: `docs/beta-batch-a-write-safety-closure.md`, `docs/beta-batch-b-write-planning-closure.md`, `docs/beta-batch-c-sandbox-preview-closure.md`, `docs/beta-batch-d-disabled-executor-closure.md`, `docs/beta-batch-e-approval-audit-recovery-closure.md`, `docs/beta-batch-f-limited-executor-preflight-closure.md`, and `docs/beta-batch-g-fixture-executor-closure.md`
+- Dashboard proof card now shows `write tools disabled`, `Execute Real: disabled`, `limited executor: preflight only`, `fixture executor proof: available`, `fixture apply proof: available`, `fixture rollback proof: available`, `limited executor chain: available`, `MCP limited executor boundary: available`, `production apply: unavailable`, `MCP write tools: unavailable`, `Approval issuer: fixture-only preview`, `Audit ledger: preview/fixture persistent`, `Recovery packet: fixture-only`, `Production approval: unavailable`, `Production recovery: unavailable`, `Production execution: unavailable`, `Repo mutation: unavailable`, and `Next blocker: production executor not implemented` alongside the normal-mode proof commands.
 
 ### Release Mode
 
