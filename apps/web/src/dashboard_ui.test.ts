@@ -2010,9 +2010,11 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Restore execution: unavailable");
     expect(section?.textContent).toContain("Restore validation: blocked by design");
     expect(section?.textContent).toContain("Production audit ledger: modeled, unavailable");
+    expect(section?.textContent).toContain("Patch application: design-only");
     expect(section?.textContent).toContain("MCP tools: metadata-only");
     expect(section?.textContent).toContain("MCP approval/signing tools: metadata-only");
     expect(section?.textContent).toContain("MCP production audit tools: metadata-only");
+    expect(section?.textContent).toContain("MCP patch application tools: metadata-only");
     expect(section?.textContent).toContain("MCP recovery tools: metadata-only");
     expect(section?.textContent).toContain("MCP repo executor: metadata-only");
     expect(section?.textContent).toContain("dry-run write planning available");
@@ -2118,9 +2120,12 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("required, not enabled");
     expect(proofText).toContain("Production audit ledger");
     expect(proofText).toContain("modeled, unavailable");
+    expect(proofText).toContain("Patch application");
+    expect(proofText).toContain("design-only");
     expect(proofText).toContain("MCP tools");
     expect(proofText).toContain("MCP approval/signing tools");
     expect(proofText).toContain("MCP production audit tools");
+    expect(proofText).toContain("MCP patch application tools");
     expect(proofText).toContain("MCP repo executor");
     expect(proofText).toContain("metadata-only");
     expect(proofText).toContain("Limited executor");
@@ -2163,6 +2168,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh");
