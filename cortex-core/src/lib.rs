@@ -29,6 +29,7 @@ pub mod write_patch_application;
 pub mod write_plan;
 pub mod write_preflight;
 pub mod write_production_audit_ledger;
+pub mod write_readiness_decision;
 pub mod write_recovery;
 pub mod write_recovery_restore_validation;
 pub mod write_recovery_snapshot;

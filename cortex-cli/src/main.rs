@@ -62,6 +62,7 @@ mod write_patch_application;
 mod write_plan;
 mod write_preflight;
 mod write_production_audit_ledger;
+mod write_readiness_decision;
 mod write_repo_executor;
 mod write_recovery;
 mod write_recovery_restore_validation;
@@ -2612,6 +2613,11 @@ enum ToolAction {
     },
     #[command(about = "Show the patch application design status only (never applies patches, writes files, or mutates repo paths)")]
     PatchApplicationStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show the final write readiness decision only (never enables writes, applies patches, or mutates repo files)")]
+    WriteReadinessDecision {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5350,6 +5356,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::PatchApplicationStatus { json } => {
                 write_patch_application::run_patch_application_status(json)?;
             }
+            ToolAction::WriteReadinessDecision { json } => {
+                write_readiness_decision::run_write_readiness_decision(json)?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7839,6 +7848,20 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::PatchApplicationStatus { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_readiness_decision_parses() {
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "write-readiness-decision", "--json"])
+                .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteReadinessDecision { json: true }
             }
         ));
     }
