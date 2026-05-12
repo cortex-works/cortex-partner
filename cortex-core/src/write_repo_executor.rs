@@ -77,6 +77,12 @@ pub enum RepoExecutorRecoveryStatus {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+pub enum RepoExecutorAttemptStatus {
+    Blocked,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum RepoExecutorBlockerCode {
     RepoRootExecutorDisabled,
     RepoRootExecutorNotEnabled,
@@ -252,6 +258,29 @@ pub struct RepoExecutorRecoveryPlan {
     pub blockers: Vec<RepoExecutorBlocker>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct RepoExecutorAttemptDecision {
+    pub design: RepoExecutorDesign,
+    pub preconditions: RepoExecutorPrecondition,
+    pub policy: RepoExecutorPolicy,
+    pub capabilities: RepoExecutorCapability,
+    pub status: RepoExecutorAttemptStatus,
+    pub preflight_status: RepoExecutorPreflightStatus,
+    pub approval_status: Option<RepoExecutorApprovalStatus>,
+    pub recovery_status: Option<RepoExecutorRecoveryStatus>,
+    pub repo_execution_allowed: bool,
+    pub repo_root_execution_enabled: bool,
+    pub repo_root_mutation_allowed: bool,
+    pub production_execution_enabled: bool,
+    pub approval_present: bool,
+    pub recovery_present: bool,
+    pub recovery_ready: bool,
+    pub audit_execution_marked: bool,
+    pub no_mutation_performed: bool,
+    pub attempt_summary: String,
+    pub blockers: Vec<RepoExecutorBlocker>,
+}
+
 pub fn build_repo_executor_status() -> RepoExecutorStatus {
     RepoExecutorStatus {
         design: RepoExecutorDesign {
@@ -282,7 +311,7 @@ pub fn build_repo_executor_status() -> RepoExecutorStatus {
             preflight_preview_available: true,
             approval_preview_available: true,
             recovery_requirements_available: true,
-            attempt_preview_available: false,
+            attempt_preview_available: true,
             mcp_metadata_only: true,
             fixture_executor_available: true,
             production_writes_available: false,
@@ -585,6 +614,92 @@ pub fn build_repo_executor_recovery_plan(
     }
 }
 
+pub fn build_repo_executor_attempt_decision(
+    preflight: &RepoExecutorPreflightDecision,
+    approval: Option<&RepoExecutorApprovalArtifact>,
+    recovery: Option<&RepoExecutorRecoveryPlan>,
+) -> RepoExecutorAttemptDecision {
+    let base_status = build_repo_executor_status();
+    let mut capabilities = base_status.capabilities;
+    capabilities.attempt_preview_available = true;
+
+    let mut blockers = base_status.blockers.clone();
+    carry_preflight_blockers(&mut blockers, preflight);
+
+    let approval_present = approval.is_some_and(|candidate| candidate.approved);
+    let recovery_present = recovery.is_some();
+    let recovery_ready = recovery.is_some_and(|plan| plan.recovery_ready);
+
+    if !approval_present {
+        ensure_blocker(
+            &mut blockers,
+            RepoExecutorBlockerCode::MissingApproval,
+            "repo-root executor attempt requires a repo-root approval artifact before execution could ever be considered",
+        );
+    }
+
+    if matches!(approval.map(|candidate| candidate.scope), Some(RepoExecutorApprovalScope::FixtureOnly)) {
+        ensure_blocker(
+            &mut blockers,
+            RepoExecutorBlockerCode::FixtureApprovalInvalid,
+            "fixture-only approval artifacts cannot authorize repo-root execution",
+        );
+    }
+
+    if matches!(approval.map(|candidate| candidate.scope), Some(RepoExecutorApprovalScope::RepoRoot))
+        && !approval.is_some_and(|candidate| candidate.product_gate_present)
+    {
+        ensure_blocker(
+            &mut blockers,
+            RepoExecutorBlockerCode::ExplicitProductGateRequired,
+            "repo-root approval artifacts still require an explicit product gate before any execution path can exist",
+        );
+    }
+
+    if !recovery_ready {
+        ensure_blocker(
+            &mut blockers,
+            RepoExecutorBlockerCode::RecoveryPacketRequired,
+            "repo-root executor attempt requires a recovery plan, and repo-root recovery is still not enabled",
+        );
+    }
+
+    ensure_blocker(
+        &mut blockers,
+        RepoExecutorBlockerCode::RepoRootExecutorNotEnabled,
+        "repo-root executor remains design-gated and is not enabled for execution",
+    );
+    ensure_blocker(
+        &mut blockers,
+        RepoExecutorBlockerCode::ProductionExecutorNotImplemented,
+        "production executor is still not implemented for repo-root execution",
+    );
+
+    RepoExecutorAttemptDecision {
+        design: base_status.design,
+        preconditions: base_status.preconditions,
+        policy: base_status.policy,
+        capabilities,
+        status: RepoExecutorAttemptStatus::Blocked,
+        preflight_status: preflight.preflight_status,
+        approval_status: approval.map(|_| RepoExecutorApprovalStatus::Modeled),
+        recovery_status: recovery.map(|_| RepoExecutorRecoveryStatus::RequiredNotEnabled),
+        repo_execution_allowed: false,
+        repo_root_execution_enabled: false,
+        repo_root_mutation_allowed: false,
+        production_execution_enabled: false,
+        approval_present,
+        recovery_present,
+        recovery_ready,
+        audit_execution_marked: false,
+        no_mutation_performed: true,
+        attempt_summary:
+            "blocked: repo-root executor attempt is design-gated only and cannot mutate files"
+                .to_string(),
+        blockers,
+    }
+}
+
 fn detect_git_repo_root(repo_root: &Path) -> Option<PathBuf> {
     let output = Command::new("git")
         .current_dir(repo_root)
@@ -668,10 +783,12 @@ mod tests {
 
     use super::{
         RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorApprovalStatus,
+        RepoExecutorAttemptStatus,
         RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
         RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
         RepoExecutorRecoveryStatus,
         RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
+        build_repo_executor_attempt_decision,
         build_repo_executor_preflight, build_repo_executor_recovery_plan,
         build_repo_executor_status,
         detect_repo_executor_dirty_tree_status,
@@ -880,5 +997,65 @@ mod tests {
         assert!(!recovery.repo_root_execution_enabled);
         assert!(!recovery.repo_root_mutation_allowed);
         assert!(!recovery.required_recovery_steps.is_empty());
+    }
+
+    #[test]
+    fn repo_executor_attempt_stays_blocked_even_with_fake_inputs() {
+        let repo = init_repo();
+        let plan = sample_plan(
+            repo.path(),
+            "README.md",
+            WritePlanOperationKind::Replace,
+            "repo executor candidate\n",
+        );
+        let preflight = build_repo_executor_preflight(
+            repo.path(),
+            &plan,
+            RepoExecutorOperation::ReplaceFile,
+        );
+        let approval = RepoExecutorApprovalArtifact {
+            approval_id: Some("repo-root-approval".to_string()),
+            scope: RepoExecutorApprovalScope::RepoRoot,
+            approved: true,
+            product_gate_present: true,
+            note: Some("fake repo-root approval".to_string()),
+        };
+        let recovery = RepoExecutorRecoveryPlan {
+            design: build_repo_executor_status().design,
+            preconditions: build_repo_executor_status().preconditions,
+            policy: build_repo_executor_status().policy,
+            capabilities: build_repo_executor_status().capabilities,
+            status: super::RepoExecutorPreviewState::Blocked,
+            preflight_status: preflight.preflight_status,
+            recovery_status: RepoExecutorRecoveryStatus::RequiredNotEnabled,
+            recovery_ready: true,
+            fixture_recovery_available: true,
+            unsupported_until_product_gate: false,
+            creates_file_snapshots: false,
+            reads_secret_files: false,
+            mutates_repo: false,
+            repo_root_execution_enabled: false,
+            repo_root_mutation_allowed: false,
+            required_recovery_steps: vec!["fake step".to_string()],
+            recovery_summary: "fake".to_string(),
+            blockers: Vec::new(),
+        };
+
+        let attempt = build_repo_executor_attempt_decision(
+            &preflight,
+            Some(&approval),
+            Some(&recovery),
+        );
+
+        assert_eq!(attempt.status, RepoExecutorAttemptStatus::Blocked);
+        assert!(!attempt.repo_execution_allowed);
+        assert!(!attempt.repo_root_execution_enabled);
+        assert!(!attempt.repo_root_mutation_allowed);
+        assert!(!attempt.production_execution_enabled);
+        assert!(!attempt.audit_execution_marked);
+        assert!(attempt.no_mutation_performed);
+        assert!(attempt.blockers.iter().any(|blocker| {
+            blocker.code == RepoExecutorBlockerCode::RepoRootExecutorNotEnabled
+        }));
     }
 }

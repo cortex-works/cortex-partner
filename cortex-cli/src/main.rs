@@ -2586,6 +2586,17 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Preview a blocked repo-root executor attempt only (never executes or mutates repo files)")]
+    RepoExecutorAttempt {
+        #[arg(long)]
+        preflight_json: String,
+        #[arg(long)]
+        approval_json: Option<String>,
+        #[arg(long)]
+        recovery_json: Option<String>,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Show provider-native tool schema")]
     NativeSchema {
         #[arg(long)]
@@ -5252,6 +5263,19 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_repo_executor::run_repo_executor_recovery_plan(&preflight_json, json)?;
             }
+            ToolAction::RepoExecutorAttempt {
+                preflight_json,
+                approval_json,
+                recovery_json,
+                json,
+            } => {
+                write_repo_executor::run_repo_executor_attempt(
+                    &preflight_json,
+                    approval_json.as_deref(),
+                    recovery_json.as_deref(),
+                    json,
+                )?;
+            }
             ToolAction::NativeSchema { provider, model } => {
                 let schema = dynamic_tools::provider_native_schema(&provider, &model);
                 println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -7664,6 +7688,38 @@ mod tests {
                     json: true,
                 }
             } if preflight_json == "preflight.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_repo_executor_attempt_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "repo-executor-attempt",
+            "--preflight-json",
+            "preflight.json",
+            "--approval-json",
+            "approval.json",
+            "--recovery-json",
+            "recovery.json",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::RepoExecutorAttempt {
+                    preflight_json,
+                    approval_json,
+                    recovery_json,
+                    json: true,
+                }
+            }
+            if preflight_json == "preflight.json"
+                && approval_json.as_deref() == Some("approval.json")
+                && recovery_json.as_deref() == Some("recovery.json")
         ));
     }
 
