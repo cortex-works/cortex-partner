@@ -50,6 +50,7 @@ mod exec;
 mod partner_workflow;
 mod reliability;
 mod token_bench;
+mod write_approval;
 mod write_executor;
 mod write_plan;
 
@@ -2376,6 +2377,17 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Issue a fixture-only approval token for an executor decision (never enables production writes)")]
+    WriteApprovalIssue {
+        #[arg(long)]
+        decision_json: String,
+        #[arg(long, value_enum)]
+        scope: WriteApprovalIssueScopeArg,
+        #[arg(long)]
+        ttl_seconds: i64,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Preview applying a write plan inside a temp-dir sandbox only (never touches repo files)")]
     WriteSandboxPreview {
         #[arg(long)]
@@ -2494,6 +2506,12 @@ enum WriteApprovalScopeArg {
     RepoOwner,
 }
 
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum WriteApprovalIssueScopeArg {
+    FixtureOnly,
+    Production,
+}
+
 #[derive(Clone, Debug, ValueEnum)]
 enum WriteExecutorModeArg {
     Disabled,
@@ -2519,6 +2537,15 @@ impl From<WriteApprovalScopeArg> for cortex_core::write_plan::WriteApprovalScope
             WriteApprovalScopeArg::SingleFile => Self::SingleFile,
             WriteApprovalScopeArg::MultiFile => Self::MultiFile,
             WriteApprovalScopeArg::RepoOwner => Self::RepoOwner,
+        }
+    }
+}
+
+impl From<WriteApprovalIssueScopeArg> for cortex_core::write_approval::WriteApprovalScope {
+    fn from(value: WriteApprovalIssueScopeArg) -> Self {
+        match value {
+            WriteApprovalIssueScopeArg::FixtureOnly => Self::FixtureOnly,
+            WriteApprovalIssueScopeArg::Production => Self::Production,
         }
     }
 }
@@ -4893,6 +4920,19 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_plan::run_write_approval_issue_preview(&plan_json, scope.into(), &issuer, json)?;
             }
+            ToolAction::WriteApprovalIssue {
+                decision_json,
+                scope,
+                ttl_seconds,
+                json,
+            } => {
+                write_approval::run_write_approval_issue(
+                    &decision_json,
+                    scope.into(),
+                    ttl_seconds,
+                    json,
+                )?;
+            }
             ToolAction::WriteRollbackPreview {
                 sandbox_result_json,
                 json,
@@ -6902,6 +6942,35 @@ mod tests {
                     json: true,
                 }
             } if plan_json == "plan.json" && issuer == "reviewer"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_approval_issue_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-approval-issue",
+            "--decision-json",
+            "decision.json",
+            "--scope",
+            "fixture-only",
+            "--ttl-seconds",
+            "300",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteApprovalIssue {
+                    decision_json,
+                    scope: WriteApprovalIssueScopeArg::FixtureOnly,
+                    ttl_seconds: 300,
+                    json: true,
+                }
+            } if decision_json == "decision.json"
         ));
     }
 
