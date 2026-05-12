@@ -2005,9 +2005,14 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Signature generation: unavailable");
     expect(section?.textContent).toContain("Validation chain: blocked by design");
     expect(section?.textContent).toContain("recovery: required, not enabled");
+    expect(section?.textContent).toContain("Recovery snapshot: modeled, unavailable");
+    expect(section?.textContent).toContain("Snapshot capture: unavailable");
+    expect(section?.textContent).toContain("Restore execution: unavailable");
+    expect(section?.textContent).toContain("Restore validation: blocked by design");
     expect(section?.textContent).toContain("production audit: required, not production-ready");
     expect(section?.textContent).toContain("MCP tools: metadata-only");
     expect(section?.textContent).toContain("MCP approval/signing tools: metadata-only");
+    expect(section?.textContent).toContain("MCP recovery tools: metadata-only");
     expect(section?.textContent).toContain("MCP repo executor: metadata-only");
     expect(section?.textContent).toContain("dry-run write planning available");
     expect(section?.textContent).toContain("diff preview: available");

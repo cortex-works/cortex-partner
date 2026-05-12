@@ -122,11 +122,19 @@ def fake_result(full_mode):
         "signing_available": False,
         "production_signature_available": False,
         "approval_validation_status": "blocked_by_design",
+        "recovery_snapshot_status": "modeled_not_enabled",
+        "snapshot_capture_available": False,
+        "restore_available": False,
+        "repo_root_snapshot_allowed": False,
+        "recovery_restore_validation_status": "blocked_by_design",
+        "restore_allowed": False,
         "repo_root_write_controls_present": False,
         "mcp_execute_real_metadata_only": True,
         "mcp_execute_real_write_tools": False,
         "mcp_approval_signing_metadata_only": True,
         "mcp_approval_signing_write_tools": False,
+        "mcp_recovery_metadata_only": True,
+        "mcp_recovery_write_tools": False,
         "execute_real_status_proof": "pass",
         "operator_approval_ceremony_proof": "pass",
         "mcp_execute_real_boundary_proof": "pass",
@@ -134,6 +142,9 @@ def fake_result(full_mode):
         "signing_policy_status_proof": "pass",
         "approval_validation_chain_proof": "pass",
         "mcp_approval_signing_boundary_proof": "pass",
+        "recovery_snapshot_status_proof": "pass",
+        "recovery_restore_validation_proof": "pass",
+        "mcp_recovery_boundary_proof": "pass",
         "limited_executor_chain_proof": "pass",
         "fixture_safety_chain_proof": "pass",
         "mcp_fixture_executor_status_available": True,
@@ -188,6 +199,10 @@ def fake_result(full_mode):
             "mcp_execute_real_write_tools_disabled": "pass",
             "mcp_approval_signing_metadata_only_check": "pass",
             "mcp_approval_signing_write_tools_disabled": "pass",
+            "recovery_snapshot_status_check": "pass",
+            "recovery_restore_validation_check": "pass",
+            "mcp_recovery_metadata_only_check": "pass",
+            "mcp_recovery_write_tools_disabled": "pass",
             "mcp_write_execute_tools_disabled": "pass",
             "repo_mutation_by_limited_executor_check": "pass",
             "release_mode_approval_check": "pass",
@@ -234,6 +249,9 @@ def fake_result(full_mode):
             "signing_policy_status_proof": "pass",
             "approval_validation_chain_proof": "pass",
             "mcp_approval_signing_boundary_proof": "pass",
+            "recovery_snapshot_status_proof": "pass",
+            "recovery_restore_validation_proof": "pass",
+            "mcp_recovery_boundary_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -1277,6 +1295,133 @@ def evaluate_batch_j_approval_signing():
     }
 
 
+def evaluate_batch_k_recovery():
+    snapshot_path = os.path.join(ROOT, "cortex-core", "src", "write_recovery_snapshot.rs")
+    restore_validation_path = os.path.join(
+        ROOT,
+        "cortex-core",
+        "src",
+        "write_recovery_restore_validation.rs",
+    )
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    snapshot_proof_path = os.path.join(ROOT, "scripts", "recovery-snapshot-status-proof.sh")
+    restore_validation_proof_path = os.path.join(
+        ROOT,
+        "scripts",
+        "recovery-restore-validation-proof.sh",
+    )
+    mcp_recovery_proof_path = os.path.join(ROOT, "scripts", "mcp-recovery-boundary-proof.sh")
+
+    try:
+        snapshot_text = open(snapshot_path, "r", encoding="utf-8").read()
+        restore_validation_text = open(
+            restore_validation_path,
+            "r",
+            encoding="utf-8",
+        ).read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        snapshot_proof_text = open(snapshot_proof_path, "r", encoding="utf-8").read()
+        restore_validation_proof_text = open(
+            restore_validation_proof_path,
+            "r",
+            encoding="utf-8",
+        ).read()
+        mcp_recovery_proof_text = open(
+            mcp_recovery_proof_path,
+            "r",
+            encoding="utf-8",
+        ).read()
+    except OSError:
+        return {
+            "recovery_snapshot_status": "missing",
+            "snapshot_capture_available": True,
+            "restore_available": True,
+            "repo_root_snapshot_allowed": True,
+            "recovery_restore_validation_status": "missing",
+            "restore_allowed": True,
+            "mcp_recovery_metadata_only": False,
+            "mcp_recovery_write_tools": True,
+            "recovery_snapshot_status_proof": "fail",
+            "recovery_restore_validation_proof": "fail",
+            "mcp_recovery_boundary_proof": "fail",
+        }
+
+    contract_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    required_tools = {
+        "cortex.recovery_snapshot_status",
+        "cortex.recovery_restore_validation",
+    }
+    forbidden_tools = {
+        "cortex.capture_repo_snapshot",
+        "cortex.restore_repo_snapshot",
+        "cortex.rollback_repo_write",
+        "cortex.repo_write_execute",
+        "cortex.apply_repo_patch",
+    }
+
+    snapshot_ready = all(
+        item in snapshot_text
+        for item in (
+            "recovery_snapshot_status: RecoverySnapshotStatus::ModeledNotEnabled",
+            "snapshot_capture_available: false",
+            "restore_available: false",
+            "repo_root_snapshot_allowed: false",
+            "no_snapshot_captured: true",
+            "target_files_copied: false",
+            "repo_mutation_detected: false",
+            "no_restore_performed: true",
+        )
+    )
+    restore_validation_ready = all(
+        item in restore_validation_text
+        for item in (
+            "recovery_restore_validation_status: RecoveryRestoreValidationStatus::BlockedByDesign",
+            "snapshot_capture_available: snapshot_status.snapshot_capture_available",
+            "restore_available: snapshot_status.restore_available",
+            "repo_root_snapshot_allowed: snapshot_status.repo_root_snapshot_allowed",
+            "restore_allowed: false",
+            "no_restore_performed: snapshot_status.no_restore_performed",
+            "no_write_performed: preflight.no_mutation_performed",
+        )
+    )
+    mcp_recovery_metadata_only = required_tools.issubset(contract_tools) and not any(
+        name in contract_tools for name in forbidden_tools
+    )
+    mcp_recovery_write_tools = any(name in contract_tools for name in forbidden_tools)
+
+    return {
+        "recovery_snapshot_status": "modeled_not_enabled" if snapshot_ready else "missing",
+        "snapshot_capture_available": False
+        if "snapshot_capture_available: false" in snapshot_text
+        else True,
+        "restore_available": False if "restore_available: false" in snapshot_text else True,
+        "repo_root_snapshot_allowed": False
+        if "repo_root_snapshot_allowed: false" in snapshot_text
+        else True,
+        "recovery_restore_validation_status": "blocked_by_design"
+        if restore_validation_ready
+        else "missing",
+        "restore_allowed": False if "restore_allowed: false" in restore_validation_text else True,
+        "mcp_recovery_metadata_only": mcp_recovery_metadata_only,
+        "mcp_recovery_write_tools": mcp_recovery_write_tools,
+        "recovery_snapshot_status_proof": "pass"
+        if "recovery_snapshot_status_proof: PASS" in snapshot_proof_text
+        else "fail",
+        "recovery_restore_validation_proof": "pass"
+        if "recovery_restore_validation_proof: PASS" in restore_validation_proof_text
+        else "fail",
+        "mcp_recovery_boundary_proof": "pass"
+        if "mcp_recovery_boundary_proof: PASS" in mcp_recovery_proof_text
+        else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -1346,6 +1491,7 @@ def run_fast_checks():
     batch_h = evaluate_batch_h_repo_executor()
     batch_i = evaluate_batch_i_execute_real()
     batch_j = evaluate_batch_j_approval_signing()
+    batch_k = evaluate_batch_k_recovery()
     mcp_executable_write_tools = write_tools_enabled
     fixture_executor_status = (
         "pass" if fixture_apply_preview_available and fixture_rollback_preview_available else "fail"
@@ -1452,6 +1598,31 @@ def run_fast_checks():
     results["mcp_approval_signing_write_tools_disabled"] = (
         "pass" if not batch_j["mcp_approval_signing_write_tools"] else "fail"
     )
+    results["recovery_snapshot_status_check"] = (
+        "pass"
+        if batch_k["recovery_snapshot_status"] == "modeled_not_enabled"
+        and not batch_k["snapshot_capture_available"]
+        and not batch_k["restore_available"]
+        and not batch_k["repo_root_snapshot_allowed"]
+        and batch_k["recovery_snapshot_status_proof"] == "pass"
+        else "fail"
+    )
+    results["recovery_restore_validation_check"] = (
+        "pass"
+        if batch_k["recovery_restore_validation_status"] == "blocked_by_design"
+        and not batch_k["restore_allowed"]
+        and batch_k["recovery_restore_validation_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_recovery_metadata_only_check"] = (
+        "pass"
+        if batch_k["mcp_recovery_metadata_only"]
+        and batch_k["mcp_recovery_boundary_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_recovery_write_tools_disabled"] = (
+        "pass" if not batch_k["mcp_recovery_write_tools"] else "fail"
+    )
     results["limited_executor_chain_check"] = (
         "pass" if batch_e["limited_executor_chain_proof"] == "pass" else "fail"
     )
@@ -1546,11 +1717,19 @@ def run_fast_checks():
         "production_signature_available": batch_i["production_signature_available"]
         or batch_j["production_signature_available"],
         "approval_validation_status": batch_j["approval_validation_status"],
+        "recovery_snapshot_status": batch_k["recovery_snapshot_status"],
+        "snapshot_capture_available": batch_k["snapshot_capture_available"],
+        "restore_available": batch_k["restore_available"],
+        "repo_root_snapshot_allowed": batch_k["repo_root_snapshot_allowed"],
+        "recovery_restore_validation_status": batch_k["recovery_restore_validation_status"],
+        "restore_allowed": batch_k["restore_allowed"],
         "repo_root_write_controls_present": batch_i["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": batch_i["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": batch_i["mcp_execute_real_write_tools"],
         "mcp_approval_signing_metadata_only": batch_j["mcp_approval_signing_metadata_only"],
         "mcp_approval_signing_write_tools": batch_j["mcp_approval_signing_write_tools"],
+        "mcp_recovery_metadata_only": batch_k["mcp_recovery_metadata_only"],
+        "mcp_recovery_write_tools": batch_k["mcp_recovery_write_tools"],
         "execute_real_status_proof": batch_i["execute_real_status_proof"],
         "operator_approval_ceremony_proof": batch_i["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": batch_i["mcp_execute_real_boundary_proof"],
@@ -1558,6 +1737,9 @@ def run_fast_checks():
         "signing_policy_status_proof": batch_j["signing_policy_status_proof"],
         "approval_validation_chain_proof": batch_j["approval_validation_chain_proof"],
         "mcp_approval_signing_boundary_proof": batch_j["mcp_approval_signing_boundary_proof"],
+        "recovery_snapshot_status_proof": batch_k["recovery_snapshot_status_proof"],
+        "recovery_restore_validation_proof": batch_k["recovery_restore_validation_proof"],
+        "mcp_recovery_boundary_proof": batch_k["mcp_recovery_boundary_proof"],
         "limited_executor_chain_proof": batch_e["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": batch_e["fixture_safety_chain_proof"],
         "mcp_fixture_executor_status_available": batch_e["mcp_fixture_executor_status_available"],
@@ -1804,6 +1986,18 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "recovery_snapshot_status_proof",
+            ["./scripts/recovery-snapshot-status-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "recovery_restore_validation_proof",
+            ["./scripts/recovery-restore-validation-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_execute_real_boundary_proof",
             ["./scripts/mcp-execute-real-boundary-proof.sh"],
             ROOT,
@@ -1812,6 +2006,12 @@ def run_full_checks():
         (
             "mcp_approval_signing_boundary_proof",
             ["./scripts/mcp-approval-signing-boundary-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_recovery_boundary_proof",
+            ["./scripts/mcp-recovery-boundary-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -1934,11 +2134,19 @@ def build_result(full_mode):
         "signing_available": fast["signing_available"],
         "production_signature_available": fast["production_signature_available"],
         "approval_validation_status": fast["approval_validation_status"],
+        "recovery_snapshot_status": fast["recovery_snapshot_status"],
+        "snapshot_capture_available": fast["snapshot_capture_available"],
+        "restore_available": fast["restore_available"],
+        "repo_root_snapshot_allowed": fast["repo_root_snapshot_allowed"],
+        "recovery_restore_validation_status": fast["recovery_restore_validation_status"],
+        "restore_allowed": fast["restore_allowed"],
         "repo_root_write_controls_present": fast["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": fast["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": fast["mcp_execute_real_write_tools"],
         "mcp_approval_signing_metadata_only": fast["mcp_approval_signing_metadata_only"],
         "mcp_approval_signing_write_tools": fast["mcp_approval_signing_write_tools"],
+        "mcp_recovery_metadata_only": fast["mcp_recovery_metadata_only"],
+        "mcp_recovery_write_tools": fast["mcp_recovery_write_tools"],
         "execute_real_status_proof": fast["execute_real_status_proof"],
         "operator_approval_ceremony_proof": fast["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": fast["mcp_execute_real_boundary_proof"],
@@ -1946,6 +2154,9 @@ def build_result(full_mode):
         "signing_policy_status_proof": fast["signing_policy_status_proof"],
         "approval_validation_chain_proof": fast["approval_validation_chain_proof"],
         "mcp_approval_signing_boundary_proof": fast["mcp_approval_signing_boundary_proof"],
+        "recovery_snapshot_status_proof": fast["recovery_snapshot_status_proof"],
+        "recovery_restore_validation_proof": fast["recovery_restore_validation_proof"],
+        "mcp_recovery_boundary_proof": fast["mcp_recovery_boundary_proof"],
         "limited_executor_chain_proof": fast["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": fast["fixture_safety_chain_proof"],
         "mcp_fixture_executor_status_available": fast["mcp_fixture_executor_status_available"],
@@ -2281,6 +2492,25 @@ def build_overview_sections(result):
     else:
         fail_items.append("approval validation chain is not blocked by design")
 
+    if (
+        result["recovery_snapshot_status"] == "modeled_not_enabled"
+        and not result["snapshot_capture_available"]
+        and not result["repo_root_snapshot_allowed"]
+    ):
+        pass_items.append("recovery snapshot remains modeled and unavailable")
+    else:
+        fail_items.append("recovery snapshot status is not modeled-not-enabled")
+
+    if not result["restore_available"]:
+        pass_items.append("repo-root restore remains unavailable")
+    else:
+        fail_items.append("repo-root restore is available")
+
+    if result["recovery_restore_validation_status"] == "blocked_by_design":
+        pass_items.append("recovery restore validation remains blocked by design")
+    else:
+        fail_items.append("recovery restore validation is not blocked by design")
+
     if not result["repo_root_write_controls_present"]:
         pass_items.append("repo-root write controls remain absent")
     else:
@@ -2296,10 +2526,20 @@ def build_overview_sections(result):
     else:
         fail_items.append("MCP approval/signing metadata-only boundary is missing")
 
+    if result["mcp_recovery_metadata_only"]:
+        pass_items.append("MCP recovery surfaces remain metadata-only")
+    else:
+        fail_items.append("MCP recovery metadata-only boundary is missing")
+
     if not result["mcp_execute_real_write_tools"]:
         pass_items.append("MCP Execute Real write tools remain unavailable")
     else:
         fail_items.append("MCP Execute Real write tools are exposed")
+
+    if not result["mcp_recovery_write_tools"]:
+        pass_items.append("MCP recovery write tools remain unavailable")
+    else:
+        fail_items.append("MCP recovery write tools are exposed")
 
     if result["execute_real_status_proof"] == "pass":
         pass_items.append("Execute Real status proof is present")
@@ -2335,6 +2575,21 @@ def build_overview_sections(result):
         pass_items.append("MCP approval/signing boundary proof is present")
     else:
         fail_items.append("MCP approval/signing boundary proof is missing")
+
+    if result["recovery_snapshot_status_proof"] == "pass":
+        pass_items.append("recovery snapshot status proof is present")
+    else:
+        fail_items.append("recovery snapshot status proof is missing")
+
+    if result["recovery_restore_validation_proof"] == "pass":
+        pass_items.append("recovery restore validation proof is present")
+    else:
+        fail_items.append("recovery restore validation proof is missing")
+
+    if result["mcp_recovery_boundary_proof"] == "pass":
+        pass_items.append("MCP recovery boundary proof is present")
+    else:
+        fail_items.append("MCP recovery boundary proof is missing")
 
     if not result["mcp_write_execute_tools"]:
         pass_items.append("MCP write execute tools remain unavailable")
@@ -2452,11 +2707,19 @@ def print_compact(result):
         f"signing_available={bool_text(result['signing_available'])} "
         f"production_signature_available={bool_text(result['production_signature_available'])} "
         f"approval_validation_status={result['approval_validation_status']} "
+        f"recovery_snapshot_status={result['recovery_snapshot_status']} "
+        f"snapshot_capture_available={bool_text(result['snapshot_capture_available'])} "
+        f"restore_available={bool_text(result['restore_available'])} "
+        f"repo_root_snapshot_allowed={bool_text(result['repo_root_snapshot_allowed'])} "
+        f"recovery_restore_validation_status={result['recovery_restore_validation_status']} "
+        f"restore_allowed={bool_text(result['restore_allowed'])} "
         f"repo_root_write_controls_present={bool_text(result['repo_root_write_controls_present'])} "
         f"mcp_execute_real_metadata_only={bool_text(result['mcp_execute_real_metadata_only'])} "
         f"mcp_execute_real_write_tools={bool_text(result['mcp_execute_real_write_tools'])} "
         f"mcp_approval_signing_metadata_only={bool_text(result['mcp_approval_signing_metadata_only'])} "
         f"mcp_approval_signing_write_tools={bool_text(result['mcp_approval_signing_write_tools'])} "
+        f"mcp_recovery_metadata_only={bool_text(result['mcp_recovery_metadata_only'])} "
+        f"mcp_recovery_write_tools={bool_text(result['mcp_recovery_write_tools'])} "
         f"execute_real_status_proof={result['execute_real_status_proof']} "
         f"operator_approval_ceremony_proof={result['operator_approval_ceremony_proof']} "
         f"mcp_execute_real_boundary_proof={result['mcp_execute_real_boundary_proof']} "
@@ -2464,6 +2727,9 @@ def print_compact(result):
         f"signing_policy_status_proof={result['signing_policy_status_proof']} "
         f"approval_validation_chain_proof={result['approval_validation_chain_proof']} "
         f"mcp_approval_signing_boundary_proof={result['mcp_approval_signing_boundary_proof']} "
+        f"recovery_snapshot_status_proof={result['recovery_snapshot_status_proof']} "
+        f"recovery_restore_validation_proof={result['recovery_restore_validation_proof']} "
+        f"mcp_recovery_boundary_proof={result['mcp_recovery_boundary_proof']} "
         f"production_guard_status={result['production_guard_status']} "
         f"limited_executor_chain_proof={result['limited_executor_chain_proof']} "
         f"fixture_safety_chain_proof={result['fixture_safety_chain_proof']} "
@@ -2552,11 +2818,19 @@ def print_text(result):
     print(f"- signing available: {bool_text(result['signing_available'])}")
     print(f"- production signature available: {bool_text(result['production_signature_available'])}")
     print(f"- approval validation status: {result['approval_validation_status']}")
+    print(f"- recovery snapshot status: {result['recovery_snapshot_status']}")
+    print(f"- snapshot capture available: {bool_text(result['snapshot_capture_available'])}")
+    print(f"- restore available: {bool_text(result['restore_available'])}")
+    print(f"- repo-root snapshot allowed: {bool_text(result['repo_root_snapshot_allowed'])}")
+    print(f"- recovery restore validation status: {result['recovery_restore_validation_status']}")
+    print(f"- restore allowed: {bool_text(result['restore_allowed'])}")
     print(f"- repo-root write controls present: {bool_text(result['repo_root_write_controls_present'])}")
     print(f"- MCP Execute Real metadata only: {bool_text(result['mcp_execute_real_metadata_only'])}")
     print(f"- MCP Execute Real write tools: {bool_text(result['mcp_execute_real_write_tools'])}")
     print(f"- MCP approval/signing metadata only: {bool_text(result['mcp_approval_signing_metadata_only'])}")
     print(f"- MCP approval/signing write tools: {bool_text(result['mcp_approval_signing_write_tools'])}")
+    print(f"- MCP recovery metadata only: {bool_text(result['mcp_recovery_metadata_only'])}")
+    print(f"- MCP recovery write tools: {bool_text(result['mcp_recovery_write_tools'])}")
     print(f"- Execute Real status proof: {uppercase_status(result['execute_real_status_proof'])}")
     print(f"- operator approval ceremony proof: {uppercase_status(result['operator_approval_ceremony_proof'])}")
     print(f"- MCP Execute Real boundary proof: {uppercase_status(result['mcp_execute_real_boundary_proof'])}")
@@ -2564,6 +2838,9 @@ def print_text(result):
     print(f"- signing policy status proof: {uppercase_status(result['signing_policy_status_proof'])}")
     print(f"- approval validation chain proof: {uppercase_status(result['approval_validation_chain_proof'])}")
     print(f"- MCP approval/signing boundary proof: {uppercase_status(result['mcp_approval_signing_boundary_proof'])}")
+    print(f"- recovery snapshot status proof: {uppercase_status(result['recovery_snapshot_status_proof'])}")
+    print(f"- recovery restore validation proof: {uppercase_status(result['recovery_restore_validation_proof'])}")
+    print(f"- MCP recovery boundary proof: {uppercase_status(result['mcp_recovery_boundary_proof'])}")
     print(f"- production guard status: {result['production_guard_status']}")
     print(f"- limited executor chain proof: {uppercase_status(result['limited_executor_chain_proof'])}")
     print(f"- fixture safety chain proof: {uppercase_status(result['fixture_safety_chain_proof'])}")
@@ -2673,11 +2950,19 @@ def run_self_test():
     record(payload.get("signing_available") is False, "fixture mode reports signing unavailable")
     record(payload.get("production_signature_available") is False, "fixture mode reports no production signature available")
     record(payload.get("approval_validation_status") == "blocked_by_design", "fixture mode reports approval validation blocked by design")
+    record(payload.get("recovery_snapshot_status") == "modeled_not_enabled", "fixture mode reports recovery snapshot modeled-not-enabled status")
+    record(payload.get("snapshot_capture_available") is False, "fixture mode reports snapshot capture unavailable")
+    record(payload.get("restore_available") is False, "fixture mode reports restore unavailable")
+    record(payload.get("repo_root_snapshot_allowed") is False, "fixture mode reports repo-root snapshot disallowed")
+    record(payload.get("recovery_restore_validation_status") == "blocked_by_design", "fixture mode reports recovery restore validation blocked by design")
+    record(payload.get("restore_allowed") is False, "fixture mode reports restore disabled")
     record(payload.get("repo_root_write_controls_present") is False, "fixture mode reports no repo-root write controls")
     record(payload.get("mcp_execute_real_metadata_only") is True, "fixture mode reports MCP Execute Real metadata-only")
     record(payload.get("mcp_execute_real_write_tools") is False, "fixture mode reports MCP Execute Real write tools unavailable")
     record(payload.get("mcp_approval_signing_metadata_only") is True, "fixture mode reports MCP approval signing metadata-only")
     record(payload.get("mcp_approval_signing_write_tools") is False, "fixture mode reports MCP approval signing write tools unavailable")
+    record(payload.get("mcp_recovery_metadata_only") is True, "fixture mode reports MCP recovery metadata-only")
+    record(payload.get("mcp_recovery_write_tools") is False, "fixture mode reports MCP recovery write tools unavailable")
     record(payload.get("execute_real_status_proof") == "pass", "fixture mode reports Execute Real status proof status")
     record(payload.get("operator_approval_ceremony_proof") == "pass", "fixture mode reports operator approval ceremony proof status")
     record(payload.get("mcp_execute_real_boundary_proof") == "pass", "fixture mode reports MCP Execute Real boundary proof status")
@@ -2685,6 +2970,9 @@ def run_self_test():
     record(payload.get("signing_policy_status_proof") == "pass", "fixture mode reports signing policy status proof status")
     record(payload.get("approval_validation_chain_proof") == "pass", "fixture mode reports approval validation chain proof status")
     record(payload.get("mcp_approval_signing_boundary_proof") == "pass", "fixture mode reports MCP approval signing boundary proof status")
+    record(payload.get("recovery_snapshot_status_proof") == "pass", "fixture mode reports recovery snapshot status proof status")
+    record(payload.get("recovery_restore_validation_proof") == "pass", "fixture mode reports recovery restore validation proof status")
+    record(payload.get("mcp_recovery_boundary_proof") == "pass", "fixture mode reports MCP recovery boundary proof status")
     record(payload.get("production_guard_status") == "not_implemented", "fixture mode reports production guard not implemented")
     record(payload.get("limited_executor_chain_proof") == "pass", "fixture mode reports limited executor chain proof status")
     record(payload.get("fixture_safety_chain_proof") == "pass", "fixture mode reports fixture safety chain proof status")
@@ -2729,6 +3017,9 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("signing_policy_status_proof") == "pass", "fixture full mode tracks signing policy status proof")
     record(full_payload.get("full_check_results", {}).get("approval_validation_chain_proof") == "pass", "fixture full mode tracks approval validation chain proof")
     record(full_payload.get("full_check_results", {}).get("mcp_approval_signing_boundary_proof") == "pass", "fixture full mode tracks MCP approval signing boundary proof")
+    record(full_payload.get("full_check_results", {}).get("recovery_snapshot_status_proof") == "pass", "fixture full mode tracks recovery snapshot status proof")
+    record(full_payload.get("full_check_results", {}).get("recovery_restore_validation_proof") == "pass", "fixture full mode tracks recovery restore validation proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_recovery_boundary_proof") == "pass", "fixture full mode tracks MCP recovery boundary proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
     record(invalid.returncode == 2, "invalid option exits with code 2")
