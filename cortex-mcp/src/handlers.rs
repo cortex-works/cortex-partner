@@ -110,6 +110,7 @@ pub mod cortex_handlers {
         write_patch_application::build_patch_application_state,
         write_preflight::{WritePreflightRequest, build_write_preflight_decision},
         write_production_audit_ledger::build_production_audit_ledger_state,
+        write_readiness_decision::build_write_readiness_decision,
         write_repo_executor::{
             RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorOperation,
             RepoExecutorPreflightDecision, build_repo_executor_approval_decision,
@@ -840,6 +841,9 @@ pub mod cortex_handlers {
                 }
                 "cortex.patch_application_status" => {
                     self.handle_cortex_patch_application_status(request)
+                }
+                "cortex.write_readiness_decision" => {
+                    self.handle_cortex_write_readiness_decision(request)
                 }
                 "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
@@ -2223,6 +2227,138 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_write_readiness_decision(&self, request: &McpRequest) -> McpResponse {
+            let proof_health = Self::load_write_readiness_proof_health();
+            self.handle_cortex_write_readiness_decision_with_proof_health(request, &proof_health)
+        }
+
+        fn handle_cortex_write_readiness_decision_with_proof_health(
+            &self,
+            request: &McpRequest,
+            proof_health: &Value,
+        ) -> McpResponse {
+            let status = build_write_readiness_decision(proof_health);
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_readiness_decision",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "write_readiness_status": status_value
+                        .get("write_readiness_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "enablement_allowed": status.enablement_allowed,
+                    "execute_real_status": status_value
+                        .get("execute_real_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "repo_executor_design_status": status_value
+                        .get("repo_executor_design_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "repo_executor_gate_status": status_value
+                        .get("repo_executor_gate_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "repo_root_execution_enabled": status.repo_root_execution_enabled,
+                    "repo_root_mutation_allowed": status.repo_root_mutation_allowed,
+                    "approval_issuer_status": status_value
+                        .get("approval_issuer_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "signing_policy_status": status_value
+                        .get("signing_policy_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "validation_chain_status": status_value
+                        .get("validation_chain_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "recovery_snapshot_status": status_value
+                        .get("recovery_snapshot_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "production_audit_ledger_status": status_value
+                        .get("production_audit_ledger_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "patch_application_status": status_value
+                        .get("patch_application_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "proof_health_status": status.proof_health_status,
+                    "proof_health_write_tools_enabled": status.proof_health_write_tools_enabled,
+                    "proof_health_mcp_executable_write_tools": status.proof_health_mcp_executable_write_tools,
+                    "remaining_blockers": status_value
+                        .get("remaining_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "next_required_human_decision": status_value
+                        .get("next_required_human_decision")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_readiness_decision_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn load_write_readiness_proof_health() -> Value {
+            match Self::try_load_write_readiness_proof_health() {
+                Ok(payload) => payload,
+                Err(message) => serde_json::json!({
+                    "status": "missing",
+                    "write_tools_enabled": false,
+                    "mcp_executable_write_tools": false,
+                    "approval_validation_status": "blocked_by_design",
+                    "error": message,
+                }),
+            }
+        }
+
+        fn try_load_write_readiness_proof_health() -> Result<Value, String> {
+            let script_path = Self::resolve_proof_health_script()
+                .ok_or_else(|| "unable to locate scripts/proof-health-summary.sh".to_string())?;
+            let output = Command::new(&script_path)
+                .arg("--json")
+                .output()
+                .map_err(|error| format!("failed to run {}: {error}", script_path.display()))?;
+
+            if !output.status.success() {
+                return Err(format!(
+                    "{} exited with status {}: {}",
+                    script_path.display(),
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim(),
+                ));
+            }
+
+            let stdout = String::from_utf8(output.stdout)
+                .map_err(|_| "proof health summary emitted non-utf8 output".to_string())?;
+            serde_json::from_str(&stdout)
+                .map_err(|error| format!("proof health summary did not emit valid JSON: {error}"))
+        }
+
+        fn resolve_proof_health_script() -> Option<PathBuf> {
+            let mut candidates = Vec::new();
+            if let Ok(current_dir) = std::env::current_dir() {
+                candidates.push(current_dir.join("scripts/proof-health-summary.sh"));
+            }
+            if let Some(repo_root) = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent() {
+                candidates.push(repo_root.join("scripts/proof-health-summary.sh"));
+            }
+
+            candidates.into_iter().find(|path| path.is_file())
+        }
+
         fn handle_cortex_approval_validation_chain(
             &self,
             request: &McpRequest,
@@ -3358,6 +3494,18 @@ pub mod cortex_handlers {
                 apply_available = status.apply_available,
                 no_patch_applied = status.no_patch_applied,
                 primary_blocker = status.primary_blocker,
+            )
+        }
+
+        fn write_readiness_decision_summary_text(
+            status: &cortex_core::write_readiness_decision::WriteReadinessDecision,
+        ) -> String {
+            format!(
+                "Read-only write readiness decision. mcp_executable_write_tools=false. write_readiness_status={write_readiness_status:?}. enablement_allowed={enablement_allowed}. proof_health_status={proof_health_status}. next_required_human_decision={next_required_human_decision:?}",
+                write_readiness_status = status.write_readiness_status,
+                enablement_allowed = status.enablement_allowed,
+                proof_health_status = status.proof_health_status,
+                next_required_human_decision = status.next_required_human_decision,
             )
         }
 
@@ -5679,6 +5827,29 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_write_readiness_boundary_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(6834),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.write_readiness_decision"));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+            assert!(!names.contains(&"cortex.confirm_write"));
+        }
+
+        #[test]
         fn test_approval_validation_chain_tools_list_is_metadata_only() {
             let handlers = CortexHandlers::new();
             let response = handlers.handle(&McpRequest {
@@ -6034,6 +6205,65 @@ pub mod cortex_handlers {
             assert!(payload["status"].get("apply_result").is_none());
             assert!(payload["status"].get("patch_path").is_none());
             assert!(payload["status"].get("target_path").is_none());
+        }
+
+        #[test]
+        fn test_write_readiness_decision_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let request = tool_call_request(
+                7055,
+                "cortex.write_readiness_decision",
+                serde_json::json!({}),
+            );
+            let proof_health = serde_json::json!({
+                "status": "pass",
+                "write_tools_enabled": false,
+                "mcp_executable_write_tools": false,
+                "approval_validation_status": "blocked_by_design",
+            });
+            let response =
+                handlers.handle_cortex_write_readiness_decision_with_proof_health(&request, &proof_health);
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["remaining_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["write_readiness_status"], "not_ready");
+            assert_eq!(payload["enablement_allowed"], false);
+            assert_eq!(payload["execute_real_status"], "disabled");
+            assert_eq!(payload["repo_executor_design_status"], "ready");
+            assert_eq!(payload["repo_executor_gate_status"], "disabled_by_default");
+            assert_eq!(payload["repo_root_execution_enabled"], false);
+            assert_eq!(payload["repo_root_mutation_allowed"], false);
+            assert_eq!(payload["approval_issuer_status"], "draft_only");
+            assert_eq!(payload["signing_policy_status"], "not_configured");
+            assert_eq!(payload["validation_chain_status"], "blocked_by_design");
+            assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
+            assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(payload["patch_application_status"], "design_only");
+            assert_eq!(payload["proof_health_status"], "pass");
+            assert_eq!(payload["proof_health_write_tools_enabled"], false);
+            assert_eq!(payload["proof_health_mcp_executable_write_tools"], false);
+            assert_eq!(
+                payload["next_required_human_decision"],
+                "approve_next_architecture_batch_or_stop"
+            );
+            assert_eq!(payload["status"]["write_readiness_status"], "not_ready");
+            assert_eq!(
+                payload["structuredContent"]["write_readiness_status"],
+                "not_ready"
+            );
+            assert!(blocker_values.contains(&"patch_application_design_only"));
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
+            assert!(!blocker_values.contains(&"proof_health_unavailable"));
+            assert!(payload["status"].get("approval_token").is_none());
+            assert!(payload["status"].get("signature").is_none());
+            assert!(payload["status"].get("apply_result").is_none());
         }
 
         #[test]

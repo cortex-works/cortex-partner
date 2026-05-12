@@ -575,6 +575,35 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The design-only patch application status metadata" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.write_readiness_decision",
+            "Write Readiness Decision",
+            "Read-only. Returns the final not-ready write readiness decision without enabling writes, applying patches, or exposing executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "write_readiness_status": { "type": "string" },
+                "enablement_allowed": { "type": "boolean" },
+                "execute_real_status": { "type": "string" },
+                "repo_executor_design_status": { "type": "string" },
+                "repo_executor_gate_status": { "type": "string" },
+                "repo_root_execution_enabled": { "type": "boolean" },
+                "repo_root_mutation_allowed": { "type": "boolean" },
+                "approval_issuer_status": { "type": "string" },
+                "signing_policy_status": { "type": "string" },
+                "validation_chain_status": { "type": "string" },
+                "recovery_snapshot_status": { "type": "string" },
+                "production_audit_ledger_status": { "type": "string" },
+                "patch_application_status": { "type": "string" },
+                "proof_health_status": { "type": "string" },
+                "proof_health_write_tools_enabled": { "type": "boolean" },
+                "proof_health_mcp_executable_write_tools": { "type": "boolean" },
+                "remaining_blockers": { "type": "array" },
+                "next_required_human_decision": { "type": "string" },
+                "status": { "type": "object", "description": "The write readiness decision metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.approval_validation_chain",
             "Approval Validation Chain",
@@ -846,6 +875,7 @@ mod tests {
         assert!(names.contains(&"cortex.recovery_restore_validation"));
         assert!(names.contains(&"cortex.production_audit_ledger_status"));
         assert!(names.contains(&"cortex.patch_application_status"));
+        assert!(names.contains(&"cortex.write_readiness_decision"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
