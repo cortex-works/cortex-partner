@@ -88,19 +88,25 @@ pub mod cortex_handlers {
         tool_broker::local_readonly_tools,
         types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
         valve::{ContextFitter, hash_input},
+        write_approval::{
+            WriteApprovalIssueRequest, WriteApprovalIssuerMode, WriteApprovalScope,
+            issue_write_approval_token,
+        },
         write_executor::{
-            WriteExecutionBlocker, WriteExecutionDecision, WriteExecutorMode,
+            WriteExecutionBlocker, WriteExecutionDecision, WriteExecutionResult,
+            WriteExecutorMode,
             build_write_execution_decision, build_write_execution_production_check,
         },
         write_plan::{
             DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
             WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
         },
+        write_recovery::build_write_recovery_packet,
     };
     use cortex_storage::{
         db::{
             ArenaStore, CliEngineInvocationStore, CliEngineValidationStore, CouncilStore, Database,
-            JobStore, ResultStore, ToolInvocationStore,
+            JobStore, ResultStore, ToolInvocationStore, WriteAuditStorageSummary,
         },
         scheduler::{SchedulerConfig, SchedulerReport, WorkerScheduler},
         worker::{WorkerRuntime, load_runtime_into_registry},
@@ -789,6 +795,13 @@ pub mod cortex_handlers {
                 }
                 "cortex.write_executor_decision_dry_run" => {
                     self.handle_cortex_write_executor_decision_dry_run(request, &args)
+                }
+                "cortex.write_approval_preview" => {
+                    self.handle_cortex_write_approval_preview(request, &args)
+                }
+                "cortex.write_audit_status" => self.handle_cortex_write_audit_status(request),
+                "cortex.write_recovery_preview" => {
+                    self.handle_cortex_write_recovery_preview(request, &args)
                 }
                 _ => {
                     if let Some(result) = try_dynamic_tool(
@@ -1717,6 +1730,166 @@ pub mod cortex_handlers {
             )
         }
 
+        fn handle_cortex_write_approval_preview(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let decision_json = match args.get("decision_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "decision_json is required",
+                    );
+                }
+            };
+            let decision: WriteExecutionDecision = match serde_json::from_str(decision_json) {
+                Ok(decision) => decision,
+                Err(_) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "decision_json must be valid write executor decision JSON",
+                    );
+                }
+            };
+            let scope = match args
+                .get("scope")
+                .and_then(|value| value.as_str())
+                .unwrap_or("fixture_only")
+            {
+                "fixture_only" => WriteApprovalScope::FixtureOnly,
+                "production" => WriteApprovalScope::Production,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "scope must be one of fixture_only or production",
+                    );
+                }
+            };
+            let ttl_seconds = args
+                .get("ttl_seconds")
+                .and_then(|value| value.as_i64())
+                .unwrap_or(300);
+            let issuer_mode = match scope {
+                WriteApprovalScope::FixtureOnly => WriteApprovalIssuerMode::FixtureOnly,
+                WriteApprovalScope::Production => WriteApprovalIssuerMode::ProductionBlocked,
+            };
+            let issue_decision = issue_write_approval_token(
+                &decision,
+                WriteApprovalIssueRequest::from_decision(
+                    &decision,
+                    scope,
+                    ttl_seconds,
+                    issuer_mode,
+                    "mcp.cortex.write_approval_preview",
+                ),
+            );
+            let issue_value = serde_json::to_value(&issue_decision)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_approval_preview",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "production_allowed": false,
+                    "production_approval_available": false,
+                    "fixture_only": true,
+                    "decision": issue_value.clone(),
+                    "structuredContent": issue_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_approval_preview_summary_text(&issue_decision),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_write_audit_status(&self, request: &McpRequest) -> McpResponse {
+            if let Err(error) = self.ensure_db() {
+                return McpResponse::error(request.id.clone(), -32603, &error);
+            }
+            let summary = match self.with_db(|db| db.write_audit_summary().map_err(|e| e.to_string())) {
+                Ok(summary) => summary,
+                Err(mut response) => {
+                    response.id = request.id.clone();
+                    return response;
+                }
+            };
+            let summary_value = serde_json::to_value(&summary)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_audit_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "production_event_insert_available": false,
+                    "summary": summary_value.clone(),
+                    "structuredContent": summary_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_audit_status_summary_text(&summary),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_write_recovery_preview(
+            &self,
+            request: &McpRequest,
+            args: &Value,
+        ) -> McpResponse {
+            let execution_json = match args.get("execution_json").and_then(|value| value.as_str()) {
+                Some(value) if !value.trim().is_empty() => value,
+                _ => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "execution_json is required",
+                    );
+                }
+            };
+            let execution: WriteExecutionResult = match serde_json::from_str(execution_json) {
+                Ok(execution) => execution,
+                Err(_) => {
+                    return McpResponse::error(
+                        request.id.clone(),
+                        -32602,
+                        "execution_json must be valid write execution JSON",
+                    );
+                }
+            };
+            let packet = match build_write_recovery_packet(&execution) {
+                Ok(packet) => packet,
+                Err(error) => return McpResponse::error(request.id.clone(), -32602, &error),
+            };
+            let packet_value = serde_json::to_value(&packet)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_recovery_preview",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "production_recovery_supported": false,
+                    "packet": packet_value.clone(),
+                    "structuredContent": packet_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_recovery_preview_summary_text(&packet),
+                    }],
+                }),
+            )
+        }
+
         fn build_mcp_write_plan(
             request: &McpRequest,
             args: &Value,
@@ -1867,6 +2040,37 @@ pub mod cortex_handlers {
                 production_execution_enabled = decision.production_execution_enabled,
                 repo_mutation_allowed = decision.repo_mutation_allowed,
                 blockers = blocker_codes,
+            )
+        }
+
+        fn write_approval_preview_summary_text(
+            issue_decision: &cortex_core::write_approval::WriteApprovalIssueDecision,
+        ) -> String {
+            format!(
+                "Preview-only approval boundary. mcp_executable_write_tools=false. issued={issued}. fixture_only={fixture_only}. production_allowed=false. production_approval_available=false. denial_reason={denial_reason:?}",
+                issued = issue_decision.issued,
+                fixture_only = issue_decision.fixture_only,
+                denial_reason = issue_decision.denial_reason,
+            )
+        }
+
+        fn write_audit_status_summary_text(summary: &WriteAuditStorageSummary) -> String {
+            format!(
+                "Read-only write audit status. mcp_executable_write_tools=false. total_events={total_events}. preview_event_count={preview_event_count}. fixture_event_count={fixture_event_count}. production_event_insert_available=false. retained_limit={retained_limit}",
+                total_events = summary.total_events,
+                preview_event_count = summary.preview_event_count,
+                fixture_event_count = summary.fixture_event_count,
+                retained_limit = summary.retained_limit,
+            )
+        }
+
+        fn write_recovery_preview_summary_text(
+            packet: &cortex_core::write_recovery::WriteRecoveryPacket,
+        ) -> String {
+            format!(
+                "Preview-only recovery boundary. mcp_executable_write_tools=false. production_recovery_supported=false. repo_mutation_detected={repo_mutation_detected}. file_count={file_count}",
+                repo_mutation_detected = packet.repo_mutation_detected,
+                file_count = packet.files.len(),
             )
         }
 
@@ -3770,6 +3974,31 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_write_safety_metadata_tools_list_includes_preview_tools() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(521),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.write_approval_preview"));
+            assert!(names.contains(&"cortex.write_audit_status"));
+            assert!(names.contains(&"cortex.write_recovery_preview"));
+            assert!(!names.contains(&"cortex.write_approval_issue"));
+            assert!(!names.contains(&"cortex.write_recovery_packet"));
+            assert!(!names.contains(&"cortex.write_executor_fixture_apply"));
+            assert!(!names.contains(&"cortex.write_executor_fixture_rollback"));
+        }
+
+        #[test]
         fn test_write_executor_decision_dry_run_returns_non_executable_boundary() {
             let dir = tempdir().unwrap();
             std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
@@ -3833,6 +4062,130 @@ pub mod cortex_handlers {
             assert_eq!(payload["decision"]["state"], "blocked");
             assert!(codes.contains(&"production_executor_not_implemented"));
             assert!(codes.contains(&"write_tools_disabled"));
+        }
+
+        #[test]
+        fn test_write_safety_metadata_approval_preview_returns_fixture_only_boundary() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let handlers = CortexHandlers::new();
+            let plan = cortex_core::write_plan::build_dry_run_write_plan(
+                dir.path(),
+                cortex_core::write_plan::WritePlanRequest {
+                    requested_by: "test.mcp.write_approval_preview".to_string(),
+                    operation_kind: cortex_core::write_plan::WritePlanOperationKind::Replace,
+                    target_path_display: "README.md".to_string(),
+                    summary: "preview approval boundary".to_string(),
+                    proposed_text: Some("hello from approval preview\n".to_string()),
+                    max_preview_lines: 12,
+                    dirty_tree_policy_status:
+                        cortex_core::write_plan::WritePlanDirtyTreePolicyStatus::Clean,
+                },
+            );
+            let decision = cortex_core::write_executor::build_write_execution_decision(
+                &plan,
+                cortex_core::write_executor::WriteExecutorMode::FixtureOnly,
+            );
+
+            let response = handlers.handle(&tool_call_request(
+                522,
+                "cortex.write_approval_preview",
+                serde_json::json!({
+                    "decision_json": serde_json::to_string(&decision).unwrap(),
+                    "scope": "fixture_only",
+                    "ttl_seconds": 300,
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["production_allowed"], false);
+            assert_eq!(payload["production_approval_available"], false);
+            assert_eq!(payload["fixture_only"], true);
+            assert_eq!(payload["decision"]["issued"], true);
+            assert_eq!(payload["decision"]["token"]["fixture_only"], true);
+        }
+
+        #[test]
+        fn test_write_safety_metadata_audit_status_returns_non_executable_summary() {
+            let dir = tempdir().unwrap();
+            let db_path = dir.path().join("cortex.db");
+            let db = Database::open(&db_path).unwrap();
+            db.migrate().unwrap();
+            db.insert_write_audit_event(&cortex_storage::db::WriteAuditEventRecord {
+                event_id: "audit-1".to_string(),
+                plan_id: "plan-1".to_string(),
+                execution_id: Some("execution-1".to_string()),
+                approval_token_id: None,
+                event_kind: "fixture_apply".to_string(),
+                event_scope: "fixture".to_string(),
+                redacted_summary: "fixture-only apply metadata recorded".to_string(),
+                detail_hash: hash_input("audit-1"),
+                repo_context_hash: Some(hash_input("repo-context-1")),
+                production_allowed: false,
+                fixture_only: true,
+                created_at: chrono::Utc::now().to_rfc3339(),
+            })
+            .unwrap();
+            drop(db);
+
+            let handlers = CortexHandlers::with_db_path(db_path);
+            let response = handlers.handle(&tool_call_request(
+                523,
+                "cortex.write_audit_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["production_event_insert_available"], false);
+            assert_eq!(payload["summary"]["total_events"], 1);
+            assert_eq!(payload["summary"]["fixture_event_count"], 1);
+        }
+
+        #[test]
+        fn test_write_safety_metadata_recovery_preview_returns_production_unsupported_packet() {
+            let dir = tempdir().unwrap();
+            std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+            let fixture_root = tempdir().unwrap();
+            let handlers = CortexHandlers::new();
+            let plan = cortex_core::write_plan::build_dry_run_write_plan(
+                dir.path(),
+                cortex_core::write_plan::WritePlanRequest {
+                    requested_by: "test.mcp.write_recovery_preview".to_string(),
+                    operation_kind: cortex_core::write_plan::WritePlanOperationKind::Replace,
+                    target_path_display: "README.md".to_string(),
+                    summary: "preview recovery boundary".to_string(),
+                    proposed_text: Some("hello from recovery preview\n".to_string()),
+                    max_preview_lines: 12,
+                    dirty_tree_policy_status:
+                        cortex_core::write_plan::WritePlanDirtyTreePolicyStatus::Clean,
+                },
+            );
+            let execution = cortex_core::write_executor::execute_write_plan_in_fixture(
+                &plan,
+                fixture_root.path(),
+            );
+
+            let response = handlers.handle(&tool_call_request(
+                524,
+                "cortex.write_recovery_preview",
+                serde_json::json!({
+                    "execution_json": serde_json::to_string(&execution).unwrap(),
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["production_recovery_supported"], false);
+            assert_eq!(payload["packet"]["repo_mutation_detected"], false);
+            assert_eq!(payload["packet"]["production_recovery_supported"], false);
         }
 
         #[test]

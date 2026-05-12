@@ -395,6 +395,52 @@ pub fn mcp_tools() -> Vec<ToolContract> {
             }),
             vec!["path", "summary"],
         ),
+        SchemaForge::define_with_required(
+            "cortex.write_approval_preview",
+            "Write Approval Preview",
+            "Preview-only. Returns a fixture-only approval token decision from executor decision JSON. Never authorizes production writes and never persists approval state over MCP.",
+            serde_json::json!({
+                "decision_json": { "type": "string", "description": "Write executor decision JSON to preview for fixture-only approval issuance" },
+                "scope": { "type": "string", "enum": ["fixture_only", "production"], "default": "fixture_only" },
+                "ttl_seconds": { "type": "integer", "default": 300, "minimum": 1 },
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "production_allowed": { "type": "boolean" },
+                "production_approval_available": { "type": "boolean" },
+                "fixture_only": { "type": "boolean" },
+                "decision": { "type": "object", "description": "The read-only approval issue decision preview" },
+            }),
+            vec!["decision_json"],
+        ),
+        SchemaForge::define(
+            "cortex.write_audit_status",
+            "Write Audit Status",
+            "Read-only. Returns persistent preview and fixture write-audit ledger status without exposing executable write tools.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "production_event_insert_available": { "type": "boolean" },
+                "summary": { "type": "object", "description": "Persistent write audit ledger summary" },
+            }),
+        ),
+        SchemaForge::define_with_required(
+            "cortex.write_recovery_preview",
+            "Write Recovery Preview",
+            "Preview-only. Returns a fixture-only recovery packet from write execution JSON. Never performs rollback or production recovery over MCP.",
+            serde_json::json!({
+                "execution_json": { "type": "string", "description": "Fixture-only write execution JSON to preview as a recovery packet" },
+            }),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "production_recovery_supported": { "type": "boolean" },
+                "packet": { "type": "object", "description": "Fixture-only recovery packet preview" },
+            }),
+            vec!["execution_json"],
+        ),
     ]
 }
 
