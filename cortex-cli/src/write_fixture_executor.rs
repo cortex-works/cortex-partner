@@ -1,3 +1,265 @@
+use std::io::Read;
+
+use anyhow::{Context, Result};
+use cortex_core::{
+    valve::hash_input,
+    write_approval::WriteApprovalIssueDecision,
+    write_confirmation::WriteConfirmationDecision,
+    write_executor::WriteExecutionDecision,
+    write_fixture_executor::{
+        FixtureExecutorOperation, FixtureExecutorRequest, FixtureExecutorResult,
+        execute_fixture_executor_request,
+    },
+    write_plan::{WritePlan, WritePlanOperationKind},
+    write_preflight::{
+        WritePreflightBlockerCode, WritePreflightDecision, WritePreflightStatus,
+    },
+    write_recovery::WriteRecoveryPacket,
+};
+
+use crate::write_audit;
+
+pub fn run_write_fixture_apply(
+    execution_json: &str,
+    preflight_json: &str,
+    confirmation_json: &str,
+    approval_json: &str,
+    recovery_json: &str,
+    fixture_root: &str,
+    json: bool,
+) -> Result<()> {
+    let execution_json = read_json_input(execution_json, "write fixture apply")?;
+    let execution_input = parse_execution_input(&execution_json)?;
+    let preflight_json = read_json_input(preflight_json, "write fixture apply preflight")?;
+    let preflight: WritePreflightDecision = serde_json::from_str(&preflight_json)
+        .context("write fixture apply expects valid write preflight JSON")?;
+    let confirmation_json =
+        read_json_input(confirmation_json, "write fixture apply confirmation")?;
+    let confirmation: WriteConfirmationDecision = serde_json::from_str(&confirmation_json)
+        .context("write fixture apply expects valid write confirmation JSON")?;
+    let approval_json = read_json_input(approval_json, "write fixture apply approval")?;
+    let approval: WriteApprovalIssueDecision = serde_json::from_str(&approval_json)
+        .context("write fixture apply expects valid write approval JSON")?;
+    let recovery_json = read_json_input(recovery_json, "write fixture apply recovery")?;
+    let recovery: WriteRecoveryPacket = serde_json::from_str(&recovery_json)
+        .context("write fixture apply expects valid write recovery packet JSON")?;
+
+    let audit_token_id = approval.token.as_ref().map(|token| token.token_id.clone());
+    let request = build_fixture_executor_request(
+        &execution_input,
+        &preflight,
+        &confirmation,
+        &approval,
+        &recovery,
+        fixture_root,
+        true,
+    );
+
+    let requested_event_id = write_audit::record_fixture_executor_apply_request(
+        &request.plan_id,
+        &request.execution_id,
+        audit_token_id.as_deref(),
+        &request.target_path,
+    )?;
+    let mut result = execute_fixture_executor_request(&request);
+    let completed_event_id =
+        write_audit::record_fixture_executor_result(&result, audit_token_id.as_deref())?;
+    result.audit_event_ids = vec![requested_event_id, completed_event_id];
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_fixture_executor_result(&result);
+    }
+    Ok(())
+}
+
+fn build_fixture_executor_request(
+    execution_input: &FixtureExecutionInput,
+    preflight: &WritePreflightDecision,
+    confirmation: &WriteConfirmationDecision,
+    approval: &WriteApprovalIssueDecision,
+    recovery: &WriteRecoveryPacket,
+    fixture_root: &str,
+    audit_storage_available: bool,
+) -> FixtureExecutorRequest {
+    let (plan_id, execution_id, repo_root, operation, target_path, proposed_text) =
+        match execution_input {
+            FixtureExecutionInput::Plan(plan) => {
+                let (operation, target_path, proposed_text) = plan_details(plan);
+                let execution_id = preflight
+                    .decision_id
+                    .clone()
+                    .or(confirmation.decision_id.clone())
+                    .or(approval.execution_id.clone())
+                    .or(approval.decision_id.clone())
+                    .unwrap_or_else(|| recovery.execution_id.clone());
+                (
+                    plan.plan_id.clone(),
+                    execution_id,
+                    plan.path_policy.project_root_display.clone(),
+                    operation,
+                    target_path,
+                    proposed_text,
+                )
+            }
+            FixtureExecutionInput::Decision(decision) => (
+                decision.plan_id.clone(),
+                decision.execution_id.clone(),
+                recovery.rollback_handle.repo_root.clone(),
+                if recovery.rollback_handle.snapshot_path.is_some() {
+                    FixtureExecutorOperation::ReplaceFile
+                } else {
+                    FixtureExecutorOperation::CreateFile
+                },
+                recovery.rollback_handle.target_path.clone(),
+                None,
+            ),
+        };
+
+    let approval_token_id = approval.token.as_ref().map(|token| token.token_id.clone());
+    let recovery_packet_id = write_recovery_packet_id(recovery);
+    let audit_ids_match = preflight.audit_summary_id.is_some()
+        && preflight.audit_summary_id == confirmation.audit_summary_id;
+    let preflight_passed = matches!(
+        preflight.status,
+        WritePreflightStatus::FixtureOnlyReady | WritePreflightStatus::PreviewOnly
+    )
+        && preflight.fixture_available
+        && !preflight.production_execution_allowed
+        && !preflight.repo_mutation_allowed
+        && preflight.plan_id == plan_id
+        && preflight.decision_id.as_deref() == Some(execution_id.as_str())
+        && preflight.approval_token_id == approval_token_id
+        && preflight.recovery_packet_id.as_deref() == Some(recovery_packet_id.as_str())
+        && audit_ids_match
+        && preflight.blockers.iter().all(|blocker| {
+            matches!(
+                blocker.code,
+                WritePreflightBlockerCode::StagedConfirmationRequired
+                    | WritePreflightBlockerCode::RollbackDrillRequired
+            )
+        });
+    let confirmation_passed = confirmation.fixture_drill_allowed
+        && !confirmation.production_execution_allowed
+        && !confirmation.repo_mutation_allowed
+        && confirmation.plan_id == plan_id
+        && confirmation.decision_id.as_deref() == Some(execution_id.as_str())
+        && confirmation.approval_token_id == approval_token_id
+        && confirmation.recovery_packet_id.as_deref() == Some(recovery_packet_id.as_str())
+        && confirmation.audit_summary_id == preflight.audit_summary_id;
+
+    FixtureExecutorRequest {
+        request_id: format!(
+            "fixture-apply:{}",
+            hash_input(&format!("{}:{}", plan_id, execution_id))
+        ),
+        plan_id,
+        execution_id,
+        repo_root,
+        fixture_root: fixture_root.to_string(),
+        operation,
+        target_path,
+        proposed_text,
+        preflight_passed,
+        confirmation_passed,
+        approval_token_id,
+        approval_scope: approval.scope,
+        approval_fixture_only: approval.issued && approval.fixture_only && !approval.production_allowed,
+        recovery_packet: Some(recovery.clone()),
+        audit_storage_available,
+        production_mode: false,
+    }
+}
+
+fn plan_details(plan: &WritePlan) -> (FixtureExecutorOperation, String, Option<String>) {
+    let operation = plan.operations.first();
+    let operation_kind = operation
+        .map(|operation| match operation.operation_kind {
+            WritePlanOperationKind::Create => FixtureExecutorOperation::CreateFile,
+            WritePlanOperationKind::Replace => FixtureExecutorOperation::ReplaceFile,
+            _ => FixtureExecutorOperation::Unsupported,
+        })
+        .unwrap_or(FixtureExecutorOperation::Unsupported);
+    let target_path = plan
+        .path_policy
+        .normalized_relative_path
+        .clone()
+        .or_else(|| operation.map(|operation| operation.target_path.clone()))
+        .unwrap_or_default();
+    let proposed_text = operation.and_then(|operation| operation.proposed_text.clone());
+
+    (operation_kind, target_path, proposed_text)
+}
+
+fn print_fixture_executor_result(result: &FixtureExecutorResult) {
+    println!("=== Fixture Executor Result ===");
+    println!("plan_id={}", result.plan_id);
+    println!("execution_id={}", result.execution_id);
+    println!("state={:?}", result.state);
+    println!("fixture_root={}", result.fixture_root);
+    println!("target_path={}", result.target_path);
+    println!("repo_mutation={}", result.repo_mutation);
+    println!("production_execution={}", result.production_execution);
+    println!(
+        "recovery_handle_id={}",
+        result.recovery_handle_id.as_deref().unwrap_or("none")
+    );
+    println!("audit_event_count={}", result.audit_event_ids.len());
+    println!("blocker_count={}", result.blockers.len());
+}
+
+fn write_recovery_packet_id(packet: &WriteRecoveryPacket) -> String {
+    hash_input(&format!(
+        "write_recovery_packet:plan_id={} execution_id={} repo_root_hash={} fixture_root={} files={} repo_mutation_detected={} production_supported={}",
+        packet.plan_id,
+        packet.execution_id,
+        packet.repo_root_hash,
+        packet.fixture_root,
+        packet.files.len(),
+        packet.repo_mutation_detected,
+        packet.production_recovery_supported,
+    ))
+}
+
+enum FixtureExecutionInput {
+    Plan(WritePlan),
+    Decision(WriteExecutionDecision),
+}
+
+fn parse_execution_input(input: &str) -> Result<FixtureExecutionInput> {
+    if let Ok(plan) = serde_json::from_str::<WritePlan>(input) {
+        return Ok(FixtureExecutionInput::Plan(plan));
+    }
+    if let Ok(decision) = serde_json::from_str::<WriteExecutionDecision>(input) {
+        return Ok(FixtureExecutionInput::Decision(decision));
+    }
+
+    anyhow::bail!(
+        "write fixture apply expects write plan JSON or write executor decision JSON for --execution-json"
+    )
+}
+
+fn read_json_input(input_path: &str, label: &str) -> Result<String> {
+    if input_path == "-" {
+        let mut input = String::new();
+        std::io::stdin()
+            .read_to_string(&mut input)
+            .with_context(|| format!("failed to read {} JSON from stdin", label))?;
+        if input.trim().is_empty() {
+            anyhow::bail!("{} requires non-empty JSON input", label);
+        }
+        Ok(input)
+    } else {
+        let input = std::fs::read_to_string(input_path)
+            .with_context(|| format!("failed to read {} JSON from {}", label, input_path))?;
+        if input.trim().is_empty() {
+            anyhow::bail!("{} requires non-empty JSON input", label);
+        }
+        Ok(input)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{os::unix::fs::symlink, path::Path};

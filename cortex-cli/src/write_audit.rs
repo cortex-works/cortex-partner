@@ -7,6 +7,7 @@ use cortex_core::write_approval::{WriteApprovalIssueDecision, WriteApprovalScope
 use cortex_core::write_executor::{
     WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode, WriteExecutorState,
 };
+use cortex_core::write_fixture_executor::{FixtureExecutorResult, FixtureExecutorState};
 use cortex_storage::db::{Database, WriteAuditEventRecord};
 use uuid::Uuid;
 
@@ -120,6 +121,7 @@ pub fn record_write_executor_decision(decision: &WriteExecutionDecision) -> Resu
         fixture_only: true,
         created_at: Utc::now().to_rfc3339(),
     })
+    .map(|_| ())
 }
 
 pub fn record_write_approval_issue(issued: &WriteApprovalIssueDecision) -> Result<()> {
@@ -162,6 +164,7 @@ pub fn record_write_approval_issue(issued: &WriteApprovalIssueDecision) -> Resul
         fixture_only: true,
         created_at: Utc::now().to_rfc3339(),
     })
+    .map(|_| ())
 }
 
 pub fn record_write_execution_result(result: &WriteExecutionResult) -> Result<()> {
@@ -209,13 +212,93 @@ pub fn record_write_execution_result(result: &WriteExecutionResult) -> Result<()
         fixture_only: true,
         created_at: Utc::now().to_rfc3339(),
     })
+    .map(|_| ())
 }
 
-fn insert_event(record: WriteAuditEventRecord) -> Result<()> {
+pub fn record_fixture_executor_apply_request(
+    plan_id: &str,
+    execution_id: &str,
+    approval_token_id: Option<&str>,
+    target_path: &str,
+) -> Result<String> {
+    insert_event(WriteAuditEventRecord {
+        event_id: Uuid::new_v4().to_string(),
+        plan_id: plan_id.to_string(),
+        execution_id: Some(execution_id.to_string()),
+        approval_token_id: approval_token_id.map(str::to_string),
+        event_kind: "fixture_apply_requested".to_string(),
+        event_scope: "fixture".to_string(),
+        redacted_summary: "fixture-only apply request metadata recorded".to_string(),
+        detail_hash: hash_input(&format!(
+            "plan_id={} execution_id={} target_path={}",
+            plan_id, execution_id, target_path,
+        )),
+        repo_context_hash: Some(hash_input(&format!(
+            "plan_id={} execution_id={} target_path={} scope=fixture_apply_requested",
+            plan_id, execution_id, target_path,
+        ))),
+        production_allowed: false,
+        fixture_only: true,
+        created_at: Utc::now().to_rfc3339(),
+    })
+}
+
+pub fn record_fixture_executor_result(
+    result: &FixtureExecutorResult,
+    approval_token_id: Option<&str>,
+) -> Result<String> {
+    let (event_kind, redacted_summary) = match result.state {
+        FixtureExecutorState::AppliedFixtureOnly => (
+            "fixture_apply",
+            "fixture-only apply metadata recorded",
+        ),
+        FixtureExecutorState::RolledBackFixtureOnly => (
+            "fixture_rollback",
+            "fixture-only rollback metadata recorded",
+        ),
+        FixtureExecutorState::Blocked => (
+            "fixture_apply_blocked",
+            "fixture-only apply block metadata recorded",
+        ),
+    };
+
+    insert_event(WriteAuditEventRecord {
+        event_id: Uuid::new_v4().to_string(),
+        plan_id: result.plan_id.clone(),
+        execution_id: Some(result.execution_id.clone()),
+        approval_token_id: approval_token_id.map(str::to_string),
+        event_kind: event_kind.to_string(),
+        event_scope: "fixture".to_string(),
+        redacted_summary: redacted_summary.to_string(),
+        detail_hash: hash_input(&format!(
+            "plan_id={} execution_id={} state={:?} blockers={} audit_events={}",
+            result.plan_id,
+            result.execution_id,
+            result.state,
+            result.blockers.len(),
+            result.audit_event_ids.len(),
+        )),
+        repo_context_hash: Some(hash_input(&format!(
+            "plan_id={} execution_id={} fixture_root={} target_path={} repo_mutation={} production_execution={}",
+            result.plan_id,
+            result.execution_id,
+            result.fixture_root,
+            result.target_path,
+            result.repo_mutation,
+            result.production_execution,
+        ))),
+        production_allowed: false,
+        fixture_only: true,
+        created_at: Utc::now().to_rfc3339(),
+    })
+}
+
+fn insert_event(record: WriteAuditEventRecord) -> Result<String> {
+    let event_id = record.event_id.clone();
     let db = open_audit_db()?;
     db.insert_write_audit_event(&record)
         .context("failed to persist write audit event")?;
-    Ok(())
+    Ok(event_id)
 }
 
 fn open_audit_db() -> Result<Database> {

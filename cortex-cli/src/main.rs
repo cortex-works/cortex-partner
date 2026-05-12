@@ -2491,6 +2491,25 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(
+        about = "Apply a validated fixture-only execution request (never touches repo files)"
+    )]
+    WriteFixtureApply {
+        #[arg(long)]
+        execution_json: String,
+        #[arg(long)]
+        preflight_json: String,
+        #[arg(long)]
+        confirmation_json: String,
+        #[arg(long)]
+        approval_json: String,
+        #[arg(long)]
+        recovery_json: String,
+        #[arg(long)]
+        fixture_root: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Rollback a fixture-only write execution JSON (never touches repo files)")]
     WriteExecutorFixtureRollback {
         #[arg(long)]
@@ -2500,8 +2519,14 @@ enum ToolAction {
     },
     #[command(about = "Build a fixture-only write recovery packet from execution JSON")]
     WriteRecoveryPacket {
-        #[arg(long)]
-        execution_json: String,
+        #[arg(long, conflicts_with = "plan_json", required_unless_present = "plan_json")]
+        execution_json: Option<String>,
+        #[arg(long, conflicts_with = "execution_json", requires_all = ["decision_json", "fixture_root"])]
+        plan_json: Option<String>,
+        #[arg(long, conflicts_with = "execution_json", requires = "plan_json")]
+        decision_json: Option<String>,
+        #[arg(long, conflicts_with = "execution_json", requires = "plan_json")]
+        fixture_root: Option<String>,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5069,6 +5094,25 @@ fn run() -> anyhow::Result<()> {
             } => {
                 write_executor::run_write_executor_fixture_apply(&plan_json, &fixture_root, json)?;
             }
+            ToolAction::WriteFixtureApply {
+                execution_json,
+                preflight_json,
+                confirmation_json,
+                approval_json,
+                recovery_json,
+                fixture_root,
+                json,
+            } => {
+                write_fixture_executor::run_write_fixture_apply(
+                    &execution_json,
+                    &preflight_json,
+                    &confirmation_json,
+                    &approval_json,
+                    &recovery_json,
+                    &fixture_root,
+                    json,
+                )?;
+            }
             ToolAction::WriteExecutorFixtureRollback {
                 execution_json,
                 json,
@@ -5077,9 +5121,18 @@ fn run() -> anyhow::Result<()> {
             }
             ToolAction::WriteRecoveryPacket {
                 execution_json,
+                plan_json,
+                decision_json,
+                fixture_root,
                 json,
             } => {
-                write_recovery::run_write_recovery_packet(&execution_json, json)?;
+                write_recovery::run_write_recovery_packet(
+                    execution_json.as_deref(),
+                    plan_json.as_deref(),
+                    decision_json.as_deref(),
+                    fixture_root.as_deref(),
+                    json,
+                )?;
             }
             ToolAction::WriteExecutorProductionCheck { plan_json, json } => {
                 write_executor::run_write_executor_production_check(&plan_json, json)?;
@@ -7322,6 +7375,49 @@ mod tests {
     }
 
     #[test]
+    fn test_tools_write_fixture_apply_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-fixture-apply",
+            "--execution-json",
+            "plan.json",
+            "--preflight-json",
+            "preflight.json",
+            "--confirmation-json",
+            "confirmation.json",
+            "--approval-json",
+            "approval.json",
+            "--recovery-json",
+            "recovery.json",
+            "--fixture-root",
+            "/tmp/cortex-fixture",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteFixtureApply {
+                    execution_json,
+                    preflight_json,
+                    confirmation_json,
+                    approval_json,
+                    recovery_json,
+                    fixture_root,
+                    json: true,
+                }
+            } if execution_json == "plan.json"
+                && preflight_json == "preflight.json"
+                && confirmation_json == "confirmation.json"
+                && approval_json == "approval.json"
+                && recovery_json == "recovery.json"
+                && fixture_root == "/tmp/cortex-fixture"
+        ));
+    }
+
+    #[test]
     fn test_tools_write_executor_fixture_rollback_parses() {
         let cli = Cli::try_parse_from([
             "cortex",
@@ -7361,9 +7457,44 @@ mod tests {
             Commands::Tools {
                 action: ToolAction::WriteRecoveryPacket {
                     execution_json,
+                    plan_json: None,
+                    decision_json: None,
+                    fixture_root: None,
                     json: true,
                 }
-            } if execution_json == "execution.json"
+            } if execution_json.as_deref() == Some("execution.json")
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_recovery_packet_planned_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-recovery-packet",
+            "--plan-json",
+            "plan.json",
+            "--decision-json",
+            "decision.json",
+            "--fixture-root",
+            "/tmp/cortex-fixture",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteRecoveryPacket {
+                    execution_json: None,
+                    plan_json,
+                    decision_json,
+                    fixture_root,
+                    json: true,
+                }
+            } if plan_json.as_deref() == Some("plan.json")
+                && decision_json.as_deref() == Some("decision.json")
+                && fixture_root.as_deref() == Some("/tmp/cortex-fixture")
         ));
     }
 

@@ -1,14 +1,42 @@
 use std::io::Read;
+use std::path::Path;
 
 use anyhow::{Context, Result};
-use cortex_core::write_executor::WriteExecutionResult;
-use cortex_core::write_recovery::{WriteRecoveryPacket, build_write_recovery_packet};
+use cortex_core::write_executor::{WriteExecutionDecision, WriteExecutionResult};
+use cortex_core::write_plan::WritePlan;
+use cortex_core::write_recovery::{
+    WriteRecoveryPacket, build_write_recovery_packet, build_write_recovery_packet_from_plan,
+};
 
-pub fn run_write_recovery_packet(execution_json: &str, json: bool) -> Result<()> {
-    let execution_json = read_json_input(execution_json, "write recovery packet")?;
-    let execution: WriteExecutionResult = serde_json::from_str(&execution_json)
-        .context("write recovery packet expects valid write execution JSON")?;
-    let packet = build_write_recovery_packet(&execution).map_err(anyhow::Error::msg)?;
+pub fn run_write_recovery_packet(
+    execution_json: Option<&str>,
+    plan_json: Option<&str>,
+    decision_json: Option<&str>,
+    fixture_root: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    let packet = if let Some(execution_json) = execution_json {
+        let execution_json = read_json_input(execution_json, "write recovery packet")?;
+        let execution: WriteExecutionResult = serde_json::from_str(&execution_json)
+            .context("write recovery packet expects valid write execution JSON")?;
+        build_write_recovery_packet(&execution).map_err(anyhow::Error::msg)?
+    } else {
+        let plan_json = read_json_input(
+            plan_json.expect("plan_json required when execution_json is missing"),
+            "write recovery packet",
+        )?;
+        let plan: WritePlan = serde_json::from_str(&plan_json)
+            .context("write recovery packet expects valid write plan JSON")?;
+        let decision_json = read_json_input(
+            decision_json.expect("decision_json required when execution_json is missing"),
+            "write recovery packet decision",
+        )?;
+        let decision: WriteExecutionDecision = serde_json::from_str(&decision_json)
+            .context("write recovery packet expects valid write executor decision JSON")?;
+        let fixture_root = fixture_root.expect("fixture_root required when execution_json is missing");
+        build_write_recovery_packet_from_plan(&plan, &decision, Path::new(fixture_root))
+            .map_err(anyhow::Error::msg)?
+    };
 
     if json {
         println!("{}", serde_json::to_string_pretty(&packet)?);
@@ -65,7 +93,9 @@ mod tests {
         WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
         build_dry_run_write_plan,
     };
-    use cortex_core::write_recovery::build_write_recovery_packet;
+    use cortex_core::write_recovery::{
+        build_write_recovery_packet, build_write_recovery_packet_from_plan,
+    };
 
     fn sample_execution() -> cortex_core::write_executor::WriteExecutionResult {
         let root = tempdir().unwrap();
@@ -117,5 +147,35 @@ mod tests {
 
         let error = build_write_recovery_packet(&execution).unwrap_err();
         assert!(error.contains("rollback handle"));
+    }
+
+    #[test]
+    fn write_recovery_packet_builds_from_plan_and_decision() {
+        let root = tempdir().unwrap();
+        std::fs::write(root.path().join("README.md"), "hello\n").unwrap();
+        let fixture_root = tempdir().unwrap();
+        let plan = build_dry_run_write_plan(
+            root.path(),
+            WritePlanRequest {
+                requested_by: "test.write_recovery.planned".to_string(),
+                operation_kind: WritePlanOperationKind::Replace,
+                target_path_display: "README.md".to_string(),
+                summary: "write recovery planned test".to_string(),
+                proposed_text: Some("planned recovery output\n".to_string()),
+                max_preview_lines: 12,
+                dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Clean,
+            },
+        );
+        let decision = build_write_execution_decision(&plan, WriteExecutorMode::FixtureOnly);
+
+        let packet =
+            build_write_recovery_packet_from_plan(&plan, &decision, fixture_root.path()).unwrap();
+
+        assert_eq!(packet.plan_id, plan.plan_id);
+        assert_eq!(packet.execution_id, decision.execution_id);
+        assert_eq!(packet.files.len(), 1);
+        assert!(packet.rollback_handle.snapshot_path.is_some());
+        assert!(!packet.production_recovery_supported);
+        assert!(!packet.repo_mutation_detected);
     }
 }
