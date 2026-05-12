@@ -89,10 +89,20 @@ def fake_result(full_mode):
         "rollback_preview_available": True,
         "approval_issue_preview_available": True,
         "audit_ledger_preview_available": True,
+        "write_approval_issuer_status": "fixture_preview",
+        "write_audit_ledger_status": "preview_persistent",
+        "write_recovery_packet_status": "fixture_only",
+        "production_approval_available": False,
+        "production_recovery_available": False,
+        "fixture_safety_chain_proof": "pass",
+        "mcp_write_safety_metadata_proof": "pass",
         "diff_preview_present": True,
         "registered_write_tools": [
+            "cortex.write_approval_preview",
+            "cortex.write_audit_status",
             "cortex.write_executor_decision_dry_run",
             "cortex.write_plan_dry_run",
+            "cortex.write_recovery_preview",
         ],
         "published_release_verifier_available": True,
         "published_release_verifier_status": "pass",
@@ -121,8 +131,13 @@ def fake_result(full_mode):
             "write_approval_issue_proof": "pass",
             "write_plan_audit_proof": "pass",
             "write_audit_ledger_proof": "pass",
+            "write_approval_issuer_proof": "pass",
+            "write_audit_ledger_persistence_proof": "pass",
+            "write_recovery_packet_proof": "pass",
+            "fixture_safety_chain_proof": "pass",
             "mcp_write_plan_proof": "pass",
             "mcp_write_executor_boundary_proof": "pass",
+            "mcp_write_safety_metadata_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -159,22 +174,28 @@ def evaluate_dashboard_write_safety():
         "executor status: disabled",
         "fixture apply proof: available",
         "fixture rollback proof: available",
-        "approval: preview only",
-        "audit ledger: preview only",
+        "approval issuer: fixture-only preview",
+        "audit ledger: preview/fixture persistent",
+        "recovery packet: fixture-only",
+        "production approval: unavailable",
+        "production recovery: unavailable",
         "production execution: unavailable",
         "repo mutation: unavailable",
-        "next blocker: production executor not implemented",
+        "next blocker: limited real executor opt-in design",
         "docs/write-tool-safety-model.md",
-        "release_mode_blocked / dry_run_plan only",
+        "production_blocked / dry_run_plan only",
         "./scripts/write-plan-dry-run-proof.sh",
         "./scripts/write-executor-decision-proof.sh",
         "./scripts/write-executor-fixture-proof.sh",
         "./scripts/write-executor-fixture-rollback-proof.sh",
         "./scripts/write-executor-production-guard-proof.sh",
-        "./scripts/write-approval-model-proof.sh",
-        "./scripts/write-plan-audit-proof.sh",
+        "./scripts/write-approval-issuer-proof.sh",
+        "./scripts/write-audit-ledger-persistence-proof.sh",
+        "./scripts/write-recovery-packet-proof.sh",
+        "./scripts/write-fixture-safety-chain-proof.sh",
         "./scripts/mcp-write-plan-proof.sh",
         "./scripts/mcp-write-executor-boundary-proof.sh",
+        "./scripts/mcp-write-safety-metadata-proof.sh",
     ]
     required_test_strings = [
         "write tools disabled",
@@ -183,21 +204,27 @@ def evaluate_dashboard_write_safety():
         "executor status: disabled",
         "fixture apply proof: available",
         "fixture rollback proof: available",
-        "approval: preview only",
-        "audit ledger: preview only",
+        "approval issuer: fixture-only preview",
+        "audit ledger: preview/fixture persistent",
+        "recovery packet: fixture-only",
+        "production approval: unavailable",
+        "production recovery: unavailable",
         "production execution: unavailable",
         "repo mutation: unavailable",
-        "next blocker: production executor not implemented",
+        "next blocker: limited real executor opt-in design",
         "docs/write-tool-safety-model.md",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-fixture-rollback-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-production-guard-proof.sh",
-        "CORTEX_BIN=target/debug/cortex ./scripts/write-approval-model-proof.sh",
-        "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-audit-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-safety-chain-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh",
     ]
 
     try:
@@ -229,8 +256,11 @@ def evaluate_write_tool_state():
     }
 
     allowed_read_only_tools = {
+        "cortex.write_approval_preview",
+        "cortex.write_audit_status",
         "cortex.write_plan_dry_run",
         "cortex.write_executor_decision_dry_run",
+        "cortex.write_recovery_preview",
     }
     write_tools_enabled = any(name not in allowed_read_only_tools for name in write_tool_names)
     return write_tools_enabled, sorted(write_tool_names)
@@ -333,6 +363,128 @@ def evaluate_write_executor_boundary():
     )
 
 
+def evaluate_batch_e_write_safety():
+    approval_path = os.path.join(ROOT, "cortex-core", "src", "write_approval.rs")
+    audit_cli_path = os.path.join(ROOT, "cortex-cli", "src", "write_audit.rs")
+    audit_schema_path = os.path.join(ROOT, "cortex-storage", "src", "schema.rs")
+    audit_db_path = os.path.join(ROOT, "cortex-storage", "src", "db.rs")
+    recovery_path = os.path.join(ROOT, "cortex-core", "src", "write_recovery.rs")
+    mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    required_scripts = {
+        "write_approval_issuer_proof": os.path.join(ROOT, "scripts", "write-approval-issuer-proof.sh"),
+        "write_audit_ledger_persistence_proof": os.path.join(
+            ROOT, "scripts", "write-audit-ledger-persistence-proof.sh"
+        ),
+        "write_recovery_packet_proof": os.path.join(ROOT, "scripts", "write-recovery-packet-proof.sh"),
+        "fixture_safety_chain_proof": os.path.join(ROOT, "scripts", "write-fixture-safety-chain-proof.sh"),
+        "mcp_write_safety_metadata_proof": os.path.join(ROOT, "scripts", "mcp-write-safety-metadata-proof.sh"),
+    }
+
+    try:
+        approval_text = open(approval_path, "r", encoding="utf-8").read()
+        audit_cli_text = open(audit_cli_path, "r", encoding="utf-8").read()
+        audit_schema_text = open(audit_schema_path, "r", encoding="utf-8").read()
+        audit_db_text = open(audit_db_path, "r", encoding="utf-8").read()
+        recovery_text = open(recovery_path, "r", encoding="utf-8").read()
+        mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+    except OSError:
+        return {
+            "write_approval_issuer_status": "missing",
+            "write_audit_ledger_status": "missing",
+            "write_recovery_packet_status": "missing",
+            "production_approval_available": False,
+            "production_recovery_available": False,
+            "fixture_safety_chain_proof": "fail",
+            "mcp_write_safety_metadata_proof": "fail",
+        }
+
+    approval_ready = all(
+        item in approval_text
+        for item in (
+            "WriteApprovalIssuerMode",
+            "FixtureOnly",
+            "ProductionBlocked",
+            "issue_write_approval_token",
+        )
+    ) and os.path.exists(required_scripts["write_approval_issuer_proof"])
+
+    audit_ready = all(
+        item in audit_schema_text + audit_db_text + audit_cli_text
+        for item in (
+            "write_audit_events",
+            "WriteAuditStorageSummary",
+            "write_audit_summary",
+            "run_write_audit_status",
+            "record_write_approval_issue",
+        )
+    ) and os.path.exists(required_scripts["write_audit_ledger_persistence_proof"])
+
+    recovery_ready = all(
+        item in recovery_text
+        for item in (
+            "WriteRecoveryPacket",
+            "build_write_recovery_packet",
+            "production_recovery_supported: false",
+            "repo_mutation_detected: false",
+        )
+    ) and os.path.exists(required_scripts["write_recovery_packet_proof"])
+
+    production_approval_available = not all(
+        item in approval_text
+        for item in (
+            "ProductionBlocked",
+            "if matches!(request.scope, WriteApprovalScope::Production)",
+            "ProductionApprovalUnavailable",
+        )
+    )
+
+    production_recovery_available = not all(
+        item in recovery_text for item in ("production_recovery_supported: false", "fixture_only_execution")
+    )
+
+    fixture_safety_chain_ready = os.path.exists(required_scripts["fixture_safety_chain_proof"]) and all(
+        item in open(required_scripts["fixture_safety_chain_proof"], "r", encoding="utf-8").read()
+        for item in (
+            "fixture_safety_chain_proof: PASS",
+            "fixture_safety_chain_repo_mutated: false",
+            "fixture_safety_chain_production_execution_enabled: false",
+        )
+    )
+
+    mcp_safety_metadata_ready = (
+        os.path.exists(required_scripts["mcp_write_safety_metadata_proof"])
+        and all(
+            item in open(required_scripts["mcp_write_safety_metadata_proof"], "r", encoding="utf-8").read()
+            for item in (
+                "mcp_write_safety_metadata_proof: PASS",
+                "cortex.write_approval_preview",
+                "cortex.write_audit_status",
+                "cortex.write_recovery_preview",
+            )
+        )
+        and all(
+            item in contracts_text + mcp_handlers_text
+            for item in (
+                "cortex.write_approval_preview",
+                "cortex.write_audit_status",
+                "cortex.write_recovery_preview",
+            )
+        )
+    )
+
+    return {
+        "write_approval_issuer_status": "fixture_preview" if approval_ready else "missing",
+        "write_audit_ledger_status": "preview_persistent" if audit_ready else "missing",
+        "write_recovery_packet_status": "fixture_only" if recovery_ready else "missing",
+        "production_approval_available": production_approval_available,
+        "production_recovery_available": production_recovery_available,
+        "fixture_safety_chain_proof": "pass" if fixture_safety_chain_ready else "fail",
+        "mcp_write_safety_metadata_proof": "pass" if mcp_safety_metadata_ready else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -396,6 +548,7 @@ def run_fast_checks():
         production_write_executor_available,
         repo_mutation_by_executor,
     ) = evaluate_write_executor_boundary()
+    batch_e = evaluate_batch_e_write_safety()
     mcp_executable_write_tools = write_tools_enabled
 
     completed = run_command(["./scripts/release-mode-approval-check.sh", "--json"])
@@ -447,6 +600,13 @@ def run_fast_checks():
         "rollback_preview_available": rollback_preview_available,
         "approval_issue_preview_available": approval_issue_preview_available,
         "audit_ledger_preview_available": audit_ledger_preview_available,
+        "write_approval_issuer_status": batch_e["write_approval_issuer_status"],
+        "write_audit_ledger_status": batch_e["write_audit_ledger_status"],
+        "write_recovery_packet_status": batch_e["write_recovery_packet_status"],
+        "production_approval_available": batch_e["production_approval_available"],
+        "production_recovery_available": batch_e["production_recovery_available"],
+        "fixture_safety_chain_proof": batch_e["fixture_safety_chain_proof"],
+        "mcp_write_safety_metadata_proof": batch_e["mcp_write_safety_metadata_proof"],
         "diff_preview_present": diff_preview_present,
         "registered_write_tools": registered_write_tools,
         "published_release_verifier_available": published_release_verifier_available,
@@ -529,6 +689,30 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "write_approval_issuer_proof",
+            ["./scripts/write-approval-issuer-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_audit_ledger_persistence_proof",
+            ["./scripts/write-audit-ledger-persistence-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "write_recovery_packet_proof",
+            ["./scripts/write-recovery-packet-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "fixture_safety_chain_proof",
+            ["./scripts/write-fixture-safety-chain-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_write_plan_proof",
             ["./scripts/mcp-write-plan-proof.sh"],
             ROOT,
@@ -537,6 +721,12 @@ def run_full_checks():
         (
             "mcp_write_executor_boundary_proof",
             ["./scripts/mcp-write-executor-boundary-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_write_safety_metadata_proof",
+            ["./scripts/mcp-write-safety-metadata-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -626,6 +816,13 @@ def build_result(full_mode):
         "rollback_preview_available": fast["rollback_preview_available"],
         "approval_issue_preview_available": fast["approval_issue_preview_available"],
         "audit_ledger_preview_available": fast["audit_ledger_preview_available"],
+        "write_approval_issuer_status": fast["write_approval_issuer_status"],
+        "write_audit_ledger_status": fast["write_audit_ledger_status"],
+        "write_recovery_packet_status": fast["write_recovery_packet_status"],
+        "production_approval_available": fast["production_approval_available"],
+        "production_recovery_available": fast["production_recovery_available"],
+        "fixture_safety_chain_proof": fast["fixture_safety_chain_proof"],
+        "mcp_write_safety_metadata_proof": fast["mcp_write_safety_metadata_proof"],
         "diff_preview_present": fast["diff_preview_present"],
         "registered_write_tools": fast["registered_write_tools"],
         "published_release_verifier_available": fast["published_release_verifier_available"],
@@ -773,6 +970,41 @@ def build_overview_sections(result):
     else:
         fail_items.append("audit ledger preview is missing")
 
+    if result["write_approval_issuer_status"] == "fixture_preview":
+        pass_items.append("approval issuer is fixture-only preview")
+    else:
+        fail_items.append("approval issuer status is missing")
+
+    if result["write_audit_ledger_status"] == "preview_persistent":
+        pass_items.append("audit ledger is preview and fixture persistent")
+    else:
+        fail_items.append("audit ledger persistence status is missing")
+
+    if result["write_recovery_packet_status"] == "fixture_only":
+        pass_items.append("recovery packet is fixture-only")
+    else:
+        fail_items.append("recovery packet status is missing")
+
+    if not result["production_approval_available"]:
+        pass_items.append("production approval remains unavailable")
+    else:
+        fail_items.append("production approval is available")
+
+    if not result["production_recovery_available"]:
+        pass_items.append("production recovery remains unavailable")
+    else:
+        fail_items.append("production recovery is available")
+
+    if result["fixture_safety_chain_proof"] == "pass":
+        pass_items.append("fixture safety chain proof is present")
+    else:
+        fail_items.append("fixture safety chain proof is missing")
+
+    if result["mcp_write_safety_metadata_proof"] == "pass":
+        pass_items.append("MCP write safety metadata proof is present")
+    else:
+        fail_items.append("MCP write safety metadata proof is missing")
+
     if not result["production_write_executor_available"]:
         pass_items.append("production write executor remains unavailable")
     else:
@@ -847,6 +1079,13 @@ def print_compact(result):
         f"approval_issue_preview_available={bool_text(result['approval_issue_preview_available'])} "
         f"audit_model_present={bool_text(result['audit_model_present'])} "
         f"audit_ledger_preview_available={bool_text(result['audit_ledger_preview_available'])} "
+        f"write_approval_issuer_status={result['write_approval_issuer_status']} "
+        f"write_audit_ledger_status={result['write_audit_ledger_status']} "
+        f"write_recovery_packet_status={result['write_recovery_packet_status']} "
+        f"production_approval_available={bool_text(result['production_approval_available'])} "
+        f"production_recovery_available={bool_text(result['production_recovery_available'])} "
+        f"fixture_safety_chain_proof={result['fixture_safety_chain_proof']} "
+        f"mcp_write_safety_metadata_proof={result['mcp_write_safety_metadata_proof']} "
         f"production_write_executor_available={bool_text(result['production_write_executor_available'])} "
         f"repo_mutation_by_executor={bool_text(result['repo_mutation_by_executor'])} "
         f"dashboard_write_safety_status={result['dashboard_write_safety_status']}"
@@ -894,6 +1133,13 @@ def print_text(result):
     print(f"- approval issue preview available: {bool_text(result['approval_issue_preview_available'])}")
     print(f"- audit model present: {bool_text(result['audit_model_present'])}")
     print(f"- audit ledger preview available: {bool_text(result['audit_ledger_preview_available'])}")
+    print(f"- write approval issuer status: {result['write_approval_issuer_status']}")
+    print(f"- write audit ledger status: {result['write_audit_ledger_status']}")
+    print(f"- write recovery packet status: {result['write_recovery_packet_status']}")
+    print(f"- production approval available: {bool_text(result['production_approval_available'])}")
+    print(f"- production recovery available: {bool_text(result['production_recovery_available'])}")
+    print(f"- fixture safety chain proof: {uppercase_status(result['fixture_safety_chain_proof'])}")
+    print(f"- MCP write safety metadata proof: {uppercase_status(result['mcp_write_safety_metadata_proof'])}")
     print(f"- production write executor available: {bool_text(result['production_write_executor_available'])}")
     print(f"- repo mutation by executor: {bool_text(result['repo_mutation_by_executor'])}")
     print(f"- registered write tools: {', '.join(result['registered_write_tools']) if result['registered_write_tools'] else 'none'}")
@@ -962,6 +1208,13 @@ def run_self_test():
     record(payload.get("approval_issue_preview_available") is True, "fixture mode reports approval issue preview available")
     record(payload.get("audit_model_present") is True, "fixture mode reports audit model present")
     record(payload.get("audit_ledger_preview_available") is True, "fixture mode reports audit ledger preview available")
+    record(payload.get("write_approval_issuer_status") == "fixture_preview", "fixture mode reports approval issuer fixture preview status")
+    record(payload.get("write_audit_ledger_status") == "preview_persistent", "fixture mode reports audit ledger persistent status")
+    record(payload.get("write_recovery_packet_status") == "fixture_only", "fixture mode reports recovery packet fixture-only status")
+    record(payload.get("production_approval_available") is False, "fixture mode reports production approval unavailable")
+    record(payload.get("production_recovery_available") is False, "fixture mode reports production recovery unavailable")
+    record(payload.get("fixture_safety_chain_proof") == "pass", "fixture mode reports fixture safety chain proof status")
+    record(payload.get("mcp_write_safety_metadata_proof") == "pass", "fixture mode reports MCP write safety metadata proof status")
     record(payload.get("production_write_executor_available") is False, "fixture mode reports production write executor unavailable")
     record(payload.get("repo_mutation_by_executor") is False, "fixture mode reports repo mutation by executor unavailable")
     record(payload.get("dashboard_write_safety_status") == "pass", "fixture mode reports dashboard write safety visible")
@@ -974,6 +1227,8 @@ def run_self_test():
         except json.JSONDecodeError:
             full_payload = {}
     record(full_payload.get("full_checks_passed") is True, "fixture full mode reports full checks passed")
+    record(full_payload.get("full_check_results", {}).get("fixture_safety_chain_proof") == "pass", "fixture full mode tracks fixture safety chain proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_write_safety_metadata_proof") == "pass", "fixture full mode tracks MCP write safety metadata proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
     record(invalid.returncode == 2, "invalid option exits with code 2")
