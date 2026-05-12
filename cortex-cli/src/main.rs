@@ -2441,6 +2441,27 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(
+        about = "Classify limited executor preflight readiness only (never executes or mutates repo files)"
+    )]
+    WritePreflight {
+        #[arg(long, conflicts_with = "decision_json", required_unless_present = "decision_json")]
+        plan_json: Option<String>,
+        #[arg(long, conflicts_with = "plan_json", required_unless_present = "plan_json")]
+        decision_json: Option<String>,
+        #[arg(long)]
+        approval_json: Option<String>,
+        #[arg(long)]
+        audit_status_json: Option<String>,
+        #[arg(long)]
+        recovery_json: Option<String>,
+        #[arg(long)]
+        fixture_root: Option<String>,
+        #[arg(long, default_value = ".")]
+        repo_root: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Build a write executor decision preview only (never writes files)")]
     WriteExecutorDecision {
         #[arg(long)]
@@ -4995,6 +5016,27 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteAuditRead { id, json } => {
                 write_audit::run_write_audit_read(&id, json)?;
             }
+            ToolAction::WritePreflight {
+                plan_json,
+                decision_json,
+                approval_json,
+                audit_status_json,
+                recovery_json,
+                fixture_root,
+                repo_root,
+                json,
+            } => {
+                write_preflight::run_write_preflight_preview(
+                    plan_json.as_deref(),
+                    decision_json.as_deref(),
+                    approval_json.as_deref(),
+                    audit_status_json.as_deref(),
+                    recovery_json.as_deref(),
+                    fixture_root.as_deref(),
+                    &repo_root,
+                    json,
+                )?;
+            }
             ToolAction::WriteExecutorDecision {
                 plan_json,
                 mode,
@@ -7135,6 +7177,50 @@ mod tests {
                     json: true,
                 }
             } if id == "audit-1"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_preflight_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-preflight",
+            "--plan-json",
+            "plan.json",
+            "--approval-json",
+            "approval.json",
+            "--audit-status-json",
+            "audit.json",
+            "--recovery-json",
+            "recovery.json",
+            "--fixture-root",
+            "/tmp/cortex-fixture",
+            "--repo-root",
+            "/tmp/cortex-project",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WritePreflight {
+                    plan_json,
+                    decision_json: None,
+                    approval_json,
+                    audit_status_json,
+                    recovery_json,
+                    fixture_root,
+                    repo_root,
+                    json: true,
+                }
+            } if plan_json.as_deref() == Some("plan.json")
+                && approval_json.as_deref() == Some("approval.json")
+                && audit_status_json.as_deref() == Some("audit.json")
+                && recovery_json.as_deref() == Some("recovery.json")
+                && fixture_root.as_deref() == Some("/tmp/cortex-fixture")
+                && repo_root == "/tmp/cortex-project"
         ));
     }
 
