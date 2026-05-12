@@ -1999,9 +1999,15 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Repo-root executor: design-gated");
     expect(section?.textContent).toContain("Execute Real: disabled");
     expect(section?.textContent).toContain("approval ceremony: draft-only");
+    expect(section?.textContent).toContain("Approval issuer: draft-only");
+    expect(section?.textContent).toContain("Token issuance: unavailable");
+    expect(section?.textContent).toContain("Signing policy: not configured");
+    expect(section?.textContent).toContain("Signature generation: unavailable");
+    expect(section?.textContent).toContain("Validation chain: blocked by design");
     expect(section?.textContent).toContain("recovery: required, not enabled");
     expect(section?.textContent).toContain("production audit: required, not production-ready");
     expect(section?.textContent).toContain("MCP tools: metadata-only");
+    expect(section?.textContent).toContain("MCP approval/signing tools: metadata-only");
     expect(section?.textContent).toContain("MCP repo executor: metadata-only");
     expect(section?.textContent).toContain("dry-run write planning available");
     expect(section?.textContent).toContain("diff preview: available");
@@ -2010,7 +2016,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("fixture apply proof: available");
     expect(section?.textContent).toContain("fixture rollback proof: available");
     expect(section?.textContent).toContain("limited executor chain: available");
-    expect(section?.textContent).toContain("approval issuer: fixture-only preview");
+    expect(section?.textContent).toContain("write approval issuer: fixture-only preview");
     expect(section?.textContent).toContain("audit ledger: preview/fixture persistent");
     expect(section?.textContent).toContain("recovery packet: fixture-only");
     expect(section?.textContent).toContain("production approval: unavailable");
@@ -2064,6 +2070,9 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Partner command proof");
     expect(proofText).toContain("Execute Real status proof");
     expect(proofText).toContain("Operator approval ceremony proof");
+    expect(proofText).toContain("Approval issuer status proof");
+    expect(proofText).toContain("Signing policy status proof");
+    expect(proofText).toContain("Approval validation chain proof");
     expect(proofText).toContain("Write plan proof");
     expect(proofText).toContain("Write executor decision proof");
     expect(proofText).toContain("Fixture executor");
@@ -2094,11 +2103,17 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("disabled");
     expect(proofText).toContain("Approval ceremony");
     expect(proofText).toContain("draft-only");
+    expect(proofText).toContain("Approval issuer");
+    expect(proofText).toContain("Token issuance");
+    expect(proofText).toContain("Signing policy");
+    expect(proofText).toContain("Signature generation");
+    expect(proofText).toContain("Validation chain");
     expect(proofText).toContain("Recovery");
     expect(proofText).toContain("required, not enabled");
     expect(proofText).toContain("Production audit");
     expect(proofText).toContain("required, not production-ready");
     expect(proofText).toContain("MCP tools");
+    expect(proofText).toContain("MCP approval/signing tools");
     expect(proofText).toContain("MCP repo executor");
     expect(proofText).toContain("metadata-only");
     expect(proofText).toContain("Limited executor");
@@ -2118,7 +2133,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Fixture executor proof");
     expect(proofText).toContain("Fixture apply proof");
     expect(proofText).toContain("Fixture rollback proof");
-    expect(proofText).toContain("Approval issuer");
+    expect(proofText).toContain("Write approval issuer");
     expect(proofText).toContain("Audit ledger");
     expect(proofText).toContain("Recovery packet");
     expect(proofText).toContain("Production approval");
@@ -2137,6 +2152,9 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("./scripts/normal-verify.sh --fast --serial-rust");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/execute-real-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-issuer-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh");
@@ -2155,6 +2173,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-approval-signing-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
     expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
@@ -2168,6 +2187,8 @@ describe("partner planner readiness panel", () => {
     expect(proofText).not.toContain("Publish");
     expect(proofText).not.toContain("Release");
     expect(proofText).not.toContain("Enable Writes");
+    expect(proofButtons.find((button) => button.textContent?.includes("Issue Approval"))).toBeUndefined();
+    expect(proofButtons.find((button) => button.textContent?.includes("Sign Approval"))).toBeUndefined();
     expect(proofButtons.find((button) => button.textContent?.includes("Execute Real"))).toBeUndefined();
     expect(proofButtons.find((button) => button.textContent?.includes("Apply"))).toBeUndefined();
     expect(proofButtons.find((button) => button.textContent?.includes("Rollback"))).toBeUndefined();
