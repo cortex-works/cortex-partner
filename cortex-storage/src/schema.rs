@@ -456,6 +456,25 @@ CREATE INDEX IF NOT EXISTS idx_budget_events_request ON real_execution_budget_ev
 CREATE INDEX IF NOT EXISTS idx_budget_events_created ON real_execution_budget_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_budget_events_type ON real_execution_budget_events(event_type);
 
+CREATE TABLE IF NOT EXISTS write_audit_events (
+    event_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    execution_id TEXT,
+    approval_token_id TEXT,
+    event_kind TEXT NOT NULL,
+    event_scope TEXT NOT NULL,
+    redacted_summary TEXT NOT NULL,
+    detail_hash TEXT NOT NULL,
+    repo_context_hash TEXT,
+    production_allowed INTEGER NOT NULL DEFAULT 0,
+    fixture_only INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_write_audit_events_created ON write_audit_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_write_audit_events_kind ON write_audit_events(event_kind);
+CREATE INDEX IF NOT EXISTS idx_write_audit_events_plan ON write_audit_events(plan_id);
+
 CREATE TABLE IF NOT EXISTS provider_reliability_state (
     provider_id TEXT NOT NULL,
     model_id TEXT NOT NULL DEFAULT '',

@@ -7,6 +7,8 @@ use cortex_core::write_approval::{
 };
 use cortex_core::write_executor::WriteExecutionDecision;
 
+use crate::write_audit;
+
 pub fn run_write_approval_issue(
     decision_json: &str,
     scope: WriteApprovalScope,
@@ -24,6 +26,7 @@ pub fn run_write_approval_issue(
         "cli.tools.write_approval_issue",
     );
     let issued = issue_write_approval_token(&decision, request);
+    write_audit::record_write_approval_issue(&issued)?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&issued)?);

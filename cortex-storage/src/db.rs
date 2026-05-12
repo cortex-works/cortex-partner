@@ -5,8 +5,10 @@ use cortex_core::{
     valve::{ContextFitter, hash_input},
 };
 use rusqlite::{Connection, params};
+use serde::Serialize;
 
 const DEFAULT_SNAPSHOT_RETENTION: i64 = 150;
+const DEFAULT_WRITE_AUDIT_RETENTION: i64 = 500;
 
 fn snapshot_retention_limit() -> i64 {
     std::env::var("CORTEX_COMPACT_SNAPSHOT_RETENTION")
@@ -16,6 +18,14 @@ fn snapshot_retention_limit() -> i64 {
         .unwrap_or(DEFAULT_SNAPSHOT_RETENTION)
 }
 
+fn write_audit_retention_limit() -> i64 {
+    std::env::var("CORTEX_WRITE_AUDIT_RETENTION")
+        .ok()
+        .and_then(|s| s.parse::<i64>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(DEFAULT_WRITE_AUDIT_RETENTION)
+}
+
 #[derive(Debug, Clone)]
 pub struct SnapshotStorageSummary {
     pub total_snapshots: i64,
@@ -23,6 +33,17 @@ pub struct SnapshotStorageSummary {
     pub total_source_bytes: i64,
     pub total_response_bytes: i64,
     pub total_compact_json_bytes: i64,
+    pub oldest_created_at: Option<String>,
+    pub newest_created_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WriteAuditStorageSummary {
+    pub total_events: i64,
+    pub retained_limit: i64,
+    pub preview_event_count: i64,
+    pub fixture_event_count: i64,
+    pub production_event_insert_available: bool,
     pub oldest_created_at: Option<String>,
     pub newest_created_at: Option<String>,
 }
@@ -1198,6 +1219,161 @@ impl Database {
         stmt.execute(params![retention])?;
         Ok(self.conn.changes() as i64)
     }
+
+    pub fn insert_write_audit_event(
+        &self,
+        record: &WriteAuditEventRecord,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO write_audit_events
+             (event_id, plan_id, execution_id, approval_token_id, event_kind, event_scope,
+              redacted_summary, detail_hash, repo_context_hash, production_allowed,
+              fixture_only, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                record.event_id,
+                record.plan_id,
+                record.execution_id,
+                record.approval_token_id,
+                record.event_kind,
+                record.event_scope,
+                record.redacted_summary,
+                record.detail_hash,
+                record.repo_context_hash,
+                record.production_allowed as i64,
+                record.fixture_only as i64,
+                record.created_at,
+            ],
+        )?;
+        self.prune_write_audit_events(write_audit_retention_limit())?;
+        Ok(())
+    }
+
+    pub fn list_write_audit_events(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<WriteAuditEventRecord>, rusqlite::Error> {
+        let limit = limit.min(100);
+        let mut stmt = self.conn.prepare(
+            "SELECT event_id, plan_id, execution_id, approval_token_id, event_kind, event_scope,
+                    redacted_summary, detail_hash, repo_context_hash, production_allowed,
+                    fixture_only, created_at
+             FROM write_audit_events
+             ORDER BY created_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(WriteAuditEventRecord {
+                event_id: row.get(0)?,
+                plan_id: row.get(1)?,
+                execution_id: row.get(2)?,
+                approval_token_id: row.get(3)?,
+                event_kind: row.get(4)?,
+                event_scope: row.get(5)?,
+                redacted_summary: row.get(6)?,
+                detail_hash: row.get(7)?,
+                repo_context_hash: row.get(8)?,
+                production_allowed: row.get::<_, i64>(9)? != 0,
+                fixture_only: row.get::<_, i64>(10)? != 0,
+                created_at: row.get(11)?,
+            })
+        })?;
+
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
+    }
+
+    pub fn get_write_audit_event(
+        &self,
+        event_id: &str,
+    ) -> Result<Option<WriteAuditEventRecord>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT event_id, plan_id, execution_id, approval_token_id, event_kind, event_scope,
+                    redacted_summary, detail_hash, repo_context_hash, production_allowed,
+                    fixture_only, created_at
+             FROM write_audit_events
+             WHERE event_id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![event_id], |row| {
+            Ok(WriteAuditEventRecord {
+                event_id: row.get(0)?,
+                plan_id: row.get(1)?,
+                execution_id: row.get(2)?,
+                approval_token_id: row.get(3)?,
+                event_kind: row.get(4)?,
+                event_scope: row.get(5)?,
+                redacted_summary: row.get(6)?,
+                detail_hash: row.get(7)?,
+                repo_context_hash: row.get(8)?,
+                production_allowed: row.get::<_, i64>(9)? != 0,
+                fixture_only: row.get::<_, i64>(10)? != 0,
+                created_at: row.get(11)?,
+            })
+        })?;
+
+        match rows.next() {
+            Some(Ok(row)) => Ok(Some(row)),
+            Some(Err(error)) => Err(error),
+            None => Ok(None),
+        }
+    }
+
+    pub fn write_audit_summary(&self) -> Result<WriteAuditStorageSummary, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT COUNT(*) as total_events,
+                    COALESCE(SUM(CASE WHEN event_scope = 'preview' THEN 1 ELSE 0 END), 0) as preview_event_count,
+                    COALESCE(SUM(CASE WHEN event_scope = 'fixture' THEN 1 ELSE 0 END), 0) as fixture_event_count,
+                    MIN(created_at) as oldest_created_at,
+                    MAX(created_at) as newest_created_at
+             FROM write_audit_events",
+        )?;
+
+        let (
+            total_events,
+            preview_event_count,
+            fixture_event_count,
+            oldest_created_at,
+            newest_created_at,
+        ) = stmt.query_row([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+            ))
+        })?;
+
+        Ok(WriteAuditStorageSummary {
+            total_events,
+            retained_limit: write_audit_retention_limit(),
+            preview_event_count,
+            fixture_event_count,
+            production_event_insert_available: false,
+            oldest_created_at,
+            newest_created_at,
+        })
+    }
+
+    pub fn prune_write_audit_events(&self, retention: i64) -> Result<i64, rusqlite::Error> {
+        if retention <= 0 {
+            return Ok(0);
+        }
+
+        let mut stmt = self.conn.prepare(
+            "DELETE FROM write_audit_events
+             WHERE rowid NOT IN (
+                 SELECT rowid FROM write_audit_events
+                 ORDER BY created_at DESC
+                 LIMIT ?1
+             )",
+        )?;
+        stmt.execute(params![retention])?;
+        Ok(self.conn.changes() as i64)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1222,6 +1398,22 @@ pub struct DynamicToolInvocationRow {
     pub resource_stability_note: Option<String>,
     pub live_resource_uri: Option<String>,
     pub snapshot_resource_uri: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WriteAuditEventRecord {
+    pub event_id: String,
+    pub plan_id: String,
+    pub execution_id: Option<String>,
+    pub approval_token_id: Option<String>,
+    pub event_kind: String,
+    pub event_scope: String,
+    pub redacted_summary: String,
+    pub detail_hash: String,
+    pub repo_context_hash: Option<String>,
+    pub production_allowed: bool,
+    pub fixture_only: bool,
     pub created_at: String,
 }
 
@@ -6494,5 +6686,101 @@ mod tests {
 
         let row = db.get_dynamic_tool_snapshot("live-only").unwrap();
         assert!(row.is_none());
+    }
+
+    #[test]
+    fn test_write_audit_insert_list_and_get_event() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let record = WriteAuditEventRecord {
+            event_id: "audit-1".to_string(),
+            plan_id: "plan-1".to_string(),
+            execution_id: Some("execution-1".to_string()),
+            approval_token_id: None,
+            event_kind: "fixture_decision_preview".to_string(),
+            event_scope: "preview".to_string(),
+            redacted_summary: "fixture-only executor decision preview recorded".to_string(),
+            detail_hash: hash_input("audit-1"),
+            repo_context_hash: Some(hash_input("repo-context-1")),
+            production_allowed: false,
+            fixture_only: true,
+            created_at: chrono::Utc::now().to_rfc3339(),
+        };
+
+        db.insert_write_audit_event(&record).unwrap();
+
+        let rows = db.list_write_audit_events(10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].event_id, "audit-1");
+        assert_eq!(rows[0].event_scope, "preview");
+        assert!(!rows[0].redacted_summary.contains("sk-"));
+
+        let row = db.get_write_audit_event("audit-1").unwrap().unwrap();
+        assert_eq!(row.event_kind, "fixture_decision_preview");
+        assert!(!row.production_allowed);
+        assert!(row.fixture_only);
+    }
+
+    #[test]
+    fn test_write_audit_summary_reports_scope_counts_and_retention() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        for (event_id, event_kind, event_scope) in [
+            ("audit-preview", "fixture_decision_preview", "preview"),
+            ("audit-fixture", "fixture_apply", "fixture"),
+        ] {
+            db.insert_write_audit_event(&WriteAuditEventRecord {
+                event_id: event_id.to_string(),
+                plan_id: "plan-1".to_string(),
+                execution_id: Some("execution-1".to_string()),
+                approval_token_id: None,
+                event_kind: event_kind.to_string(),
+                event_scope: event_scope.to_string(),
+                redacted_summary: format!("{event_kind} recorded"),
+                detail_hash: hash_input(event_id),
+                repo_context_hash: Some(hash_input("repo-context-1")),
+                production_allowed: false,
+                fixture_only: true,
+                created_at: chrono::Utc::now().to_rfc3339(),
+            })
+            .unwrap();
+        }
+
+        let summary = db.write_audit_summary().unwrap();
+        assert_eq!(summary.total_events, 2);
+        assert_eq!(summary.preview_event_count, 1);
+        assert_eq!(summary.fixture_event_count, 1);
+        assert_eq!(summary.retained_limit, 500);
+        assert!(!summary.production_event_insert_available);
+    }
+
+    #[test]
+    fn test_write_audit_prune_respects_retention() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        for index in 0..5 {
+            db.insert_write_audit_event(&WriteAuditEventRecord {
+                event_id: format!("audit-{index}"),
+                plan_id: "plan-1".to_string(),
+                execution_id: Some(format!("execution-{index}")),
+                approval_token_id: None,
+                event_kind: "fixture_apply".to_string(),
+                event_scope: "fixture".to_string(),
+                redacted_summary: "fixture apply recorded".to_string(),
+                detail_hash: hash_input(&format!("audit-{index}")),
+                repo_context_hash: Some(hash_input("repo-context-1")),
+                production_allowed: false,
+                fixture_only: true,
+                created_at: chrono::Utc::now().to_rfc3339(),
+            })
+            .unwrap();
+        }
+
+        db.prune_write_audit_events(3).unwrap();
+        let rows = db.list_write_audit_events(10).unwrap();
+        assert_eq!(rows.len(), 3);
     }
 }

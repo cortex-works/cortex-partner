@@ -51,6 +51,7 @@ mod partner_workflow;
 mod reliability;
 mod token_bench;
 mod write_approval;
+mod write_audit;
 mod write_executor;
 mod write_plan;
 
@@ -2406,6 +2407,25 @@ enum ToolAction {
     WriteAuditLedgerPreview {
         #[arg(long)]
         plan_json: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show persistent write audit ledger status for preview and fixture events")]
+    WriteAuditStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "List persistent write audit ledger events for preview and fixture paths")]
+    WriteAuditList {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Read one persistent write audit ledger event")]
+    WriteAuditRead {
+        #[arg(long)]
+        id: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -4942,6 +4962,15 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteAuditLedgerPreview { plan_json, json } => {
                 write_plan::run_write_audit_ledger_preview(&plan_json, json)?;
             }
+            ToolAction::WriteAuditStatus { json } => {
+                write_audit::run_write_audit_status(json)?;
+            }
+            ToolAction::WriteAuditList { limit, json } => {
+                write_audit::run_write_audit_list(limit, json)?;
+            }
+            ToolAction::WriteAuditRead { id, json } => {
+                write_audit::run_write_audit_read(&id, json)?;
+            }
             ToolAction::WriteExecutorDecision {
                 plan_json,
                 mode,
@@ -7017,6 +7046,64 @@ mod tests {
                     json: true,
                 }
             } if plan_json == "plan.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_audit_status_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "write-audit-status", "--json"]).unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteAuditStatus { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_audit_list_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-audit-list",
+            "--limit",
+            "15",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteAuditList {
+                    limit: 15,
+                    json: true,
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_audit_read_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-audit-read",
+            "--id",
+            "audit-1",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteAuditRead {
+                    id,
+                    json: true,
+                }
+            } if id == "audit-1"
         ));
     }
 
