@@ -1,6 +1,6 @@
 # Write Tool Safety Model
 
-Last updated: 2026-05-12
+Last updated: 2026-05-13
 
 ## 1. Non-Goals For Beta Batch A
 
@@ -12,7 +12,7 @@ Last updated: 2026-05-12
 - No live-provider execution.
 - No dashboard button or endpoint that can mutate the repository.
 
-Beta Batch A is design and proof groundwork only. Beta Batch B extends that groundwork with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries. Beta Batch C hardens the same non-executable foundation with temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger views, and explicit disabled-execution visibility. Beta Batch D adds a limited executor skeleton with decision previews, fixture-only apply and rollback proofs, a permanent production-disabled check, and MCP/dashboard visibility while still keeping `production_execution_enabled=false`, `repo_mutated=false`, and real repository writes unavailable. Beta Batch E adds a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration while still keeping production approval, production recovery, and repository mutation unavailable. Beta Batch F adds limited-executor preflight previews, staged confirmation previews, a fixture-only recovery drill proof, metadata-only MCP readiness surfaces, and a disabled `Execute Real` dashboard label while still keeping `production_execution_allowed=false`, `repo_mutation_allowed=false`, and production apply unavailable. Beta Batch G adds the first limited local executor, but only for explicit temp fixture roots after preflight, confirmation, approval, recovery, and audit validation; it also adds fixture-only rollback, metadata-only MCP fixture executor and production guard status tools, and keeps `repo_root_write_allowed=false`, `production_execute_real_available=false`, and repository writes unavailable because the production executor is still not implemented. Every surface added in these batches must remain `read_only`, `dry_run_plan`, or temp-fixture-only proof evidence, and `execution_enabled=false` must stay the default for repository writes.
+Beta Batch A is design and proof groundwork only. Beta Batch B extends that groundwork with in-memory diff previews, schema-only rollback manifests, preview-only approval tokens, and metadata-only audit summaries. Beta Batch C hardens the same non-executable foundation with temp-dir-only sandbox and rollback previews, preview-only approval issue and audit ledger views, and explicit disabled-execution visibility. Beta Batch D adds a limited executor skeleton with decision previews, fixture-only apply and rollback proofs, a permanent production-disabled check, and MCP/dashboard visibility while still keeping `production_execution_enabled=false`, `repo_mutated=false`, and real repository writes unavailable. Beta Batch E adds a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration while still keeping production approval, production recovery, and repository mutation unavailable. Beta Batch F adds limited-executor preflight previews, staged confirmation previews, a fixture-only recovery drill proof, metadata-only MCP readiness surfaces, and a disabled `Execute Real` dashboard label while still keeping `production_execution_allowed=false`, `repo_mutation_allowed=false`, and production apply unavailable. Beta Batch G adds the first limited local executor, but only for explicit temp fixture roots after preflight, confirmation, approval, recovery, and audit validation; it also adds fixture-only rollback, metadata-only MCP fixture executor and production guard status tools. Beta Batch H adds the repo-root executor design gate with modeled repo-root status, preflight, approval, and recovery requirements, a disabled repo-root attempt proof, metadata-only MCP repo-executor status or preview tools, dashboard design-gated labels, and proof-health reporting for `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false`. Fixture execution remains the only mutation-capable proof path. Every surface added in these batches must remain `read_only`, `dry_run_plan`, or temp-fixture-only proof evidence, and `execution_enabled=false` must stay the default for repository writes.
 
 ## 2. Explicitly Forbidden Actions
 
@@ -80,7 +80,8 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Batch D production checks may explain why execution is still blocked, but approvals still cannot enable a real executor path.
 - Batch E approval issuance may mint fixture-only approval tokens from fixture-only executor decisions, but it must keep `production_allowed=false` and cannot authorize a production write path.
 - Batch F staged confirmation previews may validate only the exact fixture-drill phrase and linked recovery metadata, must keep `production_execution_allowed=false` and `repo_mutation_allowed=false`, and cannot authorize production apply.
-- Batch G production guard status may explain that production execution remains blocked because the production executor is not implemented, but that status still cannot authorize repository mutation.
+- Batch G production guard status may explain that production execution remains blocked by the repo-root design gate and unresolved write blockers, but that status still cannot authorize repository mutation.
+- Batch H repo-root approval may be modeled, previewed, and product-gated, but it must keep `repo_root_execution_enabled=false`, `repo_root_mutation_allowed=false`, and cannot authorize a real repository write.
 
 ## 8. MCP Exposure Boundaries
 
@@ -95,12 +96,13 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Batch E MCP exposure may surface approval preview, audit status, and recovery preview as metadata-only reads, but it must not expose approval issue, fixture apply, fixture rollback, recovery execution, or production execution over MCP.
 - Batch F MCP exposure may surface `cortex.write_preflight_preview`, `cortex.write_confirmation_preview`, and `cortex.write_recovery_drill_status` only as read-only metadata or preview results, and it still must not expose apply, rollback, execute-real, commit, save, or other write-capable tools.
 - Batch G MCP exposure may surface `cortex.write_fixture_executor_status` and `cortex.write_production_guard_status` only as metadata-only status tools, and it still must not expose fixture apply, fixture rollback, production apply, or any other write-capable tool.
+- Batch H MCP exposure may surface `cortex.repo_executor_status`, `cortex.repo_executor_preflight_preview`, `cortex.repo_executor_approval_preview`, and `cortex.repo_executor_recovery_requirements` only as metadata-only status or preview tools, and it still must not expose repo-root apply, repo-root rollback, execute-real, commit, save, or any other write-capable tool.
 
 ## 9. Dashboard Exposure Boundaries
 
 - The dashboard may display that write tools are disabled.
 - The dashboard may display dry-run planning status and proof commands.
-- The dashboard may display readiness-only labels such as `Executor status: disabled`, `Execute Real: disabled`, `Limited executor: preflight only`, `Fixture executor proof: available`, `Fixture apply proof: available`, `Fixture rollback proof: available`, `Limited executor chain: available`, `MCP limited executor boundary: available`, `Recovery drill: fixture-only proof available`, `Production apply: unavailable`, `MCP write tools: unavailable`, `Production execution: unavailable`, `Repo mutation: unavailable`, `Approval issuer: fixture-only preview`, `Audit ledger: preview/fixture persistent`, `Recovery packet: fixture-only`, `Production approval: unavailable`, `Production recovery: unavailable`, and `Next blocker: production executor not implemented`.
+- The dashboard may display readiness-only labels such as `Fixture executor: available`, `Fixture rollback: available`, `Repo-root executor: design-gated`, `Repo-root Execute Real: disabled`, `MCP repo executor: metadata-only`, `limited executor: preflight only`, `confirmation: fixture drill only`, `recovery drill: fixture-only proof available`, `Production apply: unavailable`, `MCP write tools: unavailable`, `Production execution: unavailable`, `repo mutation: unavailable`, `approval issuer: fixture-only preview`, `audit ledger: preview/fixture persistent`, `recovery packet: fixture-only`, `Production approval: unavailable`, `Production recovery: unavailable`, and `next blocker: product approval for repo-root executor UX and policy review`.
 - The dashboard must not render an actionable `Execute Real`, `Write`, `Apply`, `Save`, `Delete`, or similar mutation button or endpoint for this capability.
 - The dashboard must not call a mutation endpoint for write planning.
 - Any future UI must keep dry-run preview distinct from real execution approval.
@@ -116,6 +118,7 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Batch D fixture executor audit events may describe fixture planning, snapshot capture, apply, rollback, and completion, but they remain non-persistent preview evidence and must not mutate production SQLite history.
 - Batch E audit ledger entries may persist preview and fixture metadata in local SQLite, but they must redact raw proposed text and raw patch bodies, stay local-only, and keep production execution unavailable.
 - Batch G fixture apply and rollback may add local fixture audit events for request and completion metadata, but they must remain local-only, redact raw content, and keep production execution unavailable.
+- Batch H repo-root audit requirements may be modeled and proof-covered as metadata only, but durable production audit logging for repository writes must remain unavailable until a future explicitly approved write batch implements it.
 
 ## 11. Rollback Expectations
 
@@ -129,10 +132,11 @@ Current Batch A rule: every plan must resolve to `read_only` or `dry_run_plan`. 
 - Batch E recovery packets may be built only from fixture-only execution results, must keep `production_recovery_supported=false`, and must never authorize recovery against repository paths.
 - Batch F recovery drills may prove fixture-only rollback end to end, but they must keep `production_recovery_supported=false`, `repo_mutation_detected=false`, and may not target repository paths.
 - Batch G fixture rollback may use prebuilt recovery packets to restore or delete only inside the recorded fixture root, and it must reject tampered roots, symlink escapes, and repository targets.
+- Batch H repo-root recovery requirements may be modeled and proof-covered, but snapshot and restore for repository writes must remain unavailable until a future explicitly approved write batch implements it.
 
 ## Current Write Blocker
 
-The next write-related blocker is no longer dry-run planning shape, preview coverage, the disabled executor boundary, or the limited-executor preflight metadata layer. The next concrete blocker is that the production executor is not implemented; repository writes remain unavailable until a future explicitly approved production batch designs and validates that path.
+Batch H closes the repo-root design-gate modeling work without enabling repository writes. Remaining blockers before any repo-root write enablement are product-approved repo-root executor UX, policy review for real repo-root writes, approval issuer or signing for production, recovery snapshot or restore implementation for repo-root writes, durable audit ledger support for production writes, secret-safe patch application review, dirty-tree and rollback operator UX, and a final explicit approval before any write enablement.
 
 ## 12. Secret Handling Rules
 

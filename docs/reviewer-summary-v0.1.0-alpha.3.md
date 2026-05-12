@@ -1,10 +1,10 @@
 # Reviewer Summary: v0.1.0-alpha.3
 
-Last updated: 2026-05-12
+Last updated: 2026-05-13
 
 ## 1. Executive Summary
 
-`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch. Beta Batch A then landed the initial design-only write-safety groundwork, Beta Batch B extended that baseline into a beta-grade dry-run planning system with diff previews, rollback manifests, approval previews, audit summaries, MCP parity, dashboard visibility, and proof-health signals, Beta Batch C hardened the temp-dir sandbox preview boundary, Beta Batch D proved the disabled executor boundary through decision previews, fixture-only apply and rollback, a permanent production guard, MCP visibility, dashboard state labels, and proof-health coverage, Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, and Beta Batch F added limited-executor preflight, staged confirmation, fixture-only recovery drill proof, metadata-only MCP preflight visibility, disabled `Execute Real` dashboard status, and proof-health coverage, all without enabling real repository mutation.
+`v0.1.0-alpha.3` is already published as a GitHub pre-release, and the repository has been brought back to a normal-mode baseline after release. Post-release stabilization added a read-only published-release verifier, a reviewer-friendly proof-health dashboard, a checked-in uploaded-asset audit, and a beta-readiness roadmap so future work can start from verified facts instead of re-auditing the release from scratch. Beta Batch A then landed the initial design-only write-safety groundwork, Beta Batch B extended that baseline into a beta-grade dry-run planning system with diff previews, rollback manifests, approval previews, audit summaries, MCP parity, dashboard visibility, and proof-health signals, Beta Batch C hardened the temp-dir sandbox preview boundary, Beta Batch D proved the disabled executor boundary through decision previews, fixture-only apply and rollback, a permanent production guard, MCP visibility, dashboard state labels, and proof-health coverage, Beta Batch E added a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard labels, and proof-health integration, Beta Batch F added limited-executor preflight, staged confirmation, fixture-only recovery drill proof, metadata-only MCP preflight visibility, and disabled `Execute Real` dashboard status, Beta Batch G added the temp-fixture executor and rollback closure, and Beta Batch H added the repo-root executor design gate with modeled preflight, approval, and recovery requirements, disabled repo-root proof coverage, metadata-only MCP repo-executor surfaces, dashboard design-gated status, and proof-health reporting that repo-root execution remains disabled. Fixture execution remains the only mutation-capable proof path.
 
 ## 2. Published Release Facts
 
@@ -16,7 +16,7 @@ Last updated: 2026-05-12
   - `cortex-partner-phase1.70-review-artifacts.zip`
   - `cortex-partner-code-review-04362ba.zip`
 - Current verifier result: `./scripts/verify-published-release.sh --json` returns `status=pass`
-- Current proof-health result: `./scripts/proof-health-summary.sh --json` returns `status=pass`, `release_mode_blocked=true`, `write_execution_available=false`, `write_executor_state=disabled`, `fixture_apply_preview_available=true`, `fixture_rollback_preview_available=true`, `production_write_executor_available=false`, `repo_mutation_by_executor=false`, `mcp_executable_write_tools=false`, `write_approval_issuer_status=fixture_preview`, `write_audit_ledger_status=preview_persistent`, `write_recovery_packet_status=fixture_only`, `limited_executor_preflight_status=preview_only`, `staged_confirmation_status=fixture_drill_only`, `recovery_drill_status=pass`, `production_approval_available=false`, `production_recovery_available=false`, `production_execute_real_available=false`, `execute_real_button_present=false`, `mcp_write_execute_tools=false`, `repo_mutation_by_limited_executor=false`, `fixture_safety_chain_proof=pass`, `mcp_write_safety_metadata_proof=pass`, and `live_providers_called=false`
+- Current proof-health result: `./scripts/proof-health-summary.sh --json` returns `status=pass`, `release_mode_blocked=true`, `write_execution_available=false`, `write_executor_state=disabled`, `fixture_apply_preview_available=true`, `fixture_rollback_preview_available=true`, `production_write_executor_available=false`, `repo_mutation_by_executor=false`, `mcp_executable_write_tools=false`, `write_approval_issuer_status=fixture_preview`, `write_audit_ledger_status=preview_persistent`, `write_recovery_packet_status=fixture_only`, `repo_executor_design_status=ready`, `repo_executor_preflight_status=blocked_by_design`, `repo_executor_approval_status=modeled`, `repo_executor_recovery_status=required_not_enabled`, `repo_root_execution_enabled=false`, `repo_root_mutation_allowed=false`, `mcp_repo_executor_metadata_only=true`, `mcp_repo_executor_write_tools=false`, `fixture_executor_status=pass`, `limited_executor_preflight_status=preview_only`, `staged_confirmation_status=fixture_drill_only`, `recovery_drill_status=pass`, `production_approval_available=false`, `production_recovery_available=false`, `production_execute_real_available=false`, `execute_real_button_present=false`, `mcp_write_execute_tools=false`, `repo_mutation_by_limited_executor=false`, `fixture_safety_chain_proof=pass`, `mcp_write_safety_metadata_proof=pass`, and `live_providers_called=false`
 
 ## 3. What Changed After Publish
 
@@ -59,6 +59,10 @@ Last updated: 2026-05-12
   - Purpose: prove limited-executor preflight, staged confirmation, fixture-only recovery drill, disabled `Execute Real` UX, and preview-only MCP metadata stay non-executable while production apply remains unavailable
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proofs
   - Mutation profile: local temp fixtures or local SQLite metadata only, no repository mutation
+- `./scripts/repo-executor-preflight-proof.sh`, `./scripts/repo-executor-approval-proof.sh`, `./scripts/repo-executor-recovery-plan-proof.sh`, `./scripts/repo-executor-disabled-proof.sh`, and `./scripts/mcp-repo-executor-boundary-proof.sh`
+  - Purpose: prove the repo-root executor design gate stays modeled only, keeps `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false`, exposes only metadata-only MCP repo-executor tools, and leaves repository files untouched
+  - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proofs
+  - Mutation profile: none beyond temp-fixture or local metadata evidence; no repository mutation
 - `./scripts/mcp-write-plan-proof.sh`
   - Purpose: prove the MCP dry-run write planner stays non-executable, blocks unsafe paths, and leaves files untouched
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
@@ -92,10 +96,15 @@ Heavier normal-mode path behind `--full`:
 - `write-preflight-proof.sh`
 - `write-confirmation-proof.sh`
 - `write-recovery-drill-proof.sh`
+- `repo-executor-preflight-proof.sh`
+- `repo-executor-approval-proof.sh`
+- `repo-executor-recovery-plan-proof.sh`
+- `repo-executor-disabled-proof.sh`
 - `mcp-write-plan-proof.sh`
 - `mcp-write-executor-boundary-proof.sh`
 - `mcp-write-safety-metadata-proof.sh`
 - `mcp-write-preflight-metadata-proof.sh`
+- `mcp-repo-executor-boundary-proof.sh`
 - `dashboard-partner-api-proof.sh`
 - `dashboard-snapshot-api-proof.sh`
 - `mcp-resource-read-proof.sh`
@@ -120,6 +129,15 @@ Current reviewer-facing state:
 - Write approval issuer status: `fixture_preview`
 - Write audit ledger status: `preview_persistent`
 - Write recovery packet status: `fixture_only`
+- Repo executor design status: `ready`
+- Repo executor preflight status: `blocked_by_design`
+- Repo executor approval status: `modeled`
+- Repo executor recovery status: `required_not_enabled`
+- Repo-root execution enabled: `no`
+- Repo-root mutation allowed: `no`
+- MCP repo executor metadata only: `yes`
+- MCP repo executor write tools: `no`
+- Fixture executor status: `pass`
 - Limited executor preflight status: `preview_only`
 - Staged confirmation status: `fixture_drill_only`
 - Recovery drill status: `pass`
@@ -147,10 +165,10 @@ Current reviewer-facing state:
 
 ## 7. Remaining Beta Blockers
 
-- Real write execution is still intentionally disabled; only dry-run planning, limited-executor preflight, staged confirmation, and fixture-only recovery drill proofs are available.
-- `Execute Real` is still disabled, production apply remains unavailable, and repo mutation remains unavailable.
-- The next write-related blocker is one explicit user-approved limited executor enablement batch.
-- Persistent audit metadata now exists for preview and fixture flows, but there is still no production audit or execution path.
+- Real write execution is still intentionally disabled; the repo-root executor now has modeled design, preflight, approval, recovery, and disabled-proof surfaces, but no repo-root write path.
+- `Execute Real` is still disabled, production apply remains unavailable, `repo_root_execution_enabled=false`, and `repo_root_mutation_allowed=false`.
+- Fixture execution remains the only mutation-capable proof path, and MCP remains metadata-only with no write-capable MCP tools.
+- Remaining write blockers are product-approved repo-root executor UX, policy review for real repo-root writes, production approval issuer or signing, repo-root recovery snapshot or restore implementation, durable production audit ledger support, secret-safe patch application review, dirty-tree and rollback operator UX, and final explicit approval before any write enablement.
 - Live-provider execution remains explicit, env-gated, and non-default.
 - Token accounting is still heuristic when provider telemetry is unavailable.
 - Snapshot storage is still local SQLite only.
@@ -165,10 +183,11 @@ Current reviewer-facing state:
 4. Beta Batch D: complete; the disabled executor boundary is now proof-covered.
 5. Beta Batch E: complete; the safety layer now includes fixture-only approval issuance, persistent preview or fixture audit storage, fixture-only recovery packets, read-only MCP safety metadata, readiness-only dashboard visibility, and proof-health coverage.
 6. Beta Batch F: complete; limited-executor preflight, staged confirmation, fixture-only recovery drill, disabled `Execute Real` dashboard UX, metadata-only MCP status surfaces, and proof-health coverage are in place.
-7. Beta Batch G: the one explicit user-approved limited executor enablement batch.
-8. Beta Batch H: provider token telemetry architecture and storage design.
-9. Beta Batch I: live-provider dogfood stabilization and evidence cleanup.
-10. Beta Batch J: snapshot maintenance UX, including prune/status ergonomics.
+7. Beta Batch G: complete; temp-fixture execution, rollback proof, production guard visibility, and metadata-only MCP status surfaces are in place.
+8. Beta Batch H: complete; repo-root executor design-gate modeling, disabled proof coverage, metadata-only MCP repo-executor surfaces, dashboard design-gated status, and proof-health visibility are in place.
+9. Beta Batch I: provider token telemetry architecture and storage design.
+10. Beta Batch J: live-provider dogfood stabilization and evidence cleanup.
+11. Beta Batch K: snapshot maintenance UX, including prune/status ergonomics.
 
 ## 9. Safe/Non-Safe Execution Boundaries
 

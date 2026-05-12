@@ -1,6 +1,6 @@
 # Beta Planning Packet
 
-Last updated: 2026-05-12
+Last updated: 2026-05-13
 
 ## 1. Current Verified State
 
@@ -10,6 +10,7 @@ Last updated: 2026-05-12
 - `./scripts/verify-published-release.sh --json` returns `status=pass`
 - `./scripts/normal-proof-meta-audit.sh --self-test` passes
 - `cd apps/web && npm run typecheck` passes
+- Batch H repo-root executor gate is closed in CLI, MCP, dashboard, and proof-health docs
 
 ## 2. Published Alpha State
 
@@ -34,7 +35,9 @@ Last updated: 2026-05-12
 
 - Write tools remain disabled
 - `Execute Real` remains disabled, production apply remains unavailable, and repo mutation remains unavailable
-- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, and recovery drill status
+- The repo-root executor is design-gated only; `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false` remain enforced
+- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, and repo-root executor status or preview surfaces
+- Fixture execution remains the only mutation-capable proof path
 - Live-provider execution remains env-gated and non-default
 - Token accounting remains heuristic when provider telemetry is unavailable
 - Snapshot storage remains local SQLite only
@@ -43,11 +46,11 @@ Last updated: 2026-05-12
 
 ## 5. Beta Milestone Candidates
 
-1. One explicit user-approved limited executor enablement batch
-2. Only after that, guarded repository mutation progression with no implicit enablement
-3. Provider telemetry architecture and storage design
-4. Live-provider dogfood stabilization and evidence cleanup
-5. Snapshot maintenance UX improvements for prune/status ergonomics
+1. Product-approved repo-root executor UX before any repo-root write enablement
+2. Policy review for real repo-root writes, including secret-safe patch application review
+3. Approval issuer or signing for production, durable audit ledger support, and final explicit approval before any write enablement
+4. Recovery snapshot or restore implementation plus dirty-tree and rollback operator UX for repo-root writes
+5. Provider telemetry architecture and storage design after the repo-root design gate closure remains stable
 
 ## 6. Risk Ranking
 
@@ -74,17 +77,16 @@ Lower risk:
 4. Beta Batch D is closed: the disabled executor boundary is now proved through decision previews, fixture-only apply and rollback, a permanent production guard, MCP visibility, dashboard state labels, and proof-health coverage. See `docs/beta-batch-d-disabled-executor-closure.md`.
 5. Beta Batch E is closed: the safety layer now includes a fixture-only approval issuer, a persistent preview and fixture audit ledger, fixture-only recovery packets, read-only MCP safety metadata visibility, readiness-only dashboard visibility, and proof-health coverage. See `docs/beta-batch-e-approval-audit-recovery-closure.md`.
 6. Beta Batch F is closed: limited-executor preflight, staged confirmation, fixture-only recovery drill, disabled `Execute Real` dashboard UX, metadata-only MCP status surfaces, and proof-health coverage are in place without production writes. See `docs/beta-batch-f-limited-executor-preflight-closure.md`.
-7. Use Beta Batch G as the single explicit approval batch required before any limited executor enablement work is considered.
-8. Defer Beta Batch H until the design surfaces above are stable; provider telemetry architecture and storage design should stay read-only.
-9. Run Beta Batch I after the telemetry boundary is settled so live-provider stabilization can use the final safety model.
-10. Run Beta Batch J after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
+7. Beta Batch G is closed: the explicit temp-fixture executor, rollback proof, production guard visibility, and MCP boundary status surfaces are in place while repository writes remain unavailable. See `docs/beta-batch-g-fixture-executor-closure.md`.
+8. Beta Batch H is closed: the repo-root executor design gate, modeled preflight or approval or recovery requirements, disabled repo-root proof set, metadata-only MCP repo-executor boundary, dashboard design-gated status, and proof-health coverage are in place without repo-root writes. See `docs/beta-batch-h-repo-executor-gate-closure.md`.
+9. Use Beta Batch I for provider telemetry architecture and storage design after the repo-root gate closure remains stable and read-only.
+10. Run Beta Batch J after the telemetry boundary is settled so live-provider stabilization can use the final safety model.
+11. Run Beta Batch K after the storage and telemetry boundaries are settled so prune/status UX can align with the final safety model.
 
 ## 8. Recommended Future Prompts
 
-- Prompt for Batch G:
-  - "Continue from the verified alpha.3 baseline and the limited-executor preflight closure. Normal mode only. Define the one explicit approval batch required before any limited executor enablement, while keeping Execute Real disabled, production apply unavailable, and MCP write surfaces metadata-only by default."
-- Prompt for Batch H:
-  - "Continue from the verified alpha.3 baseline. Normal mode only. Define provider token telemetry architecture and storage semantics so future billing-accurate accounting can replace the current heuristic estimates without weakening the compact-result safety model."
+- Prompt for Batch I:
+  - "Continue from the verified alpha.3 baseline and the repo-root executor gate closure. Normal mode only. Define provider token telemetry architecture and storage semantics so future billing-accurate accounting can replace the current heuristic estimates without weakening the compact-result safety model or the write-safety boundary."
 
 Archived closure note:
 - Beta Batch A completed as a design-only, non-executable batch. Use `docs/beta-batch-a-write-safety-closure.md` as the closure record instead of reopening the original prompt.
@@ -92,6 +94,8 @@ Archived closure note:
 - Beta Batch D completed as a disabled-executor batch. Use `docs/beta-batch-d-disabled-executor-closure.md` as the closure record instead of reopening the original prompt.
 - Beta Batch E completed as an approval, audit, recovery, and read-only visibility batch. Use `docs/beta-batch-e-approval-audit-recovery-closure.md` as the closure record instead of reopening the original prompt.
 - Beta Batch F completed as a limited-executor preflight, confirmation, recovery-drill, and metadata-only visibility batch. Use `docs/beta-batch-f-limited-executor-preflight-closure.md` as the closure record instead of reopening the original prompt.
+- Beta Batch G completed as the temp-fixture executor and rollback closure. Use `docs/beta-batch-g-fixture-executor-closure.md` as the closure record instead of reopening the original prompt.
+- Beta Batch H completed as the repo-root executor gate closure. Use `docs/beta-batch-h-repo-executor-gate-closure.md` as the closure record instead of reopening the original prompt.
 
 ## 9. What Should Not Be Re-Audited Again
 

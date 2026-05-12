@@ -1,6 +1,6 @@
 # Beta Batch G Fixture Executor Closure
 
-Last updated: 2026-05-12
+Last updated: 2026-05-13
 
 ## 1. Scope
 
@@ -55,7 +55,13 @@ Last updated: 2026-05-12
 - `mcp_write_execute_tools=false`
 - `mcp_executable_write_tools=false`
 - `write_tools_enabled=false`
+- `repo_executor_design_status=ready`
+- `repo_root_execution_enabled=false`
+- `repo_root_mutation_allowed=false`
+- `mcp_repo_executor_metadata_only=true`
+- `mcp_repo_executor_write_tools=false`
+- `fixture_executor_status=pass`
 
 ## 5. Current Blocker
 
-The next concrete blocker is that the production executor is not implemented. Batch G proves that explicit temp-fixture execution can be constrained safely, but repository writes remain unavailable until a future explicitly approved production batch defines and validates that path.
+Batch H now adds a repo-root executor design gate with modeled repo-root status, preflight, approval, and recovery requirements, metadata-only MCP repo-executor visibility, dashboard design-gated labels, and proof-health reporting that repo-root execution remains disabled. Fixture execution is still the only mutation-capable proof path. Remaining blockers before any repo-root write enablement are product-approved repo-root executor UX, policy review for real repo-root writes, approval issuer or signing for production, recovery snapshot or restore implementation for repo-root writes, durable audit ledger support for production writes, secret-safe patch application review, dirty-tree and rollback operator UX, and a final explicit approval before any write enablement.
