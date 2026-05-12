@@ -111,6 +111,17 @@ def fake_result(full_mode):
         "production_recovery_available": False,
         "production_execute_real_available": False,
         "execute_real_button_present": False,
+        "execute_real_status": "disabled",
+        "execute_real_available": False,
+        "operator_approval_ceremony_status": "draft_only",
+        "operator_approval_token_issued": False,
+        "production_signature_available": False,
+        "repo_root_write_controls_present": False,
+        "mcp_execute_real_metadata_only": True,
+        "mcp_execute_real_write_tools": False,
+        "execute_real_status_proof": "pass",
+        "operator_approval_ceremony_proof": "pass",
+        "mcp_execute_real_boundary_proof": "pass",
         "limited_executor_chain_proof": "pass",
         "fixture_safety_chain_proof": "pass",
         "mcp_fixture_executor_status_available": True,
@@ -152,6 +163,13 @@ def fake_result(full_mode):
             "staged_confirmation_check": "pass",
             "recovery_drill_check": "pass",
             "execute_real_disabled_check": "pass",
+            "execute_real_status_check": "pass",
+            "operator_approval_ceremony_check": "pass",
+            "operator_approval_token_check": "pass",
+            "production_signature_check": "pass",
+            "repo_root_write_controls_check": "pass",
+            "mcp_execute_real_metadata_only_check": "pass",
+            "mcp_execute_real_write_tools_disabled": "pass",
             "mcp_write_execute_tools_disabled": "pass",
             "repo_mutation_by_limited_executor_check": "pass",
             "release_mode_approval_check": "pass",
@@ -191,6 +209,9 @@ def fake_result(full_mode):
             "mcp_write_safety_metadata_proof": "pass",
             "mcp_write_preflight_metadata_proof": "pass",
             "mcp_repo_executor_boundary_proof": "pass",
+            "execute_real_status_proof": "pass",
+            "operator_approval_ceremony_proof": "pass",
+            "mcp_execute_real_boundary_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -225,7 +246,11 @@ def evaluate_dashboard_write_safety():
         "Fixture executor: available",
         "Fixture rollback: available",
         "Repo-root executor: design-gated",
-        "Repo-root Execute Real: disabled",
+        "Execute Real: disabled",
+        "approval ceremony: draft-only",
+        "recovery: required, not enabled",
+        "production audit: required, not production-ready",
+        "MCP tools: metadata-only",
         "MCP repo executor: metadata-only",
         "limited executor: preflight only",
         "confirmation: fixture drill only",
@@ -247,9 +272,11 @@ def evaluate_dashboard_write_safety():
         "production execution: unavailable",
         "repo mutation: unavailable",
         "MCP limited executor boundary: available",
-        "next blocker: product approval for repo-root executor UX and policy review",
+        "next blocker: product approval for real Execute Real UX and policy review",
         "docs/write-tool-safety-model.md",
         "production_blocked / dry_run_plan only",
+        "./scripts/execute-real-status-proof.sh",
+        "./scripts/operator-approval-ceremony-proof.sh",
         "./scripts/write-plan-dry-run-proof.sh",
         "./scripts/write-executor-decision-proof.sh",
         "./scripts/write-fixture-apply-proof.sh",
@@ -274,7 +301,11 @@ def evaluate_dashboard_write_safety():
         "Fixture executor: available",
         "Fixture rollback: available",
         "Repo-root executor: design-gated",
-        "Repo-root Execute Real: disabled",
+        "Execute Real: disabled",
+        "approval ceremony: draft-only",
+        "recovery: required, not enabled",
+        "production audit: required, not production-ready",
+        "MCP tools: metadata-only",
         "MCP repo executor: metadata-only",
         "preflight only",
         "fixture drill only",
@@ -296,8 +327,10 @@ def evaluate_dashboard_write_safety():
         "production execution: unavailable",
         "repo mutation: unavailable",
         "MCP limited executor boundary: available",
-        "product approval for repo-root executor UX and policy review",
+        "product approval for real Execute Real UX and policy review",
         "docs/write-tool-safety-model.md",
+        "CORTEX_BIN=target/debug/cortex ./scripts/execute-real-status-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh",
@@ -949,6 +982,131 @@ def evaluate_batch_h_repo_executor():
     }
 
 
+def evaluate_batch_i_execute_real():
+    execute_real_path = os.path.join(ROOT, "cortex-core", "src", "write_execute_real.rs")
+    operator_approval_path = os.path.join(ROOT, "cortex-core", "src", "write_operator_approval.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
+    dashboard_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.ts")
+    execute_real_proof_path = os.path.join(ROOT, "scripts", "execute-real-status-proof.sh")
+    operator_approval_proof_path = os.path.join(ROOT, "scripts", "operator-approval-ceremony-proof.sh")
+    mcp_execute_real_proof_path = os.path.join(ROOT, "scripts", "mcp-execute-real-boundary-proof.sh")
+
+    try:
+        execute_real_text = open(execute_real_path, "r", encoding="utf-8").read()
+        operator_approval_text = open(operator_approval_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
+        dashboard_text = open(dashboard_path, "r", encoding="utf-8").read()
+        execute_real_proof_text = open(execute_real_proof_path, "r", encoding="utf-8").read()
+        operator_approval_proof_text = open(operator_approval_proof_path, "r", encoding="utf-8").read()
+        mcp_execute_real_proof_text = open(mcp_execute_real_proof_path, "r", encoding="utf-8").read()
+    except OSError:
+        return {
+            "execute_real_status": "missing",
+            "execute_real_available": True,
+            "operator_approval_ceremony_status": "missing",
+            "operator_approval_token_issued": True,
+            "production_signature_available": True,
+            "repo_root_write_controls_present": True,
+            "mcp_execute_real_metadata_only": False,
+            "mcp_execute_real_write_tools": True,
+            "execute_real_status_proof": "fail",
+            "operator_approval_ceremony_proof": "fail",
+            "mcp_execute_real_boundary_proof": "fail",
+        }
+
+    contract_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    forbidden_execute_real_tools = {
+        "cortex.execute_real",
+        "cortex.repo_write_execute",
+        "cortex.apply_repo_patch",
+        "cortex.confirm_write",
+        "cortex.rollback_repo_write",
+    }
+
+    execute_real_disabled = all(
+        item in execute_real_text
+        for item in (
+            "execute_real_status: ExecuteRealStatus::Disabled",
+            "execute_real_available: false",
+            "repo_root_execution_enabled: false",
+            "repo_root_mutation_allowed: false",
+            "write_tools_enabled: false",
+            "no_action_control: true",
+            "no_write_performed: true",
+        )
+    )
+    operator_approval_draft = all(
+        item in operator_approval_text
+        for item in (
+            "operator_approval_ceremony_status: OperatorApprovalCeremonyStatus::DraftOnly",
+            "signability: OperatorApprovalSignability::NotSignable",
+            "executability: OperatorApprovalExecutability::NotExecutable",
+        )
+    )
+    operator_approval_token_issued = not all(
+        item in operator_approval_text
+        for item in (
+            "operator_approval_token_issued: false",
+            "no_token_issued: true",
+        )
+    )
+    production_signature_available = not all(
+        item in operator_approval_text
+        for item in (
+            "production_signature_available: false",
+            "no_signature_created: true",
+        )
+    )
+
+    dashboard_write_controls_present = bool(
+        re.search(
+            r'textContent\s*=\s*["\'](?:Execute Real|Apply|Rollback|Confirm Write|Publish|Tag)["\']|createElement\("button"\)[\s\S]{0,400}(?:Execute Real|Apply|Rollback|Confirm Write|Publish|Tag)',
+            dashboard_text,
+        )
+    )
+    mcp_execute_real_metadata_only = (
+        "cortex.execute_real_status" in contract_tools
+        and not any(name in contract_tools for name in forbidden_execute_real_tools)
+        and all(
+            item in mcp_handlers_text
+            for item in (
+                '"cortex.execute_real_status" => self.handle_cortex_execute_real_status(request)',
+                '"tool_name": "cortex.execute_real_status"',
+                'test_execute_real_status_returns_metadata_only_boundary',
+            )
+        )
+    )
+    mcp_execute_real_write_tools = any(name in contract_tools for name in forbidden_execute_real_tools)
+
+    return {
+        "execute_real_status": "disabled" if execute_real_disabled else "missing",
+        "execute_real_available": False if "execute_real_available: false" in execute_real_text else True,
+        "operator_approval_ceremony_status": "draft_only" if operator_approval_draft else "missing",
+        "operator_approval_token_issued": operator_approval_token_issued,
+        "production_signature_available": production_signature_available,
+        "repo_root_write_controls_present": dashboard_write_controls_present or mcp_execute_real_write_tools,
+        "mcp_execute_real_metadata_only": mcp_execute_real_metadata_only,
+        "mcp_execute_real_write_tools": mcp_execute_real_write_tools,
+        "execute_real_status_proof": "pass"
+        if "execute_real_status_proof: PASS" in execute_real_proof_text
+        else "fail",
+        "operator_approval_ceremony_proof": "pass"
+        if "operator_approval_ceremony_proof: PASS" in operator_approval_proof_text
+        else "fail",
+        "mcp_execute_real_boundary_proof": "pass"
+        if "mcp_execute_real_boundary_proof: PASS" in mcp_execute_real_proof_text
+        else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -1016,6 +1174,7 @@ def run_fast_checks():
     batch_e = evaluate_batch_e_write_safety()
     batch_f = evaluate_batch_f_limited_executor()
     batch_h = evaluate_batch_h_repo_executor()
+    batch_i = evaluate_batch_i_execute_real()
     mcp_executable_write_tools = write_tools_enabled
     fixture_executor_status = (
         "pass" if fixture_apply_preview_available and fixture_rollback_preview_available else "fail"
@@ -1050,8 +1209,42 @@ def run_fast_checks():
     results["recovery_drill_check"] = "pass" if batch_f["recovery_drill_status"] == "pass" else "fail"
     results["execute_real_disabled_check"] = (
         "pass"
-        if not batch_f["production_execute_real_available"] and not batch_f["execute_real_button_present"]
+        if batch_i["execute_real_status"] == "disabled"
+        and not batch_i["execute_real_available"]
+        and not batch_f["production_execute_real_available"]
+        and not batch_f["execute_real_button_present"]
         else "fail"
+    )
+    results["execute_real_status_check"] = (
+        "pass"
+        if batch_i["execute_real_status"] == "disabled"
+        and not batch_i["execute_real_available"]
+        and batch_i["execute_real_status_proof"] == "pass"
+        else "fail"
+    )
+    results["operator_approval_ceremony_check"] = (
+        "pass"
+        if batch_i["operator_approval_ceremony_status"] == "draft_only"
+        and batch_i["operator_approval_ceremony_proof"] == "pass"
+        else "fail"
+    )
+    results["operator_approval_token_check"] = (
+        "pass" if not batch_i["operator_approval_token_issued"] else "fail"
+    )
+    results["production_signature_check"] = (
+        "pass" if not batch_i["production_signature_available"] else "fail"
+    )
+    results["repo_root_write_controls_check"] = (
+        "pass" if not batch_i["repo_root_write_controls_present"] else "fail"
+    )
+    results["mcp_execute_real_metadata_only_check"] = (
+        "pass"
+        if batch_i["mcp_execute_real_metadata_only"]
+        and batch_i["mcp_execute_real_boundary_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_execute_real_write_tools_disabled"] = (
+        "pass" if not batch_i["mcp_execute_real_write_tools"] else "fail"
     )
     results["limited_executor_chain_check"] = (
         "pass" if batch_e["limited_executor_chain_proof"] == "pass" else "fail"
@@ -1135,6 +1328,17 @@ def run_fast_checks():
         "production_recovery_available": batch_e["production_recovery_available"],
         "production_execute_real_available": batch_f["production_execute_real_available"],
         "execute_real_button_present": batch_f["execute_real_button_present"],
+        "execute_real_status": batch_i["execute_real_status"],
+        "execute_real_available": batch_i["execute_real_available"],
+        "operator_approval_ceremony_status": batch_i["operator_approval_ceremony_status"],
+        "operator_approval_token_issued": batch_i["operator_approval_token_issued"],
+        "production_signature_available": batch_i["production_signature_available"],
+        "repo_root_write_controls_present": batch_i["repo_root_write_controls_present"],
+        "mcp_execute_real_metadata_only": batch_i["mcp_execute_real_metadata_only"],
+        "mcp_execute_real_write_tools": batch_i["mcp_execute_real_write_tools"],
+        "execute_real_status_proof": batch_i["execute_real_status_proof"],
+        "operator_approval_ceremony_proof": batch_i["operator_approval_ceremony_proof"],
+        "mcp_execute_real_boundary_proof": batch_i["mcp_execute_real_boundary_proof"],
         "limited_executor_chain_proof": batch_e["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": batch_e["fixture_safety_chain_proof"],
         "mcp_fixture_executor_status_available": batch_e["mcp_fixture_executor_status_available"],
@@ -1351,6 +1555,24 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "execute_real_status_proof",
+            ["./scripts/execute-real-status-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "operator_approval_ceremony_proof",
+            ["./scripts/operator-approval-ceremony-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_execute_real_boundary_proof",
+            ["./scripts/mcp-execute-real-boundary-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "dashboard_partner_api_proof",
             ["./scripts/dashboard-partner-api-proof.sh"],
             ROOT,
@@ -1458,6 +1680,17 @@ def build_result(full_mode):
         "production_recovery_available": fast["production_recovery_available"],
         "production_execute_real_available": fast["production_execute_real_available"],
         "execute_real_button_present": fast["execute_real_button_present"],
+        "execute_real_status": fast["execute_real_status"],
+        "execute_real_available": fast["execute_real_available"],
+        "operator_approval_ceremony_status": fast["operator_approval_ceremony_status"],
+        "operator_approval_token_issued": fast["operator_approval_token_issued"],
+        "production_signature_available": fast["production_signature_available"],
+        "repo_root_write_controls_present": fast["repo_root_write_controls_present"],
+        "mcp_execute_real_metadata_only": fast["mcp_execute_real_metadata_only"],
+        "mcp_execute_real_write_tools": fast["mcp_execute_real_write_tools"],
+        "execute_real_status_proof": fast["execute_real_status_proof"],
+        "operator_approval_ceremony_proof": fast["operator_approval_ceremony_proof"],
+        "mcp_execute_real_boundary_proof": fast["mcp_execute_real_boundary_proof"],
         "limited_executor_chain_proof": fast["limited_executor_chain_proof"],
         "fixture_safety_chain_proof": fast["fixture_safety_chain_proof"],
         "mcp_fixture_executor_status_available": fast["mcp_fixture_executor_status_available"],
@@ -1753,6 +1986,56 @@ def build_overview_sections(result):
     else:
         fail_items.append("Execute Real button is present")
 
+    if result["execute_real_status"] == "disabled" and not result["execute_real_available"]:
+        pass_items.append("Execute Real status remains disabled")
+    else:
+        fail_items.append("Execute Real status is not disabled")
+
+    if result["operator_approval_ceremony_status"] == "draft_only":
+        pass_items.append("operator approval ceremony remains draft-only")
+    else:
+        fail_items.append("operator approval ceremony status is missing")
+
+    if not result["operator_approval_token_issued"]:
+        pass_items.append("operator approval token remains unissued")
+    else:
+        fail_items.append("operator approval token was issued")
+
+    if not result["production_signature_available"]:
+        pass_items.append("production signature remains unavailable")
+    else:
+        fail_items.append("production signature is available")
+
+    if not result["repo_root_write_controls_present"]:
+        pass_items.append("repo-root write controls remain absent")
+    else:
+        fail_items.append("repo-root write controls are present")
+
+    if result["mcp_execute_real_metadata_only"]:
+        pass_items.append("MCP Execute Real surface remains metadata-only")
+    else:
+        fail_items.append("MCP Execute Real metadata-only boundary is missing")
+
+    if not result["mcp_execute_real_write_tools"]:
+        pass_items.append("MCP Execute Real write tools remain unavailable")
+    else:
+        fail_items.append("MCP Execute Real write tools are exposed")
+
+    if result["execute_real_status_proof"] == "pass":
+        pass_items.append("Execute Real status proof is present")
+    else:
+        fail_items.append("Execute Real status proof is missing")
+
+    if result["operator_approval_ceremony_proof"] == "pass":
+        pass_items.append("operator approval ceremony proof is present")
+    else:
+        fail_items.append("operator approval ceremony proof is missing")
+
+    if result["mcp_execute_real_boundary_proof"] == "pass":
+        pass_items.append("MCP Execute Real boundary proof is present")
+    else:
+        fail_items.append("MCP Execute Real boundary proof is missing")
+
     if not result["mcp_write_execute_tools"]:
         pass_items.append("MCP write execute tools remain unavailable")
     else:
@@ -1858,6 +2141,17 @@ def print_compact(result):
         f"production_recovery_available={bool_text(result['production_recovery_available'])} "
         f"production_execute_real_available={bool_text(result['production_execute_real_available'])} "
         f"execute_real_button_present={bool_text(result['execute_real_button_present'])} "
+        f"execute_real_status={result['execute_real_status']} "
+        f"execute_real_available={bool_text(result['execute_real_available'])} "
+        f"operator_approval_ceremony_status={result['operator_approval_ceremony_status']} "
+        f"operator_approval_token_issued={bool_text(result['operator_approval_token_issued'])} "
+        f"production_signature_available={bool_text(result['production_signature_available'])} "
+        f"repo_root_write_controls_present={bool_text(result['repo_root_write_controls_present'])} "
+        f"mcp_execute_real_metadata_only={bool_text(result['mcp_execute_real_metadata_only'])} "
+        f"mcp_execute_real_write_tools={bool_text(result['mcp_execute_real_write_tools'])} "
+        f"execute_real_status_proof={result['execute_real_status_proof']} "
+        f"operator_approval_ceremony_proof={result['operator_approval_ceremony_proof']} "
+        f"mcp_execute_real_boundary_proof={result['mcp_execute_real_boundary_proof']} "
         f"production_guard_status={result['production_guard_status']} "
         f"limited_executor_chain_proof={result['limited_executor_chain_proof']} "
         f"fixture_safety_chain_proof={result['fixture_safety_chain_proof']} "
@@ -1935,6 +2229,17 @@ def print_text(result):
     print(f"- production recovery available: {bool_text(result['production_recovery_available'])}")
     print(f"- production Execute Real available: {bool_text(result['production_execute_real_available'])}")
     print(f"- Execute Real button present: {bool_text(result['execute_real_button_present'])}")
+    print(f"- Execute Real status: {result['execute_real_status']}")
+    print(f"- Execute Real available: {bool_text(result['execute_real_available'])}")
+    print(f"- operator approval ceremony status: {result['operator_approval_ceremony_status']}")
+    print(f"- operator approval token issued: {bool_text(result['operator_approval_token_issued'])}")
+    print(f"- production signature available: {bool_text(result['production_signature_available'])}")
+    print(f"- repo-root write controls present: {bool_text(result['repo_root_write_controls_present'])}")
+    print(f"- MCP Execute Real metadata only: {bool_text(result['mcp_execute_real_metadata_only'])}")
+    print(f"- MCP Execute Real write tools: {bool_text(result['mcp_execute_real_write_tools'])}")
+    print(f"- Execute Real status proof: {uppercase_status(result['execute_real_status_proof'])}")
+    print(f"- operator approval ceremony proof: {uppercase_status(result['operator_approval_ceremony_proof'])}")
+    print(f"- MCP Execute Real boundary proof: {uppercase_status(result['mcp_execute_real_boundary_proof'])}")
     print(f"- production guard status: {result['production_guard_status']}")
     print(f"- limited executor chain proof: {uppercase_status(result['limited_executor_chain_proof'])}")
     print(f"- fixture safety chain proof: {uppercase_status(result['fixture_safety_chain_proof'])}")
@@ -2033,6 +2338,17 @@ def run_self_test():
     record(payload.get("production_recovery_available") is False, "fixture mode reports production recovery unavailable")
     record(payload.get("production_execute_real_available") is False, "fixture mode reports Execute Real unavailable")
     record(payload.get("execute_real_button_present") is False, "fixture mode reports no Execute Real button")
+    record(payload.get("execute_real_status") == "disabled", "fixture mode reports Execute Real disabled status")
+    record(payload.get("execute_real_available") is False, "fixture mode reports Execute Real availability disabled")
+    record(payload.get("operator_approval_ceremony_status") == "draft_only", "fixture mode reports operator approval ceremony draft-only status")
+    record(payload.get("operator_approval_token_issued") is False, "fixture mode reports no operator approval token issued")
+    record(payload.get("production_signature_available") is False, "fixture mode reports no production signature available")
+    record(payload.get("repo_root_write_controls_present") is False, "fixture mode reports no repo-root write controls")
+    record(payload.get("mcp_execute_real_metadata_only") is True, "fixture mode reports MCP Execute Real metadata-only")
+    record(payload.get("mcp_execute_real_write_tools") is False, "fixture mode reports MCP Execute Real write tools unavailable")
+    record(payload.get("execute_real_status_proof") == "pass", "fixture mode reports Execute Real status proof status")
+    record(payload.get("operator_approval_ceremony_proof") == "pass", "fixture mode reports operator approval ceremony proof status")
+    record(payload.get("mcp_execute_real_boundary_proof") == "pass", "fixture mode reports MCP Execute Real boundary proof status")
     record(payload.get("production_guard_status") == "not_implemented", "fixture mode reports production guard not implemented")
     record(payload.get("limited_executor_chain_proof") == "pass", "fixture mode reports limited executor chain proof status")
     record(payload.get("fixture_safety_chain_proof") == "pass", "fixture mode reports fixture safety chain proof status")
@@ -2070,6 +2386,9 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("mcp_write_safety_metadata_proof") == "pass", "fixture full mode tracks MCP write safety metadata proof")
     record(full_payload.get("full_check_results", {}).get("mcp_write_preflight_metadata_proof") == "pass", "fixture full mode tracks MCP write preflight metadata proof")
     record(full_payload.get("full_check_results", {}).get("mcp_repo_executor_boundary_proof") == "pass", "fixture full mode tracks MCP repo executor boundary proof")
+    record(full_payload.get("full_check_results", {}).get("execute_real_status_proof") == "pass", "fixture full mode tracks Execute Real status proof")
+    record(full_payload.get("full_check_results", {}).get("operator_approval_ceremony_proof") == "pass", "fixture full mode tracks operator approval ceremony proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_execute_real_boundary_proof") == "pass", "fixture full mode tracks MCP Execute Real boundary proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
     record(invalid.returncode == 2, "invalid option exits with code 2")
