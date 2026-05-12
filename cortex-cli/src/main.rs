@@ -50,6 +50,7 @@ mod exec;
 mod partner_workflow;
 mod reliability;
 mod token_bench;
+mod write_approval_issuer;
 mod write_approval;
 mod write_audit;
 mod write_confirmation;
