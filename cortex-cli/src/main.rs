@@ -2510,6 +2510,17 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Rollback a validated fixture-only apply result (never touches repo files)")]
+    WriteFixtureRollback {
+        #[arg(long)]
+        apply_result_json: String,
+        #[arg(long)]
+        recovery_json: String,
+        #[arg(long)]
+        fixture_root: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
     #[command(about = "Rollback a fixture-only write execution JSON (never touches repo files)")]
     WriteExecutorFixtureRollback {
         #[arg(long)]
@@ -5113,6 +5124,19 @@ fn run() -> anyhow::Result<()> {
                     json,
                 )?;
             }
+            ToolAction::WriteFixtureRollback {
+                apply_result_json,
+                recovery_json,
+                fixture_root,
+                json,
+            } => {
+                write_fixture_executor::run_write_fixture_rollback(
+                    &apply_result_json,
+                    &recovery_json,
+                    &fixture_root,
+                    json,
+                )?;
+            }
             ToolAction::WriteExecutorFixtureRollback {
                 execution_json,
                 json,
@@ -7412,6 +7436,37 @@ mod tests {
                 && preflight_json == "preflight.json"
                 && confirmation_json == "confirmation.json"
                 && approval_json == "approval.json"
+                && recovery_json == "recovery.json"
+                && fixture_root == "/tmp/cortex-fixture"
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_fixture_rollback_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "write-fixture-rollback",
+            "--apply-result-json",
+            "apply.json",
+            "--recovery-json",
+            "recovery.json",
+            "--fixture-root",
+            "/tmp/cortex-fixture",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteFixtureRollback {
+                    apply_result_json,
+                    recovery_json,
+                    fixture_root,
+                    json: true,
+                }
+            } if apply_result_json == "apply.json"
                 && recovery_json == "recovery.json"
                 && fixture_root == "/tmp/cortex-fixture"
         ));

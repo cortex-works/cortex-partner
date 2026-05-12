@@ -61,6 +61,8 @@ pub enum FixtureExecutorBlockerCode {
     InvalidExecutionId,
     SnapshotWriteFailed,
     FixtureWriteFailed,
+    ApplyResultInvalid,
+    RollbackFailed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -480,6 +482,174 @@ pub fn execute_fixture_executor_request(request: &FixtureExecutorRequest) -> Fix
     result
 }
 
+pub fn rollback_fixture_executor_result(
+    apply_result: &FixtureExecutorResult,
+    recovery_packet: &WriteRecoveryPacket,
+    fixture_root: &Path,
+) -> FixtureExecutorResult {
+    let mut result = apply_result.clone();
+    result.state = FixtureExecutorState::Blocked;
+    result.repo_mutation = false;
+    result.production_execution = false;
+    result.audit_event_ids.clear();
+    result.blockers.clear();
+    result.blocked_reason = None;
+
+    let mut blockers = Vec::new();
+    if !matches!(apply_result.state, FixtureExecutorState::AppliedFixtureOnly) {
+        blockers.push(FixtureExecutorBlocker::new(
+            FixtureExecutorBlockerCode::ApplyResultInvalid,
+            "fixture rollback requires an applied fixture-only result",
+        ));
+    }
+
+    if !fixture_root.is_absolute() {
+        blockers.push(FixtureExecutorBlocker::new(
+            FixtureExecutorBlockerCode::FixtureRootMustBeAbsolute,
+            "fixture rollback requires an absolute fixture root",
+        ));
+    }
+
+    let repo_root = match canonicalize_existing_dir(Path::new(&recovery_packet.rollback_handle.repo_root))
+    {
+        Some(path) => path,
+        None => {
+            blockers.push(FixtureExecutorBlocker::new(
+                FixtureExecutorBlockerCode::RepoRootInvalid,
+                "fixture rollback could not resolve the repository root safely",
+            ));
+            PathBuf::new()
+        }
+    };
+    let fixture_root = match canonicalize_existing_dir(fixture_root) {
+        Some(path) => path,
+        None => {
+            blockers.push(FixtureExecutorBlocker::new(
+                FixtureExecutorBlockerCode::FixtureRootMissing,
+                "fixture rollback requires an existing fixture root directory",
+            ));
+            PathBuf::new()
+        }
+    };
+
+    if !repo_root.as_os_str().is_empty()
+        && !fixture_root.as_os_str().is_empty()
+        && (fixture_root == repo_root || fixture_root.starts_with(&repo_root))
+    {
+        blockers.push(FixtureExecutorBlocker::new(
+            FixtureExecutorBlockerCode::FixtureRootInsideRepository,
+            "fixture rollback requires the fixture root to stay outside the repository root",
+        ));
+    }
+
+    if recovery_packet.plan_id != apply_result.plan_id
+        || recovery_packet.execution_id != apply_result.execution_id
+        || recovery_packet.production_recovery_supported
+        || recovery_packet.repo_mutation_detected
+        || apply_result.recovery_handle_id.as_deref()
+            != Some(recovery_packet.rollback_handle.rollback_id.as_str())
+    {
+        blockers.push(FixtureExecutorBlocker::new(
+            FixtureExecutorBlockerCode::RecoveryPacketMismatch,
+            "fixture rollback requires a recovery packet that matches the applied result",
+        ));
+    }
+
+    let declared_fixture_root = Path::new(&recovery_packet.rollback_handle.fixture_root);
+    let fixture_path = PathBuf::from(&recovery_packet.rollback_handle.fixture_path);
+    if !path_is_within_root(&fixture_path, declared_fixture_root) {
+        blockers.push(FixtureExecutorBlocker::new(
+            FixtureExecutorBlockerCode::RecoveryPacketMismatch,
+            "fixture rollback requires the recorded fixture path to stay under the fixture root",
+        ));
+    }
+    if let Err(blocker) = ensure_no_symlink_traversal_absolute(&fixture_path, declared_fixture_root)
+    {
+        blockers.push(blocker);
+    }
+
+    if !blockers.is_empty() {
+        return finalize_blocked_result(result, blockers);
+    }
+
+    if let Some(snapshot_path_text) = recovery_packet.rollback_handle.snapshot_path.as_deref() {
+        let snapshot_path = PathBuf::from(snapshot_path_text);
+        let snapshot_contents = match fs::read_to_string(&snapshot_path) {
+            Ok(contents) => contents,
+            Err(error) => {
+                return finalize_blocked_result(
+                    result,
+                    vec![FixtureExecutorBlocker::new(
+                        FixtureExecutorBlockerCode::RollbackFailed,
+                        format!("fixture rollback could not read the recovery snapshot: {error}"),
+                    )],
+                );
+            }
+        };
+
+        if let Some(parent) = fixture_path.parent()
+            && let Err(error) = fs::create_dir_all(parent)
+        {
+            return finalize_blocked_result(
+                result,
+                vec![FixtureExecutorBlocker::new(
+                    FixtureExecutorBlockerCode::RollbackFailed,
+                    format!("fixture rollback could not prepare fixture directories: {error}"),
+                )],
+            );
+        }
+
+        if let Err(error) = fs::write(&fixture_path, &snapshot_contents) {
+            return finalize_blocked_result(
+                result,
+                vec![FixtureExecutorBlocker::new(
+                    FixtureExecutorBlockerCode::RollbackFailed,
+                    format!("fixture rollback could not restore the recovery snapshot: {error}"),
+                )],
+            );
+        }
+
+        result.state = FixtureExecutorState::RolledBackFixtureOnly;
+        result.fixture_root = fixture_root.display().to_string();
+        if let Some(summary) = result.mutation_summary.as_mut() {
+            summary.snapshot_path = Some(snapshot_path.display().to_string());
+            summary.content_hash_after = Some(hash_input(&snapshot_contents));
+            summary.restored_file = true;
+            summary.deleted_file = false;
+        }
+        return result;
+    }
+
+    if !fixture_path.exists() {
+        return finalize_blocked_result(
+            result,
+            vec![FixtureExecutorBlocker::new(
+                FixtureExecutorBlockerCode::RollbackFailed,
+                "fixture rollback expected a created fixture file to remove",
+            )],
+        );
+    }
+
+    if let Err(error) = fs::remove_file(&fixture_path) {
+        return finalize_blocked_result(
+            result,
+            vec![FixtureExecutorBlocker::new(
+                FixtureExecutorBlockerCode::RollbackFailed,
+                format!("fixture rollback could not remove the created fixture file: {error}"),
+            )],
+        );
+    }
+
+    result.state = FixtureExecutorState::RolledBackFixtureOnly;
+    result.fixture_root = fixture_root.display().to_string();
+    if let Some(summary) = result.mutation_summary.as_mut() {
+        summary.content_hash_after = None;
+        summary.restored_file = false;
+        summary.deleted_file = true;
+    }
+    result
+}
+
 fn finalize_blocked_result(
     mut result: FixtureExecutorResult,
     blockers: Vec<FixtureExecutorBlocker>,
@@ -678,9 +848,10 @@ fn ensure_no_symlink_traversal_absolute(
 
 fn path_is_within_root(path: &Path, root: &Path) -> bool {
     if path.exists() {
-        return fs::canonicalize(path)
-            .map(|canonical_path| canonical_path.starts_with(root))
-            .unwrap_or(false);
+        return match (fs::canonicalize(path), fs::canonicalize(root)) {
+            (Ok(canonical_path), Ok(canonical_root)) => canonical_path.starts_with(canonical_root),
+            _ => false,
+        };
     }
 
     let Ok(relative_path) = path.strip_prefix(root) else {

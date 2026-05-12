@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::{io::Read, path::Path};
 
 use anyhow::{Context, Result};
 use cortex_core::{
@@ -8,7 +8,7 @@ use cortex_core::{
     write_executor::WriteExecutionDecision,
     write_fixture_executor::{
         FixtureExecutorOperation, FixtureExecutorRequest, FixtureExecutorResult,
-        execute_fixture_executor_request,
+        execute_fixture_executor_request, rollback_fixture_executor_result,
     },
     write_plan::{WritePlan, WritePlanOperationKind},
     write_preflight::{
@@ -64,6 +64,37 @@ pub fn run_write_fixture_apply(
     let mut result = execute_fixture_executor_request(&request);
     let completed_event_id =
         write_audit::record_fixture_executor_result(&result, audit_token_id.as_deref())?;
+    result.audit_event_ids = vec![requested_event_id, completed_event_id];
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_fixture_executor_result(&result);
+    }
+    Ok(())
+}
+
+pub fn run_write_fixture_rollback(
+    apply_result_json: &str,
+    recovery_json: &str,
+    fixture_root: &str,
+    json: bool,
+) -> Result<()> {
+    let apply_result_json = read_json_input(apply_result_json, "write fixture rollback")?;
+    let apply_result: FixtureExecutorResult = serde_json::from_str(&apply_result_json)
+        .context("write fixture rollback expects valid fixture executor result JSON")?;
+    let recovery_json = read_json_input(recovery_json, "write fixture rollback recovery")?;
+    let recovery: WriteRecoveryPacket = serde_json::from_str(&recovery_json)
+        .context("write fixture rollback expects valid write recovery packet JSON")?;
+
+    let requested_event_id = write_audit::record_fixture_executor_rollback_request(
+        &apply_result.plan_id,
+        &apply_result.execution_id,
+        &apply_result.target_path,
+    )?;
+    let mut result =
+        rollback_fixture_executor_result(&apply_result, &recovery, Path::new(fixture_root));
+    let completed_event_id = write_audit::record_fixture_executor_result(&result, None)?;
     result.audit_event_ids = vec![requested_event_id, completed_event_id];
 
     if json {
@@ -272,6 +303,7 @@ mod tests {
         write_fixture_executor::{
             FixtureExecutorBlockerCode, FixtureExecutorOperation, FixtureExecutorRequest,
             FixtureExecutorState, execute_fixture_executor_request,
+            rollback_fixture_executor_result,
         },
         write_plan::{
             WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
@@ -838,5 +870,89 @@ mod tests {
         assert_eq!(result.state, FixtureExecutorState::Blocked);
         assert!(!json.contains(secret_text.trim()));
         assert!(!json.contains("sk-1234567890abcdefghijkl"));
+    }
+
+    #[test]
+    fn write_fixture_rollback_restores_snapshot() {
+        let repo_root = tempdir().unwrap();
+        std::fs::write(repo_root.path().join("README.md"), "hello\n").unwrap();
+        let fixture_root = tempdir().unwrap();
+        let plan = sample_plan(
+            repo_root.path(),
+            WritePlanOperationKind::Replace,
+            "README.md",
+            "updated\n",
+        );
+        let packet = sample_recovery_packet(
+            &plan.plan_id,
+            "execution-1",
+            repo_root.path(),
+            fixture_root.path(),
+            "README.md",
+            true,
+        );
+        let mut request = sample_request(
+            repo_root.path(),
+            fixture_root.path(),
+            FixtureExecutorOperation::ReplaceFile,
+            "README.md",
+            Some("updated\n"),
+            Some(packet.clone()),
+        );
+        request.plan_id = plan.plan_id.clone();
+        let apply_result = execute_fixture_executor_request(&request);
+
+        let rollback_result =
+            rollback_fixture_executor_result(&apply_result, &packet, fixture_root.path());
+
+        assert_eq!(rollback_result.state, FixtureExecutorState::RolledBackFixtureOnly);
+        assert_eq!(
+            std::fs::read_to_string(fixture_root.path().join("README.md")).unwrap(),
+            "hello\n"
+        );
+        assert!(rollback_result
+            .mutation_summary
+            .as_ref()
+            .is_some_and(|summary| summary.restored_file));
+    }
+
+    #[test]
+    fn write_fixture_rollback_deletes_created_file() {
+        let repo_root = tempdir().unwrap();
+        let fixture_root = tempdir().unwrap();
+        let plan = sample_plan(
+            repo_root.path(),
+            WritePlanOperationKind::Create,
+            "docs/new.md",
+            "created\n",
+        );
+        let packet = sample_recovery_packet(
+            &plan.plan_id,
+            "execution-1",
+            repo_root.path(),
+            fixture_root.path(),
+            "docs/new.md",
+            false,
+        );
+        let mut request = sample_request(
+            repo_root.path(),
+            fixture_root.path(),
+            FixtureExecutorOperation::CreateFile,
+            "docs/new.md",
+            Some("created\n"),
+            Some(packet.clone()),
+        );
+        request.plan_id = plan.plan_id.clone();
+        let apply_result = execute_fixture_executor_request(&request);
+
+        let rollback_result =
+            rollback_fixture_executor_result(&apply_result, &packet, fixture_root.path());
+
+        assert_eq!(rollback_result.state, FixtureExecutorState::RolledBackFixtureOnly);
+        assert!(!fixture_root.path().join("docs/new.md").exists());
+        assert!(rollback_result
+            .mutation_summary
+            .as_ref()
+            .is_some_and(|summary| summary.deleted_file));
     }
 }

@@ -243,6 +243,33 @@ pub fn record_fixture_executor_apply_request(
     })
 }
 
+pub fn record_fixture_executor_rollback_request(
+    plan_id: &str,
+    execution_id: &str,
+    target_path: &str,
+) -> Result<String> {
+    insert_event(WriteAuditEventRecord {
+        event_id: Uuid::new_v4().to_string(),
+        plan_id: plan_id.to_string(),
+        execution_id: Some(execution_id.to_string()),
+        approval_token_id: None,
+        event_kind: "fixture_rollback_requested".to_string(),
+        event_scope: "fixture".to_string(),
+        redacted_summary: "fixture-only rollback request metadata recorded".to_string(),
+        detail_hash: hash_input(&format!(
+            "plan_id={} execution_id={} target_path={}",
+            plan_id, execution_id, target_path,
+        )),
+        repo_context_hash: Some(hash_input(&format!(
+            "plan_id={} execution_id={} target_path={} scope=fixture_rollback_requested",
+            plan_id, execution_id, target_path,
+        ))),
+        production_allowed: false,
+        fixture_only: true,
+        created_at: Utc::now().to_rfc3339(),
+    })
+}
+
 pub fn record_fixture_executor_result(
     result: &FixtureExecutorResult,
     approval_token_id: Option<&str>,
