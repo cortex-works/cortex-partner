@@ -33,7 +33,8 @@ pub fn run_write_recovery_packet(
         )?;
         let decision: WriteExecutionDecision = serde_json::from_str(&decision_json)
             .context("write recovery packet expects valid write executor decision JSON")?;
-        let fixture_root = fixture_root.expect("fixture_root required when execution_json is missing");
+        let fixture_root =
+            fixture_root.expect("fixture_root required when execution_json is missing");
         build_write_recovery_packet_from_plan(&plan, &decision, Path::new(fixture_root))
             .map_err(anyhow::Error::msg)?
     };

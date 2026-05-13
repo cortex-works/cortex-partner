@@ -1,7 +1,5 @@
 use anyhow::Result;
-use cortex_core::write_recovery_snapshot::{
-    RecoverySnapshotState, build_recovery_snapshot_state,
-};
+use cortex_core::write_recovery_snapshot::{RecoverySnapshotState, build_recovery_snapshot_state};
 
 pub fn run_recovery_snapshot_status(json: bool) -> Result<()> {
     let status = build_recovery_snapshot_state();
@@ -17,7 +15,10 @@ pub fn run_recovery_snapshot_status(json: bool) -> Result<()> {
 
 pub fn print_recovery_snapshot_status(status: &RecoverySnapshotState) {
     println!("=== Recovery Snapshot Status ===");
-    println!("recovery_snapshot_status={:?}", status.recovery_snapshot_status);
+    println!(
+        "recovery_snapshot_status={:?}",
+        status.recovery_snapshot_status
+    );
     println!(
         "snapshot_capture_available={}",
         status.snapshot_capture_available
@@ -27,7 +28,10 @@ pub fn print_recovery_snapshot_status(status: &RecoverySnapshotState) {
         "repo_root_snapshot_allowed={}",
         status.repo_root_snapshot_allowed
     );
-    println!("required_snapshot_type_count={}", status.required_snapshot_types.len());
+    println!(
+        "required_snapshot_type_count={}",
+        status.required_snapshot_types.len()
+    );
     println!("primary_blocker={:?}", status.primary_blocker);
     println!("required_blocker_count={}", status.required_blockers.len());
     println!("no_snapshot_captured={}", status.no_snapshot_captured);

@@ -6,7 +6,9 @@ use cortex_core::{
     write_approval::WriteApprovalIssueDecision,
     write_executor::{WriteExecutionBlockerCode, WriteExecutionDecision},
     write_plan::{WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanPathPolicyStatus},
-    write_preflight::{WritePreflightDecision, WritePreflightRequest, build_write_preflight_decision},
+    write_preflight::{
+        WritePreflightDecision, WritePreflightRequest, build_write_preflight_decision,
+    },
     write_recovery::WriteRecoveryPacket,
 };
 use serde::Deserialize;
@@ -66,7 +68,8 @@ pub fn run_write_preflight_preview(args: WritePreflightPreviewArgs<'_>) -> Resul
             .or(approval.decision_id.clone())
             .or(approval.execution_id.clone());
         request.approval_token_id = approval.token.as_ref().map(|token| token.token_id.clone());
-        request.approval_fixture_only = approval.issued && approval.fixture_only && !approval.production_allowed;
+        request.approval_fixture_only =
+            approval.issued && approval.fixture_only && !approval.production_allowed;
     }
 
     if let Some(audit_status_json) = audit_status_json {
@@ -147,7 +150,9 @@ fn dirty_tree_status_from_decision(
     }
 }
 
-fn path_policy_status_from_decision(decision: &WriteExecutionDecision) -> WritePlanPathPolicyStatus {
+fn path_policy_status_from_decision(
+    decision: &WriteExecutionDecision,
+) -> WritePlanPathPolicyStatus {
     if decision
         .blockers
         .iter()
@@ -180,7 +185,10 @@ fn print_write_preflight_decision(decision: &WritePreflightDecision) {
         decision.production_execution_allowed
     );
     println!("fixture_available={}", decision.fixture_available);
-    println!("fixture_execution_allowed={}", decision.fixture_execution_allowed);
+    println!(
+        "fixture_execution_allowed={}",
+        decision.fixture_execution_allowed
+    );
     println!("repo_mutation_allowed={}", decision.repo_mutation_allowed);
     println!("approval_required={}", decision.approval_required);
     println!("audit_required={}", decision.audit_required);

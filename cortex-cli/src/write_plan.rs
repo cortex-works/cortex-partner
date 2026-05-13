@@ -8,14 +8,12 @@ use anyhow::{Context, Result};
 use cortex_core::secret_scan::{SecretScanMode, scan_text};
 use cortex_core::valve::hash_input;
 use cortex_core::write_plan::{
-    SandboxApplyResult, SandboxFileResult, SandboxRollbackFileResult,
-    SandboxRollbackPreview, SandboxRollbackResult, SandboxWriteSimulation,
-    WriteApprovalPreview, WriteApprovalScope, WriteAuditLedgerEventHash,
-    WriteAuditLedgerMode, WriteAuditLedgerPreview, WritePlan,
+    SandboxApplyResult, SandboxFileResult, SandboxRollbackFileResult, SandboxRollbackPreview,
+    SandboxRollbackResult, SandboxWriteSimulation, WriteApprovalPreview, WriteApprovalScope,
+    WriteAuditLedgerEventHash, WriteAuditLedgerMode, WriteAuditLedgerPreview, WritePlan,
     WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanPathPolicyStatus,
     WritePlanRequest, WritePlanSecretScanStatus, build_dry_run_write_plan,
-    build_write_approval_issue_preview, build_write_approval_preview,
-    evaluate_path_policy,
+    build_write_approval_issue_preview, build_write_approval_preview, evaluate_path_policy,
 };
 
 pub struct WritePlanPreviewArgs<'a> {
@@ -49,7 +47,10 @@ pub fn run_write_plan_preview(args: WritePlanPreviewArgs<'_>) -> Result<()> {
         anyhow::bail!("project root does not exist: {}", project_root.display());
     }
     if !project_root.is_dir() {
-        anyhow::bail!("project root is not a directory: {}", project_root.display());
+        anyhow::bail!(
+            "project root is not a directory: {}",
+            project_root.display()
+        );
     }
 
     let dirty_tree_policy_status = detect_dirty_tree_status(&project_root);
@@ -125,8 +126,8 @@ pub fn run_write_approval_issue_preview(
 
 pub fn run_write_sandbox_preview(plan_json: &str, json: bool) -> Result<()> {
     let plan_json = read_plan_json(plan_json)?;
-    let plan: WritePlan =
-        serde_json::from_str(&plan_json).context("write sandbox preview expects valid write plan JSON")?;
+    let plan: WritePlan = serde_json::from_str(&plan_json)
+        .context("write sandbox preview expects valid write plan JSON")?;
     let simulation = build_write_sandbox_preview(&plan)?;
 
     if json {
@@ -255,7 +256,10 @@ fn build_write_sandbox_preview(plan: &WritePlan) -> Result<SandboxWriteSimulatio
     if let Some(parent) = sandbox_target.parent() {
         let parent = parent.to_path_buf();
         std::fs::create_dir_all(&parent).with_context(|| {
-            format!("failed to create sandbox worktree parent: {}", parent.display())
+            format!(
+                "failed to create sandbox worktree parent: {}",
+                parent.display()
+            )
         })?;
     }
 
@@ -269,7 +273,10 @@ fn build_write_sandbox_preview(plan: &WritePlan) -> Result<SandboxWriteSimulatio
         if let Some(parent) = sandbox_snapshot.parent() {
             let parent = parent.to_path_buf();
             std::fs::create_dir_all(&parent).with_context(|| {
-                format!("failed to create sandbox snapshot parent: {}", parent.display())
+                format!(
+                    "failed to create sandbox snapshot parent: {}",
+                    parent.display()
+                )
             })?;
         }
         std::fs::write(&sandbox_snapshot, current_text).with_context(|| {
@@ -352,10 +359,9 @@ fn build_write_rollback_preview(
     let sandbox_root = PathBuf::from(sandbox_root);
     let canonical_sandbox_root = canonical_temp_dir_root(&sandbox_root)?;
 
-    let file = simulation
-        .files
-        .first()
-        .ok_or_else(|| anyhow::anyhow!("write rollback preview requires at least one sandbox file"))?;
+    let file = simulation.files.first().ok_or_else(|| {
+        anyhow::anyhow!("write rollback preview requires at least one sandbox file")
+    })?;
 
     let sandbox_path = file
         .sandbox_path
@@ -469,11 +475,7 @@ fn build_write_audit_ledger_preview(plan: &WritePlan) -> WriteAuditLedgerPreview
             kind: event.kind.clone(),
             event_hash: hash_input(&format!(
                 "{}|{:?}|{}|{:?}|{}",
-                event.event_id,
-                event.kind,
-                event.created_at,
-                event.redaction_status,
-                event.detail
+                event.event_id, event.kind, event.created_at, event.redaction_status, event.detail
             )),
         })
         .collect::<Vec<_>>();
@@ -528,9 +530,7 @@ fn validate_sandbox_path(path: &Path, canonical_sandbox_root: &Path) -> Result<(
     })?;
 
     if !canonical_path.starts_with(canonical_sandbox_root) {
-        anyhow::bail!(
-            "rollback preview only mutates files inside the recorded temp-dir sandbox"
-        );
+        anyhow::bail!("rollback preview only mutates files inside the recorded temp-dir sandbox");
     }
 
     Ok(())
@@ -559,15 +559,49 @@ fn read_plan_json(plan_json: &str) -> Result<String> {
 fn print_approval_preview(preview: &WriteApprovalPreview) {
     println!("=== Write Approval Preview ===");
     println!("plan_id={}", preview.approval_request.plan_id);
-    println!("required_scope={:?}", preview.approval_request.approval_scope);
+    println!(
+        "required_scope={:?}",
+        preview.approval_request.approval_scope
+    );
     println!("request_status={:?}", preview.approval_request.status);
     println!("token_scope={:?}", preview.approval_token.approval_scope);
     println!("token_status={:?}", preview.approval_token.status);
-    println!("approved_by={}", preview.approval_token.approved_by.as_deref().unwrap_or("none"));
-    println!("issuer={}", preview.approval_token.issuer.as_deref().unwrap_or("none"));
-    println!("approval_id={}", preview.approval_token.approval_id.as_deref().unwrap_or("none"));
-    println!("issued_at={}", preview.approval_token.issued_at.as_deref().unwrap_or("none"));
-    println!("expires_at={}", preview.approval_token.expires_at.as_deref().unwrap_or("none"));
+    println!(
+        "approved_by={}",
+        preview
+            .approval_token
+            .approved_by
+            .as_deref()
+            .unwrap_or("none")
+    );
+    println!(
+        "issuer={}",
+        preview.approval_token.issuer.as_deref().unwrap_or("none")
+    );
+    println!(
+        "approval_id={}",
+        preview
+            .approval_token
+            .approval_id
+            .as_deref()
+            .unwrap_or("none")
+    );
+    println!(
+        "issued_at={}",
+        preview
+            .approval_token
+            .issued_at
+            .as_deref()
+            .unwrap_or("none")
+    );
+    println!(
+        "expires_at={}",
+        preview
+            .approval_token
+            .expires_at
+            .as_deref()
+            .unwrap_or("none")
+    );
     println!(
         "approval_reason={}",
         preview
@@ -592,7 +626,10 @@ fn print_approval_preview(preview: &WriteApprovalPreview) {
         "production_persistence_enabled={}",
         preview.approval_token.production_persistence_enabled
     );
-    println!("execution_enabled={}", preview.approval_token.execution_enabled);
+    println!(
+        "execution_enabled={}",
+        preview.approval_token.execution_enabled
+    );
     println!("audit_event_count={}", preview.audit_summary.event_count);
     println!(
         "blocked_reason={}",
@@ -609,7 +646,10 @@ fn print_sandbox_preview(simulation: &SandboxWriteSimulation) {
     println!("plan_id={}", simulation.plan_id);
     println!("apply_result={:?}", simulation.apply_result);
     println!("temp_dir_only={}", simulation.temp_dir_only);
-    println!("sandbox_root={}", simulation.sandbox_root.as_deref().unwrap_or("none"));
+    println!(
+        "sandbox_root={}",
+        simulation.sandbox_root.as_deref().unwrap_or("none")
+    );
     println!(
         "blocked_reason={}",
         simulation.blocked_reason.as_deref().unwrap_or("none")
@@ -627,8 +667,14 @@ fn print_sandbox_preview(simulation: &SandboxWriteSimulation) {
     for file in &simulation.files {
         println!("file_target_path={}", file.target_path);
         println!("file_applied={}", file.applied);
-        println!("file_sandbox_path={}", file.sandbox_path.as_deref().unwrap_or("none"));
-        println!("file_snapshot_path={}", file.snapshot_path.as_deref().unwrap_or("none"));
+        println!(
+            "file_sandbox_path={}",
+            file.sandbox_path.as_deref().unwrap_or("none")
+        );
+        println!(
+            "file_snapshot_path={}",
+            file.snapshot_path.as_deref().unwrap_or("none")
+        );
         println!("file_target_existed={}", file.target_existed);
         println!("file_bytes_written={}", file.bytes_written);
     }
@@ -639,8 +685,14 @@ fn print_rollback_preview(preview: &SandboxRollbackPreview) {
     println!("plan_id={}", preview.plan_id);
     println!("rollback_result={:?}", preview.rollback_result);
     println!("temp_dir_only={}", preview.temp_dir_only);
-    println!("sandbox_root={}", preview.sandbox_root.as_deref().unwrap_or("none"));
-    println!("blocked_reason={}", preview.blocked_reason.as_deref().unwrap_or("none"));
+    println!(
+        "sandbox_root={}",
+        preview.sandbox_root.as_deref().unwrap_or("none")
+    );
+    println!(
+        "blocked_reason={}",
+        preview.blocked_reason.as_deref().unwrap_or("none")
+    );
     println!(
         "rollback_execution_enabled={}",
         preview.rollback_execution_enabled
@@ -655,8 +707,14 @@ fn print_rollback_preview(preview: &SandboxRollbackPreview) {
         println!("file_target_path={}", file.target_path);
         println!("file_restored={}", file.restored);
         println!("file_deleted={}", file.deleted);
-        println!("file_sandbox_path={}", file.sandbox_path.as_deref().unwrap_or("none"));
-        println!("file_snapshot_path={}", file.snapshot_path.as_deref().unwrap_or("none"));
+        println!(
+            "file_sandbox_path={}",
+            file.sandbox_path.as_deref().unwrap_or("none")
+        );
+        println!(
+            "file_snapshot_path={}",
+            file.snapshot_path.as_deref().unwrap_or("none")
+        );
     }
 }
 
@@ -720,8 +778,12 @@ fn resolve_proposed_text_input(
         anyhow::bail!("proposed file is not a file: {}", proposed_file);
     }
 
-    let content = std::fs::read_to_string(&full_path)
-        .with_context(|| format!("proposed file is not valid UTF-8 text: {}", full_path.display()))?;
+    let content = std::fs::read_to_string(&full_path).with_context(|| {
+        format!(
+            "proposed file is not valid UTF-8 text: {}",
+            full_path.display()
+        )
+    })?;
     reject_secret_like_proposed_content(&content)?;
     Ok(Some(content))
 }
@@ -763,19 +825,28 @@ fn print_text_dashboard(plan: &WritePlan) {
     println!("sandbox_reason={}", plan.sandbox_reason);
     println!("sandbox_required={}", plan.sandbox_required);
     println!("sandbox_root_policy={:?}", plan.sandbox_root_policy);
-    println!("sandbox_execution_enabled={}", plan.sandbox_execution_enabled);
-    println!("production_execution_enabled={}", plan.production_execution_enabled);
+    println!(
+        "sandbox_execution_enabled={}",
+        plan.sandbox_execution_enabled
+    );
+    println!(
+        "production_execution_enabled={}",
+        plan.production_execution_enabled
+    );
     println!("approval_required={:?}", plan.approval_required);
     println!("approval_scope={:?}", plan.approval_request.approval_scope);
     println!("approval_status={:?}", plan.approval_request.status);
     println!("risk_level={:?}", plan.risk_level);
     println!("audit_event_count={}", plan.audit_summary.event_count);
-    println!("audit_redaction_status={:?}", plan.audit_summary.redaction_status);
-    println!("audit_persistence_enabled={}", plan.audit_summary.persistence_enabled);
     println!(
-        "path_policy_status={:?}",
-        plan.path_policy.status
+        "audit_redaction_status={:?}",
+        plan.audit_summary.redaction_status
     );
+    println!(
+        "audit_persistence_enabled={}",
+        plan.audit_summary.persistence_enabled
+    );
+    println!("path_policy_status={:?}", plan.path_policy.status);
     if let Some(operation) = operation {
         println!("operation_kind={:?}", operation.operation_kind);
         println!("target_path_display={}", operation.target_path_display);
@@ -783,20 +854,44 @@ fn print_text_dashboard(plan: &WritePlan) {
         println!("summary={}", operation.summary);
         println!("preview_mode={:?}", operation.preview_mode);
         println!("content_kind={:?}", operation.content_kind);
-        println!("current_content_hash={}", operation.current_content_hash.as_deref().unwrap_or("none"));
-        println!("proposed_content_hash={}", operation.proposed_content_hash.as_deref().unwrap_or("none"));
-        println!("diff_preview_truncated={}", operation.diff_preview_truncated);
-        println!("diff_preview_line_count={}", operation.diff_preview_line_count);
-        println!("diff_preview_max_lines={}", operation.diff_preview_max_lines);
-        println!("diff_preview={}", operation.diff_preview.as_deref().unwrap_or("unavailable"));
+        println!(
+            "current_content_hash={}",
+            operation.current_content_hash.as_deref().unwrap_or("none")
+        );
+        println!(
+            "proposed_content_hash={}",
+            operation.proposed_content_hash.as_deref().unwrap_or("none")
+        );
+        println!(
+            "diff_preview_truncated={}",
+            operation.diff_preview_truncated
+        );
+        println!(
+            "diff_preview_line_count={}",
+            operation.diff_preview_line_count
+        );
+        println!(
+            "diff_preview_max_lines={}",
+            operation.diff_preview_max_lines
+        );
+        println!(
+            "diff_preview={}",
+            operation.diff_preview.as_deref().unwrap_or("unavailable")
+        );
     }
     println!(
         "dirty_tree_policy_status={:?}",
         plan.safety_report.dirty_tree_policy_status
     );
     println!("rollback_strategy={:?}", plan.rollback_manifest.strategy);
-    println!("rollback_safety_status={:?}", plan.rollback_manifest.safety_status);
-    println!("rollback_available={}", plan.rollback_manifest.rollback_available);
+    println!(
+        "rollback_safety_status={:?}",
+        plan.rollback_manifest.safety_status
+    );
+    println!(
+        "rollback_available={}",
+        plan.rollback_manifest.rollback_available
+    );
     println!(
         "rollback_requires_snapshot={}",
         plan.rollback_manifest.rollback_requires_snapshot
@@ -822,13 +917,14 @@ fn print_text_dashboard(plan: &WritePlan) {
     }
     println!(
         "blocked_reason={}",
-        plan.blocked_reason
-            .as_deref()
-            .unwrap_or("none")
+        plan.blocked_reason.as_deref().unwrap_or("none")
     );
     println!("dry_run_only=true");
     println!("rollback_hint={}", plan.safety_report.rollback_hint);
-    println!("safety_findings={}", plan.safety_report.safety_findings.len());
+    println!(
+        "safety_findings={}",
+        plan.safety_report.safety_findings.len()
+    );
     for finding in &plan.safety_report.safety_findings {
         println!("- {}: {}", finding.code, finding.message);
     }
@@ -840,10 +936,9 @@ mod tests {
     use cortex_core::{
         valve::hash_input,
         write_plan::{
-            WriteApprovalLedgerMode, WriteApprovalScope, WriteApprovalStatus,
-            WriteAuditLedgerMode, WritePlanAuditKind,
-            WritePlanParentPolicyStatus, WritePlanSymlinkBoundaryStatus,
-            WritePlanSandboxRootPolicy,
+            WriteApprovalLedgerMode, WriteApprovalScope, WriteApprovalStatus, WriteAuditLedgerMode,
+            WritePlanAuditKind, WritePlanParentPolicyStatus, WritePlanSandboxRootPolicy,
+            WritePlanSymlinkBoundaryStatus,
         },
     };
 
@@ -917,7 +1012,11 @@ mod tests {
             plan.sandbox_root_policy,
             WritePlanSandboxRootPolicy::BlockedUnsafePath
         );
-        assert!(plan.sandbox_reason.to_ascii_lowercase().contains("sensitive"));
+        assert!(
+            plan.sandbox_reason
+                .to_ascii_lowercase()
+                .contains("sensitive")
+        );
         assert!(!plan.sandbox_execution_enabled);
         assert!(!plan.production_execution_enabled);
     }
@@ -971,7 +1070,10 @@ mod tests {
 
         let simulation = build_write_sandbox_preview(&plan).unwrap();
 
-        assert_eq!(simulation.apply_result, SandboxApplyResult::AppliedInTempDir);
+        assert_eq!(
+            simulation.apply_result,
+            SandboxApplyResult::AppliedInTempDir
+        );
         assert!(simulation.temp_dir_only);
         assert!(!simulation.sandbox_execution_enabled);
         assert!(!simulation.production_execution_enabled);
@@ -981,7 +1083,10 @@ mod tests {
         let sandbox_path = file.sandbox_path.as_ref().unwrap();
         let sandbox_contents = std::fs::read_to_string(sandbox_path).unwrap();
         assert_eq!(sandbox_contents, "new line\n");
-        assert_eq!(std::fs::read_to_string(temp.path().join("README.md")).unwrap(), "old line\n");
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("README.md")).unwrap(),
+            "old line\n"
+        );
         assert!(file.snapshot_path.is_some());
     }
 
@@ -1003,10 +1108,19 @@ mod tests {
 
         let simulation = build_write_sandbox_preview(&plan).unwrap();
 
-        assert_eq!(simulation.apply_result, SandboxApplyResult::BlockedUnsafePlan);
+        assert_eq!(
+            simulation.apply_result,
+            SandboxApplyResult::BlockedUnsafePlan
+        );
         assert!(simulation.sandbox_root.is_none());
         assert!(!simulation.production_mutated);
-        assert!(simulation.blocked_reason.as_deref().unwrap_or("").contains("sensitive"));
+        assert!(
+            simulation
+                .blocked_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("sensitive")
+        );
     }
 
     #[test]
@@ -1035,11 +1149,13 @@ mod tests {
         );
         assert!(simulation.sandbox_root.is_none());
         assert!(!simulation.production_mutated);
-        assert!(simulation
-            .blocked_reason
-            .as_deref()
-            .unwrap_or("")
-            .contains("stored proposed text"));
+        assert!(
+            simulation
+                .blocked_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("stored proposed text")
+        );
     }
 
     #[test]
@@ -1092,7 +1208,11 @@ mod tests {
         );
 
         let simulation = build_write_sandbox_preview(&plan).unwrap();
-        let sandbox_path = simulation.files[0].sandbox_path.as_deref().unwrap().to_string();
+        let sandbox_path = simulation.files[0]
+            .sandbox_path
+            .as_deref()
+            .unwrap()
+            .to_string();
         assert!(Path::new(&sandbox_path).exists());
 
         let rollback = build_write_rollback_preview(&simulation).unwrap();
@@ -1134,9 +1254,7 @@ mod tests {
 
         let error = build_write_rollback_preview(&simulation).unwrap_err();
 
-        assert!(error
-            .to_string()
-            .contains("only operates inside temp dirs"));
+        assert!(error.to_string().contains("only operates inside temp dirs"));
     }
 
     #[test]
@@ -1158,14 +1276,50 @@ mod tests {
         );
 
         let operation = &plan.operations[0];
-        assert_eq!(operation.preview_mode, cortex_core::write_plan::WritePlanPreviewMode::ReplacePreview);
-        assert_eq!(operation.content_kind, cortex_core::write_plan::WritePlanContentKind::Text);
-        assert_eq!(operation.current_content_hash, Some(hash_input("old line\n")));
-        assert_eq!(operation.proposed_content_hash, Some(hash_input("new line\n")));
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("--- a/README.md"));
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+++ b/README.md"));
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("-old line"));
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+new line"));
+        assert_eq!(
+            operation.preview_mode,
+            cortex_core::write_plan::WritePlanPreviewMode::ReplacePreview
+        );
+        assert_eq!(
+            operation.content_kind,
+            cortex_core::write_plan::WritePlanContentKind::Text
+        );
+        assert_eq!(
+            operation.current_content_hash,
+            Some(hash_input("old line\n"))
+        );
+        assert_eq!(
+            operation.proposed_content_hash,
+            Some(hash_input("new line\n"))
+        );
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("--- a/README.md")
+        );
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("+++ b/README.md")
+        );
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("-old line")
+        );
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("+new line")
+        );
     }
 
     #[test]
@@ -1187,12 +1341,36 @@ mod tests {
         );
 
         let operation = &plan.operations[0];
-        assert_eq!(operation.preview_mode, cortex_core::write_plan::WritePlanPreviewMode::CreatePreview);
+        assert_eq!(
+            operation.preview_mode,
+            cortex_core::write_plan::WritePlanPreviewMode::CreatePreview
+        );
         assert_eq!(operation.current_content_hash, None);
-        assert_eq!(operation.proposed_content_hash, Some(hash_input("first\nsecond\n")));
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("--- /dev/null"));
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+++ b/notes/todo.txt"));
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("+first"));
+        assert_eq!(
+            operation.proposed_content_hash,
+            Some(hash_input("first\nsecond\n"))
+        );
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("--- /dev/null")
+        );
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("+++ b/notes/todo.txt")
+        );
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("+first")
+        );
     }
 
     #[test]
@@ -1214,7 +1392,10 @@ mod tests {
 
         let operation = &plan.operations[0];
         assert_eq!(operation.diff_preview, None);
-        assert_eq!(operation.preview_mode, cortex_core::write_plan::WritePlanPreviewMode::BlockedUnsafePath);
+        assert_eq!(
+            operation.preview_mode,
+            cortex_core::write_plan::WritePlanPreviewMode::BlockedUnsafePath
+        );
         assert_eq!(operation.diff_preview_line_count, 0);
     }
 
@@ -1240,11 +1421,13 @@ mod tests {
         assert!(operation.diff_preview_truncated);
         assert_eq!(operation.diff_preview_line_count, 4);
         assert_eq!(operation.diff_preview_max_lines, 4);
-        assert!(operation
-            .diff_preview
-            .as_deref()
-            .unwrap_or("")
-            .contains("truncated to 4 lines"));
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("truncated to 4 lines")
+        );
     }
 
     #[test]
@@ -1284,7 +1467,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(temp.path().join("draft.txt"), "preview me\n").unwrap();
 
-        let content = resolve_proposed_text_input(temp.path(), None, Some("draft.txt".to_string())).unwrap();
+        let content =
+            resolve_proposed_text_input(temp.path(), None, Some("draft.txt".to_string())).unwrap();
 
         assert_eq!(content, Some("preview me\n".to_string()));
     }
@@ -1292,7 +1476,9 @@ mod tests {
     #[test]
     fn write_plan_proposed_file_rejects_unsafe_path() {
         let temp = tempfile::tempdir().unwrap();
-        let error = resolve_proposed_text_input(temp.path(), None, Some("../secret.txt".to_string())).unwrap_err();
+        let error =
+            resolve_proposed_text_input(temp.path(), None, Some("../secret.txt".to_string()))
+                .unwrap_err();
 
         assert!(error.to_string().contains("unsafe proposed file path"));
     }
@@ -1310,10 +1496,16 @@ mod tests {
 
         let policy = evaluate_path_policy(temp.path(), "escape-link");
 
-        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert_eq!(
+            policy.status,
+            WritePlanPathPolicyStatus::BlockedOutsideProjectRoot
+        );
         assert!(policy.target_exists);
         assert!(!policy.safe_parent_exists);
-        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::EscapesProjectRoot);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::EscapesProjectRoot
+        );
         assert_eq!(
             policy.symlink_boundary_status,
             WritePlanSymlinkBoundaryStatus::EscapesProjectRoot
@@ -1333,10 +1525,16 @@ mod tests {
 
         let policy = evaluate_path_policy(temp.path(), "escape-dir/new.txt");
 
-        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert_eq!(
+            policy.status,
+            WritePlanPathPolicyStatus::BlockedOutsideProjectRoot
+        );
         assert!(!policy.target_exists);
         assert!(!policy.safe_parent_exists);
-        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::EscapesProjectRoot);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::EscapesProjectRoot
+        );
         assert_eq!(
             policy.symlink_boundary_status,
             WritePlanSymlinkBoundaryStatus::EscapesProjectRoot
@@ -1353,7 +1551,10 @@ mod tests {
         assert_eq!(policy.status, WritePlanPathPolicyStatus::Allowed);
         assert!(!policy.target_exists);
         assert!(policy.safe_parent_exists);
-        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::SafeExistingParent);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::SafeExistingParent
+        );
         assert_eq!(
             policy.symlink_boundary_status,
             WritePlanSymlinkBoundaryStatus::InsideProjectRoot
@@ -1366,10 +1567,16 @@ mod tests {
 
         let policy = evaluate_path_policy(temp.path(), "missing/todo.txt");
 
-        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedMissingParent);
+        assert_eq!(
+            policy.status,
+            WritePlanPathPolicyStatus::BlockedMissingParent
+        );
         assert!(!policy.target_exists);
         assert!(!policy.safe_parent_exists);
-        assert_eq!(policy.parent_policy_status, WritePlanParentPolicyStatus::MissingParent);
+        assert_eq!(
+            policy.parent_policy_status,
+            WritePlanParentPolicyStatus::MissingParent
+        );
         assert_eq!(
             policy.symlink_boundary_status,
             WritePlanSymlinkBoundaryStatus::NotChecked
@@ -1386,9 +1593,11 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(error
-            .to_string()
-            .contains("--proposed-text and --proposed-file cannot be used together"));
+        assert!(
+            error
+                .to_string()
+                .contains("--proposed-text and --proposed-file cannot be used together")
+        );
     }
 
     #[test]
@@ -1401,9 +1610,11 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(error
-            .to_string()
-            .contains("proposed content looks like a secret"));
+        assert!(
+            error
+                .to_string()
+                .contains("proposed content looks like a secret")
+        );
     }
 
     #[test]
@@ -1416,9 +1627,11 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(error
-            .to_string()
-            .contains("proposed content looks like a secret"));
+        assert!(
+            error
+                .to_string()
+                .contains("proposed content looks like a secret")
+        );
     }
 
     #[test]
@@ -1431,9 +1644,11 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(error
-            .to_string()
-            .contains("proposed content looks like a secret"));
+        assert!(
+            error
+                .to_string()
+                .contains("proposed content looks like a secret")
+        );
     }
 
     #[test]
@@ -1463,12 +1678,20 @@ mod tests {
             plan.safety_report.secret_scan_status,
             cortex_core::write_plan::WritePlanSecretScanStatus::RedactedSecretContent
         );
-        assert!(operation.diff_preview.as_deref().unwrap_or("").contains("[REDACTED_SECRET]"));
-        assert!(!operation
-            .diff_preview
-            .as_deref()
-            .unwrap_or("")
-            .contains("sk-1234567890abcdefghijklmnop"));
+        assert!(
+            operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("[REDACTED_SECRET]")
+        );
+        assert!(
+            !operation
+                .diff_preview
+                .as_deref()
+                .unwrap_or("")
+                .contains("sk-1234567890abcdefghijklmnop")
+        );
     }
 
     #[test]
@@ -1504,7 +1727,11 @@ mod tests {
         assert_eq!(entry.target_path, "notes/todo.txt");
         assert_eq!(entry.original_hash, None);
         assert_eq!(entry.proposed_hash, Some(hash_input("first\nsecond\n")));
-        assert!(entry.rollback_instruction.contains("delete the created file"));
+        assert!(
+            entry
+                .rollback_instruction
+                .contains("delete the created file")
+        );
     }
 
     #[test]
@@ -1539,7 +1766,11 @@ mod tests {
         assert!(manifest.rollback_requires_snapshot);
         assert_eq!(entry.original_hash, Some(hash_input("old line\n")));
         assert_eq!(entry.proposed_hash, Some(hash_input("new line\n")));
-        assert!(entry.rollback_instruction.contains("capture a pre-write snapshot"));
+        assert!(
+            entry
+                .rollback_instruction
+                .contains("capture a pre-write snapshot")
+        );
     }
 
     #[test]
@@ -1605,7 +1836,11 @@ mod tests {
         assert!(!manifest.rollback_available);
         assert!(!manifest.rollback_requires_snapshot);
         assert_eq!(entry.original_hash, None);
-        assert!(entry.rollback_instruction.contains("no original content hash"));
+        assert!(
+            entry
+                .rollback_instruction
+                .contains("no original content hash")
+        );
     }
 
     #[test]
@@ -1625,7 +1860,10 @@ mod tests {
         );
 
         let preview = build_write_approval_preview(&plan, None, None, None, None).unwrap();
-        assert_eq!(preview.approval_request.approval_scope, WriteApprovalScope::DryRunPlan);
+        assert_eq!(
+            preview.approval_request.approval_scope,
+            WriteApprovalScope::DryRunPlan
+        );
         assert_eq!(
             preview.approval_token.status,
             WriteApprovalStatus::BlockedMissingApproval
@@ -1724,7 +1962,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(preview.approval_request.approval_scope, WriteApprovalScope::MultiFile);
+        assert_eq!(
+            preview.approval_request.approval_scope,
+            WriteApprovalScope::MultiFile
+        );
         assert_eq!(
             preview.approval_token.status,
             WriteApprovalStatus::BlockedInsufficientScope
@@ -1779,14 +2020,14 @@ mod tests {
             },
         );
 
-        let preview = build_write_approval_issue_preview(
-            &plan,
-            WriteApprovalScope::DryRunPlan,
-            "reviewer",
-        )
-        .unwrap();
+        let preview =
+            build_write_approval_issue_preview(&plan, WriteApprovalScope::DryRunPlan, "reviewer")
+                .unwrap();
 
-        assert_eq!(preview.approval_token.status, WriteApprovalStatus::PreviewOnlySatisfied);
+        assert_eq!(
+            preview.approval_token.status,
+            WriteApprovalStatus::PreviewOnlySatisfied
+        );
         assert!(preview.approval_token.approval_id.is_some());
         assert!(preview.approval_token.issued_at.is_some());
         assert_eq!(preview.approval_token.issuer.as_deref(), Some("reviewer"));
@@ -1795,12 +2036,14 @@ mod tests {
             WriteApprovalLedgerMode::PreviewOnly
         );
         assert!(!preview.approval_token.production_persistence_enabled);
-        assert!(preview
-            .approval_token
-            .approval_signature_placeholder
-            .as_deref()
-            .unwrap_or("")
-            .contains("preview-only-signature"));
+        assert!(
+            preview
+                .approval_token
+                .approval_signature_placeholder
+                .as_deref()
+                .unwrap_or("")
+                .contains("preview-only-signature")
+        );
     }
 
     #[test]
@@ -1827,7 +2070,10 @@ mod tests {
             build_write_approval_issue_preview(&plan, WriteApprovalScope::SingleFile, "reviewer")
                 .unwrap();
 
-        assert_eq!(preview.approval_request.approval_scope, WriteApprovalScope::MultiFile);
+        assert_eq!(
+            preview.approval_request.approval_scope,
+            WriteApprovalScope::MultiFile
+        );
         assert_eq!(
             preview.approval_token.status,
             WriteApprovalStatus::BlockedInsufficientScope
@@ -1864,7 +2110,10 @@ mod tests {
         assert!(kinds.contains(&WritePlanAuditKind::ApprovalRequired));
         assert!(kinds.contains(&WritePlanAuditKind::RollbackManifestCreated));
         assert!(kinds.contains(&WritePlanAuditKind::ExecutionBlocked));
-        assert_eq!(plan.audit_summary.event_count, plan.audit_summary.events.len());
+        assert_eq!(
+            plan.audit_summary.event_count,
+            plan.audit_summary.events.len()
+        );
         assert!(!plan.audit_summary.persistence_enabled);
         assert!(!plan.audit_summary.production_history_mutated);
         assert!(!plan.audit_summary.raw_secret_present);
@@ -1936,7 +2185,12 @@ mod tests {
 
         assert_eq!(preview.event_count, plan.audit_summary.events.len());
         assert_eq!(preview.event_hashes.len(), plan.audit_summary.events.len());
-        assert!(preview.event_hashes.iter().all(|entry| !entry.event_hash.is_empty()));
+        assert!(
+            preview
+                .event_hashes
+                .iter()
+                .all(|entry| !entry.event_hash.is_empty())
+        );
         assert!(!preview.ledger_hash.is_empty());
     }
 

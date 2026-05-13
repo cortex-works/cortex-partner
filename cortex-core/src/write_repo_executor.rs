@@ -498,7 +498,8 @@ pub fn build_repo_executor_approval_decision(
 
     let approval_present = approval.is_some_and(|candidate| candidate.approved);
     let approval_scope = approval.map(|candidate| candidate.scope);
-    let fixture_approval_detected = matches!(approval_scope, Some(RepoExecutorApprovalScope::FixtureOnly));
+    let fixture_approval_detected =
+        matches!(approval_scope, Some(RepoExecutorApprovalScope::FixtureOnly));
     let product_gate_present = approval.is_some_and(|candidate| candidate.product_gate_present);
 
     if !approval_present {
@@ -517,7 +518,8 @@ pub fn build_repo_executor_approval_decision(
         );
     }
 
-    if matches!(approval_scope, Some(RepoExecutorApprovalScope::RepoRoot)) && !product_gate_present {
+    if matches!(approval_scope, Some(RepoExecutorApprovalScope::RepoRoot)) && !product_gate_present
+    {
         ensure_blocker(
             &mut blockers,
             RepoExecutorBlockerCode::ExplicitProductGateRequired,
@@ -638,7 +640,10 @@ pub fn build_repo_executor_attempt_decision(
         );
     }
 
-    if matches!(approval.map(|candidate| candidate.scope), Some(RepoExecutorApprovalScope::FixtureOnly)) {
+    if matches!(
+        approval.map(|candidate| candidate.scope),
+        Some(RepoExecutorApprovalScope::FixtureOnly)
+    ) {
         ensure_blocker(
             &mut blockers,
             RepoExecutorBlockerCode::FixtureApprovalInvalid,
@@ -646,8 +651,10 @@ pub fn build_repo_executor_attempt_decision(
         );
     }
 
-    if matches!(approval.map(|candidate| candidate.scope), Some(RepoExecutorApprovalScope::RepoRoot))
-        && !approval.is_some_and(|candidate| candidate.product_gate_present)
+    if matches!(
+        approval.map(|candidate| candidate.scope),
+        Some(RepoExecutorApprovalScope::RepoRoot)
+    ) && !approval.is_some_and(|candidate| candidate.product_gate_present)
     {
         ensure_blocker(
             &mut blockers,
@@ -784,14 +791,12 @@ mod tests {
 
     use super::{
         RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorApprovalStatus,
-        RepoExecutorAttemptStatus,
-        RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
-        RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
-        RepoExecutorRecoveryPlan, RepoExecutorRecoveryStatus,
+        RepoExecutorAttemptStatus, RepoExecutorBlockerCode, RepoExecutorDesignStatus,
+        RepoExecutorGateStatus, RepoExecutorMode, RepoExecutorOperation,
+        RepoExecutorPreflightStatus, RepoExecutorRecoveryPlan, RepoExecutorRecoveryStatus,
         RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
-        build_repo_executor_attempt_decision,
-        build_repo_executor_preflight, build_repo_executor_recovery_plan,
-        build_repo_executor_status,
+        build_repo_executor_attempt_decision, build_repo_executor_preflight,
+        build_repo_executor_recovery_plan, build_repo_executor_status,
         detect_repo_executor_dirty_tree_status,
     };
     use crate::write_plan::{
@@ -861,7 +866,10 @@ mod tests {
 
         assert_eq!(status.design.design_status, RepoExecutorDesignStatus::Ready);
         assert_eq!(status.design.mode, RepoExecutorMode::RepoRootDesignGate);
-        assert_eq!(status.design.status, RepoExecutorGateStatus::DisabledByDefault);
+        assert_eq!(
+            status.design.status,
+            RepoExecutorGateStatus::DisabledByDefault
+        );
         assert!(!status.repo_root_execution_enabled);
         assert!(!status.repo_root_mutation_allowed);
         assert!(status.preconditions.requires_clean_tree);
@@ -876,10 +884,12 @@ mod tests {
         assert!(!status.policy.mcp_executable_tool_allowed);
         assert!(status.capabilities.status_command_available);
         assert!(status.capabilities.mcp_metadata_only);
-        assert!(status
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == RepoExecutorBlockerCode::RepoRootExecutorDisabled));
+        assert!(
+            status
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == RepoExecutorBlockerCode::RepoRootExecutorDisabled)
+        );
     }
 
     #[test]
@@ -892,25 +902,36 @@ mod tests {
             "repo executor candidate\n",
         );
 
-        let decision = build_repo_executor_preflight(
-            repo.path(),
-            &plan,
-            RepoExecutorOperation::ReplaceFile,
-        );
+        let decision =
+            build_repo_executor_preflight(repo.path(), &plan, RepoExecutorOperation::ReplaceFile);
 
         assert_eq!(decision.status, super::RepoExecutorPreviewState::Blocked);
-        assert_eq!(decision.preflight_status, RepoExecutorPreflightStatus::BlockedByDesign);
-        assert_eq!(decision.path_policy_status, WritePlanPathPolicyStatus::Allowed);
-        assert_eq!(decision.git_worktree_status, WritePlanDirtyTreePolicyStatus::Clean);
+        assert_eq!(
+            decision.preflight_status,
+            RepoExecutorPreflightStatus::BlockedByDesign
+        );
+        assert_eq!(
+            decision.path_policy_status,
+            WritePlanPathPolicyStatus::Allowed
+        );
+        assert_eq!(
+            decision.git_worktree_status,
+            WritePlanDirtyTreePolicyStatus::Clean
+        );
         assert!(decision.repo_clean);
-        assert_eq!(decision.target_tracked_status, RepoExecutorTrackedStatus::Tracked);
+        assert_eq!(
+            decision.target_tracked_status,
+            RepoExecutorTrackedStatus::Tracked
+        );
         assert!(!decision.repo_root_execution_enabled);
         assert!(!decision.repo_root_mutation_allowed);
         assert!(decision.no_mutation_performed);
-        assert!(decision
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == RepoExecutorBlockerCode::MissingApproval));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == RepoExecutorBlockerCode::MissingApproval)
+        );
     }
 
     #[test]
@@ -924,18 +945,20 @@ mod tests {
             "repo executor candidate\n",
         );
 
-        let decision = build_repo_executor_preflight(
-            repo.path(),
-            &plan,
-            RepoExecutorOperation::ReplaceFile,
-        );
+        let decision =
+            build_repo_executor_preflight(repo.path(), &plan, RepoExecutorOperation::ReplaceFile);
 
-        assert_eq!(decision.git_worktree_status, WritePlanDirtyTreePolicyStatus::Dirty);
+        assert_eq!(
+            decision.git_worktree_status,
+            WritePlanDirtyTreePolicyStatus::Dirty
+        );
         assert!(!decision.repo_clean);
-        assert!(decision
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == RepoExecutorBlockerCode::DirtyTreeNotClean));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == RepoExecutorBlockerCode::DirtyTreeNotClean)
+        );
     }
 
     #[test]
@@ -947,11 +970,8 @@ mod tests {
             WritePlanOperationKind::Replace,
             "repo executor candidate\n",
         );
-        let preflight = build_repo_executor_preflight(
-            repo.path(),
-            &plan,
-            RepoExecutorOperation::ReplaceFile,
-        );
+        let preflight =
+            build_repo_executor_preflight(repo.path(), &plan, RepoExecutorOperation::ReplaceFile);
 
         let approval = RepoExecutorApprovalArtifact {
             approval_id: Some("fixture-approval".to_string()),
@@ -962,14 +982,23 @@ mod tests {
         };
         let decision = build_repo_executor_approval_decision(&preflight, Some(&approval));
 
-        assert_eq!(decision.approval_status, RepoExecutorApprovalStatus::Modeled);
+        assert_eq!(
+            decision.approval_status,
+            RepoExecutorApprovalStatus::Modeled
+        );
         assert!(decision.approval_model_ready);
         assert!(!decision.repo_execution_allowed);
         assert!(decision.fixture_approval_detected);
-        assert_eq!(decision.approval_scope, Some(RepoExecutorApprovalScope::FixtureOnly));
-        assert!(decision.blockers.iter().any(|blocker| {
-            blocker.code == RepoExecutorBlockerCode::FixtureApprovalInvalid
-        }));
+        assert_eq!(
+            decision.approval_scope,
+            Some(RepoExecutorApprovalScope::FixtureOnly)
+        );
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| { blocker.code == RepoExecutorBlockerCode::FixtureApprovalInvalid })
+        );
     }
 
     #[test]
@@ -981,14 +1010,14 @@ mod tests {
             WritePlanOperationKind::Replace,
             "repo executor candidate\n",
         );
-        let preflight = build_repo_executor_preflight(
-            repo.path(),
-            &plan,
-            RepoExecutorOperation::ReplaceFile,
-        );
+        let preflight =
+            build_repo_executor_preflight(repo.path(), &plan, RepoExecutorOperation::ReplaceFile);
         let recovery = build_repo_executor_recovery_plan(&preflight);
 
-        assert_eq!(recovery.recovery_status, RepoExecutorRecoveryStatus::RequiredNotEnabled);
+        assert_eq!(
+            recovery.recovery_status,
+            RepoExecutorRecoveryStatus::RequiredNotEnabled
+        );
         assert!(!recovery.recovery_ready);
         assert!(recovery.fixture_recovery_available);
         assert!(recovery.unsupported_until_product_gate);
@@ -1009,11 +1038,8 @@ mod tests {
             WritePlanOperationKind::Replace,
             "repo executor candidate\n",
         );
-        let preflight = build_repo_executor_preflight(
-            repo.path(),
-            &plan,
-            RepoExecutorOperation::ReplaceFile,
-        );
+        let preflight =
+            build_repo_executor_preflight(repo.path(), &plan, RepoExecutorOperation::ReplaceFile);
         let approval = RepoExecutorApprovalArtifact {
             approval_id: Some("repo-root-approval".to_string()),
             scope: RepoExecutorApprovalScope::RepoRoot,
@@ -1042,11 +1068,8 @@ mod tests {
             blockers: Vec::new(),
         };
 
-        let attempt = build_repo_executor_attempt_decision(
-            &preflight,
-            Some(&approval),
-            Some(&recovery),
-        );
+        let attempt =
+            build_repo_executor_attempt_decision(&preflight, Some(&approval), Some(&recovery));
 
         assert_eq!(attempt.status, RepoExecutorAttemptStatus::Blocked);
         assert!(!attempt.repo_execution_allowed);

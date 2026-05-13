@@ -38,7 +38,10 @@ pub fn print_explicit_enablement_status(status: &ExplicitEnablementState) {
     );
     println!("approval_issuer_status={:?}", status.approval_issuer_status);
     println!("signing_policy_status={:?}", status.signing_policy_status);
-    println!("validation_chain_status={:?}", status.validation_chain_status);
+    println!(
+        "validation_chain_status={:?}",
+        status.validation_chain_status
+    );
     println!(
         "recovery_snapshot_status={:?}",
         status.recovery_snapshot_status
@@ -71,7 +74,10 @@ mod tests {
     fn explicit_enablement_status_reports_missing_state() {
         let state = build_explicit_enablement_state();
 
-        assert_eq!(state.explicit_enablement_status, ExplicitEnablementStatus::Missing);
+        assert_eq!(
+            state.explicit_enablement_status,
+            ExplicitEnablementStatus::Missing
+        );
         assert!(!state.enablement_allowed);
         assert!(!state.execute_real_allowed);
         assert!(!state.repo_root_execution_allowed);

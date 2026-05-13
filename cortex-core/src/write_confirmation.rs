@@ -323,7 +323,9 @@ fn unexpected_preflight_blockers(preflight: &WritePreflightDecision) -> Option<S
 fn dedupe_blockers(blockers: &mut Vec<WriteConfirmationBlocker>) {
     let mut deduped = Vec::with_capacity(blockers.len());
     for blocker in blockers.drain(..) {
-        if !deduped.iter().any(|existing: &WriteConfirmationBlocker| existing.code == blocker.code)
+        if !deduped
+            .iter()
+            .any(|existing: &WriteConfirmationBlocker| existing.code == blocker.code)
         {
             deduped.push(blocker);
         }

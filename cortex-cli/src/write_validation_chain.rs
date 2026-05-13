@@ -1,7 +1,5 @@
 use anyhow::Result;
-use cortex_core::write_validation_chain::{
-    ValidationChainState, build_validation_chain_state,
-};
+use cortex_core::write_validation_chain::{ValidationChainState, build_validation_chain_state};
 
 pub fn run_validation_chain_status(json: bool) -> Result<()> {
     let status = build_validation_chain_state();
@@ -17,7 +15,10 @@ pub fn run_validation_chain_status(json: bool) -> Result<()> {
 
 pub fn print_validation_chain_status(status: &ValidationChainState) {
     println!("=== Validation Chain Status ===");
-    println!("validation_chain_status={:?}", status.validation_chain_status);
+    println!(
+        "validation_chain_status={:?}",
+        status.validation_chain_status
+    );
     println!("validation_passed={}", status.validation_passed);
     println!("required_check_count={}", status.required_checks.len());
     println!("primary_blocker={:?}", status.primary_blocker);

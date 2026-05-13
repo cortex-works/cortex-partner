@@ -28,11 +28,8 @@ pub fn run_recovery_restore_validation(
         "recovery restore validation snapshot status",
     )?)?;
 
-    let validation = build_recovery_restore_validation(
-        &preflight,
-        &recovery_plan,
-        &snapshot_status,
-    );
+    let validation =
+        build_recovery_restore_validation(&preflight, &recovery_plan, &snapshot_status);
 
     if json {
         println!("{}", serde_json::to_string_pretty(&validation)?);
@@ -85,7 +82,10 @@ fn print_recovery_restore_validation(validation: &RecoveryRestoreValidation) {
     println!("restore_allowed={}", validation.restore_allowed);
     println!("no_restore_performed={}", validation.no_restore_performed);
     println!("no_write_performed={}", validation.no_write_performed);
-    println!("required_blocker_count={}", validation.required_blockers.len());
+    println!(
+        "required_blocker_count={}",
+        validation.required_blockers.len()
+    );
     println!("docs_reference_count={}", validation.docs_references.len());
     println!("next_human_action={}", validation.next_human_action);
 }
@@ -100,8 +100,7 @@ mod tests {
         write_recovery_restore_validation::RecoveryRestoreValidationStatus,
         write_recovery_snapshot::build_recovery_snapshot_state,
         write_repo_executor::{
-            RepoExecutorOperation, build_repo_executor_preflight,
-            build_repo_executor_recovery_plan,
+            RepoExecutorOperation, build_repo_executor_preflight, build_repo_executor_recovery_plan,
         },
     };
 
@@ -129,11 +128,12 @@ mod tests {
         let recovery_plan = build_repo_executor_recovery_plan(&preflight);
         let snapshot_status = build_recovery_snapshot_state();
 
-        let validation = cortex_core::write_recovery_restore_validation::build_recovery_restore_validation(
-            &preflight,
-            &recovery_plan,
-            &snapshot_status,
-        );
+        let validation =
+            cortex_core::write_recovery_restore_validation::build_recovery_restore_validation(
+                &preflight,
+                &recovery_plan,
+                &snapshot_status,
+            );
 
         assert_eq!(
             validation.recovery_restore_validation_status,

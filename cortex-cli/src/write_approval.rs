@@ -71,8 +71,14 @@ fn print_write_approval_issue(issued: &WriteApprovalIssueDecision) {
     println!("issuer_mode={:?}", issued.issuer_mode);
     println!("production_allowed={}", issued.production_allowed);
     println!("fixture_only={}", issued.fixture_only);
-    println!("decision_id={}", issued.decision_id.as_deref().unwrap_or("none"));
-    println!("execution_id={}", issued.execution_id.as_deref().unwrap_or("none"));
+    println!(
+        "decision_id={}",
+        issued.decision_id.as_deref().unwrap_or("none")
+    );
+    println!(
+        "execution_id={}",
+        issued.execution_id.as_deref().unwrap_or("none")
+    );
     println!(
         "denial_reason={}",
         issued

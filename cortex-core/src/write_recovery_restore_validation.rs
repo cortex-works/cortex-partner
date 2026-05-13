@@ -90,8 +90,7 @@ mod tests {
         },
         write_recovery_snapshot::build_recovery_snapshot_state,
         write_repo_executor::{
-            RepoExecutorOperation, build_repo_executor_preflight,
-            build_repo_executor_recovery_plan,
+            RepoExecutorOperation, build_repo_executor_preflight, build_repo_executor_recovery_plan,
         },
     };
 
@@ -119,11 +118,8 @@ mod tests {
         let recovery_plan = build_repo_executor_recovery_plan(&preflight);
         let snapshot_status = build_recovery_snapshot_state();
 
-        let validation = build_recovery_restore_validation(
-            &preflight,
-            &recovery_plan,
-            &snapshot_status,
-        );
+        let validation =
+            build_recovery_restore_validation(&preflight, &recovery_plan, &snapshot_status);
 
         assert_eq!(
             validation.recovery_restore_validation_status,
@@ -142,8 +138,10 @@ mod tests {
         assert!(!validation.restore_allowed);
         assert!(validation.no_restore_performed);
         assert!(validation.no_write_performed);
-        assert!(validation
-            .required_blockers
-            .contains(&RecoveryRestoreValidationBlocker::RecoveryPlanNotReady));
+        assert!(
+            validation
+                .required_blockers
+                .contains(&RecoveryRestoreValidationBlocker::RecoveryPlanNotReady)
+        );
     }
 }

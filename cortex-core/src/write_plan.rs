@@ -550,7 +550,9 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         max_preview_lines,
     );
     let secret_scan_status = match path_policy.status {
-        WritePlanPathPolicyStatus::BlockedSensitivePath => WritePlanSecretScanStatus::BlockedSensitivePath,
+        WritePlanPathPolicyStatus::BlockedSensitivePath => {
+            WritePlanSecretScanStatus::BlockedSensitivePath
+        }
         WritePlanPathPolicyStatus::Allowed => {
             write_plan_secret_scan_status(&preview_data.secret_scan_report)
         }
@@ -572,7 +574,9 @@ pub fn build_dry_run_write_plan(project_root: &Path, request: WritePlanRequest) 
         WritePlanSecretScanStatus::RedactedSecretContent => {
             safety_findings.push(WritePlanFinding {
                 code: "SECRET_CONTENT_REDACTED".to_string(),
-                message: "secret-like content was redacted from the diff preview before it was emitted".to_string(),
+                message:
+                    "secret-like content was redacted from the diff preview before it was emitted"
+                        .to_string(),
             });
         }
         _ => {}
@@ -809,7 +813,11 @@ pub fn build_write_approval_preview(
         (Some(token_plan_id), Some(_)) if token_plan_id != plan.plan_id.as_str() => {
             WriteApprovalStatus::BlockedPlanMismatch
         }
-        (_, Some(_)) if parsed_expiry.as_ref().is_some_and(|value| *value <= Utc::now()) => {
+        (_, Some(_))
+            if parsed_expiry
+                .as_ref()
+                .is_some_and(|value| *value <= Utc::now()) =>
+        {
             WriteApprovalStatus::BlockedExpiredApproval
         }
         (_, Some(token_scope))
@@ -939,7 +947,9 @@ fn approval_scope_for_requirement(
     }
 
     match approval_required {
-        WritePlanApproval::ReadOnly | WritePlanApproval::DryRunPlan => WriteApprovalScope::DryRunPlan,
+        WritePlanApproval::ReadOnly | WritePlanApproval::DryRunPlan => {
+            WriteApprovalScope::DryRunPlan
+        }
         WritePlanApproval::UserConfirmedSingleFile => WriteApprovalScope::SingleFile,
         WritePlanApproval::UserConfirmedMultiFile => WriteApprovalScope::MultiFile,
         WritePlanApproval::RepoOwnerConfirmed | WritePlanApproval::ReleaseModeBlocked => {
@@ -1023,7 +1033,8 @@ fn build_plan_audit_summary(
         WritePlanSecretScanStatus::BlockedSecretContent
             | WritePlanSecretScanStatus::RedactedSecretContent
     );
-    let mut summary = build_audit_summary(plan_id, events, WritePlanAuditRedactionStatus::MetadataOnly);
+    let mut summary =
+        build_audit_summary(plan_id, events, WritePlanAuditRedactionStatus::MetadataOnly);
     summary.raw_secret_present |= secret_content_present;
     if summary.raw_secret_present {
         summary.redaction_status = WritePlanAuditRedactionStatus::RedactedSensitiveContent;
@@ -1140,21 +1151,27 @@ fn build_rollback_manifest(
     operation: &WritePlanOperation,
     path_policy: &WritePlanPathPolicy,
 ) -> RollbackManifest {
-    let (strategy, safety_status, rollback_available, rollback_requires_snapshot, rollback_instruction, blocked_reason) =
-        if !matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed) {
-            (
-                RollbackStrategy::Unavailable,
-                RollbackSafetyStatus::BlockedUnsafePath,
-                false,
-                false,
-                "Rollback is blocked because the target path is not approved for writes.".to_string(),
-                operation
-                    .blocked_reason
-                    .clone()
-                    .or_else(|| path_policy.blocked_reason.clone()),
-            )
-        } else if matches!(operation.preview_mode, WritePlanPreviewMode::CreatePreview) {
-            (
+    let (
+        strategy,
+        safety_status,
+        rollback_available,
+        rollback_requires_snapshot,
+        rollback_instruction,
+        blocked_reason,
+    ) = if !matches!(path_policy.status, WritePlanPathPolicyStatus::Allowed) {
+        (
+            RollbackStrategy::Unavailable,
+            RollbackSafetyStatus::BlockedUnsafePath,
+            false,
+            false,
+            "Rollback is blocked because the target path is not approved for writes.".to_string(),
+            operation
+                .blocked_reason
+                .clone()
+                .or_else(|| path_policy.blocked_reason.clone()),
+        )
+    } else if matches!(operation.preview_mode, WritePlanPreviewMode::CreatePreview) {
+        (
                 RollbackStrategy::DeleteCreatedFileFutureOnly,
                 RollbackSafetyStatus::FutureDeleteOnly,
                 false,
@@ -1162,8 +1179,8 @@ fn build_rollback_manifest(
                 "If this dry-run create is ever executed later, rollback would delete the created file. No rollback can execute in this batch.".to_string(),
                 Some("created file does not exist during dry-run planning".to_string()),
             )
-        } else if operation.current_content_hash.is_none() {
-            (
+    } else if operation.current_content_hash.is_none() {
+        (
                 RollbackStrategy::Unavailable,
                 RollbackSafetyStatus::MissingOriginalHash,
                 false,
@@ -1171,8 +1188,8 @@ fn build_rollback_manifest(
                 "Rollback is unavailable because no original content hash was captured for this target.".to_string(),
                 Some("missing original content hash".to_string()),
             )
-        } else {
-            (
+    } else {
+        (
                 RollbackStrategy::RestoreSnapshotFutureOnly,
                 RollbackSafetyStatus::RequiresSnapshot,
                 false,
@@ -1180,7 +1197,7 @@ fn build_rollback_manifest(
                 "Rollback remains schema-only: capture a pre-write snapshot matching the original hash before any future execution, then restore that snapshot if a rollback is needed.".to_string(),
                 Some("pre-write snapshot required before rollback can become available".to_string()),
             )
-        };
+    };
 
     let entry = RollbackEntry {
         target_path: operation.target_path.clone(),
@@ -1216,7 +1233,10 @@ fn build_safety_findings(
             message: reason.clone(),
         });
     }
-    if matches!(dirty_tree_policy_status, WritePlanDirtyTreePolicyStatus::Dirty) {
+    if matches!(
+        dirty_tree_policy_status,
+        WritePlanDirtyTreePolicyStatus::Dirty
+    ) {
         findings.push(WritePlanFinding {
             code: "DIRTY_TREE_PRESENT".to_string(),
             message: "working tree is dirty; future execution must remain blocked until explicitly approved".to_string(),
@@ -1237,7 +1257,9 @@ fn path_policy_status_code(status: &WritePlanPathPolicyStatus) -> &'static str {
         WritePlanPathPolicyStatus::BlockedAbsolutePath => "BLOCKED_ABSOLUTE_PATH",
         WritePlanPathPolicyStatus::BlockedParentTraversal => "BLOCKED_PARENT_TRAVERSAL",
         WritePlanPathPolicyStatus::BlockedSensitivePath => "BLOCKED_SENSITIVE_PATH",
-        WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath => "BLOCKED_GENERATED_ARTIFACT_PATH",
+        WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath => {
+            "BLOCKED_GENERATED_ARTIFACT_PATH"
+        }
         WritePlanPathPolicyStatus::BlockedOutsideProjectRoot => "BLOCKED_OUTSIDE_PROJECT_ROOT",
         WritePlanPathPolicyStatus::BlockedMissingParent => "BLOCKED_MISSING_PARENT",
         WritePlanPathPolicyStatus::BlockedEmptyPath => "BLOCKED_EMPTY_PATH",
@@ -1287,7 +1309,11 @@ fn build_preview_data(
     let current_text = read_text_file(&full_path);
     let current_content_hash = current_text.as_deref().map(hash_input);
 
-    let content_kind = match (current_exists, current_text.is_some(), proposed_text.is_some()) {
+    let content_kind = match (
+        current_exists,
+        current_text.is_some(),
+        proposed_text.is_some(),
+    ) {
         (true, true, _) => WritePlanContentKind::Text,
         (true, false, _) => WritePlanContentKind::Binary,
         (false, _, true) => WritePlanContentKind::Text,
@@ -1340,7 +1366,8 @@ fn build_preview_data(
             };
         };
 
-        let preview_lines = build_replace_preview_lines(relative_path, &current_text, proposed_text);
+        let preview_lines =
+            build_replace_preview_lines(relative_path, &current_text, proposed_text);
         let (diff_preview, diff_preview_truncated, diff_preview_line_count, secret_scan_report) =
             finalize_preview(preview_lines, diff_preview_max_lines);
         return WritePlanPreviewData {
@@ -1392,7 +1419,11 @@ fn read_text_file(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-fn build_replace_preview_lines(relative_path: &str, current_text: &str, proposed_text: &str) -> Vec<String> {
+fn build_replace_preview_lines(
+    relative_path: &str,
+    current_text: &str,
+    proposed_text: &str,
+) -> Vec<String> {
     let current_lines = split_text_lines(current_text);
     let proposed_lines = split_text_lines(proposed_text);
     let mut preview_lines = vec![
@@ -1444,7 +1475,8 @@ fn finalize_preview(
     };
 
     if truncated && max_lines > 0 {
-        bounded_lines[max_lines - 1] = format!("... diff preview truncated to {max_lines} lines ...");
+        bounded_lines[max_lines - 1] =
+            format!("... diff preview truncated to {max_lines} lines ...");
     }
 
     let line_count = bounded_lines.len();
@@ -1480,7 +1512,9 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
             status: WritePlanPathPolicyStatus::BlockedAbsolutePath,
             normalized_relative_path: None,
             project_root_display,
-            blocked_reason: Some("absolute target paths are blocked for dry-run write planning".to_string()),
+            blocked_reason: Some(
+                "absolute target paths are blocked for dry-run write planning".to_string(),
+            ),
             target_exists: false,
             safe_parent_exists: false,
             parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
@@ -1498,7 +1532,9 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
                     status: WritePlanPathPolicyStatus::BlockedParentTraversal,
                     normalized_relative_path: None,
                     project_root_display,
-                    blocked_reason: Some("parent traversal is blocked for dry-run write planning".to_string()),
+                    blocked_reason: Some(
+                        "parent traversal is blocked for dry-run write planning".to_string(),
+                    ),
                     target_exists: false,
                     safe_parent_exists: false,
                     parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
@@ -1510,7 +1546,9 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
                     status: WritePlanPathPolicyStatus::BlockedInvalidPath,
                     normalized_relative_path: None,
                     project_root_display,
-                    blocked_reason: Some("target path contains invalid path components".to_string()),
+                    blocked_reason: Some(
+                        "target path contains invalid path components".to_string(),
+                    ),
                     target_exists: false,
                     safe_parent_exists: false,
                     parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
@@ -1540,7 +1578,9 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
             status: WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath,
             normalized_relative_path: Some(normalized_display),
             project_root_display,
-            blocked_reason: Some("generated artifact paths are blocked for dry-run write planning".to_string()),
+            blocked_reason: Some(
+                "generated artifact paths are blocked for dry-run write planning".to_string(),
+            ),
             target_exists: false,
             safe_parent_exists: false,
             parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
@@ -1553,7 +1593,10 @@ pub fn evaluate_path_policy(project_root: &Path, requested_path: &str) -> WriteP
             status: WritePlanPathPolicyStatus::BlockedSensitivePath,
             normalized_relative_path: Some(normalized_display),
             project_root_display,
-            blocked_reason: Some("sensitive or secret-bearing paths are blocked for dry-run write planning".to_string()),
+            blocked_reason: Some(
+                "sensitive or secret-bearing paths are blocked for dry-run write planning"
+                    .to_string(),
+            ),
             target_exists: false,
             safe_parent_exists: false,
             parent_policy_status: WritePlanParentPolicyStatus::NotChecked,
@@ -1695,7 +1738,9 @@ fn is_sensitive_filename(path: &Path) -> bool {
     if name.starts_with(".env.") {
         return true;
     }
-    SENSITIVE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+    SENSITIVE_SUFFIXES
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
 }
 
 #[cfg(test)]
@@ -1736,49 +1781,77 @@ mod tests {
         assert_eq!(plan.path_policy.status, WritePlanPathPolicyStatus::Allowed);
         assert_eq!(plan.approval_required, WritePlanApproval::DryRunPlan);
         assert!(!plan.execution_enabled);
-        assert_eq!(plan.operations[0].current_content_hash, Some(hash_input("hello")));
+        assert_eq!(
+            plan.operations[0].current_content_hash,
+            Some(hash_input("hello"))
+        );
     }
 
     #[test]
     fn dangerous_env_path_is_blocked() {
         let root = temp_root();
         let plan = build_dry_run_write_plan(root.path(), sample_request(".env"));
-        assert_eq!(plan.path_policy.status, WritePlanPathPolicyStatus::BlockedSensitivePath);
-        assert_eq!(plan.approval_required, WritePlanApproval::ReleaseModeBlocked);
+        assert_eq!(
+            plan.path_policy.status,
+            WritePlanPathPolicyStatus::BlockedSensitivePath
+        );
+        assert_eq!(
+            plan.approval_required,
+            WritePlanApproval::ReleaseModeBlocked
+        );
     }
 
     #[test]
     fn private_key_paths_are_blocked() {
         let root = temp_root();
         let key_plan = build_dry_run_write_plan(root.path(), sample_request("keys/id_rsa"));
-        assert_eq!(key_plan.path_policy.status, WritePlanPathPolicyStatus::BlockedSensitivePath);
+        assert_eq!(
+            key_plan.path_policy.status,
+            WritePlanPathPolicyStatus::BlockedSensitivePath
+        );
 
         let pem_plan = build_dry_run_write_plan(root.path(), sample_request("keys/server.pem"));
-        assert_eq!(pem_plan.path_policy.status, WritePlanPathPolicyStatus::BlockedSensitivePath);
+        assert_eq!(
+            pem_plan.path_policy.status,
+            WritePlanPathPolicyStatus::BlockedSensitivePath
+        );
     }
 
     #[test]
     fn absolute_paths_are_blocked() {
         let root = temp_root();
         let plan = build_dry_run_write_plan(root.path(), sample_request("/tmp/unsafe.txt"));
-        assert_eq!(plan.path_policy.status, WritePlanPathPolicyStatus::BlockedAbsolutePath);
+        assert_eq!(
+            plan.path_policy.status,
+            WritePlanPathPolicyStatus::BlockedAbsolutePath
+        );
     }
 
     #[test]
     fn parent_traversal_is_blocked() {
         let root = temp_root();
         let plan = build_dry_run_write_plan(root.path(), sample_request("../outside.txt"));
-        assert_eq!(plan.path_policy.status, WritePlanPathPolicyStatus::BlockedParentTraversal);
+        assert_eq!(
+            plan.path_policy.status,
+            WritePlanPathPolicyStatus::BlockedParentTraversal
+        );
     }
 
     #[test]
     fn generated_artifact_paths_are_blocked() {
         let root = temp_root();
-        let artifacts_plan = build_dry_run_write_plan(root.path(), sample_request("artifacts/logs/output.log"));
-        assert_eq!(artifacts_plan.path_policy.status, WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath);
+        let artifacts_plan =
+            build_dry_run_write_plan(root.path(), sample_request("artifacts/logs/output.log"));
+        assert_eq!(
+            artifacts_plan.path_policy.status,
+            WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath
+        );
 
         let build_plan = build_dry_run_write_plan(root.path(), sample_request("build/output.txt"));
-        assert_eq!(build_plan.path_policy.status, WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath);
+        assert_eq!(
+            build_plan.path_policy.status,
+            WritePlanPathPolicyStatus::BlockedGeneratedArtifactPath
+        );
     }
 
     #[cfg(unix)]
@@ -1794,7 +1867,10 @@ mod tests {
 
         let policy = evaluate_path_policy(root.path(), "escape-link");
 
-        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert_eq!(
+            policy.status,
+            WritePlanPathPolicyStatus::BlockedOutsideProjectRoot
+        );
         assert!(policy.target_exists);
         assert!(!policy.safe_parent_exists);
         assert_eq!(
@@ -1820,7 +1896,10 @@ mod tests {
 
         let policy = evaluate_path_policy(root.path(), "escape-dir/new.txt");
 
-        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedOutsideProjectRoot);
+        assert_eq!(
+            policy.status,
+            WritePlanPathPolicyStatus::BlockedOutsideProjectRoot
+        );
         assert!(!policy.target_exists);
         assert!(!policy.safe_parent_exists);
         assert_eq!(
@@ -1858,7 +1937,10 @@ mod tests {
         let root = temp_root();
         let policy = evaluate_path_policy(root.path(), "missing/todo.txt");
 
-        assert_eq!(policy.status, WritePlanPathPolicyStatus::BlockedMissingParent);
+        assert_eq!(
+            policy.status,
+            WritePlanPathPolicyStatus::BlockedMissingParent
+        );
         assert!(!policy.target_exists);
         assert!(!policy.safe_parent_exists);
         assert_eq!(

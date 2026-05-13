@@ -66,8 +66,14 @@ pub fn run_write_audit_read(id: &str, json: bool) -> Result<()> {
         println!("=== Write Audit Event ===");
         println!("event_id={}", row.event_id);
         println!("plan_id={}", row.plan_id);
-        println!("execution_id={}", row.execution_id.as_deref().unwrap_or("none"));
-        println!("approval_token_id={}", row.approval_token_id.as_deref().unwrap_or("none"));
+        println!(
+            "execution_id={}",
+            row.execution_id.as_deref().unwrap_or("none")
+        );
+        println!(
+            "approval_token_id={}",
+            row.approval_token_id.as_deref().unwrap_or("none")
+        );
         println!("event_kind={}", row.event_kind);
         println!("event_scope={}", row.event_scope);
         println!("redacted_summary={}", row.redacted_summary);
@@ -143,7 +149,10 @@ pub fn record_write_approval_issue(issued: &WriteApprovalIssueDecision) -> Resul
     insert_event(WriteAuditEventRecord {
         event_id: Uuid::new_v4().to_string(),
         plan_id: issued.plan_id.clone(),
-        execution_id: issued.execution_id.clone().or_else(|| issued.decision_id.clone()),
+        execution_id: issued
+            .execution_id
+            .clone()
+            .or_else(|| issued.decision_id.clone()),
         approval_token_id: issued.token.as_ref().map(|token| token.token_id.clone()),
         event_kind: event_kind.to_string(),
         event_scope: "preview".to_string(),
@@ -173,10 +182,9 @@ pub fn record_write_execution_result(result: &WriteExecutionResult) -> Result<()
     }
 
     let (event_kind, redacted_summary) = match result.state {
-        WriteExecutorState::AppliedInFixture => (
-            "fixture_apply",
-            "fixture-only apply metadata recorded",
-        ),
+        WriteExecutorState::AppliedInFixture => {
+            ("fixture_apply", "fixture-only apply metadata recorded")
+        }
         WriteExecutorState::CompletedFixtureOnly => (
             "fixture_rollback",
             "fixture-only rollback metadata recorded",
@@ -275,10 +283,9 @@ pub fn record_fixture_executor_result(
     approval_token_id: Option<&str>,
 ) -> Result<String> {
     let (event_kind, redacted_summary) = match result.state {
-        FixtureExecutorState::AppliedFixtureOnly => (
-            "fixture_apply",
-            "fixture-only apply metadata recorded",
-        ),
+        FixtureExecutorState::AppliedFixtureOnly => {
+            ("fixture_apply", "fixture-only apply metadata recorded")
+        }
         FixtureExecutorState::RolledBackFixtureOnly => (
             "fixture_rollback",
             "fixture-only rollback metadata recorded",

@@ -213,9 +213,7 @@ fn find_assignment_spans(
 fn merge_secret_ranges(matches: Vec<(Range<usize>, SecretMatchKind)>) -> Vec<SecretRange> {
     let mut sorted_matches = matches;
     sorted_matches.sort_by(|(left, _), (right, _)| {
-        left.start
-            .cmp(&right.start)
-            .then(right.end.cmp(&left.end))
+        left.start.cmp(&right.start).then(right.end.cmp(&left.end))
     });
 
     let mut merged: Vec<SecretRange> = Vec::new();
@@ -294,10 +292,22 @@ mod tests {
 
         assert_eq!(report.status, SecretScanStatus::Blocked);
         assert!(report.raw_secret_present);
-        assert!(report.matched_kinds.contains(&SecretMatchKind::OpenAiSkToken));
-        assert!(report.matched_kinds.contains(&SecretMatchKind::GeminiAIzaToken));
+        assert!(
+            report
+                .matched_kinds
+                .contains(&SecretMatchKind::OpenAiSkToken)
+        );
+        assert!(
+            report
+                .matched_kinds
+                .contains(&SecretMatchKind::GeminiAIzaToken)
+        );
         assert!(!report.redacted_preview.contains("sk-1234567890abcdefXYZ"));
-        assert!(!report.redacted_preview.contains("AIza1234567890abcdefghijklmnop"));
+        assert!(
+            !report
+                .redacted_preview
+                .contains("AIza1234567890abcdefghijklmnop")
+        );
     }
 
     #[test]
@@ -307,10 +317,22 @@ mod tests {
 
         assert_eq!(report.status, SecretScanStatus::Redacted);
         assert!(report.raw_secret_present);
-        assert!(report.matched_kinds.contains(&SecretMatchKind::OpenRouterApiKeyEnv));
+        assert!(
+            report
+                .matched_kinds
+                .contains(&SecretMatchKind::OpenRouterApiKeyEnv)
+        );
         assert!(report.matched_kinds.contains(&SecretMatchKind::GitHubPat));
-        assert!(report.redacted_preview.contains(REDACTED_SECRET_PLACEHOLDER));
-        assert!(!report.redacted_preview.contains("ghp_1234567890abcdefghijklmn"));
+        assert!(
+            report
+                .redacted_preview
+                .contains(REDACTED_SECRET_PLACEHOLDER)
+        );
+        assert!(
+            !report
+                .redacted_preview
+                .contains("ghp_1234567890abcdefghijklmn")
+        );
     }
 
     #[test]

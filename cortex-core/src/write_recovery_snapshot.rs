@@ -97,12 +97,16 @@ mod tests {
             state.primary_blocker,
             RecoverySnapshotBlocker::SnapshotCaptureNotEnabled
         );
-        assert!(state
-            .required_snapshot_types
-            .contains(&RecoverySnapshotType::CleanTreeReference));
-        assert!(state
-            .required_snapshot_types
-            .contains(&RecoverySnapshotType::AuditCheckpoint));
+        assert!(
+            state
+                .required_snapshot_types
+                .contains(&RecoverySnapshotType::CleanTreeReference)
+        );
+        assert!(
+            state
+                .required_snapshot_types
+                .contains(&RecoverySnapshotType::AuditCheckpoint)
+        );
         assert!(state.no_snapshot_captured);
         assert!(!state.target_files_copied);
         assert!(!state.repo_mutation_detected);

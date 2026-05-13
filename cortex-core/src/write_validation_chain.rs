@@ -107,15 +107,21 @@ mod tests {
             state.primary_blocker,
             ValidationChainBlocker::ValidationExecutionBlockedByDesign
         );
-        assert!(state
-            .required_checks
-            .contains(&ValidationChainCheck::CleanWorktree));
-        assert!(state
-            .required_checks
-            .contains(&ValidationChainCheck::DryRunPlanMatchesPatch));
-        assert!(state
-            .required_blockers
-            .contains(&ValidationChainBlocker::ApprovalTokenMissing));
+        assert!(
+            state
+                .required_checks
+                .contains(&ValidationChainCheck::CleanWorktree)
+        );
+        assert!(
+            state
+                .required_checks
+                .contains(&ValidationChainCheck::DryRunPlanMatchesPatch)
+        );
+        assert!(
+            state
+                .required_blockers
+                .contains(&ValidationChainBlocker::ApprovalTokenMissing)
+        );
         assert!(!state.repo_mutation_detected);
         assert!(state.no_write_performed);
     }

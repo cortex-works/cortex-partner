@@ -1,7 +1,5 @@
 use anyhow::Result;
-use cortex_core::write_signing_policy::{
-    SigningPolicyState, build_signing_policy_state,
-};
+use cortex_core::write_signing_policy::{SigningPolicyState, build_signing_policy_state};
 
 pub fn run_signing_policy_status(json: bool) -> Result<()> {
     let status = build_signing_policy_state();
@@ -36,7 +34,10 @@ pub fn print_signing_policy_status(status: &SigningPolicyState) {
         "fingerprint={}",
         status.fingerprint.as_deref().unwrap_or("none")
     );
-    println!("signature={}", status.signature.as_deref().unwrap_or("none"));
+    println!(
+        "signature={}",
+        status.signature.as_deref().unwrap_or("none")
+    );
     println!(
         "private_key_material_configured={}",
         status.private_key_material_configured
@@ -52,9 +53,7 @@ pub fn print_signing_policy_status(status: &SigningPolicyState) {
 
 #[cfg(test)]
 mod tests {
-    use cortex_core::write_signing_policy::{
-        SigningPolicyStatus, build_signing_policy_state,
-    };
+    use cortex_core::write_signing_policy::{SigningPolicyStatus, build_signing_policy_state};
 
     #[test]
     fn signing_policy_status_reports_not_configured_state() {

@@ -271,7 +271,9 @@ impl WriteExecutionDecision {
         };
 
         match request.mode {
-            WriteExecutorMode::Disabled => decision.add_blocker(WriteExecutionBlocker::disabled_by_default()),
+            WriteExecutorMode::Disabled => {
+                decision.add_blocker(WriteExecutionBlocker::disabled_by_default())
+            }
             WriteExecutorMode::FixtureOnly => {}
             WriteExecutorMode::ProductionBlocked => {
                 decision.add_blocker(WriteExecutionBlocker::production_execution_blocked())
@@ -282,7 +284,11 @@ impl WriteExecutionDecision {
     }
 
     pub fn add_blocker(&mut self, blocker: WriteExecutionBlocker) {
-        if !self.blockers.iter().any(|existing| existing.code == blocker.code) {
+        if !self
+            .blockers
+            .iter()
+            .any(|existing| existing.code == blocker.code)
+        {
             self.blockers.push(blocker);
         }
         self.refresh_blocked_state();
@@ -446,7 +452,10 @@ fn requires_approval(plan: &WritePlan) -> bool {
 }
 
 fn approval_satisfied(plan: &WritePlan) -> bool {
-    matches!(plan.approval_request.status, WriteApprovalStatus::PreviewOnlySatisfied)
+    matches!(
+        plan.approval_request.status,
+        WriteApprovalStatus::PreviewOnlySatisfied
+    )
 }
 
 fn missing_rollback_manifest(plan: &WritePlan) -> bool {
@@ -512,7 +521,10 @@ impl WriteExecutionResult {
     }
 }
 
-pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> WriteExecutionResult {
+pub fn execute_write_plan_in_fixture(
+    plan: &WritePlan,
+    fixture_root: &Path,
+) -> WriteExecutionResult {
     let mut decision = build_write_execution_decision(plan, WriteExecutorMode::FixtureOnly);
     let mut result = WriteExecutionResult::from_decision(&decision);
     result.fixture_root = Some(fixture_root.display().to_string());
@@ -528,7 +540,11 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
                     plan.path_policy.project_root_display
                 ),
             ));
-            return blocked_fixture_result(decision, result, "fixture apply blocked before repo root resolution");
+            return blocked_fixture_result(
+                decision,
+                result,
+                "fixture apply blocked before repo root resolution",
+            );
         }
     };
 
@@ -542,7 +558,11 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
                     fixture_root.display()
                 ),
             ));
-            return blocked_fixture_result(decision, result, "fixture apply blocked because the fixture root is invalid");
+            return blocked_fixture_result(
+                decision,
+                result,
+                "fixture apply blocked because the fixture root is invalid",
+            );
         }
     };
     result.fixture_root = Some(canonical_fixture_root.display().to_string());
@@ -555,7 +575,11 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
                 canonical_fixture_root.display()
             ),
         ));
-        return blocked_fixture_result(decision, result, "fixture apply blocked because the fixture root is inside the repository");
+        return blocked_fixture_result(
+            decision,
+            result,
+            "fixture apply blocked because the fixture root is inside the repository",
+        );
     }
 
     let operation = match plan.operations.first() {
@@ -565,16 +589,27 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
                 WriteExecutionBlockerCode::NotFixtureExecution,
                 "fixture apply requires at least one write-plan operation",
             ));
-            return blocked_fixture_result(decision, result, "fixture apply blocked because the plan had no operations");
+            return blocked_fixture_result(
+                decision,
+                result,
+                "fixture apply blocked because the plan had no operations",
+            );
         }
     };
 
-    if !matches!(operation.operation_kind, WritePlanOperationKind::Replace | WritePlanOperationKind::Create) {
+    if !matches!(
+        operation.operation_kind,
+        WritePlanOperationKind::Replace | WritePlanOperationKind::Create
+    ) {
         decision.add_blocker(WriteExecutionBlocker::new(
             WriteExecutionBlockerCode::SandboxIneligible,
             "fixture apply currently supports only replace and create write-plan operations",
         ));
-        return blocked_fixture_result(decision, result, "fixture apply blocked because the operation kind is not supported");
+        return blocked_fixture_result(
+            decision,
+            result,
+            "fixture apply blocked because the operation kind is not supported",
+        );
     }
 
     let target_path = plan
@@ -592,12 +627,20 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
                     target_path
                 ),
             ));
-            return blocked_fixture_result(decision, result, "fixture apply blocked because the target path escaped the fixture root");
+            return blocked_fixture_result(
+                decision,
+                result,
+                "fixture apply blocked because the target path escaped the fixture root",
+            );
         }
     };
 
     if !decision.blockers.is_empty() {
-        return blocked_fixture_result(decision, result, "fixture apply blocked by executor decision");
+        return blocked_fixture_result(
+            decision,
+            result,
+            "fixture apply blocked by executor decision",
+        );
     }
 
     let proposed_text = match operation.proposed_text.as_deref() {
@@ -607,7 +650,11 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
                 WriteExecutionBlockerCode::SandboxIneligible,
                 "fixture apply requires stored proposed text in the write plan",
             ));
-            return blocked_fixture_result(decision, result, "fixture apply blocked because proposed text is unavailable");
+            return blocked_fixture_result(
+                decision,
+                result,
+                "fixture apply blocked because proposed text is unavailable",
+            );
         }
     };
 
@@ -653,7 +700,11 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
                 WriteExecutionBlockerCode::FixtureRootRequired,
                 format!("failed to write fixture snapshot: {error}"),
             ));
-            return blocked_fixture_result(decision, result, "fixture apply blocked because the snapshot could not be written");
+            return blocked_fixture_result(
+                decision,
+                result,
+                "fixture apply blocked because the snapshot could not be written",
+            );
         }
         Some(snapshot_path)
     } else {
@@ -665,7 +716,11 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
             WriteExecutionBlockerCode::FixtureRootRequired,
             format!("failed to write fixture content: {error}"),
         ));
-        return blocked_fixture_result(decision, result, "fixture apply blocked because the fixture file could not be written");
+        return blocked_fixture_result(
+            decision,
+            result,
+            "fixture apply blocked because the fixture file could not be written",
+        );
     }
 
     let content_hash_after = Some(hash_input(proposed_text));
@@ -678,14 +733,18 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
         fixture_root: canonical_fixture_root.display().to_string(),
         target_path: target_path.clone(),
         fixture_path: fixture_path.display().to_string(),
-        snapshot_path: snapshot_path.as_ref().map(|path| path.display().to_string()),
+        snapshot_path: snapshot_path
+            .as_ref()
+            .map(|path| path.display().to_string()),
         original_content_hash: original_content_hash.clone(),
     });
     result.files.push(WriteExecutionFileResult {
         operation_kind: operation.operation_kind.clone(),
         target_path: target_path.clone(),
         fixture_path: Some(fixture_path.display().to_string()),
-        snapshot_path: snapshot_path.as_ref().map(|path| path.display().to_string()),
+        snapshot_path: snapshot_path
+            .as_ref()
+            .map(|path| path.display().to_string()),
         applied: true,
         restored: false,
         deleted: false,
@@ -699,7 +758,10 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
     );
     result.push_audit_event(
         WriteExecutorAuditKind::SafetyChecked,
-        format!("fixture root {} stayed outside repo root", canonical_fixture_root.display()),
+        format!(
+            "fixture root {} stayed outside repo root",
+            canonical_fixture_root.display()
+        ),
     );
     result.push_audit_event(
         WriteExecutorAuditKind::ApprovalChecked,
@@ -720,7 +782,9 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
     result
 }
 
-pub fn rollback_write_execution_in_fixture(execution: &WriteExecutionResult) -> WriteExecutionResult {
+pub fn rollback_write_execution_in_fixture(
+    execution: &WriteExecutionResult,
+) -> WriteExecutionResult {
     let mut result = execution.clone();
     result.blockers.clear();
     result.blocked_reason = None;
@@ -896,7 +960,10 @@ pub fn rollback_write_execution_in_fixture(execution: &WriteExecutionResult) -> 
         );
         result.push_audit_event(
             WriteExecutorAuditKind::FixtureCompleted,
-            format!("fixture-only execution completed for {}", rollback_handle.target_path),
+            format!(
+                "fixture-only execution completed for {}",
+                rollback_handle.target_path
+            ),
         );
         return result;
     }
@@ -938,7 +1005,10 @@ pub fn rollback_write_execution_in_fixture(execution: &WriteExecutionResult) -> 
     );
     result.push_audit_event(
         WriteExecutorAuditKind::FixtureCompleted,
-        format!("fixture-only execution completed for {}", rollback_handle.target_path),
+        format!(
+            "fixture-only execution completed for {}",
+            rollback_handle.target_path
+        ),
     );
     result
 }

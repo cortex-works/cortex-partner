@@ -11,9 +11,9 @@ use cortex_core::{
         RepoExecutorApprovalArtifact, RepoExecutorApprovalDecision, RepoExecutorApprovalScope,
         RepoExecutorAttemptDecision, RepoExecutorOperation, RepoExecutorPreflightDecision,
         RepoExecutorRecoveryPlan, RepoExecutorStatus, build_repo_executor_approval_decision,
-        build_repo_executor_attempt_decision,
-        build_repo_executor_preflight, build_repo_executor_recovery_plan,
-        build_repo_executor_status, detect_repo_executor_dirty_tree_status,
+        build_repo_executor_attempt_decision, build_repo_executor_preflight,
+        build_repo_executor_recovery_plan, build_repo_executor_status,
+        detect_repo_executor_dirty_tree_status,
     },
 };
 
@@ -67,7 +67,12 @@ pub fn run_repo_executor_approval_check(
     let preflight_json = read_json_input(preflight_json, "repo executor approval check")?;
     let preflight: RepoExecutorPreflightDecision = serde_json::from_str(&preflight_json)?;
     let approval = approval_json
-        .map(|path| parse_repo_executor_approval_artifact(&read_json_input(path, "repo executor approval artifact")?))
+        .map(|path| {
+            parse_repo_executor_approval_artifact(&read_json_input(
+                path,
+                "repo executor approval artifact",
+            )?)
+        })
         .transpose()?;
     let decision = build_repo_executor_approval_decision(&preflight, approval.as_ref());
 
@@ -103,15 +108,23 @@ pub fn run_repo_executor_attempt(
     let preflight_json = read_json_input(preflight_json, "repo executor attempt")?;
     let preflight: RepoExecutorPreflightDecision = serde_json::from_str(&preflight_json)?;
     let approval = approval_json
-        .map(|path| parse_repo_executor_approval_artifact(&read_json_input(path, "repo executor attempt approval")?))
+        .map(|path| {
+            parse_repo_executor_approval_artifact(&read_json_input(
+                path,
+                "repo executor attempt approval",
+            )?)
+        })
         .transpose()?;
     let recovery = recovery_json
         .map(|path| -> Result<RepoExecutorRecoveryPlan> {
             let recovery_json = read_json_input(path, "repo executor attempt recovery")?;
-            Ok(serde_json::from_str::<RepoExecutorRecoveryPlan>(&recovery_json)?)
+            Ok(serde_json::from_str::<RepoExecutorRecoveryPlan>(
+                &recovery_json,
+            )?)
         })
         .transpose()?;
-    let decision = build_repo_executor_attempt_decision(&preflight, approval.as_ref(), recovery.as_ref());
+    let decision =
+        build_repo_executor_attempt_decision(&preflight, approval.as_ref(), recovery.as_ref());
 
     if json {
         println!("{}", serde_json::to_string_pretty(&decision)?);
@@ -405,12 +418,10 @@ mod tests {
     };
     use cortex_core::write_repo_executor::{
         RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorApprovalStatus,
-        RepoExecutorAttemptStatus,
-        RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
-        RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
-        RepoExecutorRecoveryStatus,
-        RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
-        build_repo_executor_attempt_decision,
+        RepoExecutorAttemptStatus, RepoExecutorBlockerCode, RepoExecutorDesignStatus,
+        RepoExecutorGateStatus, RepoExecutorMode, RepoExecutorOperation,
+        RepoExecutorPreflightStatus, RepoExecutorRecoveryStatus, RepoExecutorTrackedStatus,
+        build_repo_executor_approval_decision, build_repo_executor_attempt_decision,
         build_repo_executor_preflight, build_repo_executor_recovery_plan,
         build_repo_executor_status,
     };
@@ -422,7 +433,10 @@ mod tests {
 
         assert_eq!(status.design.design_status, RepoExecutorDesignStatus::Ready);
         assert_eq!(status.design.mode, RepoExecutorMode::RepoRootDesignGate);
-        assert_eq!(status.design.status, RepoExecutorGateStatus::DisabledByDefault);
+        assert_eq!(
+            status.design.status,
+            RepoExecutorGateStatus::DisabledByDefault
+        );
         assert!(!status.repo_root_execution_enabled);
         assert!(!status.repo_root_mutation_allowed);
         assert!(status.preconditions.requires_clean_tree);
@@ -435,10 +449,12 @@ mod tests {
         assert!(!status.policy.execution_enabled);
         assert!(!status.policy.repo_root_mutation_allowed);
         assert!(!status.policy.mcp_executable_tool_allowed);
-        assert!(status
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == RepoExecutorBlockerCode::RepoRootExecutorDisabled));
+        assert!(
+            status
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == RepoExecutorBlockerCode::RepoRootExecutorDisabled)
+        );
     }
 
     #[test]
@@ -488,15 +504,23 @@ mod tests {
             RepoExecutorOperation::ReplaceFile,
         );
 
-        assert_eq!(decision.preflight_status, RepoExecutorPreflightStatus::BlockedByDesign);
-        assert_eq!(decision.target_tracked_status, RepoExecutorTrackedStatus::Tracked);
+        assert_eq!(
+            decision.preflight_status,
+            RepoExecutorPreflightStatus::BlockedByDesign
+        );
+        assert_eq!(
+            decision.target_tracked_status,
+            RepoExecutorTrackedStatus::Tracked
+        );
         assert!(!decision.repo_root_execution_enabled);
         assert!(!decision.repo_root_mutation_allowed);
         assert!(decision.no_mutation_performed);
-        assert!(decision
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == RepoExecutorBlockerCode::RepoRootExecutorDisabled));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == RepoExecutorBlockerCode::RepoRootExecutorDisabled)
+        );
     }
 
     #[test]
@@ -554,10 +578,16 @@ mod tests {
         };
         let decision = build_repo_executor_approval_decision(&preflight, Some(&approval));
 
-        assert_eq!(decision.approval_status, RepoExecutorApprovalStatus::Modeled);
+        assert_eq!(
+            decision.approval_status,
+            RepoExecutorApprovalStatus::Modeled
+        );
         assert!(decision.approval_model_ready);
         assert!(!decision.repo_execution_allowed);
-        assert_eq!(decision.approval_scope, Some(RepoExecutorApprovalScope::RepoRoot));
+        assert_eq!(
+            decision.approval_scope,
+            Some(RepoExecutorApprovalScope::RepoRoot)
+        );
         assert!(decision.product_gate_present);
         assert!(decision.blockers.iter().any(|blocker| {
             blocker.code == RepoExecutorBlockerCode::RepoRootExecutorNotEnabled
@@ -612,7 +642,10 @@ mod tests {
         );
         let recovery = build_repo_executor_recovery_plan(&preflight);
 
-        assert_eq!(recovery.recovery_status, RepoExecutorRecoveryStatus::RequiredNotEnabled);
+        assert_eq!(
+            recovery.recovery_status,
+            RepoExecutorRecoveryStatus::RequiredNotEnabled
+        );
         assert!(!recovery.recovery_ready);
         assert!(recovery.fixture_recovery_available);
         assert!(recovery.unsupported_until_product_gate);
@@ -673,11 +706,8 @@ mod tests {
             note: Some("fake repo-root approval".to_string()),
         };
         let recovery = build_repo_executor_recovery_plan(&preflight);
-        let decision = build_repo_executor_attempt_decision(
-            &preflight,
-            Some(&approval),
-            Some(&recovery),
-        );
+        let decision =
+            build_repo_executor_attempt_decision(&preflight, Some(&approval), Some(&recovery));
 
         assert_eq!(decision.status, RepoExecutorAttemptStatus::Blocked);
         assert!(!decision.repo_execution_allowed);

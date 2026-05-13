@@ -86,8 +86,8 @@ pub fn build_production_audit_ledger_state() -> ProductionAuditLedgerState {
 #[cfg(test)]
 mod tests {
     use super::{
-        ProductionAuditLedgerBlocker, ProductionAuditLedgerEventKind,
-        ProductionAuditLedgerStatus, build_production_audit_ledger_state,
+        ProductionAuditLedgerBlocker, ProductionAuditLedgerEventKind, ProductionAuditLedgerStatus,
+        build_production_audit_ledger_state,
     };
 
     #[test]
@@ -106,12 +106,16 @@ mod tests {
             state.primary_blocker,
             ProductionAuditLedgerBlocker::WritePathNotEnabled
         );
-        assert!(state
-            .required_event_kinds
-            .contains(&ProductionAuditLedgerEventKind::Preflight));
-        assert!(state
-            .required_event_kinds
-            .contains(&ProductionAuditLedgerEventKind::ExecutionDenied));
+        assert!(
+            state
+                .required_event_kinds
+                .contains(&ProductionAuditLedgerEventKind::Preflight)
+        );
+        assert!(
+            state
+                .required_event_kinds
+                .contains(&ProductionAuditLedgerEventKind::ExecutionDenied)
+        );
         assert!(state.no_production_audit_written);
         assert!(state.existing_audit_paths_are_non_production);
         assert!(!state.repo_mutation_detected);

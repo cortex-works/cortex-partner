@@ -135,22 +135,32 @@ mod tests {
             state.primary_reason,
             ExecuteRealDisabledReason::RepoRootExecutorDesignGated
         );
-        assert!(state
-            .required_blockers
-            .contains(&ExecuteRealDisabledReason::ExplicitEnablementMissing));
-        assert!(state.required_approvals.contains(
-            &ExecuteRealApprovalRequirement::ProductApprovedExecuteRealUx
-        ));
-        assert!(state
-            .required_proofs
-            .contains(&ExecuteRealProofRequirement::McpRepoExecutorBoundaryProof));
-        assert!(state.required_recovery_capabilities.contains(
-            &ExecuteRealRecoveryCapability::RepoRootRestoreRollback
-        ));
+        assert!(
+            state
+                .required_blockers
+                .contains(&ExecuteRealDisabledReason::ExplicitEnablementMissing)
+        );
+        assert!(
+            state
+                .required_approvals
+                .contains(&ExecuteRealApprovalRequirement::ProductApprovedExecuteRealUx)
+        );
+        assert!(
+            state
+                .required_proofs
+                .contains(&ExecuteRealProofRequirement::McpRepoExecutorBoundaryProof)
+        );
+        assert!(
+            state
+                .required_recovery_capabilities
+                .contains(&ExecuteRealRecoveryCapability::RepoRootRestoreRollback)
+        );
         assert!(state.no_action_control);
         assert!(state.no_write_performed);
-        assert!(state
-            .next_human_action
-            .contains("keep Execute Real disabled"));
+        assert!(
+            state
+                .next_human_action
+                .contains("keep Execute Real disabled")
+        );
     }
 }

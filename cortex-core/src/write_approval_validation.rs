@@ -110,8 +110,7 @@ mod tests {
     use crate::{
         write_approval_issuer::build_approval_issuer_state,
         write_approval_validation::{
-            ApprovalValidationBlocker, ApprovalValidationStatus,
-            build_approval_validation_chain,
+            ApprovalValidationBlocker, ApprovalValidationStatus, build_approval_validation_chain,
         },
         write_operator_approval::build_operator_approval_ceremony,
         write_plan::{
@@ -119,8 +118,7 @@ mod tests {
             build_dry_run_write_plan,
         },
         write_repo_executor::{
-            RepoExecutorOperation, build_repo_executor_preflight,
-            build_repo_executor_recovery_plan,
+            RepoExecutorOperation, build_repo_executor_preflight, build_repo_executor_recovery_plan,
         },
         write_signing_policy::build_signing_policy_state,
     };
@@ -174,8 +172,10 @@ mod tests {
         assert!(chain.no_token_issued);
         assert!(chain.no_signature_created);
         assert!(chain.no_write_performed);
-        assert!(chain
-            .required_blockers
-            .contains(&ApprovalValidationBlocker::SigningPolicyNotConfigured));
+        assert!(
+            chain
+                .required_blockers
+                .contains(&ApprovalValidationBlocker::SigningPolicyNotConfigured)
+        );
     }
 }

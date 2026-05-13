@@ -25,7 +25,10 @@ pub fn print_production_audit_ledger_status(status: &ProductionAuditLedgerState)
         "production_audit_write_available={}",
         status.production_audit_write_available
     );
-    println!("required_event_kind_count={}", status.required_event_kinds.len());
+    println!(
+        "required_event_kind_count={}",
+        status.required_event_kinds.len()
+    );
     println!(
         "tamper_evidence_required={}",
         status.tamper_evidence_required

@@ -97,30 +97,29 @@ pub mod cortex_handlers {
         write_confirmation::{WriteConfirmationRequest, build_write_confirmation_preview},
         write_execute_real::build_write_execute_real_state,
         write_executor::{
-            WriteExecutionBlocker, WriteExecutionDecision, WriteExecutionResult,
-            WriteExecutorMode,
+            WriteExecutionBlocker, WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode,
             build_write_execution_decision, build_write_execution_production_check,
             build_write_production_guard_status,
         },
         write_explicit_enablement::build_explicit_enablement_state,
         write_fixture_executor::build_fixture_executor_status,
+        write_patch_application::build_patch_application_state,
         write_plan::{
             DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
             WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
         },
-        write_patch_application::build_patch_application_state,
         write_preflight::{WritePreflightRequest, build_write_preflight_decision},
         write_production_audit_ledger::build_production_audit_ledger_state,
         write_readiness_decision::build_write_readiness_decision,
+        write_recovery::build_write_recovery_packet,
+        write_recovery_restore_validation::build_recovery_restore_validation,
+        write_recovery_snapshot::build_recovery_snapshot_state,
         write_repo_executor::{
             RepoExecutorApprovalArtifact, RepoExecutorApprovalScope, RepoExecutorOperation,
             RepoExecutorPreflightDecision, build_repo_executor_approval_decision,
             build_repo_executor_preflight, build_repo_executor_recovery_plan,
             build_repo_executor_status, detect_repo_executor_dirty_tree_status,
         },
-        write_recovery::build_write_recovery_packet,
-        write_recovery_restore_validation::build_recovery_restore_validation,
-        write_recovery_snapshot::build_recovery_snapshot_state,
         write_signing_policy::build_signing_policy_state,
         write_validation_chain::build_validation_chain_state,
     };
@@ -835,9 +834,7 @@ pub mod cortex_handlers {
                 "cortex.explicit_enablement_status" => {
                     self.handle_cortex_explicit_enablement_status(request)
                 }
-                "cortex.signing_policy_status" => {
-                    self.handle_cortex_signing_policy_status(request)
-                }
+                "cortex.signing_policy_status" => self.handle_cortex_signing_policy_status(request),
                 "cortex.recovery_snapshot_status" => {
                     self.handle_cortex_recovery_snapshot_status(request)
                 }
@@ -1707,14 +1704,11 @@ pub mod cortex_handlers {
             request: &McpRequest,
             args: &Value,
         ) -> McpResponse {
-            let plan = match Self::build_mcp_write_plan(
-                request,
-                args,
-                "mcp.cortex.write_plan_dry_run",
-            ) {
-                Ok(plan) => plan,
-                Err(response) => return *response,
-            };
+            let plan =
+                match Self::build_mcp_write_plan(request, args, "mcp.cortex.write_plan_dry_run") {
+                    Ok(plan) => plan,
+                    Err(response) => return *response,
+                };
             let plan_value = serde_json::to_value(&plan).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
@@ -1776,8 +1770,8 @@ pub mod cortex_handlers {
                 }
             };
             let plan_value = serde_json::to_value(&plan).unwrap_or_else(|_| serde_json::json!({}));
-            let decision_value = serde_json::to_value(&decision)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let decision_value =
+                serde_json::to_value(&decision).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -1809,8 +1803,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_write_fixture_executor_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_fixture_executor_status();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -1833,13 +1827,10 @@ pub mod cortex_handlers {
             )
         }
 
-        fn handle_cortex_write_production_guard_status(
-            &self,
-            request: &McpRequest,
-        ) -> McpResponse {
+        fn handle_cortex_write_production_guard_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_write_production_guard_status();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -1864,8 +1855,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_execute_real_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_write_execute_real_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -1903,8 +1894,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_approval_issuer_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_approval_issuer_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -1941,8 +1932,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_signing_policy_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_signing_policy_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -1985,8 +1976,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_recovery_snapshot_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_recovery_snapshot_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2029,8 +2020,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_validation_chain_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_validation_chain_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2069,8 +2060,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_explicit_enablement_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_explicit_enablement_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2191,17 +2182,17 @@ pub mod cortex_handlers {
                 }
             };
 
-            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json)
-            {
-                Ok(value) => value,
-                Err(_) => {
-                    return McpResponse::error(
-                        request.id.clone(),
-                        -32602,
-                        "preflight_json must be valid repo executor preflight JSON",
-                    );
-                }
-            };
+            let preflight: RepoExecutorPreflightDecision =
+                match serde_json::from_str(preflight_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "preflight_json must be valid repo executor preflight JSON",
+                        );
+                    }
+                };
             let recovery_plan: cortex_core::write_repo_executor::RepoExecutorRecoveryPlan =
                 match serde_json::from_str(recovery_plan_json) {
                     Ok(value) => value,
@@ -2225,13 +2216,10 @@ pub mod cortex_handlers {
                     }
                 };
 
-            let status = build_recovery_restore_validation(
-                &preflight,
-                &recovery_plan,
-                &snapshot_status,
-            );
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status =
+                build_recovery_restore_validation(&preflight, &recovery_plan, &snapshot_status);
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2277,8 +2265,8 @@ pub mod cortex_handlers {
             request: &McpRequest,
         ) -> McpResponse {
             let status = build_production_audit_ledger_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2321,8 +2309,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_patch_application_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_patch_application_state();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2374,8 +2362,8 @@ pub mod cortex_handlers {
             proof_health: &Value,
         ) -> McpResponse {
             let status = build_write_readiness_decision(proof_health);
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2488,7 +2476,9 @@ pub mod cortex_handlers {
                         ));
                     }
 
-                    Err(format!("proof health summary did not emit valid JSON: {error}"))
+                    Err(format!(
+                        "proof health summary did not emit valid JSON: {error}"
+                    ))
                 }
             }
         }
@@ -2560,7 +2550,10 @@ pub mod cortex_handlers {
                     );
                 }
             };
-            let proof_health_json = match args.get("proof_health_json").and_then(|value| value.as_str()) {
+            let proof_health_json = match args
+                .get("proof_health_json")
+                .and_then(|value| value.as_str())
+            {
                 Some(value) if !value.trim().is_empty() => value,
                 _ => {
                     return McpResponse::error(
@@ -2571,17 +2564,17 @@ pub mod cortex_handlers {
                 }
             };
 
-            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json)
-            {
-                Ok(value) => value,
-                Err(_) => {
-                    return McpResponse::error(
-                        request.id.clone(),
-                        -32602,
-                        "preflight_json must be valid repo executor preflight JSON",
-                    );
-                }
-            };
+            let preflight: RepoExecutorPreflightDecision =
+                match serde_json::from_str(preflight_json) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "preflight_json must be valid repo executor preflight JSON",
+                        );
+                    }
+                };
             let ceremony: cortex_core::write_operator_approval::OperatorApprovalCeremony =
                 match serde_json::from_str(ceremony_json) {
                     Ok(value) => value,
@@ -2645,8 +2638,8 @@ pub mod cortex_handlers {
                 &recovery,
                 &proof_health,
             );
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2736,8 +2729,8 @@ pub mod cortex_handlers {
                     "mcp.cortex.write_approval_preview",
                 ),
             );
-            let issue_value = serde_json::to_value(&issue_decision)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let issue_value =
+                serde_json::to_value(&issue_decision).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2762,15 +2755,16 @@ pub mod cortex_handlers {
             if let Err(error) = self.ensure_db() {
                 return McpResponse::error(request.id.clone(), -32603, &error);
             }
-            let summary = match self.with_db(|db| db.write_audit_summary().map_err(|e| e.to_string())) {
-                Ok(summary) => summary,
-                Err(mut response) => {
-                    response.id = request.id.clone();
-                    return response;
-                }
-            };
-            let summary_value = serde_json::to_value(&summary)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let summary =
+                match self.with_db(|db| db.write_audit_summary().map_err(|e| e.to_string())) {
+                    Ok(summary) => summary,
+                    Err(mut response) => {
+                        response.id = request.id.clone();
+                        return response;
+                    }
+                };
+            let summary_value =
+                serde_json::to_value(&summary).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2818,8 +2812,8 @@ pub mod cortex_handlers {
                 Ok(packet) => packet,
                 Err(error) => return McpResponse::error(request.id.clone(), -32602, &error),
             };
-            let packet_value = serde_json::to_value(&packet)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let packet_value =
+                serde_json::to_value(&packet).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -2881,18 +2875,18 @@ pub mod cortex_handlers {
                 };
                 WritePreflightRequest::from_plan(&plan, fixture_root.map(Path::new))
             } else {
-                let decision: WriteExecutionDecision = match serde_json::from_str(
-                    decision_json.expect("decision_json checked above"),
-                ) {
-                    Ok(decision) => decision,
-                    Err(_) => {
-                        return McpResponse::error(
-                            request.id.clone(),
-                            -32602,
-                            "decision_json must be valid write executor decision JSON",
-                        );
-                    }
-                };
+                let decision: WriteExecutionDecision =
+                    match serde_json::from_str(decision_json.expect("decision_json checked above"))
+                    {
+                        Ok(decision) => decision,
+                        Err(_) => {
+                            return McpResponse::error(
+                                request.id.clone(),
+                                -32602,
+                                "decision_json must be valid write executor decision JSON",
+                            );
+                        }
+                    };
                 WritePreflightRequest::from_decision(
                     &decision,
                     repo_root,
@@ -2941,8 +2935,9 @@ pub mod cortex_handlers {
                             );
                         }
                     };
-                preflight_request.decision_id =
-                    preflight_request.decision_id.or(Some(recovery.execution_id.clone()));
+                preflight_request.decision_id = preflight_request
+                    .decision_id
+                    .or(Some(recovery.execution_id.clone()));
                 preflight_request.recovery_packet_id =
                     Some(Self::write_recovery_packet_id(&recovery));
                 preflight_request.recovery_fixture_only =
@@ -2961,8 +2956,8 @@ pub mod cortex_handlers {
             preflight_request.audit_fixture_only = !audit_summary.production_event_insert_available;
 
             let preflight = build_write_preflight_decision(&preflight_request);
-            let preflight_value = serde_json::to_value(&preflight)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let preflight_value =
+                serde_json::to_value(&preflight).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -3021,8 +3016,8 @@ pub mod cortex_handlers {
                     "mcp.cortex.write_confirmation_preview",
                 ),
             );
-            let confirmation_value = serde_json::to_value(&confirmation)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let confirmation_value =
+                serde_json::to_value(&confirmation).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -3055,8 +3050,8 @@ pub mod cortex_handlers {
                         return response;
                     }
                 };
-            let summary_value = serde_json::to_value(&summary)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let summary_value =
+                serde_json::to_value(&summary).unwrap_or_else(|_| serde_json::json!({}));
             let status_value = serde_json::json!({
                 "recovery_drill_status": "fixture_only_proof_available",
                 "fixture_only": true,
@@ -3088,8 +3083,8 @@ pub mod cortex_handlers {
 
         fn handle_cortex_repo_executor_status(&self, request: &McpRequest) -> McpResponse {
             let status = build_repo_executor_status();
-            let status_value = serde_json::to_value(&status)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -3118,8 +3113,8 @@ pub mod cortex_handlers {
                 Ok(preflight) => preflight,
                 Err(response) => return *response,
             };
-            let preflight_value = serde_json::to_value(&preflight)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let preflight_value =
+                serde_json::to_value(&preflight).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -3155,16 +3150,17 @@ pub mod cortex_handlers {
                     );
                 }
             };
-            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json) {
-                Ok(preflight) => preflight,
-                Err(_) => {
-                    return McpResponse::error(
-                        request.id.clone(),
-                        -32602,
-                        "preflight_json must be valid repo executor preflight JSON",
-                    );
-                }
-            };
+            let preflight: RepoExecutorPreflightDecision =
+                match serde_json::from_str(preflight_json) {
+                    Ok(preflight) => preflight,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "preflight_json must be valid repo executor preflight JSON",
+                        );
+                    }
+                };
             let approval = match args.get("approval_json").and_then(|value| value.as_str()) {
                 Some(value) if !value.trim().is_empty() => {
                     match Self::parse_repo_executor_approval_artifact_json(value) {
@@ -3177,8 +3173,8 @@ pub mod cortex_handlers {
                 _ => None,
             };
             let decision = build_repo_executor_approval_decision(&preflight, approval.as_ref());
-            let decision_value = serde_json::to_value(&decision)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let decision_value =
+                serde_json::to_value(&decision).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -3213,19 +3209,20 @@ pub mod cortex_handlers {
                     );
                 }
             };
-            let preflight: RepoExecutorPreflightDecision = match serde_json::from_str(preflight_json) {
-                Ok(preflight) => preflight,
-                Err(_) => {
-                    return McpResponse::error(
-                        request.id.clone(),
-                        -32602,
-                        "preflight_json must be valid repo executor preflight JSON",
-                    );
-                }
-            };
+            let preflight: RepoExecutorPreflightDecision =
+                match serde_json::from_str(preflight_json) {
+                    Ok(preflight) => preflight,
+                    Err(_) => {
+                        return McpResponse::error(
+                            request.id.clone(),
+                            -32602,
+                            "preflight_json must be valid repo executor preflight JSON",
+                        );
+                    }
+                };
             let recovery = build_repo_executor_recovery_plan(&preflight);
-            let recovery_value = serde_json::to_value(&recovery)
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let recovery_value =
+                serde_json::to_value(&recovery).unwrap_or_else(|_| serde_json::json!({}));
 
             McpResponse::success(
                 request.id.clone(),
@@ -3305,7 +3302,10 @@ pub mod cortex_handlers {
                     "proposed_text looks like a secret and cannot be previewed",
                 )));
             }
-            let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
+            let max_preview_lines = match args
+                .get("max_preview_lines")
+                .and_then(|value| value.as_u64())
+            {
                 Some(0) => {
                     return Err(Box::new(McpResponse::error(
                         request.id.clone(),
@@ -3327,7 +3327,10 @@ pub mod cortex_handlers {
                 return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
-                    &format!("project_root is not a directory: {}", project_root.display()),
+                    &format!(
+                        "project_root is not a directory: {}",
+                        project_root.display()
+                    ),
                 )));
             }
 
@@ -3349,7 +3352,10 @@ pub mod cortex_handlers {
             request: &McpRequest,
             args: &Value,
         ) -> Result<RepoExecutorPreflightDecision, Box<McpResponse>> {
-            let target = args.get("target").and_then(|value| value.as_str()).unwrap_or("");
+            let target = args
+                .get("target")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
             if target.is_empty() {
                 return Err(Box::new(McpResponse::error(
                     request.id.clone(),
@@ -3398,7 +3404,10 @@ pub mod cortex_handlers {
                 return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
-                    &format!("project_root is not a directory: {}", project_root.display()),
+                    &format!(
+                        "project_root is not a directory: {}",
+                        project_root.display()
+                    ),
                 )));
             }
 
@@ -3416,7 +3425,10 @@ pub mod cortex_handlers {
                     "proposed_text looks like a secret and cannot be previewed",
                 )));
             }
-            let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
+            let max_preview_lines = match args
+                .get("max_preview_lines")
+                .and_then(|value| value.as_u64())
+            {
                 Some(0) => {
                     return Err(Box::new(McpResponse::error(
                         request.id.clone(),
@@ -3441,13 +3453,19 @@ pub mod cortex_handlers {
                 },
             );
 
-            Ok(build_repo_executor_preflight(&project_root, &plan, operation))
+            Ok(build_repo_executor_preflight(
+                &project_root,
+                &plan,
+                operation,
+            ))
         }
 
         fn parse_repo_executor_approval_artifact_json(
             approval_json: &str,
         ) -> Result<RepoExecutorApprovalArtifact, String> {
-            if let Ok(artifact) = serde_json::from_str::<RepoExecutorApprovalArtifact>(approval_json) {
+            if let Ok(artifact) =
+                serde_json::from_str::<RepoExecutorApprovalArtifact>(approval_json)
+            {
                 return Ok(artifact);
             }
 
@@ -3773,8 +3791,7 @@ pub mod cortex_handlers {
         fn write_recovery_drill_status_summary_text(summary: &WriteAuditStorageSummary) -> String {
             format!(
                 "Write recovery drill status: fixture_only_proof_available preview_events={} fixture_events={} next_blocker=explicit user-approved limited executor enablement",
-                summary.preview_event_count,
-                summary.fixture_event_count,
+                summary.preview_event_count, summary.fixture_event_count,
             )
         }
 
@@ -3861,7 +3878,8 @@ pub mod cortex_handlers {
             decision: &WriteExecutionDecision,
         ) -> WritePlanDirtyTreePolicyStatus {
             if decision.blockers.iter().any(|blocker| {
-                blocker.code == cortex_core::write_executor::WriteExecutionBlockerCode::DirtyTreeNotClean
+                blocker.code
+                    == cortex_core::write_executor::WriteExecutionBlockerCode::DirtyTreeNotClean
             }) {
                 WritePlanDirtyTreePolicyStatus::Dirty
             } else {
@@ -3883,7 +3901,8 @@ pub mod cortex_handlers {
 
         fn sandbox_eligible_from_decision(decision: &WriteExecutionDecision) -> bool {
             !decision.blockers.iter().any(|blocker| {
-                blocker.code == cortex_core::write_executor::WriteExecutionBlockerCode::SandboxIneligible
+                blocker.code
+                    == cortex_core::write_executor::WriteExecutionBlockerCode::SandboxIneligible
             })
         }
 
@@ -5776,15 +5795,20 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let write_plan_tool = tools
                 .iter()
                 .find(|tool| tool["name"] == "cortex.write_plan_dry_run")
                 .unwrap();
-            assert!(write_plan_tool["description"]
-                .as_str()
-                .unwrap()
-                .contains("Dry-run only"));
+            assert!(
+                write_plan_tool["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Dry-run only")
+            );
         }
 
         #[test]
@@ -5797,7 +5821,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -5806,10 +5833,12 @@ pub mod cortex_handlers {
                 .iter()
                 .find(|tool| tool["name"] == "cortex.write_executor_decision_dry_run")
                 .unwrap();
-            assert!(decision_tool["description"]
-                .as_str()
-                .unwrap()
-                .contains("Dry-run only"));
+            assert!(
+                decision_tool["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Dry-run only")
+            );
             assert!(!names.contains(&"cortex.write_executor_fixture_apply"));
             assert!(!names.contains(&"cortex.write_executor_fixture_rollback"));
             assert!(!names.contains(&"cortex.write_executor_production_check"));
@@ -5825,7 +5854,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -5855,7 +5887,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -5884,7 +5919,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -5908,7 +5946,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -5933,7 +5974,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -5958,7 +6002,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -5983,7 +6030,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -6006,7 +6056,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -6029,7 +6082,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -6052,7 +6108,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -6077,7 +6136,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -6100,7 +6162,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -6125,7 +6190,10 @@ pub mod cortex_handlers {
                 params: serde_json::json!({}),
             });
 
-            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let tools = response.result.unwrap()["tools"]
+                .as_array()
+                .unwrap()
+                .clone();
             let names = tools
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
@@ -6142,7 +6210,11 @@ pub mod cortex_handlers {
             assert!(!names.contains(&"cortex.apply_repo_patch"));
             assert!(!names.contains(&"cortex.confirm_write"));
             assert!(!names.contains(&"cortex.rollback_repo_write"));
-            assert!(!names.iter().any(|name| name.contains("repo_executor_apply")));
+            assert!(
+                !names
+                    .iter()
+                    .any(|name| name.contains("repo_executor_apply"))
+            );
         }
 
         #[test]
@@ -6192,7 +6264,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["no_action_control"], true);
             assert_eq!(payload["no_write_performed"], true);
             assert_eq!(payload["status"]["execute_real_status"], "disabled");
-            assert_eq!(payload["structuredContent"]["execute_real_status"], "disabled");
+            assert_eq!(
+                payload["structuredContent"]["execute_real_status"],
+                "disabled"
+            );
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
         }
 
@@ -6222,7 +6297,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["no_signature_created"], true);
             assert_eq!(payload["no_write_performed"], true);
             assert_eq!(payload["status"]["approval_issuer_status"], "draft_only");
-            assert_eq!(payload["structuredContent"]["approval_issuer_status"], "draft_only");
+            assert_eq!(
+                payload["structuredContent"]["approval_issuer_status"],
+                "draft_only"
+            );
             assert!(blocker_values.contains(&"signing_key_not_configured"));
         }
 
@@ -6257,8 +6335,14 @@ pub mod cortex_handlers {
             assert_eq!(payload["primary_blocker"], "signing_key_not_configured");
             assert_eq!(payload["no_signature_created"], true);
             assert_eq!(payload["no_write_performed"], true);
-            assert_eq!(payload["status"]["signing_policy_status"], "modeled_not_configured");
-            assert_eq!(payload["structuredContent"]["signing_policy_status"], "modeled_not_configured");
+            assert_eq!(
+                payload["status"]["signing_policy_status"],
+                "modeled_not_configured"
+            );
+            assert_eq!(
+                payload["structuredContent"]["signing_policy_status"],
+                "modeled_not_configured"
+            );
             assert!(blocker_values.contains(&"signature_verification_rules_missing"));
             assert!(payload["status"].get("key_id").is_none());
             assert!(payload["status"].get("fingerprint").is_none());
@@ -6297,8 +6381,14 @@ pub mod cortex_handlers {
             assert_eq!(payload["target_files_copied"], false);
             assert_eq!(payload["repo_mutation_detected"], false);
             assert_eq!(payload["no_restore_performed"], true);
-            assert_eq!(payload["status"]["recovery_snapshot_status"], "modeled_not_enabled");
-            assert_eq!(payload["structuredContent"]["recovery_snapshot_status"], "modeled_not_enabled");
+            assert_eq!(
+                payload["status"]["recovery_snapshot_status"],
+                "modeled_not_enabled"
+            );
+            assert_eq!(
+                payload["structuredContent"]["recovery_snapshot_status"],
+                "modeled_not_enabled"
+            );
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
             assert!(snapshot_type_values.contains(&"clean_tree_reference"));
             assert!(snapshot_type_values.contains(&"audit_checkpoint"));
@@ -6319,7 +6409,9 @@ pub mod cortex_handlers {
                         summary: "mcp recovery restore validation".to_string(),
                         proposed_text: Some("hello from mcp recovery validation\n".to_string()),
                         max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
-                        dirty_tree_policy_status: detect_repo_executor_dirty_tree_status(repo.path()),
+                        dirty_tree_policy_status: detect_repo_executor_dirty_tree_status(
+                            repo.path(),
+                        ),
                     },
                 ),
                 RepoExecutorOperation::ReplaceFile,
@@ -6346,7 +6438,10 @@ pub mod cortex_handlers {
                 .collect::<Vec<_>>();
             assert_eq!(payload["dry_run_only"], true);
             assert_eq!(payload["mcp_executable_write_tools"], false);
-            assert_eq!(payload["recovery_restore_validation_status"], "blocked_by_design");
+            assert_eq!(
+                payload["recovery_restore_validation_status"],
+                "blocked_by_design"
+            );
             assert_eq!(payload["recovery_status"], "required_not_enabled");
             assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
             assert_eq!(payload["snapshot_capture_available"], false);
@@ -6390,7 +6485,10 @@ pub mod cortex_handlers {
                 .collect::<Vec<_>>();
             assert_eq!(payload["dry_run_only"], true);
             assert_eq!(payload["mcp_executable_write_tools"], false);
-            assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(
+                payload["production_audit_ledger_status"],
+                "modeled_not_enabled"
+            );
             assert_eq!(payload["production_audit_write_available"], false);
             assert_eq!(payload["tamper_evidence_required"], true);
             assert_eq!(payload["append_only_required"], true);
@@ -6399,8 +6497,14 @@ pub mod cortex_handlers {
             assert_eq!(payload["no_production_audit_written"], true);
             assert_eq!(payload["existing_audit_paths_are_non_production"], true);
             assert_eq!(payload["repo_mutation_detected"], false);
-            assert_eq!(payload["status"]["production_audit_ledger_status"], "modeled_not_enabled");
-            assert_eq!(payload["structuredContent"]["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(
+                payload["status"]["production_audit_ledger_status"],
+                "modeled_not_enabled"
+            );
+            assert_eq!(
+                payload["structuredContent"]["production_audit_ledger_status"],
+                "modeled_not_enabled"
+            );
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
             assert!(event_kind_values.contains(&"preflight"));
             assert!(event_kind_values.contains(&"execution_denied"));
@@ -6443,7 +6547,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["primary_blocker"], "apply_not_enabled");
             assert_eq!(payload["repo_mutation_detected"], false);
             assert_eq!(payload["status"]["patch_application_status"], "design_only");
-            assert_eq!(payload["structuredContent"]["patch_application_status"], "design_only");
+            assert_eq!(
+                payload["structuredContent"]["patch_application_status"],
+                "design_only"
+            );
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
             assert!(format_values.contains(&"unified_diff"));
             assert!(format_values.contains(&"structured_file_ops"));
@@ -6468,8 +6575,8 @@ pub mod cortex_handlers {
                 "mcp_executable_write_tools": false,
                 "approval_validation_status": "blocked_by_design",
             });
-            let response =
-                handlers.handle_cortex_write_readiness_decision_with_proof_health(&request, &proof_health);
+            let response = handlers
+                .handle_cortex_write_readiness_decision_with_proof_health(&request, &proof_health);
 
             assert!(response.error.is_none());
             let payload = response.result.unwrap();
@@ -6494,7 +6601,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["execute_real_allowed"], false);
             assert_eq!(payload["repo_root_execution_allowed"], false);
             assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
-            assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(
+                payload["production_audit_ledger_status"],
+                "modeled_not_enabled"
+            );
             assert_eq!(payload["patch_application_status"], "design_only");
             assert_eq!(payload["proof_health_status"], "pass");
             assert_eq!(payload["proof_health_write_tools_enabled"], false);
@@ -6536,12 +6646,15 @@ pub mod cortex_handlers {
                         summary: "mcp approval validation".to_string(),
                         proposed_text: Some("hello from mcp approval validation\n".to_string()),
                         max_preview_lines: DEFAULT_DIFF_PREVIEW_MAX_LINES,
-                        dirty_tree_policy_status: detect_repo_executor_dirty_tree_status(repo.path()),
+                        dirty_tree_policy_status: detect_repo_executor_dirty_tree_status(
+                            repo.path(),
+                        ),
                     },
                 ),
                 RepoExecutorOperation::ReplaceFile,
             );
-            let ceremony = cortex_core::write_operator_approval::build_operator_approval_ceremony(&preflight);
+            let ceremony =
+                cortex_core::write_operator_approval::build_operator_approval_ceremony(&preflight);
             let issuer = build_approval_issuer_state();
             let signing = build_signing_policy_state();
             let recovery = build_repo_executor_recovery_plan(&preflight);
@@ -6580,7 +6693,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["no_signature_created"], true);
             assert_eq!(payload["no_write_performed"], true);
             assert_eq!(payload["status"]["validation_status"], "blocked_by_design");
-            assert_eq!(payload["structuredContent"]["validation_status"], "blocked_by_design");
+            assert_eq!(
+                payload["structuredContent"]["validation_status"],
+                "blocked_by_design"
+            );
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
         }
 
@@ -6611,7 +6727,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["validation_passed"], false);
             assert_eq!(payload["repo_mutation_detected"], false);
             assert_eq!(payload["no_write_performed"], true);
-            assert_eq!(payload["status"]["validation_chain_status"], "blocked_by_design");
+            assert_eq!(
+                payload["status"]["validation_chain_status"],
+                "blocked_by_design"
+            );
             assert_eq!(
                 payload["structuredContent"]["validation_chain_status"],
                 "blocked_by_design"
@@ -6656,7 +6775,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["signing_policy_status"], "modeled_not_configured");
             assert_eq!(payload["validation_chain_status"], "blocked_by_design");
             assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
-            assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(
+                payload["production_audit_ledger_status"],
+                "modeled_not_enabled"
+            );
             assert_eq!(payload["patch_application_status"], "design_only");
             assert_eq!(payload["status"]["explicit_enablement_status"], "missing");
             assert_eq!(
@@ -6693,7 +6815,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["repo_root_mutation_allowed"], false);
             assert_eq!(payload["production_execution_enabled"], false);
             assert_eq!(payload["preflight"]["status"], "blocked");
-            assert_eq!(payload["preflight"]["preflight_status"], "blocked_by_design");
+            assert_eq!(
+                payload["preflight"]["preflight_status"],
+                "blocked_by_design"
+            );
             assert_eq!(payload["preflight"]["target_tracked_status"], "tracked");
             assert_eq!(payload["preflight"]["repo_root_mutation_allowed"], false);
         }
@@ -6794,7 +6919,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["mcp_executable_write_tools"], false);
             assert_eq!(payload["repo_root_execution_enabled"], false);
             assert_eq!(payload["repo_root_mutation_allowed"], false);
-            assert_eq!(payload["recovery"]["recovery_status"], "required_not_enabled");
+            assert_eq!(
+                payload["recovery"]["recovery_status"],
+                "required_not_enabled"
+            );
             assert_eq!(payload["recovery"]["recovery_ready"], false);
             assert_eq!(payload["recovery"]["creates_file_snapshots"], false);
             assert_eq!(payload["recovery"]["reads_secret_files"], false);
@@ -6831,7 +6959,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["repo_mutation_allowed"], false);
             assert_eq!(payload["decision"]["mode"], "fixture_only");
             assert_eq!(payload["decision"]["state"], "planned");
-            assert_eq!(payload["plan"]["requested_by"], "mcp.cortex.write_executor_decision_dry_run");
+            assert_eq!(
+                payload["plan"]["requested_by"],
+                "mcp.cortex.write_executor_decision_dry_run"
+            );
         }
 
         #[test]
@@ -7169,7 +7300,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["production_execution_allowed"], false);
             assert_eq!(payload["repo_mutation_allowed"], false);
             assert_eq!(payload["confirmation"]["fixture_drill_allowed"], true);
-            assert_eq!(payload["confirmation"]["production_execution_allowed"], false);
+            assert_eq!(
+                payload["confirmation"]["production_execution_allowed"],
+                false
+            );
         }
 
         #[test]
@@ -7208,7 +7342,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["mcp_executable_write_tools"], false);
             assert_eq!(payload["production_execution_allowed"], false);
             assert_eq!(payload["repo_mutation_allowed"], false);
-            assert_eq!(payload["status"]["recovery_drill_status"], "fixture_only_proof_available");
+            assert_eq!(
+                payload["status"]["recovery_drill_status"],
+                "fixture_only_proof_available"
+            );
             assert_eq!(payload["status"]["production_execution_allowed"], false);
             assert_eq!(payload["status"]["repo_mutation_allowed"], false);
         }
@@ -7244,7 +7381,10 @@ pub mod cortex_handlers {
             assert_eq!(payload["approval_required"], "dry_run_plan");
             assert_eq!(payload["path_policy_status"], "allowed");
             assert_eq!(payload["plan"]["execution_enabled"], false);
-            assert_eq!(payload["plan"]["requested_by"], "mcp.cortex.write_plan_dry_run");
+            assert_eq!(
+                payload["plan"]["requested_by"],
+                "mcp.cortex.write_plan_dry_run"
+            );
         }
 
         #[test]
@@ -7275,13 +7415,34 @@ pub mod cortex_handlers {
             assert_eq!(payload["approval_issue_preview_available"], true);
             assert_eq!(payload["audit_ledger_preview_available"], true);
             assert_eq!(payload["rollback_preview_available"], true);
-            assert_eq!(payload["plan"]["operations"][0]["preview_mode"], "replace_preview");
-            assert_eq!(payload["plan"]["operations"][0]["diff_preview_truncated"], true);
-            assert_eq!(payload["plan"]["operations"][0]["diff_preview_max_lines"], 4);
-            assert_eq!(payload["plan"]["rollback_manifest"]["rollback_execution_enabled"], false);
-            assert_eq!(payload["plan"]["approval_request"]["execution_enabled"], false);
-            assert_eq!(payload["plan"]["audit_summary"]["persistence_enabled"], false);
-            assert_eq!(payload["plan"]["audit_summary"]["production_history_mutated"], false);
+            assert_eq!(
+                payload["plan"]["operations"][0]["preview_mode"],
+                "replace_preview"
+            );
+            assert_eq!(
+                payload["plan"]["operations"][0]["diff_preview_truncated"],
+                true
+            );
+            assert_eq!(
+                payload["plan"]["operations"][0]["diff_preview_max_lines"],
+                4
+            );
+            assert_eq!(
+                payload["plan"]["rollback_manifest"]["rollback_execution_enabled"],
+                false
+            );
+            assert_eq!(
+                payload["plan"]["approval_request"]["execution_enabled"],
+                false
+            );
+            assert_eq!(
+                payload["plan"]["audit_summary"]["persistence_enabled"],
+                false
+            );
+            assert_eq!(
+                payload["plan"]["audit_summary"]["production_history_mutated"],
+                false
+            );
         }
 
         #[test]
@@ -7304,11 +7465,13 @@ pub mod cortex_handlers {
 
             assert!(response.result.is_none());
             assert!(response.error.is_some());
-            assert!(response
-                .error
-                .unwrap()
-                .message
-                .contains("proposed_text looks like a secret"));
+            assert!(
+                response
+                    .error
+                    .unwrap()
+                    .message
+                    .contains("proposed_text looks like a secret")
+            );
         }
 
         #[test]
@@ -7331,11 +7494,13 @@ pub mod cortex_handlers {
 
             assert!(response.result.is_none());
             assert!(response.error.is_some());
-            assert!(response
-                .error
-                .unwrap()
-                .message
-                .contains("proposed_text looks like a secret"));
+            assert!(
+                response
+                    .error
+                    .unwrap()
+                    .message
+                    .contains("proposed_text looks like a secret")
+            );
         }
 
         #[test]
@@ -7358,11 +7523,13 @@ pub mod cortex_handlers {
 
             assert!(response.result.is_none());
             assert!(response.error.is_some());
-            assert!(response
-                .error
-                .unwrap()
-                .message
-                .contains("proposed_text looks like a secret"));
+            assert!(
+                response
+                    .error
+                    .unwrap()
+                    .message
+                    .contains("proposed_text looks like a secret")
+            );
         }
 
         #[test]
@@ -7386,11 +7553,13 @@ pub mod cortex_handlers {
             let payload = response.result.unwrap();
             assert_eq!(payload["execution_enabled"], false);
             assert_eq!(payload["path_policy_status"], "blocked_sensitive_path");
-            assert!(payload["blocked_reason"]
-                .as_str()
-                .unwrap()
-                .to_ascii_lowercase()
-                .contains("sensitive"));
+            assert!(
+                payload["blocked_reason"]
+                    .as_str()
+                    .unwrap()
+                    .to_ascii_lowercase()
+                    .contains("sensitive")
+            );
             assert_eq!(payload["plan"]["approval_required"], "release_mode_blocked");
         }
 

@@ -89,9 +89,9 @@ mod tests {
 
     use cortex_core::{
         write_confirmation::{
+            WRITE_CONFIRMATION_FIXTURE_DRILL_PHRASE, WRITE_CONFIRMATION_PRODUCTION_PHRASE,
             WriteConfirmationBlockerCode, WriteConfirmationRequest, WriteConfirmationStage,
-            WRITE_CONFIRMATION_FIXTURE_DRILL_PHRASE,
-            WRITE_CONFIRMATION_PRODUCTION_PHRASE, build_write_confirmation_preview,
+            build_write_confirmation_preview,
         },
         write_plan::{
             WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
@@ -100,7 +100,9 @@ mod tests {
         write_preflight::{WritePreflightRequest, build_write_preflight_decision},
     };
 
-    fn sample_preflight(include_metadata: bool) -> cortex_core::write_preflight::WritePreflightDecision {
+    fn sample_preflight(
+        include_metadata: bool,
+    ) -> cortex_core::write_preflight::WritePreflightDecision {
         let repo_root = tempdir().unwrap();
         let fixture_root = tempdir().unwrap();
         std::fs::write(repo_root.path().join("README.md"), "hello\n").unwrap();
@@ -142,13 +144,31 @@ mod tests {
         assert!(!decision.production_execution_allowed);
         assert!(!decision.repo_mutation_allowed);
         assert!(decision.blockers.is_empty());
-        assert!(decision.completed_stages.contains(&WriteConfirmationStage::ReviewPlan));
-        assert!(decision.completed_stages.contains(&WriteConfirmationStage::ReviewDiff));
-        assert!(decision.completed_stages.contains(&WriteConfirmationStage::ReviewApproval));
-        assert!(decision.completed_stages.contains(&WriteConfirmationStage::ReviewRecovery));
-        assert!(decision
-            .completed_stages
-            .contains(&WriteConfirmationStage::FinalUserConfirmation));
+        assert!(
+            decision
+                .completed_stages
+                .contains(&WriteConfirmationStage::ReviewPlan)
+        );
+        assert!(
+            decision
+                .completed_stages
+                .contains(&WriteConfirmationStage::ReviewDiff)
+        );
+        assert!(
+            decision
+                .completed_stages
+                .contains(&WriteConfirmationStage::ReviewApproval)
+        );
+        assert!(
+            decision
+                .completed_stages
+                .contains(&WriteConfirmationStage::ReviewRecovery)
+        );
+        assert!(
+            decision
+                .completed_stages
+                .contains(&WriteConfirmationStage::FinalUserConfirmation)
+        );
         assert!(decision.phrase.accepted);
     }
 
@@ -184,9 +204,12 @@ mod tests {
         let decision = build_write_confirmation_preview(&preflight, request);
 
         assert!(!decision.fixture_drill_allowed);
-        assert!(decision.blockers.iter().any(|blocker| {
-            blocker.code == WriteConfirmationBlockerCode::MissingDecisionId
-        }));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| { blocker.code == WriteConfirmationBlockerCode::MissingDecisionId })
+        );
         assert!(decision.blockers.iter().any(|blocker| {
             blocker.code == WriteConfirmationBlockerCode::MissingApprovalTokenId
         }));
@@ -196,8 +219,11 @@ mod tests {
         assert!(decision.blockers.iter().any(|blocker| {
             blocker.code == WriteConfirmationBlockerCode::MissingRecoveryPacketId
         }));
-        assert!(decision.blockers.iter().any(|blocker| {
-            blocker.code == WriteConfirmationBlockerCode::PreflightBlocked
-        }));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| { blocker.code == WriteConfirmationBlockerCode::PreflightBlocked })
+        );
     }
 }

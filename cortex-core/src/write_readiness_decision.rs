@@ -208,15 +208,24 @@ mod tests {
 
         let decision = build_write_readiness_decision(&proof_health);
 
-        assert_eq!(decision.write_readiness_status, WriteReadinessStatus::NotReady);
+        assert_eq!(
+            decision.write_readiness_status,
+            WriteReadinessStatus::NotReady
+        );
         assert!(!decision.enablement_allowed);
         assert_eq!(decision.execute_real_status, ExecuteRealStatus::Disabled);
-        assert_eq!(decision.repo_executor_design_status, RepoExecutorDesignStatus::Ready);
+        assert_eq!(
+            decision.repo_executor_design_status,
+            RepoExecutorDesignStatus::Ready
+        );
         assert_eq!(
             decision.repo_executor_gate_status,
             RepoExecutorGateStatus::DisabledByDefault
         );
-        assert_eq!(decision.approval_issuer_status, ApprovalIssuerStatus::DraftOnly);
+        assert_eq!(
+            decision.approval_issuer_status,
+            ApprovalIssuerStatus::DraftOnly
+        );
         assert_eq!(
             decision.signing_policy_status,
             SigningPolicyStatus::ModeledNotConfigured
@@ -244,15 +253,21 @@ mod tests {
             PatchApplicationStatus::DesignOnly
         );
         assert_eq!(decision.proof_health_status, "pass");
-        assert!(decision
-            .remaining_blockers
-            .contains(&WriteReadinessBlocker::PatchApplicationDesignOnly));
-        assert!(decision
-            .remaining_blockers
-            .contains(&WriteReadinessBlocker::ExplicitEnablementMissing));
-        assert!(!decision
-            .remaining_blockers
-            .contains(&WriteReadinessBlocker::ProofHealthUnavailable));
+        assert!(
+            decision
+                .remaining_blockers
+                .contains(&WriteReadinessBlocker::PatchApplicationDesignOnly)
+        );
+        assert!(
+            decision
+                .remaining_blockers
+                .contains(&WriteReadinessBlocker::ExplicitEnablementMissing)
+        );
+        assert!(
+            !decision
+                .remaining_blockers
+                .contains(&WriteReadinessBlocker::ProofHealthUnavailable)
+        );
         assert_eq!(
             decision.next_required_human_decision,
             WriteReadinessHumanDecision::ApproveNextArchitectureBatchOrStop
@@ -264,8 +279,10 @@ mod tests {
         let decision = build_write_readiness_decision(&json!({}));
 
         assert_eq!(decision.proof_health_status, "missing");
-        assert!(decision
-            .remaining_blockers
-            .contains(&WriteReadinessBlocker::ProofHealthUnavailable));
+        assert!(
+            decision
+                .remaining_blockers
+                .contains(&WriteReadinessBlocker::ProofHealthUnavailable)
+        );
     }
 }

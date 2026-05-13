@@ -2,9 +2,7 @@ use std::io::Read;
 
 use anyhow::Result;
 use cortex_core::{
-    write_operator_approval::{
-        OperatorApprovalCeremony, build_operator_approval_ceremony,
-    },
+    write_operator_approval::{OperatorApprovalCeremony, build_operator_approval_ceremony},
     write_repo_executor::RepoExecutorPreflightDecision,
 };
 
@@ -95,7 +93,9 @@ fn print_operator_approval_ceremony(ceremony: &OperatorApprovalCeremony) {
 #[cfg(test)]
 mod tests {
     use cortex_core::{
-        write_operator_approval::{OperatorApprovalCeremonyStatus, build_operator_approval_ceremony},
+        write_operator_approval::{
+            OperatorApprovalCeremonyStatus, build_operator_approval_ceremony,
+        },
         write_plan::{
             WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
             build_dry_run_write_plan,
@@ -136,6 +136,10 @@ mod tests {
         assert!(!ceremony.execution_enabled);
         assert!(!ceremony.repo_root_execution_enabled);
         assert!(!ceremony.repo_root_mutation_allowed);
-        assert!(ceremony.required_approval_phrase.contains(&ceremony.ceremony_id));
+        assert!(
+            ceremony
+                .required_approval_phrase
+                .contains(&ceremony.ceremony_id)
+        );
     }
 }

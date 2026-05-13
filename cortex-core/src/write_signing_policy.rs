@@ -74,9 +74,7 @@ pub fn build_signing_policy_state() -> SigningPolicyState {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        SigningPolicyBlocker, SigningPolicyStatus, build_signing_policy_state,
-    };
+    use super::{SigningPolicyBlocker, SigningPolicyStatus, build_signing_policy_state};
 
     #[test]
     fn signing_policy_state_is_not_configured_and_inert() {
@@ -102,9 +100,11 @@ mod tests {
             state.primary_blocker,
             SigningPolicyBlocker::SigningKeyNotConfigured
         );
-        assert!(state
-            .required_blockers
-            .contains(&SigningPolicyBlocker::SignatureVerificationRulesMissing));
+        assert!(
+            state
+                .required_blockers
+                .contains(&SigningPolicyBlocker::SignatureVerificationRulesMissing)
+        );
         assert!(state.no_signature_created);
         assert!(state.no_write_performed);
     }

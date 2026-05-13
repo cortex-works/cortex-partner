@@ -3,9 +3,7 @@ use std::io::Read;
 use anyhow::Result;
 use cortex_core::{
     write_approval_issuer::ApprovalIssuerState,
-    write_approval_validation::{
-        ApprovalValidationChain, build_approval_validation_chain,
-    },
+    write_approval_validation::{ApprovalValidationChain, build_approval_validation_chain},
     write_operator_approval::OperatorApprovalCeremony,
     write_repo_executor::{RepoExecutorPreflightDecision, RepoExecutorRecoveryPlan},
     write_signing_policy::SigningPolicyState,
@@ -21,16 +19,24 @@ pub fn run_approval_validation_chain(
     proof_health_json: &str,
     json: bool,
 ) -> Result<()> {
-    let preflight: RepoExecutorPreflightDecision =
-        serde_json::from_str(&read_json_input(preflight_json, "approval validation preflight")?)?;
-    let ceremony: OperatorApprovalCeremony =
-        serde_json::from_str(&read_json_input(ceremony_json, "approval validation ceremony")?)?;
+    let preflight: RepoExecutorPreflightDecision = serde_json::from_str(&read_json_input(
+        preflight_json,
+        "approval validation preflight",
+    )?)?;
+    let ceremony: OperatorApprovalCeremony = serde_json::from_str(&read_json_input(
+        ceremony_json,
+        "approval validation ceremony",
+    )?)?;
     let issuer: ApprovalIssuerState =
         serde_json::from_str(&read_json_input(issuer_json, "approval validation issuer")?)?;
-    let signing: SigningPolicyState =
-        serde_json::from_str(&read_json_input(signing_json, "approval validation signing")?)?;
-    let recovery: RepoExecutorRecoveryPlan =
-        serde_json::from_str(&read_json_input(recovery_json, "approval validation recovery")?)?;
+    let signing: SigningPolicyState = serde_json::from_str(&read_json_input(
+        signing_json,
+        "approval validation signing",
+    )?)?;
+    let recovery: RepoExecutorRecoveryPlan = serde_json::from_str(&read_json_input(
+        recovery_json,
+        "approval validation recovery",
+    )?)?;
     let proof_health: Value = serde_json::from_str(&read_json_input(
         proof_health_json,
         "approval validation proof health",
@@ -117,8 +123,7 @@ mod tests {
             build_dry_run_write_plan,
         },
         write_repo_executor::{
-            RepoExecutorOperation, build_repo_executor_preflight,
-            build_repo_executor_recovery_plan,
+            RepoExecutorOperation, build_repo_executor_preflight, build_repo_executor_recovery_plan,
         },
         write_signing_policy::build_signing_policy_state,
     };

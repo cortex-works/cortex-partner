@@ -538,7 +538,11 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "required_blockers": { "type": "array" },
                 "status": { "type": "object", "description": "The recovery restore validation metadata" },
             }),
-            vec!["preflight_json", "recovery_plan_json", "snapshot_status_json"],
+            vec![
+                "preflight_json",
+                "recovery_plan_json",
+                "snapshot_status_json",
+            ],
         ),
         SchemaForge::define(
             "cortex.production_audit_ledger_status",
@@ -940,9 +944,21 @@ mod tests {
     fn test_mcp_tools_have_required_fields() {
         let tools = mcp_tools();
         for tool in &tools {
-            assert!(tool.input_schema.is_object(), "{} should define input schema", tool.tool_id.0);
-            assert!(tool.output_schema.is_object(), "{} should define output schema", tool.tool_id.0);
-            assert!(tool.input_schema["required"].is_array(), "{} should expose required array", tool.tool_id.0);
+            assert!(
+                tool.input_schema.is_object(),
+                "{} should define input schema",
+                tool.tool_id.0
+            );
+            assert!(
+                tool.output_schema.is_object(),
+                "{} should define output schema",
+                tool.tool_id.0
+            );
+            assert!(
+                tool.input_schema["required"].is_array(),
+                "{} should expose required array",
+                tool.tool_id.0
+            );
         }
     }
 
@@ -978,9 +994,18 @@ mod tests {
         assert_eq!(required_of("cortex.run"), vec!["tool", "text"]);
         assert_eq!(required_of("cortex.batch"), vec!["jobs"]);
         assert_eq!(required_of("cortex.resume_context"), vec!["project_id"]);
-        assert_eq!(required_of("cortex.repo_executor_preflight_preview"), vec!["target", "operation"]);
-        assert_eq!(required_of("cortex.repo_executor_approval_preview"), vec!["preflight_json"]);
-        assert_eq!(required_of("cortex.repo_executor_recovery_requirements"), vec!["preflight_json"]);
+        assert_eq!(
+            required_of("cortex.repo_executor_preflight_preview"),
+            vec!["target", "operation"]
+        );
+        assert_eq!(
+            required_of("cortex.repo_executor_approval_preview"),
+            vec!["preflight_json"]
+        );
+        assert_eq!(
+            required_of("cortex.repo_executor_recovery_requirements"),
+            vec!["preflight_json"]
+        );
     }
 
     #[test]

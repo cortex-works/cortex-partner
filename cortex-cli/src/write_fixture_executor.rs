@@ -11,9 +11,7 @@ use cortex_core::{
         execute_fixture_executor_request, rollback_fixture_executor_result,
     },
     write_plan::{WritePlan, WritePlanOperationKind},
-    write_preflight::{
-        WritePreflightBlockerCode, WritePreflightDecision, WritePreflightStatus,
-    },
+    write_preflight::{WritePreflightBlockerCode, WritePreflightDecision, WritePreflightStatus},
     write_recovery::WriteRecoveryPacket,
 };
 
@@ -33,8 +31,7 @@ pub fn run_write_fixture_apply(
     let preflight_json = read_json_input(preflight_json, "write fixture apply preflight")?;
     let preflight: WritePreflightDecision = serde_json::from_str(&preflight_json)
         .context("write fixture apply expects valid write preflight JSON")?;
-    let confirmation_json =
-        read_json_input(confirmation_json, "write fixture apply confirmation")?;
+    let confirmation_json = read_json_input(confirmation_json, "write fixture apply confirmation")?;
     let confirmation: WriteConfirmationDecision = serde_json::from_str(&confirmation_json)
         .context("write fixture apply expects valid write confirmation JSON")?;
     let approval_json = read_json_input(approval_json, "write fixture apply approval")?;
@@ -155,8 +152,7 @@ fn build_fixture_executor_request(
     let preflight_passed = matches!(
         preflight.status,
         WritePreflightStatus::FixtureOnlyReady | WritePreflightStatus::PreviewOnly
-    )
-        && preflight.fixture_available
+    ) && preflight.fixture_available
         && !preflight.production_execution_allowed
         && !preflight.repo_mutation_allowed
         && preflight.plan_id == plan_id
@@ -196,7 +192,9 @@ fn build_fixture_executor_request(
         confirmation_passed,
         approval_token_id,
         approval_scope: approval.scope,
-        approval_fixture_only: approval.issued && approval.fixture_only && !approval.production_allowed,
+        approval_fixture_only: approval.issued
+            && approval.fixture_only
+            && !approval.production_allowed,
         recovery_packet: Some(recovery.clone()),
         audit_storage_available,
         production_mode: false,
@@ -364,13 +362,17 @@ mod tests {
                 fixture_root: fixture_root.display().to_string(),
                 target_path: target_path.to_string(),
                 fixture_path: fixture_path.display().to_string(),
-                snapshot_path: snapshot_path.as_ref().map(|path| path.display().to_string()),
+                snapshot_path: snapshot_path
+                    .as_ref()
+                    .map(|path| path.display().to_string()),
                 original_content_hash: None,
             },
             files: vec![WriteRecoveryFileEntry {
                 target_path: target_path.to_string(),
                 fixture_path: Some(fixture_path.display().to_string()),
-                snapshot_path: snapshot_path.as_ref().map(|path| path.display().to_string()),
+                snapshot_path: snapshot_path
+                    .as_ref()
+                    .map(|path| path.display().to_string()),
                 original_content_hash: None,
                 content_hash_after: None,
                 rollback_available: true,
@@ -445,10 +447,11 @@ mod tests {
         let result = execute_fixture_executor_request(&request);
 
         assert_eq!(result.state, FixtureExecutorState::Blocked);
-        assert!(result
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == FixtureExecutorBlockerCode::FixtureRootMustBeAbsolute));
+        assert!(
+            result.blockers.iter().any(
+                |blocker| blocker.code == FixtureExecutorBlockerCode::FixtureRootMustBeAbsolute
+            )
+        );
     }
 
     #[test]
@@ -477,10 +480,12 @@ mod tests {
         let result = execute_fixture_executor_request(&request);
 
         assert_eq!(result.state, FixtureExecutorState::Blocked);
-        assert!(result
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == FixtureExecutorBlockerCode::FixtureRootMissing));
+        assert!(
+            result
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == FixtureExecutorBlockerCode::FixtureRootMissing)
+        );
     }
 
     #[test]
@@ -568,9 +573,11 @@ mod tests {
         let result = execute_fixture_executor_request(&request);
 
         assert_eq!(result.state, FixtureExecutorState::Blocked);
-        assert!(result.blockers.iter().any(|blocker| {
-            blocker.code == FixtureExecutorBlockerCode::SensitivePathBlocked
-        }));
+        assert!(
+            result.blockers.iter().any(|blocker| {
+                blocker.code == FixtureExecutorBlockerCode::SensitivePathBlocked
+            })
+        );
     }
 
     #[test]
@@ -598,9 +605,11 @@ mod tests {
         let result = execute_fixture_executor_request(&request);
 
         assert_eq!(result.state, FixtureExecutorState::Blocked);
-        assert!(result.blockers.iter().any(|blocker| {
-            blocker.code == FixtureExecutorBlockerCode::SecretContentBlocked
-        }));
+        assert!(
+            result.blockers.iter().any(|blocker| {
+                blocker.code == FixtureExecutorBlockerCode::SecretContentBlocked
+            })
+        );
     }
 
     #[test]
@@ -620,9 +629,11 @@ mod tests {
         let result = execute_fixture_executor_request(&request);
 
         assert_eq!(result.state, FixtureExecutorState::Blocked);
-        assert!(result.blockers.iter().any(|blocker| {
-            blocker.code == FixtureExecutorBlockerCode::MissingRecoveryPacket
-        }));
+        assert!(
+            result.blockers.iter().any(|blocker| {
+                blocker.code == FixtureExecutorBlockerCode::MissingRecoveryPacket
+            })
+        );
     }
 
     #[test]
@@ -651,9 +662,11 @@ mod tests {
         let result = execute_fixture_executor_request(&request);
 
         assert_eq!(result.state, FixtureExecutorState::Blocked);
-        assert!(result.blockers.iter().any(|blocker| {
-            blocker.code == FixtureExecutorBlockerCode::AuditLedgerUnavailable
-        }));
+        assert!(
+            result.blockers.iter().any(|blocker| {
+                blocker.code == FixtureExecutorBlockerCode::AuditLedgerUnavailable
+            })
+        );
     }
 
     #[test]
@@ -712,9 +725,11 @@ mod tests {
         let result = execute_fixture_executor_request(&request);
 
         assert_eq!(result.state, FixtureExecutorState::Blocked);
-        assert!(result.blockers.iter().any(|blocker| {
-            blocker.code == FixtureExecutorBlockerCode::UnsupportedOperation
-        }));
+        assert!(
+            result.blockers.iter().any(|blocker| {
+                blocker.code == FixtureExecutorBlockerCode::UnsupportedOperation
+            })
+        );
     }
 
     #[cfg(unix)]
@@ -792,13 +807,18 @@ mod tests {
 
         assert_eq!(result.state, FixtureExecutorState::AppliedFixtureOnly);
         assert_eq!(std::fs::read_to_string(&fixture_path).unwrap(), "updated\n");
-        assert_eq!(std::fs::read_to_string(repo_root.path().join("README.md")).unwrap(), "hello\n");
+        assert_eq!(
+            std::fs::read_to_string(repo_root.path().join("README.md")).unwrap(),
+            "hello\n"
+        );
         assert_eq!(std::fs::read_to_string(&snapshot_path).unwrap(), "hello\n");
         assert_eq!(result.recovery_handle_id.as_deref(), Some("rollback-1"));
-        assert!(result
-            .mutation_summary
-            .as_ref()
-            .is_some_and(|summary| summary.replaced_file));
+        assert!(
+            result
+                .mutation_summary
+                .as_ref()
+                .is_some_and(|summary| summary.replaced_file)
+        );
     }
 
     #[test]
@@ -835,10 +855,12 @@ mod tests {
         assert_eq!(result.state, FixtureExecutorState::AppliedFixtureOnly);
         assert_eq!(std::fs::read_to_string(&fixture_path).unwrap(), "created\n");
         assert!(!repo_root.path().join("docs/new.md").exists());
-        assert!(result
-            .mutation_summary
-            .as_ref()
-            .is_some_and(|summary| summary.created_file && summary.snapshot_path.is_none()));
+        assert!(
+            result
+                .mutation_summary
+                .as_ref()
+                .is_some_and(|summary| summary.created_file && summary.snapshot_path.is_none())
+        );
     }
 
     #[test]
@@ -905,15 +927,20 @@ mod tests {
         let rollback_result =
             rollback_fixture_executor_result(&apply_result, &packet, fixture_root.path());
 
-        assert_eq!(rollback_result.state, FixtureExecutorState::RolledBackFixtureOnly);
+        assert_eq!(
+            rollback_result.state,
+            FixtureExecutorState::RolledBackFixtureOnly
+        );
         assert_eq!(
             std::fs::read_to_string(fixture_root.path().join("README.md")).unwrap(),
             "hello\n"
         );
-        assert!(rollback_result
-            .mutation_summary
-            .as_ref()
-            .is_some_and(|summary| summary.restored_file));
+        assert!(
+            rollback_result
+                .mutation_summary
+                .as_ref()
+                .is_some_and(|summary| summary.restored_file)
+        );
     }
 
     #[test]
@@ -948,11 +975,16 @@ mod tests {
         let rollback_result =
             rollback_fixture_executor_result(&apply_result, &packet, fixture_root.path());
 
-        assert_eq!(rollback_result.state, FixtureExecutorState::RolledBackFixtureOnly);
+        assert_eq!(
+            rollback_result.state,
+            FixtureExecutorState::RolledBackFixtureOnly
+        );
         assert!(!fixture_root.path().join("docs/new.md").exists());
-        assert!(rollback_result
-            .mutation_summary
-            .as_ref()
-            .is_some_and(|summary| summary.deleted_file));
+        assert!(
+            rollback_result
+                .mutation_summary
+                .as_ref()
+                .is_some_and(|summary| summary.deleted_file)
+        );
     }
 }

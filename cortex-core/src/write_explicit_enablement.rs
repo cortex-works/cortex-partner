@@ -130,8 +130,8 @@ pub fn build_explicit_enablement_state() -> ExplicitEnablementState {
 #[cfg(test)]
 mod tests {
     use super::{
-        ExplicitEnablementBlocker, ExplicitEnablementPrerequisite,
-        ExplicitEnablementStatus, build_explicit_enablement_state,
+        ExplicitEnablementBlocker, ExplicitEnablementPrerequisite, ExplicitEnablementStatus,
+        build_explicit_enablement_state,
     };
     use crate::{
         write_approval_issuer::ApprovalIssuerStatus,
@@ -148,17 +148,26 @@ mod tests {
     fn explicit_enablement_state_stays_missing() {
         let state = build_explicit_enablement_state();
 
-        assert_eq!(state.explicit_enablement_status, ExplicitEnablementStatus::Missing);
+        assert_eq!(
+            state.explicit_enablement_status,
+            ExplicitEnablementStatus::Missing
+        );
         assert!(!state.enablement_allowed);
         assert!(!state.execute_real_allowed);
         assert!(!state.repo_root_execution_allowed);
         assert_eq!(state.execute_real_status, ExecuteRealStatus::Disabled);
-        assert_eq!(state.repo_executor_design_status, RepoExecutorDesignStatus::Ready);
+        assert_eq!(
+            state.repo_executor_design_status,
+            RepoExecutorDesignStatus::Ready
+        );
         assert_eq!(
             state.repo_executor_gate_status,
             RepoExecutorGateStatus::DisabledByDefault
         );
-        assert_eq!(state.approval_issuer_status, ApprovalIssuerStatus::DraftOnly);
+        assert_eq!(
+            state.approval_issuer_status,
+            ApprovalIssuerStatus::DraftOnly
+        );
         assert_eq!(
             state.signing_policy_status,
             SigningPolicyStatus::ModeledNotConfigured
@@ -175,16 +184,23 @@ mod tests {
             state.production_audit_ledger_status,
             ProductionAuditLedgerStatus::ModeledNotEnabled
         );
-        assert_eq!(state.patch_application_status, PatchApplicationStatus::DesignOnly);
+        assert_eq!(
+            state.patch_application_status,
+            PatchApplicationStatus::DesignOnly
+        );
         assert_eq!(
             state.primary_blocker,
             ExplicitEnablementBlocker::ExplicitEnablementMissing
         );
-        assert!(state.required_prerequisites.contains(
-            &ExplicitEnablementPrerequisite::HumanEnablementApprovalRecorded
-        ));
-        assert!(state
-            .required_blockers
-            .contains(&ExplicitEnablementBlocker::ValidationChainStillBlocked));
+        assert!(
+            state
+                .required_prerequisites
+                .contains(&ExplicitEnablementPrerequisite::HumanEnablementApprovalRecorded)
+        );
+        assert!(
+            state
+                .required_blockers
+                .contains(&ExplicitEnablementBlocker::ValidationChainStillBlocked)
+        );
     }
 }

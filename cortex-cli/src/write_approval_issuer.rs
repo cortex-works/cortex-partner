@@ -1,7 +1,5 @@
 use anyhow::Result;
-use cortex_core::write_approval_issuer::{
-    ApprovalIssuerState, build_approval_issuer_state,
-};
+use cortex_core::write_approval_issuer::{ApprovalIssuerState, build_approval_issuer_state};
 
 pub fn run_approval_issuer_status(json: bool) -> Result<()> {
     let status = build_approval_issuer_state();
@@ -18,7 +16,10 @@ pub fn run_approval_issuer_status(json: bool) -> Result<()> {
 pub fn print_approval_issuer_status(status: &ApprovalIssuerState) {
     println!("=== Approval Issuer Status ===");
     println!("approval_issuer_status={:?}", status.approval_issuer_status);
-    println!("approval_issuer_available={}", status.approval_issuer_available);
+    println!(
+        "approval_issuer_available={}",
+        status.approval_issuer_available
+    );
     println!(
         "production_token_issuance_available={}",
         status.production_token_issuance_available
@@ -42,7 +43,10 @@ mod tests {
     fn approval_issuer_status_reports_draft_only_state() {
         let state = build_approval_issuer_state();
 
-        assert_eq!(state.approval_issuer_status, ApprovalIssuerStatus::DraftOnly);
+        assert_eq!(
+            state.approval_issuer_status,
+            ApprovalIssuerStatus::DraftOnly
+        );
         assert!(!state.approval_issuer_available);
         assert!(!state.production_token_issuance_available);
         assert_eq!(

@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use crate::valve::hash_input;
 use crate::write_executor::{
-    WriteExecutionDecision, WriteExecutionResult, WriteExecutionRollbackHandle,
-    WriteExecutorMode, WriteExecutorState,
+    WriteExecutionDecision, WriteExecutionResult, WriteExecutionRollbackHandle, WriteExecutorMode,
+    WriteExecutorState,
 };
 use crate::write_plan::{WritePlan, WritePlanOperationKind};
 
@@ -59,7 +59,9 @@ pub struct WriteRecoveryPacket {
 pub fn build_write_recovery_packet(
     execution: &WriteExecutionResult,
 ) -> Result<WriteRecoveryPacket, String> {
-    if !matches!(execution.mode, WriteExecutorMode::FixtureOnly) || !execution.fixture_execution_enabled {
+    if !matches!(execution.mode, WriteExecutorMode::FixtureOnly)
+        || !execution.fixture_execution_enabled
+    {
         return Err("write recovery packet requires fixture-only execution JSON".to_string());
     }
 
@@ -120,12 +122,14 @@ pub fn build_write_recovery_packet(
         WriteRecoverySafetyCheck {
             name: "fixture_only_execution".to_string(),
             passed: true,
-            detail: "Recovery packet is available only for fixture-only execution results.".to_string(),
+            detail: "Recovery packet is available only for fixture-only execution results."
+                .to_string(),
         },
         WriteRecoverySafetyCheck {
             name: "rollback_handle_present".to_string(),
             passed: true,
-            detail: "Rollback handle is present and can be used for fixture restore or delete.".to_string(),
+            detail: "Rollback handle is present and can be used for fixture restore or delete."
+                .to_string(),
         },
         WriteRecoverySafetyCheck {
             name: "production_recovery_supported".to_string(),
@@ -135,7 +139,8 @@ pub fn build_write_recovery_packet(
         WriteRecoverySafetyCheck {
             name: "repo_mutation_detected".to_string(),
             passed: false,
-            detail: "No repository mutation was detected for this fixture-only execution.".to_string(),
+            detail: "No repository mutation was detected for this fixture-only execution."
+                .to_string(),
         },
     ];
 
@@ -182,21 +187,21 @@ pub fn build_write_recovery_packet_from_plan(
     }
 
     let repo_root = canonicalize_existing_dir(Path::new(&plan.path_policy.project_root_display))
-        .ok_or_else(|| "write recovery packet could not resolve the project root safely".to_string())?;
+        .ok_or_else(|| {
+            "write recovery packet could not resolve the project root safely".to_string()
+        })?;
     let fixture_root = canonicalize_existing_dir(fixture_root)
         .ok_or_else(|| "write recovery packet requires an existing fixture root".to_string())?;
 
     if fixture_root == repo_root || fixture_root.starts_with(&repo_root) {
         return Err(
-            "write recovery packet requires a fixture root outside the repository root"
-                .to_string(),
+            "write recovery packet requires a fixture root outside the repository root".to_string(),
         );
     }
 
-    let operation = plan
-        .operations
-        .first()
-        .ok_or_else(|| "write recovery packet requires at least one write-plan operation".to_string())?;
+    let operation = plan.operations.first().ok_or_else(|| {
+        "write recovery packet requires at least one write-plan operation".to_string()
+    })?;
     if !matches!(
         operation.operation_kind,
         WritePlanOperationKind::Replace | WritePlanOperationKind::Create
@@ -212,8 +217,9 @@ pub fn build_write_recovery_packet_from_plan(
         .normalized_relative_path
         .clone()
         .unwrap_or_else(|| operation.target_path.clone());
-    let repo_target_path = join_under_root(&repo_root, &target_path)
-        .ok_or_else(|| "write recovery packet target path escaped the repository root".to_string())?;
+    let repo_target_path = join_under_root(&repo_root, &target_path).ok_or_else(|| {
+        "write recovery packet target path escaped the repository root".to_string()
+    })?;
     let fixture_path = join_under_root(&fixture_root, &target_path)
         .ok_or_else(|| "write recovery packet target path escaped the fixture root".to_string())?;
 
@@ -234,7 +240,9 @@ pub fn build_write_recovery_packet_from_plan(
         fixture_root: fixture_root.display().to_string(),
         target_path: target_path.clone(),
         fixture_path: fixture_path.display().to_string(),
-        snapshot_path: snapshot_path.as_ref().map(|path| path.display().to_string()),
+        snapshot_path: snapshot_path
+            .as_ref()
+            .map(|path| path.display().to_string()),
         original_content_hash: original_content_hash.clone(),
     };
 

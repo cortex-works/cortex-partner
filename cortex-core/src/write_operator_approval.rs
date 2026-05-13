@@ -131,9 +131,7 @@ mod tests {
             WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
             build_dry_run_write_plan,
         },
-        write_repo_executor::{
-            RepoExecutorOperation, build_repo_executor_preflight,
-        },
+        write_repo_executor::{RepoExecutorOperation, build_repo_executor_preflight},
     };
 
     #[test]
@@ -164,7 +162,10 @@ mod tests {
             ceremony.operator_approval_ceremony_status,
             OperatorApprovalCeremonyStatus::DraftOnly
         );
-        assert_eq!(ceremony.signability, OperatorApprovalSignability::NotSignable);
+        assert_eq!(
+            ceremony.signability,
+            OperatorApprovalSignability::NotSignable
+        );
         assert_eq!(
             ceremony.executability,
             OperatorApprovalExecutability::NotExecutable
@@ -174,9 +175,11 @@ mod tests {
         assert!(!ceremony.execution_enabled);
         assert!(!ceremony.repo_root_execution_enabled);
         assert!(!ceremony.repo_root_mutation_allowed);
-        assert!(ceremony
-            .required_approval_phrase
-            .contains(&ceremony.ceremony_id));
+        assert!(
+            ceremony
+                .required_approval_phrase
+                .contains(&ceremony.ceremony_id)
+        );
         assert!(!ceremony.references.preflight_id.is_empty());
         assert!(ceremony.references.plan_id.is_none());
         assert!(ceremony.references.recovery_id.is_none());

@@ -53,32 +53,39 @@ pub fn build_approval_issuer_state() -> ApprovalIssuerState {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ApprovalIssuerBlocker, ApprovalIssuerStatus, build_approval_issuer_state,
-    };
+    use super::{ApprovalIssuerBlocker, ApprovalIssuerStatus, build_approval_issuer_state};
 
     #[test]
     fn approval_issuer_state_is_draft_only_and_inert() {
         let state = build_approval_issuer_state();
 
-        assert_eq!(state.approval_issuer_status, ApprovalIssuerStatus::DraftOnly);
+        assert_eq!(
+            state.approval_issuer_status,
+            ApprovalIssuerStatus::DraftOnly
+        );
         assert!(!state.approval_issuer_available);
         assert!(!state.production_token_issuance_available);
         assert_eq!(
             state.primary_blocker,
             ApprovalIssuerBlocker::ProductionIssuerNotEnabled
         );
-        assert!(state
-            .required_blockers
-            .contains(&ApprovalIssuerBlocker::SigningKeyNotConfigured));
-        assert!(state
-            .required_blockers
-            .contains(&ApprovalIssuerBlocker::ExplicitEnablementMissing));
+        assert!(
+            state
+                .required_blockers
+                .contains(&ApprovalIssuerBlocker::SigningKeyNotConfigured)
+        );
+        assert!(
+            state
+                .required_blockers
+                .contains(&ApprovalIssuerBlocker::ExplicitEnablementMissing)
+        );
         assert!(state.no_token_issued);
         assert!(state.no_signature_created);
         assert!(state.no_write_performed);
-        assert!(state
-            .next_human_action
-            .contains("keep production approval issuance draft-only"));
+        assert!(
+            state
+                .next_human_action
+                .contains("keep production approval issuance draft-only")
+        );
     }
 }

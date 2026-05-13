@@ -39,8 +39,8 @@ fn try_load_proof_health_payload() -> Result<Value> {
         .arg("--json")
         .output()
         .with_context(|| format!("failed to run {}", script_path.display()))?;
-    let stdout = String::from_utf8(output.stdout)
-        .context("proof health summary emitted non-utf8 output")?;
+    let stdout =
+        String::from_utf8(output.stdout).context("proof health summary emitted non-utf8 output")?;
     match serde_json::from_str(&stdout) {
         Ok(payload) => Ok(payload),
         Err(parse_error) => {
@@ -95,9 +95,15 @@ fn print_write_readiness_decision(decision: &WriteReadinessDecision) {
         "repo_root_mutation_allowed={}",
         decision.repo_root_mutation_allowed
     );
-    println!("approval_issuer_status={:?}", decision.approval_issuer_status);
+    println!(
+        "approval_issuer_status={:?}",
+        decision.approval_issuer_status
+    );
     println!("signing_policy_status={:?}", decision.signing_policy_status);
-    println!("validation_chain_status={:?}", decision.validation_chain_status);
+    println!(
+        "validation_chain_status={:?}",
+        decision.validation_chain_status
+    );
     println!(
         "explicit_enablement_status={:?}",
         decision.explicit_enablement_status
@@ -128,7 +134,10 @@ fn print_write_readiness_decision(decision: &WriteReadinessDecision) {
         "proof_health_mcp_executable_write_tools={}",
         decision.proof_health_mcp_executable_write_tools
     );
-    println!("remaining_blocker_count={}", decision.remaining_blockers.len());
+    println!(
+        "remaining_blocker_count={}",
+        decision.remaining_blockers.len()
+    );
     println!(
         "next_required_human_decision={:?}",
         decision.next_required_human_decision
@@ -156,7 +165,10 @@ mod tests {
             "approval_validation_status": "blocked_by_design"
         }));
 
-        assert_eq!(decision.write_readiness_status, WriteReadinessStatus::NotReady);
+        assert_eq!(
+            decision.write_readiness_status,
+            WriteReadinessStatus::NotReady
+        );
         assert!(!decision.enablement_allowed);
         assert_eq!(decision.proof_health_status, "pass");
         assert_eq!(

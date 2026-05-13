@@ -2,20 +2,22 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use cortex_core::write_execute_real::{
-    WriteExecuteRealState, build_write_execute_real_state,
-};
+use cortex_core::write_execute_real::{WriteExecuteRealState, build_write_execute_real_state};
 use cortex_core::write_executor::{
-    WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode,
-    WriteProductionGuardStatus, build_write_execution_decision,
-    build_write_execution_production_check, build_write_production_guard_status,
-    execute_write_plan_in_fixture, rollback_write_execution_in_fixture,
+    WriteExecutionDecision, WriteExecutionResult, WriteExecutorMode, WriteProductionGuardStatus,
+    build_write_execution_decision, build_write_execution_production_check,
+    build_write_production_guard_status, execute_write_plan_in_fixture,
+    rollback_write_execution_in_fixture,
 };
 use cortex_core::write_plan::WritePlan;
 
 use crate::write_audit;
 
-pub fn run_write_executor_decision(plan_json: &str, mode: WriteExecutorMode, json: bool) -> Result<()> {
+pub fn run_write_executor_decision(
+    plan_json: &str,
+    mode: WriteExecutorMode,
+    json: bool,
+) -> Result<()> {
     let plan_json = read_json_input(plan_json, "write executor decision")?;
     let plan: WritePlan = serde_json::from_str(&plan_json)
         .context("write executor decision expects valid write plan JSON")?;
@@ -30,7 +32,11 @@ pub fn run_write_executor_decision(plan_json: &str, mode: WriteExecutorMode, jso
     Ok(())
 }
 
-pub fn run_write_executor_fixture_apply(plan_json: &str, fixture_root: &str, json: bool) -> Result<()> {
+pub fn run_write_executor_fixture_apply(
+    plan_json: &str,
+    fixture_root: &str,
+    json: bool,
+) -> Result<()> {
     let plan_json = read_json_input(plan_json, "write executor fixture apply")?;
     let plan: WritePlan = serde_json::from_str(&plan_json)
         .context("write executor fixture apply expects valid write plan JSON")?;
@@ -126,7 +132,10 @@ fn print_write_executor_decision(decision: &WriteExecutionDecision) {
         "production_execution_enabled={}",
         decision.production_execution_enabled
     );
-    println!("fixture_execution_enabled={}", decision.fixture_execution_enabled);
+    println!(
+        "fixture_execution_enabled={}",
+        decision.fixture_execution_enabled
+    );
     println!("repo_mutation_allowed={}", decision.repo_mutation_allowed);
     println!("requires_clean_tree={}", decision.requires_clean_tree);
     println!("requires_approval={}", decision.requires_approval);
@@ -148,11 +157,17 @@ fn print_write_executor_result(result: &WriteExecutionResult) {
         "production_execution_enabled={}",
         result.production_execution_enabled
     );
-    println!("fixture_execution_enabled={}", result.fixture_execution_enabled);
+    println!(
+        "fixture_execution_enabled={}",
+        result.fixture_execution_enabled
+    );
     println!("repo_mutation_allowed={}", result.repo_mutation_allowed);
     println!("repo_mutated={}", result.repo_mutated);
     println!("production_mutated={}", result.production_mutated);
-    println!("fixture_root={}", result.fixture_root.as_deref().unwrap_or("none"));
+    println!(
+        "fixture_root={}",
+        result.fixture_root.as_deref().unwrap_or("none")
+    );
     println!("blocker_count={}", result.blockers.len());
     println!("audit_event_count={}", result.audit_events.len());
     println!("file_count={}", result.files.len());
@@ -199,7 +214,10 @@ fn print_write_execute_real_status(status: &WriteExecuteRealState) {
     println!("write_tools_enabled={}", status.write_tools_enabled);
     println!("primary_reason={:?}", status.primary_reason);
     println!("required_blocker_count={}", status.required_blockers.len());
-    println!("required_approval_count={}", status.required_approvals.len());
+    println!(
+        "required_approval_count={}",
+        status.required_approvals.len()
+    );
     println!("required_proof_count={}", status.required_proofs.len());
     println!("proof_command_count={}", status.proof_commands.len());
     println!(
@@ -220,14 +238,14 @@ mod tests {
         WriteApprovalDenialReason, WriteApprovalIssueRequest, WriteApprovalIssuerMode,
         WriteApprovalScope, issue_write_approval_token,
     };
+    use cortex_core::write_execute_real::{
+        ExecuteRealApprovalRequirement, ExecuteRealDisabledReason, ExecuteRealStatus,
+        build_write_execute_real_state,
+    };
     use cortex_core::write_executor::{
         WriteExecutionBlocker, WriteExecutionBlockerCode, WriteExecutionDecision,
         WriteExecutionRequest, WriteExecutorMode, WriteExecutorState,
         build_write_execution_decision, build_write_production_guard_status,
-    };
-    use cortex_core::write_execute_real::{
-        ExecuteRealApprovalRequirement, ExecuteRealDisabledReason, ExecuteRealStatus,
-        build_write_execute_real_state,
     };
     use cortex_core::write_plan::{
         WriteApprovalStatus, WritePlan, WritePlanApproval, WritePlanDirtyTreePolicyStatus,
@@ -275,10 +293,12 @@ mod tests {
         assert!(!decision.production_execution_enabled);
         assert!(!decision.fixture_execution_enabled);
         assert!(!decision.repo_mutation_allowed);
-        assert!(decision
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == WriteExecutionBlockerCode::DisabledByDefault));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == WriteExecutionBlockerCode::DisabledByDefault)
+        );
     }
 
     #[test]
@@ -315,10 +335,12 @@ mod tests {
         decision.add_blocker(WriteExecutionBlocker::unsafe_path());
 
         assert_eq!(decision.state, WriteExecutorState::Blocked);
-        assert!(decision
-            .blockers
-            .iter()
-            .any(|blocker| blocker.code == WriteExecutionBlockerCode::UnsafePath));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == WriteExecutionBlockerCode::UnsafePath)
+        );
     }
 
     #[test]
@@ -327,9 +349,12 @@ mod tests {
         decision.add_blocker(WriteExecutionBlocker::missing_approval());
 
         assert_eq!(decision.state, WriteExecutorState::Blocked);
-        assert!(decision.blockers.iter().any(|blocker| {
-            blocker.code == WriteExecutionBlockerCode::MissingApproval
-        }));
+        assert!(
+            decision
+                .blockers
+                .iter()
+                .any(|blocker| { blocker.code == WriteExecutionBlockerCode::MissingApproval })
+        );
     }
 
     #[test]
@@ -350,13 +375,17 @@ mod tests {
             false,
         );
 
-        assert!(production_blockers.iter().any(|blocker| {
-            blocker.code == WriteExecutionBlockerCode::DirtyTreeNotClean
-        }));
+        assert!(
+            production_blockers
+                .iter()
+                .any(|blocker| { blocker.code == WriteExecutionBlockerCode::DirtyTreeNotClean })
+        );
         assert!(fixture_blockers.is_empty());
-        assert!(fixture_blocked.iter().any(|blocker| {
-            blocker.code == WriteExecutionBlockerCode::DirtyTreeNotClean
-        }));
+        assert!(
+            fixture_blocked
+                .iter()
+                .any(|blocker| { blocker.code == WriteExecutionBlockerCode::DirtyTreeNotClean })
+        );
     }
 
     #[test]
@@ -439,9 +468,11 @@ mod tests {
             state.primary_reason,
             ExecuteRealDisabledReason::RepoRootExecutorDesignGated
         );
-        assert!(state
-            .required_approvals
-            .contains(&ExecuteRealApprovalRequirement::OperatorApprovalCeremonyDraft));
+        assert!(
+            state
+                .required_approvals
+                .contains(&ExecuteRealApprovalRequirement::OperatorApprovalCeremonyDraft)
+        );
         assert!(state.no_action_control);
         assert!(state.no_write_performed);
     }
@@ -468,7 +499,10 @@ mod tests {
         );
 
         let issued = issue_write_approval_token(&decision, request);
-        let token = issued.token.as_ref().expect("fixture token should be present");
+        let token = issued
+            .token
+            .as_ref()
+            .expect("fixture token should be present");
         let token_json = serde_json::to_string(token).unwrap();
 
         assert!(issued.issued);
@@ -478,7 +512,10 @@ mod tests {
         assert_eq!(token.scope, WriteApprovalScope::FixtureOnly);
         assert_eq!(token.issuer_mode, WriteApprovalIssuerMode::FixtureOnly);
         assert_eq!(token.plan_id, plan.plan_id);
-        assert_eq!(token.decision_id.as_deref(), Some(decision.execution_id.as_str()));
+        assert_eq!(
+            token.decision_id.as_deref(),
+            Some(decision.execution_id.as_str())
+        );
         assert!(token.execution_id.is_none());
         assert!(token.repo_context_hash.is_some());
         assert!(!token.proof_hash.is_empty());
@@ -526,7 +563,10 @@ mod tests {
 
         assert!(!issued.issued);
         assert!(issued.token.is_none());
-        assert_eq!(issued.denial_reason, Some(WriteApprovalDenialReason::BlockedDecision));
+        assert_eq!(
+            issued.denial_reason,
+            Some(WriteApprovalDenialReason::BlockedDecision)
+        );
     }
 
     #[test]

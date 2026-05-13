@@ -89,8 +89,8 @@ pub fn build_patch_application_state() -> PatchApplicationState {
 #[cfg(test)]
 mod tests {
     use super::{
-        PatchApplicationBlocker, PatchApplicationCheck, PatchApplicationStatus,
-        PatchFormat, build_patch_application_state,
+        PatchApplicationBlocker, PatchApplicationCheck, PatchApplicationStatus, PatchFormat,
+        build_patch_application_state,
     };
 
     #[test]
@@ -103,19 +103,30 @@ mod tests {
         );
         assert!(!state.apply_available);
         assert!(state.no_patch_applied);
-        assert_eq!(state.primary_blocker, PatchApplicationBlocker::ApplyNotEnabled);
-        assert!(state
-            .supported_patch_formats
-            .contains(&PatchFormat::UnifiedDiff));
-        assert!(state
-            .supported_patch_formats
-            .contains(&PatchFormat::StructuredFileOps));
-        assert!(state
-            .required_checks
-            .contains(&PatchApplicationCheck::PathPolicy));
-        assert!(state
-            .required_checks
-            .contains(&PatchApplicationCheck::AuditLedgerAvailable));
+        assert_eq!(
+            state.primary_blocker,
+            PatchApplicationBlocker::ApplyNotEnabled
+        );
+        assert!(
+            state
+                .supported_patch_formats
+                .contains(&PatchFormat::UnifiedDiff)
+        );
+        assert!(
+            state
+                .supported_patch_formats
+                .contains(&PatchFormat::StructuredFileOps)
+        );
+        assert!(
+            state
+                .required_checks
+                .contains(&PatchApplicationCheck::PathPolicy)
+        );
+        assert!(
+            state
+                .required_checks
+                .contains(&PatchApplicationCheck::AuditLedgerAvailable)
+        );
         assert!(!state.repo_mutation_detected);
     }
 }

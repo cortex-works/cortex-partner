@@ -1,7 +1,5 @@
 use anyhow::Result;
-use cortex_core::write_patch_application::{
-    PatchApplicationState, build_patch_application_state,
-};
+use cortex_core::write_patch_application::{PatchApplicationState, build_patch_application_state};
 
 pub fn run_patch_application_status(json: bool) -> Result<()> {
     let status = build_patch_application_state();
@@ -17,10 +15,16 @@ pub fn run_patch_application_status(json: bool) -> Result<()> {
 
 pub fn print_patch_application_status(status: &PatchApplicationState) {
     println!("=== Patch Application Status ===");
-    println!("patch_application_status={:?}", status.patch_application_status);
+    println!(
+        "patch_application_status={:?}",
+        status.patch_application_status
+    );
     println!("apply_available={}", status.apply_available);
     println!("no_patch_applied={}", status.no_patch_applied);
-    println!("supported_patch_format_count={}", status.supported_patch_formats.len());
+    println!(
+        "supported_patch_format_count={}",
+        status.supported_patch_formats.len()
+    );
     println!("required_check_count={}", status.required_checks.len());
     println!("primary_blocker={:?}", status.primary_blocker);
     println!("required_blocker_count={}", status.required_blockers.len());
@@ -39,7 +43,10 @@ mod tests {
     fn patch_application_status_reports_design_only_state() {
         let state = build_patch_application_state();
 
-        assert_eq!(state.patch_application_status, PatchApplicationStatus::DesignOnly);
+        assert_eq!(
+            state.patch_application_status,
+            PatchApplicationStatus::DesignOnly
+        );
         assert!(!state.apply_available);
         assert!(state.no_patch_applied);
         assert!(!state.repo_mutation_detected);

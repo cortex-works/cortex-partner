@@ -388,30 +388,26 @@ pub fn execute_fixture_executor_request(request: &FixtureExecutorRequest) -> Fix
         }
     };
 
-    let recovery_validation = validate_recovery_packet(
-        recovery_packet,
-        request,
-        &repo_root,
-        &fixture_root,
-    );
+    let recovery_validation =
+        validate_recovery_packet(recovery_packet, request, &repo_root, &fixture_root);
     if let Err(blocker) = recovery_validation.as_ref() {
         blockers.push(blocker.clone());
     }
 
     let target_exists = repo_target_path.is_file();
     match request.operation {
-        FixtureExecutorOperation::CreateFile if target_exists => blockers.push(
-            FixtureExecutorBlocker::new(
+        FixtureExecutorOperation::CreateFile if target_exists => {
+            blockers.push(FixtureExecutorBlocker::new(
                 FixtureExecutorBlockerCode::OperationMismatch,
                 "fixture executor create_file requires the repo target to be absent",
-            ),
-        ),
-        FixtureExecutorOperation::ReplaceFile if !target_exists => blockers.push(
-            FixtureExecutorBlocker::new(
+            ))
+        }
+        FixtureExecutorOperation::ReplaceFile if !target_exists => {
+            blockers.push(FixtureExecutorBlocker::new(
                 FixtureExecutorBlockerCode::OperationMismatch,
                 "fixture executor replace_file requires the repo target to exist",
-            ),
-        ),
+            ))
+        }
         _ => {}
     }
 
@@ -529,17 +525,17 @@ pub fn rollback_fixture_executor_result(
         ));
     }
 
-    let repo_root = match canonicalize_existing_dir(Path::new(&recovery_packet.rollback_handle.repo_root))
-    {
-        Some(path) => path,
-        None => {
-            blockers.push(FixtureExecutorBlocker::new(
-                FixtureExecutorBlockerCode::RepoRootInvalid,
-                "fixture rollback could not resolve the repository root safely",
-            ));
-            PathBuf::new()
-        }
-    };
+    let repo_root =
+        match canonicalize_existing_dir(Path::new(&recovery_packet.rollback_handle.repo_root)) {
+            Some(path) => path,
+            None => {
+                blockers.push(FixtureExecutorBlocker::new(
+                    FixtureExecutorBlockerCode::RepoRootInvalid,
+                    "fixture rollback could not resolve the repository root safely",
+                ));
+                PathBuf::new()
+            }
+        };
     let fixture_root = match canonicalize_existing_dir(fixture_root) {
         Some(path) => path,
         None => {
@@ -711,21 +707,22 @@ fn validate_recovery_packet(
     }
 
     let rollback_handle = &packet.rollback_handle;
-    if rollback_handle.plan_id != request.plan_id || rollback_handle.target_path != request.target_path {
+    if rollback_handle.plan_id != request.plan_id
+        || rollback_handle.target_path != request.target_path
+    {
         return Err(FixtureExecutorBlocker::new(
             FixtureExecutorBlockerCode::RecoveryPacketMismatch,
             "fixture executor requires a recovery handle that matches the requested target path",
         ));
     }
 
-    let rollback_repo_root = canonicalize_existing_dir(Path::new(&rollback_handle.repo_root)).ok_or_else(
-        || {
+    let rollback_repo_root = canonicalize_existing_dir(Path::new(&rollback_handle.repo_root))
+        .ok_or_else(|| {
             FixtureExecutorBlocker::new(
                 FixtureExecutorBlockerCode::RecoveryPacketMismatch,
                 "fixture executor could not resolve the recovery packet repo root safely",
             )
-        },
-    )?;
+        })?;
     let rollback_fixture_root = canonicalize_existing_dir(Path::new(&rollback_handle.fixture_root))
         .ok_or_else(|| {
             FixtureExecutorBlocker::new(
@@ -773,10 +770,7 @@ fn validate_recovery_packet(
         ));
     }
 
-    let snapshot_path = rollback_handle
-        .snapshot_path
-        .as_deref()
-        .map(PathBuf::from);
+    let snapshot_path = rollback_handle.snapshot_path.as_deref().map(PathBuf::from);
     if let Some(snapshot_path) = snapshot_path.as_ref() {
         if !path_is_within_root(snapshot_path, declared_fixture_root) {
             return Err(FixtureExecutorBlocker::new(
@@ -877,9 +871,9 @@ fn path_is_within_root(path: &Path, root: &Path) -> bool {
         return false;
     };
 
-    relative_path.components().all(|component| {
-        matches!(component, Component::CurDir | Component::Normal(_))
-    })
+    relative_path
+        .components()
+        .all(|component| matches!(component, Component::CurDir | Component::Normal(_)))
 }
 
 fn target_path_is_sensitive(target_path: &str) -> bool {
@@ -891,7 +885,9 @@ fn target_path_is_sensitive(target_path: &str) -> bool {
         let name = value.to_string_lossy().to_ascii_lowercase();
         if SENSITIVE_EXACT_FILES.contains(&name.as_str())
             || name.starts_with(".env.")
-            || SENSITIVE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+            || SENSITIVE_SUFFIXES
+                .iter()
+                .any(|suffix| name.ends_with(suffix))
             || SENSITIVE_COMPONENT_MARKERS
                 .iter()
                 .any(|marker| name.contains(marker))
