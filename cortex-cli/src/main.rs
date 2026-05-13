@@ -5191,16 +5191,16 @@ fn run() -> anyhow::Result<()> {
                 project_root,
                 json,
             } => {
-                write_plan::run_write_plan_preview(
-                    &project_root,
-                    &path,
-                    kind.into(),
-                    &summary,
+                write_plan::run_write_plan_preview(write_plan::WritePlanPreviewArgs {
+                    project_root: &project_root,
+                    path: &path,
+                    kind: kind.into(),
+                    summary: &summary,
                     proposed_text,
                     proposed_file,
                     max_preview_lines,
                     json,
-                )?;
+                })?;
             }
             ToolAction::WriteApprovalPreview {
                 plan_json,

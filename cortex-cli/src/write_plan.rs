@@ -18,16 +18,29 @@ use cortex_core::write_plan::{
     evaluate_path_policy,
 };
 
-pub fn run_write_plan_preview(
-    project_root: &str,
-    path: &str,
-    kind: WritePlanOperationKind,
-    summary: &str,
-    proposed_text: Option<String>,
-    proposed_file: Option<String>,
-    max_preview_lines: usize,
-    json: bool,
-) -> Result<()> {
+pub struct WritePlanPreviewArgs<'a> {
+    pub project_root: &'a str,
+    pub path: &'a str,
+    pub kind: WritePlanOperationKind,
+    pub summary: &'a str,
+    pub proposed_text: Option<String>,
+    pub proposed_file: Option<String>,
+    pub max_preview_lines: usize,
+    pub json: bool,
+}
+
+pub fn run_write_plan_preview(args: WritePlanPreviewArgs<'_>) -> Result<()> {
+    let WritePlanPreviewArgs {
+        project_root,
+        path,
+        kind,
+        summary,
+        proposed_text,
+        proposed_file,
+        max_preview_lines,
+        json,
+    } = args;
+
     let project_root = PathBuf::from(project_root);
     if max_preview_lines == 0 {
         anyhow::bail!("--max-preview-lines must be greater than zero");
@@ -293,7 +306,7 @@ fn build_write_sandbox_preview(plan: &WritePlan) -> Result<SandboxWriteSimulatio
             snapshot_path,
             target_existed,
             applied: true,
-            bytes_written: proposed_text.as_bytes().len(),
+            bytes_written: proposed_text.len(),
             applied_content_hash: Some(hash_input(proposed_text)),
             original_content_hash: operation.current_content_hash.clone(),
             blocked_reason: None,
