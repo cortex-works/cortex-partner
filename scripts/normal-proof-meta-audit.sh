@@ -45,6 +45,7 @@ key_scripts=(
   scripts/operator-approval-ceremony-proof.sh
   scripts/approval-issuer-status-proof.sh
   scripts/signing-policy-status-proof.sh
+  scripts/mcp-signing-policy-boundary-proof.sh
   scripts/approval-validation-chain-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh
@@ -105,6 +106,7 @@ cortex_bin_scripts=(
   scripts/operator-approval-ceremony-proof.sh
   scripts/approval-issuer-status-proof.sh
   scripts/signing-policy-status-proof.sh
+  scripts/mcp-signing-policy-boundary-proof.sh
   scripts/approval-validation-chain-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh
@@ -162,6 +164,7 @@ json_scripts=(
   scripts/operator-approval-ceremony-proof.sh
   scripts/approval-issuer-status-proof.sh
   scripts/signing-policy-status-proof.sh
+  scripts/mcp-signing-policy-boundary-proof.sh
   scripts/approval-validation-chain-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh
@@ -219,6 +222,7 @@ local_only_scripts=(
   scripts/operator-approval-ceremony-proof.sh
   scripts/approval-issuer-status-proof.sh
   scripts/signing-policy-status-proof.sh
+  scripts/mcp-signing-policy-boundary-proof.sh
   scripts/approval-validation-chain-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh

@@ -2001,7 +2001,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("approval ceremony: draft-only");
     expect(section?.textContent).toContain("Approval issuer: draft-only");
     expect(section?.textContent).toContain("Token issuance: unavailable");
-    expect(section?.textContent).toContain("Signing policy: not configured");
+    expect(section?.textContent).toContain("Signing policy: modeled, not configured");
     expect(section?.textContent).toContain("Signature generation: unavailable");
     expect(section?.textContent).toContain("Validation chain: blocked by design");
     expect(section?.textContent).toContain("recovery: required, not enabled");
@@ -2169,6 +2169,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-issuer-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-signing-policy-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh");

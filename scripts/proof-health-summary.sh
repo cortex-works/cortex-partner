@@ -118,7 +118,7 @@ def fake_result(full_mode):
         "approval_issuer_status": "draft_only",
         "approval_issuer_available": False,
         "production_token_issuance_available": False,
-        "signing_policy_status": "not_configured",
+        "signing_policy_status": "modeled_not_configured",
         "signing_available": False,
         "production_signature_available": False,
         "approval_validation_status": "blocked_by_design",
@@ -318,7 +318,7 @@ def evaluate_dashboard_write_safety():
         "approval ceremony: draft-only",
         "Approval issuer: draft-only",
         "Token issuance: unavailable",
-        "Signing policy: not configured",
+        "Signing policy: modeled, not configured",
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
         "recovery: required, not enabled",
@@ -357,6 +357,7 @@ def evaluate_dashboard_write_safety():
         "./scripts/operator-approval-ceremony-proof.sh",
         "./scripts/approval-issuer-status-proof.sh",
         "./scripts/signing-policy-status-proof.sh",
+        "./scripts/mcp-signing-policy-boundary-proof.sh",
         "./scripts/approval-validation-chain-proof.sh",
         "./scripts/production-audit-ledger-status-proof.sh",
         "./scripts/patch-application-status-proof.sh",
@@ -390,7 +391,7 @@ def evaluate_dashboard_write_safety():
         "approval ceremony: draft-only",
         "Approval issuer: draft-only",
         "Token issuance: unavailable",
-        "Signing policy: not configured",
+        "Signing policy: modeled, not configured",
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
         "recovery: required, not enabled",
@@ -428,6 +429,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/approval-issuer-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-signing-policy-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
@@ -1281,13 +1283,19 @@ def evaluate_batch_j_approval_signing():
     signing_policy_ready = all(
         item in signing_policy_text
         for item in (
-            "signing_policy_status: SigningPolicyStatus::NotConfigured",
+            "signing_policy_status: SigningPolicyStatus::ModeledNotConfigured",
             "signing_available: false",
+            "signature_required: true",
+            "key_source_required: true",
+            "operator_identity_required: true",
+            "timestamp_required: true",
+            "proof_binding_required: true",
             "production_signature_available: false",
             "key_id: None",
             "fingerprint: None",
             "signature: None",
             "private_key_material_configured: false",
+            "key_files_read: false",
             "no_signature_created: true",
             "no_write_performed: true",
         )
@@ -1315,7 +1323,7 @@ def evaluate_batch_j_approval_signing():
         "production_token_issuance_available": False
         if "production_token_issuance_available: false" in approval_issuer_text
         else True,
-        "signing_policy_status": "not_configured" if signing_policy_ready else "missing",
+        "signing_policy_status": "modeled_not_configured" if signing_policy_ready else "missing",
         "signing_available": False if "signing_available: false" in signing_policy_text else True,
         "production_signature_available": False
         if "production_signature_available: false" in signing_policy_text
@@ -1795,7 +1803,7 @@ def run_fast_checks():
     )
     results["signing_policy_check"] = (
         "pass"
-        if batch_j["signing_policy_status"] == "not_configured"
+        if batch_j["signing_policy_status"] == "modeled_not_configured"
         and not batch_j["signing_available"]
         and batch_j["signing_policy_status_proof"] == "pass"
         else "fail"
@@ -2806,10 +2814,10 @@ def build_overview_sections(result):
     else:
         fail_items.append("production token issuance is available")
 
-    if result["signing_policy_status"] == "not_configured" and not result["signing_available"]:
-        pass_items.append("signing policy remains not configured")
+    if result["signing_policy_status"] == "modeled_not_configured" and not result["signing_available"]:
+        pass_items.append("signing policy remains modeled, not configured")
     else:
-        fail_items.append("signing policy status is not not-configured")
+        fail_items.append("signing policy status is not modeled-not-configured")
 
     if not result["production_signature_available"]:
         pass_items.append("production signature remains unavailable")
@@ -3375,7 +3383,7 @@ def run_self_test():
     record(payload.get("approval_issuer_status") == "draft_only", "fixture mode reports approval issuer draft-only status")
     record(payload.get("approval_issuer_available") is False, "fixture mode reports approval issuer unavailable")
     record(payload.get("production_token_issuance_available") is False, "fixture mode reports production token issuance unavailable")
-    record(payload.get("signing_policy_status") == "not_configured", "fixture mode reports signing policy not configured")
+    record(payload.get("signing_policy_status") == "modeled_not_configured", "fixture mode reports signing policy modeled-not-configured")
     record(payload.get("signing_available") is False, "fixture mode reports signing unavailable")
     record(payload.get("production_signature_available") is False, "fixture mode reports no production signature available")
     record(payload.get("approval_validation_status") == "blocked_by_design", "fixture mode reports approval validation blocked by design")

@@ -1339,6 +1339,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     "CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/approval-issuer-status-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-signing-policy-boundary-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
@@ -1745,7 +1746,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     const card = renderCard("Planner Proof Status", [
       createText(
         "p",
-        "Local proof commands for normal development. This card shows disabled Execute Real readiness only: repo-root executor stays design-gated, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements stay required and not enabled, recovery snapshot stays modeled but unavailable, snapshot capture stays unavailable, restore execution stays unavailable, restore validation stays blocked by design, the production audit ledger stays modeled but unavailable, tamper evidence, append-only storage, and external export stay required, patch application stays design-only, write readiness stays not ready, enablement stays disallowed, all major write models exist only as metadata or status surfaces, and no dashboard action enables repo-root writes.",
+        "Local proof commands for normal development. This card shows disabled Execute Real readiness only: repo-root executor stays design-gated, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements stay required and not enabled, recovery snapshot stays modeled but unavailable, snapshot capture stays unavailable, restore execution stays unavailable, restore validation stays blocked by design, the production audit ledger stays modeled but unavailable, tamper evidence, append-only storage, and external export stay required, patch application stays design-only, write readiness stays not ready, enablement stays disallowed, all major write models exist only as metadata or status surfaces, and no dashboard action enables repo-root writes.",
         "panel-note",
       ),
       createChipRow([
@@ -1758,7 +1759,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         { label: "approval ceremony: draft-only", tone: "success" },
         { label: "Approval issuer: draft-only", tone: "success" },
         { label: "Token issuance: unavailable", tone: "success" },
-        { label: "Signing policy: not configured", tone: "success" },
+        { label: "Signing policy: modeled, not configured", tone: "success" },
         { label: "Signature generation: unavailable", tone: "success" },
         { label: "Validation chain: blocked by design", tone: "success" },
         { label: "recovery: required, not enabled", tone: "success" },
@@ -1804,7 +1805,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       ]),
       createText(
         "p",
-        "Write tools stay disabled in the dashboard. Execute Real is visible only as disabled and inert, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements remain required but not enabled, recovery snapshot capture and restore remain unavailable, restore validation remains blocked by design, the production audit ledger remains modeled but unavailable, tamper evidence, append-only storage, and external export remain required, patch application remains design-only, write readiness remains not ready, enablement remains disallowed, all major write models remain metadata or status only, and no Issue Approval, Sign Approval, Execute Real, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.",
+        "Write tools stay disabled in the dashboard. Execute Real is visible only as disabled and inert, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements remain required but not enabled, recovery snapshot capture and restore remain unavailable, restore validation remains blocked by design, the production audit ledger remains modeled but unavailable, tamper evidence, append-only storage, and external export remain required, patch application remains design-only, write readiness remains not ready, enablement remains disallowed, all major write models remain metadata or status only, and no Issue Approval, Sign Approval, Execute Real, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.",
         "panel-note",
       ),
       createInfoGrid([
@@ -1831,7 +1832,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["Approval ceremony", "draft-only"],
         ["Approval issuer", "draft-only"],
         ["Token issuance", "unavailable"],
-        ["Signing policy", "not configured"],
+        ["Signing policy", "modeled, not configured"],
         ["Signature generation", "unavailable"],
         ["Validation chain", "blocked by design"],
         ["Recovery", "required, not enabled"],
