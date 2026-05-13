@@ -68,6 +68,7 @@ mod write_recovery;
 mod write_recovery_restore_validation;
 mod write_recovery_snapshot;
 mod write_signing_policy;
+mod write_validation_chain;
 
 use council::collector::collect_council_outputs;
 use council::executor::{drain_workers_with_mode, execute_council_plan};
@@ -2587,6 +2588,11 @@ enum ToolAction {
     },
     #[command(about = "Show the production signing policy status only (never signs, emits key material, or mutates repo files)")]
     SigningPolicyStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show the validation chain architecture status only (never validates for write, executes, or mutates repo files)")]
+    ValidationChainStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5334,6 +5340,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::SigningPolicyStatus { json } => {
                 write_signing_policy::run_signing_policy_status(json)?;
             }
+            ToolAction::ValidationChainStatus { json } => {
+                write_validation_chain::run_validation_chain_status(json)?;
+            }
             ToolAction::RecoverySnapshotStatus { json } => {
                 write_recovery_snapshot::run_recovery_snapshot_status(json)?;
             }
@@ -7906,6 +7915,20 @@ mod tests {
                 && signing_json == "signing.json"
                 && recovery_json == "recovery.json"
                 && proof_health_json == "proof-health.json"
+        ));
+    }
+
+    #[test]
+    fn test_tools_validation_chain_status_parses() {
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "validation-chain-status", "--json"])
+                .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::ValidationChainStatus { json: true }
+            }
         ));
     }
 

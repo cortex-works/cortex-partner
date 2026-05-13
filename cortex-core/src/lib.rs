@@ -34,3 +34,4 @@ pub mod write_recovery;
 pub mod write_recovery_restore_validation;
 pub mod write_recovery_snapshot;
 pub mod write_signing_policy;
+pub mod write_validation_chain;
