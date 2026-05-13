@@ -254,13 +254,13 @@ fn write_recovery_packet_id(packet: &WriteRecoveryPacket) -> String {
 }
 
 enum FixtureExecutionInput {
-    Plan(WritePlan),
+    Plan(Box<WritePlan>),
     Decision(WriteExecutionDecision),
 }
 
 fn parse_execution_input(input: &str) -> Result<FixtureExecutionInput> {
     if let Ok(plan) = serde_json::from_str::<WritePlan>(input) {
-        return Ok(FixtureExecutionInput::Plan(plan));
+        return Ok(FixtureExecutionInput::Plan(Box::new(plan)));
     }
     if let Ok(decision) = serde_json::from_str::<WriteExecutionDecision>(input) {
         return Ok(FixtureExecutionInput::Decision(decision));
