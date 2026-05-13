@@ -644,6 +644,24 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "proof_health_json",
             ],
         ),
+        SchemaForge::define(
+            "cortex.validation_chain_status",
+            "Validation Chain Status",
+            "Read-only. Returns the blocked-by-design validation-chain architecture status without running write validation, executing writes, or exposing executable validation tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "validation_chain_status": { "type": "string" },
+                "validation_passed": { "type": "boolean" },
+                "required_checks": { "type": "array" },
+                "primary_blocker": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "repo_mutation_detected": { "type": "boolean" },
+                "no_write_performed": { "type": "boolean" },
+                "status": { "type": "object", "description": "The validation-chain architecture status metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.write_approval_preview",
             "Write Approval Preview",
@@ -883,6 +901,7 @@ mod tests {
         assert!(names.contains(&"cortex.patch_application_status"));
         assert!(names.contains(&"cortex.write_readiness_decision"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
+        assert!(names.contains(&"cortex.validation_chain_status"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
         assert!(names.contains(&"cortex.repo_executor_approval_preview"));

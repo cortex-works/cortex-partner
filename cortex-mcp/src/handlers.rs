@@ -121,6 +121,7 @@ pub mod cortex_handlers {
         write_recovery_restore_validation::build_recovery_restore_validation,
         write_recovery_snapshot::build_recovery_snapshot_state,
         write_signing_policy::build_signing_policy_state,
+        write_validation_chain::build_validation_chain_state,
     };
     use cortex_storage::{
         db::{
@@ -826,6 +827,9 @@ pub mod cortex_handlers {
                 }
                 "cortex.approval_validation_chain" => {
                     self.handle_cortex_approval_validation_chain(request, &args)
+                }
+                "cortex.validation_chain_status" => {
+                    self.handle_cortex_validation_chain_status(request)
                 }
                 "cortex.signing_policy_status" => {
                     self.handle_cortex_signing_policy_status(request)
@@ -2014,6 +2018,46 @@ pub mod cortex_handlers {
                     "content": [{
                         "type": "text",
                         "text": Self::recovery_snapshot_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_validation_chain_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_validation_chain_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.validation_chain_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "validation_chain_status": status_value
+                        .get("validation_chain_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "validation_passed": status.validation_passed,
+                    "required_checks": status_value
+                        .get("required_checks")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "primary_blocker": status_value
+                        .get("primary_blocker")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "repo_mutation_detected": status.repo_mutation_detected,
+                    "no_write_performed": status.no_write_performed,
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::validation_chain_status_summary_text(&status),
                     }],
                 }),
             )
@@ -3532,6 +3576,19 @@ pub mod cortex_handlers {
                 production_execution_allowed = status.production_execution_allowed,
                 no_token_issued = status.no_token_issued,
                 no_signature_created = status.no_signature_created,
+            )
+        }
+
+        fn validation_chain_status_summary_text(
+            status: &cortex_core::write_validation_chain::ValidationChainState,
+        ) -> String {
+            format!(
+                "Read-only validation chain status. mcp_executable_write_tools=false. validation_chain_status={validation_chain_status:?}. validation_passed={validation_passed}. repo_mutation_detected={repo_mutation_detected}. no_write_performed={no_write_performed}. primary_blocker={primary_blocker:?}",
+                validation_chain_status = status.validation_chain_status,
+                validation_passed = status.validation_passed,
+                repo_mutation_detected = status.repo_mutation_detected,
+                no_write_performed = status.no_write_performed,
+                primary_blocker = status.primary_blocker,
             )
         }
 
@@ -5887,6 +5944,29 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_validation_chain_status_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(685),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.validation_chain_status"));
+            assert!(!names.contains(&"cortex.run_validation_for_write"));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
         fn test_repo_executor_boundary_tools_list_is_metadata_only() {
             let handlers = CortexHandlers::new();
             let response = handlers.handle(&McpRequest {
@@ -6345,6 +6425,44 @@ pub mod cortex_handlers {
             assert_eq!(payload["status"]["validation_status"], "blocked_by_design");
             assert_eq!(payload["structuredContent"]["validation_status"], "blocked_by_design");
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
+        }
+
+        #[test]
+        fn test_validation_chain_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                7061,
+                "cortex.validation_chain_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let checks = payload["required_checks"].as_array().unwrap();
+            let check_values = checks
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["validation_chain_status"], "blocked_by_design");
+            assert_eq!(payload["validation_passed"], false);
+            assert_eq!(payload["repo_mutation_detected"], false);
+            assert_eq!(payload["no_write_performed"], true);
+            assert_eq!(payload["status"]["validation_chain_status"], "blocked_by_design");
+            assert_eq!(
+                payload["structuredContent"]["validation_chain_status"],
+                "blocked_by_design"
+            );
+            assert!(check_values.contains(&"clean_worktree"));
+            assert!(check_values.contains(&"dry_run_plan_matches_patch"));
+            assert!(blocker_values.contains(&"validation_execution_blocked_by_design"));
+            assert!(blocker_values.contains(&"approval_token_missing"));
         }
 
         #[test]
