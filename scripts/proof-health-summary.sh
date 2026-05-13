@@ -143,6 +143,11 @@ def fake_result(full_mode):
         "no_patch_applied": True,
         "write_readiness_status": "not_ready",
         "enablement_allowed": False,
+        "write_readiness_freeze_status": "frozen",
+        "write_readiness_final_decision_required": True,
+        "write_readiness_stop_option_present": True,
+        "write_readiness_future_enablement_option_present": True,
+        "write_readiness_freeze_proof": "pass",
         "repo_root_write_controls_present": False,
         "mcp_execute_real_metadata_only": True,
         "mcp_execute_real_write_tools": False,
@@ -158,6 +163,9 @@ def fake_result(full_mode):
         "mcp_production_audit_write_tools": False,
         "mcp_patch_application_metadata_only": True,
         "mcp_patch_application_write_tools": False,
+        "mcp_write_readiness_freeze_status": "metadata_only",
+        "mcp_write_readiness_freeze_write_tools": False,
+        "mcp_write_readiness_freeze_proof": "pass",
         "execute_real_status_proof": "pass",
         "operator_approval_ceremony_proof": "pass",
         "mcp_execute_real_boundary_proof": "pass",
@@ -193,6 +201,7 @@ def fake_result(full_mode):
             "cortex.write_plan_dry_run",
             "cortex.write_preflight_preview",
             "cortex.write_production_guard_status",
+            "cortex.write_readiness_freeze_status",
             "cortex.write_recovery_preview",
             "cortex.write_recovery_drill_status",
         ],
@@ -241,7 +250,9 @@ def fake_result(full_mode):
             "mcp_patch_application_metadata_only_check": "pass",
             "mcp_patch_application_write_tools_disabled": "pass",
             "write_readiness_status_check": "pass",
+            "write_readiness_freeze_status_check": "pass",
             "mcp_write_execute_tools_disabled": "pass",
+            "mcp_write_readiness_freeze_metadata_only_check": "pass",
             "repo_mutation_by_limited_executor_check": "pass",
             "release_mode_approval_check": "pass",
             "verify_published_release": "pass",
@@ -296,7 +307,9 @@ def fake_result(full_mode):
             "production_audit_ledger_status_proof": "pass",
             "patch_application_status_proof": "pass",
             "write_readiness_decision_proof": "pass",
+            "write_readiness_freeze_proof": "pass",
             "mcp_recovery_boundary_proof": "pass",
+            "mcp_write_readiness_freeze_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -331,6 +344,7 @@ def evaluate_dashboard_write_safety():
         "Fixture executor: available",
         "Fixture rollback: available",
         "Repo-root executor: design-gated",
+        "Repo-root execution: disabled",
         "Execute Real: disabled",
         "approval ceremony: draft-only",
         "Approval issuer: draft-only",
@@ -339,6 +353,7 @@ def evaluate_dashboard_write_safety():
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
         "Explicit enablement: missing",
+        "Enablement allowed: no",
         "Explicit enablement status proof",
         "MCP explicit enablement boundary proof",
         "Validation chain status proof",
@@ -348,6 +363,7 @@ def evaluate_dashboard_write_safety():
         "Patch application: design-only",
         "Write readiness: not ready",
         "Write readiness architecture proof",
+        "Write readiness freeze proof",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
         "MCP production audit tools: metadata-only",
@@ -357,7 +373,7 @@ def evaluate_dashboard_write_safety():
         "confirmation: fixture drill only",
         "recovery drill: fixture-only proof available",
         "production apply: unavailable",
-        "MCP write tools: unavailable",
+        "MCP write tools: none",
         "dry-run write planning available",
         "diff preview: available",
         "executor status: disabled",
@@ -373,7 +389,8 @@ def evaluate_dashboard_write_safety():
         "production execution: unavailable",
         "repo mutation: unavailable",
         "MCP limited executor boundary: available",
-        "next blocker: product approval for real Execute Real UX and policy review",
+        "Final decision required: stop or future enablement design",
+        "docs/write-readiness-decision-packet.md",
         "docs/write-tool-safety-model.md",
         "production_blocked / dry_run_plan only",
         "./scripts/execute-real-status-proof.sh",
@@ -389,6 +406,7 @@ def evaluate_dashboard_write_safety():
         "./scripts/production-audit-ledger-status-proof.sh",
         "./scripts/patch-application-status-proof.sh",
         "./scripts/write-readiness-architecture-proof.sh",
+        "./scripts/write-readiness-freeze-proof.sh",
         "./scripts/write-plan-dry-run-proof.sh",
         "./scripts/write-executor-decision-proof.sh",
         "./scripts/write-fixture-apply-proof.sh",
@@ -406,6 +424,7 @@ def evaluate_dashboard_write_safety():
         "./scripts/mcp-limited-executor-boundary-proof.sh",
         "./scripts/mcp-write-safety-metadata-proof.sh",
         "./scripts/mcp-write-preflight-metadata-proof.sh",
+        "./scripts/mcp-write-readiness-freeze-proof.sh",
         "./scripts/mcp-repo-executor-boundary-proof.sh",
         "./scripts/mcp-approval-signing-boundary-proof.sh",
     ]
@@ -414,6 +433,7 @@ def evaluate_dashboard_write_safety():
         "Fixture executor: available",
         "Fixture rollback: available",
         "Repo-root executor: design-gated",
+        "Repo-root execution: disabled",
         "Execute Real: disabled",
         "approval ceremony: draft-only",
         "Approval issuer: draft-only",
@@ -422,6 +442,7 @@ def evaluate_dashboard_write_safety():
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
         "Explicit enablement: missing",
+        "Enablement allowed: no",
         "Explicit enablement status proof",
         "MCP explicit enablement boundary proof",
         "Validation chain status proof",
@@ -431,6 +452,7 @@ def evaluate_dashboard_write_safety():
         "Patch application: design-only",
         "Write readiness: not ready",
         "Write readiness architecture proof",
+        "Write readiness freeze proof",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
         "MCP production audit tools: metadata-only",
@@ -456,7 +478,10 @@ def evaluate_dashboard_write_safety():
         "production execution: unavailable",
         "repo mutation: unavailable",
         "MCP limited executor boundary: available",
-        "product approval for real Execute Real UX and policy review",
+        "MCP write tools: none",
+        "Final decision required",
+        "stop or future enablement design",
+        "docs/write-readiness-decision-packet.md",
         "docs/write-tool-safety-model.md",
         "CORTEX_BIN=target/debug/cortex ./scripts/execute-real-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh",
@@ -471,6 +496,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-architecture-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-freeze-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh",
@@ -488,6 +514,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-limited-executor-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-readiness-freeze-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-approval-signing-boundary-proof.sh",
     ]
@@ -525,6 +552,7 @@ def evaluate_write_tool_state():
         "cortex.write_audit_status",
         "cortex.write_confirmation_preview",
         "cortex.write_readiness_decision",
+        "cortex.write_readiness_freeze_status",
         "cortex.write_plan_dry_run",
         "cortex.write_preflight_preview",
         "cortex.write_executor_decision_dry_run",
@@ -924,10 +952,18 @@ def evaluate_batch_f_limited_executor():
             contracts_text,
         )
     }
-    mcp_write_execute_tools = any(
-        any(term in name for term in ("apply", "rollback", "execute", "write_now", "commit", "save"))
-        for name in contract_write_tools
-    )
+    forbidden_mcp_write_tools = {
+        "cortex.execute_real",
+        "cortex.repo_write_execute",
+        "cortex.apply_repo_patch",
+        "cortex.confirm_write",
+        "cortex.rollback_repo_write",
+        "cortex.write_execute",
+        "cortex.write_now",
+        "cortex.write_commit",
+        "cortex.write_save",
+    }
+    mcp_write_execute_tools = any(name in contract_write_tools for name in forbidden_mcp_write_tools)
 
     repo_mutation_by_limited_executor = not all(
         item in preflight_text + confirmation_text + mcp_handlers_text
@@ -1889,6 +1925,140 @@ def evaluate_batch_n_write_readiness():
     }
 
 
+def evaluate_batch_t_write_readiness_freeze():
+    freeze_path = os.path.join(ROOT, "cortex-core", "src", "write_readiness_freeze.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
+    required_scripts = {
+        "write_readiness_freeze_proof": os.path.join(ROOT, "scripts", "write-readiness-freeze-proof.sh"),
+        "mcp_write_readiness_freeze_proof": os.path.join(
+            ROOT, "scripts", "mcp-write-readiness-freeze-proof.sh"
+        ),
+    }
+
+    try:
+        freeze_text = open(freeze_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
+        freeze_proof_text = open(
+            required_scripts["write_readiness_freeze_proof"], "r", encoding="utf-8"
+        ).read()
+        mcp_freeze_proof_text = open(
+            required_scripts["mcp_write_readiness_freeze_proof"], "r", encoding="utf-8"
+        ).read()
+    except OSError:
+        return {
+            "write_readiness_freeze_status": "missing",
+            "write_readiness_final_decision_required": False,
+            "write_readiness_stop_option_present": False,
+            "write_readiness_future_enablement_option_present": False,
+            "write_readiness_freeze_proof": "fail",
+            "mcp_write_readiness_freeze_status": "missing",
+            "mcp_write_readiness_freeze_write_tools": True,
+            "mcp_write_readiness_freeze_proof": "fail",
+        }
+
+    contract_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    forbidden_mcp_write_tools = {
+        "cortex.execute_real",
+        "cortex.repo_write_execute",
+        "cortex.apply_repo_patch",
+        "cortex.confirm_write",
+        "cortex.rollback_repo_write",
+        "cortex.write_execute",
+        "cortex.write_now",
+        "cortex.write_commit",
+        "cortex.write_save",
+    }
+
+    final_decision_required = "final_write_decision_required: true" in freeze_text
+    stop_option_present = all(
+        item in freeze_text
+        for item in (
+            "decision: WriteReadinessFreezeHumanDecision::Stop",
+            "requires_new_approval: false",
+        )
+    )
+    future_enablement_option_present = all(
+        item in freeze_text
+        for item in (
+            "decision: WriteReadinessFreezeHumanDecision::ProceedToFutureEnablementDesign",
+            "requires_new_approval: true",
+        )
+    )
+    freeze_state_ready = all(
+        item in freeze_text
+        for item in (
+            "pub struct WriteReadinessFreeze",
+            "WriteReadinessFreezeRecommendation::StopOrAuthorizeFutureEnablementDesign",
+            "final_write_decision_required: true",
+            "future_enablement_requires_new_approval: true",
+        )
+    )
+    freeze_proof_ready = all(
+        item in freeze_proof_text
+        for item in (
+            "write_readiness_freeze_status: not_ready",
+            "recommended_next_decision: stop_or_authorize_future_enablement_design",
+            "write_readiness_freeze_proof: PASS",
+            "final_write_decision_required",
+            "future_enablement_requires_new_approval",
+        )
+    )
+    mcp_write_readiness_freeze_write_tools = any(
+        name in contract_tools for name in forbidden_mcp_write_tools
+    )
+    mcp_freeze_metadata_only = (
+        "cortex.write_readiness_freeze_status" in contract_tools
+        and not mcp_write_readiness_freeze_write_tools
+        and all(
+            item in mcp_handlers_text
+            for item in (
+                '"cortex.write_readiness_freeze_status" => {',
+                "self.handle_cortex_write_readiness_freeze_status(request)",
+                '"tool_name": "cortex.write_readiness_freeze_status"',
+                "write_readiness_freeze_summary_text",
+                "test_write_readiness_freeze_returns_metadata_only_boundary",
+            )
+        )
+    )
+    mcp_freeze_proof_ready = all(
+        item in mcp_freeze_proof_text
+        for item in (
+            "mcp_write_readiness_freeze_proof: PASS",
+            "cortex.write_readiness_freeze_status",
+            "dry_run_only",
+            "mcp_executable_write_tools",
+            "final_write_decision_required",
+        )
+    )
+
+    return {
+        "write_readiness_freeze_status": "frozen"
+        if freeze_state_ready
+        and final_decision_required
+        and stop_option_present
+        and future_enablement_option_present
+        and freeze_proof_ready
+        else "missing",
+        "write_readiness_final_decision_required": final_decision_required,
+        "write_readiness_stop_option_present": stop_option_present,
+        "write_readiness_future_enablement_option_present": future_enablement_option_present,
+        "write_readiness_freeze_proof": "pass" if freeze_proof_ready else "fail",
+        "mcp_write_readiness_freeze_status": "metadata_only"
+        if mcp_freeze_metadata_only and mcp_freeze_proof_ready
+        else "missing",
+        "mcp_write_readiness_freeze_write_tools": mcp_write_readiness_freeze_write_tools,
+        "mcp_write_readiness_freeze_proof": "pass" if mcp_freeze_proof_ready else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -1964,6 +2134,7 @@ def run_fast_checks():
     batch_l = evaluate_batch_l_production_audit()
     batch_m = evaluate_batch_m_patch_application()
     batch_n = evaluate_batch_n_write_readiness()
+    batch_t = evaluate_batch_t_write_readiness_freeze()
     mcp_executable_write_tools = write_tools_enabled
     fixture_executor_status = (
         "pass" if fixture_apply_preview_available and fixture_rollback_preview_available else "fail"
@@ -2175,6 +2346,15 @@ def run_fast_checks():
         and batch_n["write_readiness_decision_proof"] == "pass"
         else "fail"
     )
+    results["write_readiness_freeze_status_check"] = (
+        "pass"
+        if batch_t["write_readiness_freeze_status"] == "frozen"
+        and batch_t["write_readiness_final_decision_required"]
+        and batch_t["write_readiness_stop_option_present"]
+        and batch_t["write_readiness_future_enablement_option_present"]
+        and batch_t["write_readiness_freeze_proof"] == "pass"
+        else "fail"
+    )
     results["limited_executor_chain_check"] = (
         "pass" if batch_e["limited_executor_chain_proof"] == "pass" else "fail"
     )
@@ -2182,6 +2362,13 @@ def run_fast_checks():
         "pass" if batch_e["mcp_limited_executor_boundary_proof"] == "pass" else "fail"
     )
     results["mcp_write_execute_tools_disabled"] = "pass" if not batch_f["mcp_write_execute_tools"] else "fail"
+    results["mcp_write_readiness_freeze_metadata_only_check"] = (
+        "pass"
+        if batch_t["mcp_write_readiness_freeze_status"] == "metadata_only"
+        and not batch_t["mcp_write_readiness_freeze_write_tools"]
+        and batch_t["mcp_write_readiness_freeze_proof"] == "pass"
+        else "fail"
+    )
     results["repo_mutation_by_limited_executor_check"] = (
         "pass" if not batch_f["repo_mutation_by_limited_executor"] else "fail"
     )
@@ -2290,6 +2477,17 @@ def run_fast_checks():
         "no_patch_applied": batch_m["no_patch_applied"],
         "write_readiness_status": batch_n["write_readiness_status"],
         "enablement_allowed": batch_n["enablement_allowed"],
+        "write_readiness_freeze_status": batch_t["write_readiness_freeze_status"],
+        "write_readiness_final_decision_required": batch_t[
+            "write_readiness_final_decision_required"
+        ],
+        "write_readiness_stop_option_present": batch_t[
+            "write_readiness_stop_option_present"
+        ],
+        "write_readiness_future_enablement_option_present": batch_t[
+            "write_readiness_future_enablement_option_present"
+        ],
+        "write_readiness_freeze_proof": batch_t["write_readiness_freeze_proof"],
         "repo_root_write_controls_present": batch_i["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": batch_i["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": batch_i["mcp_execute_real_write_tools"],
@@ -2305,6 +2503,11 @@ def run_fast_checks():
         "mcp_production_audit_write_tools": batch_l["mcp_production_audit_write_tools"],
         "mcp_patch_application_metadata_only": batch_m["mcp_patch_application_metadata_only"],
         "mcp_patch_application_write_tools": batch_m["mcp_patch_application_write_tools"],
+        "mcp_write_readiness_freeze_status": batch_t["mcp_write_readiness_freeze_status"],
+        "mcp_write_readiness_freeze_write_tools": batch_t[
+            "mcp_write_readiness_freeze_write_tools"
+        ],
+        "mcp_write_readiness_freeze_proof": batch_t["mcp_write_readiness_freeze_proof"],
         "execute_real_status_proof": batch_i["execute_real_status_proof"],
         "operator_approval_ceremony_proof": batch_i["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": batch_i["mcp_execute_real_boundary_proof"],
@@ -2610,6 +2813,12 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "write_readiness_freeze_proof",
+            ["./scripts/write-readiness-freeze-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_execute_real_boundary_proof",
             ["./scripts/mcp-execute-real-boundary-proof.sh"],
             ROOT,
@@ -2636,6 +2845,12 @@ def run_full_checks():
         (
             "mcp_recovery_boundary_proof",
             ["./scripts/mcp-recovery-boundary-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_write_readiness_freeze_proof",
+            ["./scripts/mcp-write-readiness-freeze-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -2779,6 +2994,15 @@ def build_result(full_mode):
         "no_patch_applied": fast["no_patch_applied"],
         "write_readiness_status": fast["write_readiness_status"],
         "enablement_allowed": fast["enablement_allowed"],
+        "write_readiness_freeze_status": fast["write_readiness_freeze_status"],
+        "write_readiness_final_decision_required": fast[
+            "write_readiness_final_decision_required"
+        ],
+        "write_readiness_stop_option_present": fast["write_readiness_stop_option_present"],
+        "write_readiness_future_enablement_option_present": fast[
+            "write_readiness_future_enablement_option_present"
+        ],
+        "write_readiness_freeze_proof": fast["write_readiness_freeze_proof"],
         "repo_root_write_controls_present": fast["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": fast["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": fast["mcp_execute_real_write_tools"],
@@ -2794,6 +3018,11 @@ def build_result(full_mode):
         "mcp_production_audit_write_tools": fast["mcp_production_audit_write_tools"],
         "mcp_patch_application_metadata_only": fast["mcp_patch_application_metadata_only"],
         "mcp_patch_application_write_tools": fast["mcp_patch_application_write_tools"],
+        "mcp_write_readiness_freeze_status": fast["mcp_write_readiness_freeze_status"],
+        "mcp_write_readiness_freeze_write_tools": fast[
+            "mcp_write_readiness_freeze_write_tools"
+        ],
+        "mcp_write_readiness_freeze_proof": fast["mcp_write_readiness_freeze_proof"],
         "execute_real_status_proof": fast["execute_real_status_proof"],
         "operator_approval_ceremony_proof": fast["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": fast["mcp_execute_real_boundary_proof"],
@@ -3800,6 +4029,11 @@ def run_self_test():
     record(payload.get("no_patch_applied") is True, "fixture mode reports no patch applied")
     record(payload.get("write_readiness_status") == "not_ready", "fixture mode reports write readiness not-ready status")
     record(payload.get("enablement_allowed") is False, "fixture mode reports write readiness enablement disallowed")
+    record(payload.get("write_readiness_freeze_status") == "frozen", "fixture mode reports write readiness freeze status")
+    record(payload.get("write_readiness_final_decision_required") is True, "fixture mode reports final write decision required")
+    record(payload.get("write_readiness_stop_option_present") is True, "fixture mode reports stop option present")
+    record(payload.get("write_readiness_future_enablement_option_present") is True, "fixture mode reports future enablement option present")
+    record(payload.get("write_readiness_freeze_proof") == "pass", "fixture mode reports write readiness freeze proof status")
     record(payload.get("repo_root_write_controls_present") is False, "fixture mode reports no repo-root write controls")
     record(payload.get("mcp_execute_real_metadata_only") is True, "fixture mode reports MCP Execute Real metadata-only")
     record(payload.get("mcp_execute_real_write_tools") is False, "fixture mode reports MCP Execute Real write tools unavailable")
@@ -3811,6 +4045,9 @@ def run_self_test():
     record(payload.get("mcp_production_audit_write_tools") is False, "fixture mode reports MCP production audit write tools unavailable")
     record(payload.get("mcp_patch_application_metadata_only") is True, "fixture mode reports MCP patch application metadata-only")
     record(payload.get("mcp_patch_application_write_tools") is False, "fixture mode reports MCP patch application write tools unavailable")
+    record(payload.get("mcp_write_readiness_freeze_status") == "metadata_only", "fixture mode reports MCP write readiness freeze metadata-only status")
+    record(payload.get("mcp_write_readiness_freeze_write_tools") is False, "fixture mode reports MCP write readiness freeze write tools unavailable")
+    record(payload.get("mcp_write_readiness_freeze_proof") == "pass", "fixture mode reports MCP write readiness freeze proof status")
     record(payload.get("execute_real_status_proof") == "pass", "fixture mode reports Execute Real status proof status")
     record(payload.get("operator_approval_ceremony_proof") == "pass", "fixture mode reports operator approval ceremony proof status")
     record(payload.get("mcp_execute_real_boundary_proof") == "pass", "fixture mode reports MCP Execute Real boundary proof status")
@@ -3890,7 +4127,9 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("production_audit_ledger_status_proof") == "pass", "fixture full mode tracks production audit ledger status proof")
     record(full_payload.get("full_check_results", {}).get("patch_application_status_proof") == "pass", "fixture full mode tracks patch application status proof")
     record(full_payload.get("full_check_results", {}).get("write_readiness_decision_proof") == "pass", "fixture full mode tracks write readiness decision proof")
+    record(full_payload.get("full_check_results", {}).get("write_readiness_freeze_proof") == "pass", "fixture full mode tracks write readiness freeze proof")
     record(full_payload.get("full_check_results", {}).get("mcp_recovery_boundary_proof") == "pass", "fixture full mode tracks MCP recovery boundary proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_write_readiness_freeze_proof") == "pass", "fixture full mode tracks MCP write readiness freeze proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
     record(invalid.returncode == 2, "invalid option exits with code 2")

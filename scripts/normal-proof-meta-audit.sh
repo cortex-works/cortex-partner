@@ -57,6 +57,7 @@ key_scripts=(
   scripts/patch-application-status-proof.sh
   scripts/write-readiness-decision-proof.sh
   scripts/write-readiness-architecture-proof.sh
+  scripts/write-readiness-freeze-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -66,6 +67,7 @@ key_scripts=(
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
   scripts/mcp-write-preflight-metadata-proof.sh
+  scripts/mcp-write-readiness-freeze-proof.sh
   scripts/mcp-repo-executor-boundary-proof.sh
   scripts/mcp-execute-real-boundary-proof.sh
   scripts/mcp-approval-signing-boundary-proof.sh
@@ -123,6 +125,7 @@ cortex_bin_scripts=(
   scripts/patch-application-status-proof.sh
   scripts/write-readiness-decision-proof.sh
   scripts/write-readiness-architecture-proof.sh
+  scripts/write-readiness-freeze-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -132,6 +135,7 @@ cortex_bin_scripts=(
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
   scripts/mcp-write-preflight-metadata-proof.sh
+  scripts/mcp-write-readiness-freeze-proof.sh
   scripts/mcp-repo-executor-boundary-proof.sh
   scripts/mcp-execute-real-boundary-proof.sh
   scripts/mcp-approval-signing-boundary-proof.sh
@@ -186,6 +190,7 @@ json_scripts=(
   scripts/patch-application-status-proof.sh
   scripts/write-readiness-decision-proof.sh
   scripts/write-readiness-architecture-proof.sh
+  scripts/write-readiness-freeze-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -195,6 +200,7 @@ json_scripts=(
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
   scripts/mcp-write-preflight-metadata-proof.sh
+  scripts/mcp-write-readiness-freeze-proof.sh
   scripts/mcp-repo-executor-boundary-proof.sh
   scripts/mcp-execute-real-boundary-proof.sh
   scripts/mcp-approval-signing-boundary-proof.sh
@@ -249,6 +255,7 @@ local_only_scripts=(
   scripts/patch-application-status-proof.sh
   scripts/write-readiness-decision-proof.sh
   scripts/write-readiness-architecture-proof.sh
+  scripts/write-readiness-freeze-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -258,6 +265,7 @@ local_only_scripts=(
   scripts/mcp-write-executor-boundary-proof.sh
   scripts/mcp-write-safety-metadata-proof.sh
   scripts/mcp-write-preflight-metadata-proof.sh
+  scripts/mcp-write-readiness-freeze-proof.sh
   scripts/mcp-repo-executor-boundary-proof.sh
   scripts/mcp-execute-real-boundary-proof.sh
   scripts/mcp-approval-signing-boundary-proof.sh
@@ -549,6 +557,7 @@ require_contains_fixed scripts/proof-health-summary.sh "mcp_limited_executor_bou
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_executor_boundary_proof" "proof health summary tracks MCP write executor boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_safety_metadata_proof" "proof health summary tracks MCP write safety metadata proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_write_preflight_metadata_proof" "proof health summary tracks MCP write preflight metadata proof"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_write_readiness_freeze_proof" "proof health summary tracks MCP write readiness freeze proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_repo_executor_boundary_proof" "proof health summary tracks MCP repo executor boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "execute_real_status" "proof health summary reports Execute Real status"
 require_contains_fixed scripts/proof-health-summary.sh "execute_real_available" "proof health summary reports Execute Real availability"
@@ -577,6 +586,10 @@ require_contains_fixed scripts/proof-health-summary.sh "apply_available" "proof 
 require_contains_fixed scripts/proof-health-summary.sh "no_patch_applied" "proof health summary reports no patch applied state"
 require_contains_fixed scripts/proof-health-summary.sh "write_readiness_status" "proof health summary reports write readiness status"
 require_contains_fixed scripts/proof-health-summary.sh "enablement_allowed" "proof health summary reports enablement allowance"
+require_contains_fixed scripts/proof-health-summary.sh "write_readiness_freeze_status" "proof health summary reports write readiness freeze status"
+require_contains_fixed scripts/proof-health-summary.sh "write_readiness_final_decision_required" "proof health summary reports final write decision required"
+require_contains_fixed scripts/proof-health-summary.sh "write_readiness_stop_option_present" "proof health summary reports stop option presence"
+require_contains_fixed scripts/proof-health-summary.sh "write_readiness_future_enablement_option_present" "proof health summary reports future enablement option presence"
 require_contains_fixed scripts/proof-health-summary.sh "repo_root_write_controls_present" "proof health summary reports repo-root write control presence"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_execute_real_metadata_only" "proof health summary reports MCP Execute Real metadata-only state"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_execute_real_write_tools" "proof health summary reports MCP Execute Real write tool state"
@@ -588,6 +601,8 @@ require_contains_fixed scripts/proof-health-summary.sh "mcp_production_audit_met
 require_contains_fixed scripts/proof-health-summary.sh "mcp_production_audit_write_tools" "proof health summary reports MCP production audit write tool state"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_patch_application_metadata_only" "proof health summary reports MCP patch application metadata-only state"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_patch_application_write_tools" "proof health summary reports MCP patch application write tool state"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_write_readiness_freeze_status" "proof health summary reports MCP write readiness freeze status"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_write_readiness_freeze_write_tools" "proof health summary reports MCP write readiness freeze write tool state"
 require_contains_fixed scripts/proof-health-summary.sh "execute_real_status_proof" "proof health summary tracks Execute Real status proof"
 require_contains_fixed scripts/proof-health-summary.sh "operator_approval_ceremony_proof" "proof health summary tracks operator approval ceremony proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_execute_real_boundary_proof" "proof health summary tracks MCP Execute Real boundary proof"
@@ -614,7 +629,10 @@ require_contains_fixed scripts/proof-health-summary.sh "production_audit_ledger_
 require_contains_fixed scripts/proof-health-summary.sh "patch_application_status_proof" "proof health summary tracks patch application status proof"
 require_contains_fixed scripts/proof-health-summary.sh "write_readiness_decision_proof" "proof health summary tracks write readiness decision proof"
 require_contains_fixed scripts/proof-health-summary.sh "write-readiness-architecture-proof.sh" "proof health summary runs the write readiness architecture proof script"
+require_contains_fixed scripts/proof-health-summary.sh "write_readiness_freeze_proof" "proof health summary tracks write readiness freeze proof"
+require_contains_fixed scripts/proof-health-summary.sh "write-readiness-freeze-proof.sh" "proof health summary runs the write readiness freeze proof script"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_recovery_boundary_proof" "proof health summary tracks MCP recovery boundary proof"
+require_contains_fixed scripts/proof-health-summary.sh "mcp-write-readiness-freeze-proof.sh" "proof health summary runs the MCP write readiness freeze proof script"
 require_contains_fixed scripts/proof-health-summary.sh "sandbox_preview_available" "proof health summary reports sandbox preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_state" "proof health summary reports write executor state"
 require_contains_fixed scripts/proof-health-summary.sh "fixture_apply_preview_available" "proof health summary reports fixture apply proof availability"
@@ -651,6 +669,10 @@ require_contains_fixed scripts/proof-health-summary.sh "repo_mutation_by_limited
 require_contains_fixed scripts/proof-health-summary.sh "mcp_executable_write_tools" "proof health summary reports MCP executable write tools state"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_fixture_executor_status_available" "proof health summary reports MCP fixture executor status availability"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_production_guard_status_available" "proof health summary reports MCP production guard status availability"
+require_contains_fixed scripts/write-readiness-freeze-proof.sh "write_readiness_freeze_proof: PASS" "write readiness freeze proof reports PASS"
+require_contains_fixed scripts/write-readiness-freeze-proof.sh "recommended_next_decision: stop_or_authorize_future_enablement_design" "write readiness freeze proof reports final recommendation"
+require_contains_fixed scripts/mcp-write-readiness-freeze-proof.sh "mcp_write_readiness_freeze_proof: PASS" "MCP write readiness freeze proof reports PASS"
+require_contains_fixed scripts/mcp-write-readiness-freeze-proof.sh "dry_run_only" "MCP write readiness freeze proof checks dry-run metadata boundary"
 require_contains_fixed scripts/package-code-review-bundle.sh "BASE_REF" "code review bundle supports BASE_REF"
 require_contains_fixed scripts/package-code-review-bundle.sh "large_file_patches" "code review bundle has patch-only large-file handling"
 require_contains_fixed scripts/package-code-review-bundle.sh "full_file_max_bytes" "code review bundle records full_file_max_bytes"
