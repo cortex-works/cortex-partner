@@ -49,6 +49,8 @@ key_scripts=(
   scripts/approval-validation-chain-proof.sh
   scripts/validation-chain-status-proof.sh
   scripts/mcp-validation-chain-boundary-proof.sh
+  scripts/explicit-enablement-status-proof.sh
+  scripts/mcp-explicit-enablement-boundary-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
@@ -112,6 +114,8 @@ cortex_bin_scripts=(
   scripts/approval-validation-chain-proof.sh
   scripts/validation-chain-status-proof.sh
   scripts/mcp-validation-chain-boundary-proof.sh
+  scripts/explicit-enablement-status-proof.sh
+  scripts/mcp-explicit-enablement-boundary-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
@@ -172,6 +176,8 @@ json_scripts=(
   scripts/approval-validation-chain-proof.sh
   scripts/validation-chain-status-proof.sh
   scripts/mcp-validation-chain-boundary-proof.sh
+  scripts/explicit-enablement-status-proof.sh
+  scripts/mcp-explicit-enablement-boundary-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
@@ -232,6 +238,8 @@ local_only_scripts=(
   scripts/approval-validation-chain-proof.sh
   scripts/validation-chain-status-proof.sh
   scripts/mcp-validation-chain-boundary-proof.sh
+  scripts/explicit-enablement-status-proof.sh
+  scripts/mcp-explicit-enablement-boundary-proof.sh
   scripts/recovery-snapshot-status-proof.sh
   scripts/recovery-restore-validation-proof.sh
   scripts/production-audit-ledger-status-proof.sh
@@ -588,6 +596,13 @@ require_contains_fixed scripts/proof-health-summary.sh "mcp_validation_chain_met
 require_contains_fixed scripts/proof-health-summary.sh "mcp_validation_chain_write_tools" "proof health summary reports MCP validation chain write tool state"
 require_contains_fixed scripts/proof-health-summary.sh "validation_chain_status_proof" "proof health summary tracks validation chain status proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_validation_chain_boundary_proof" "proof health summary tracks MCP validation chain boundary proof"
+require_contains_fixed scripts/proof-health-summary.sh "explicit_enablement_status" "proof health summary reports explicit enablement status"
+require_contains_fixed scripts/proof-health-summary.sh "execute_real_allowed" "proof health summary reports explicit enablement Execute Real allowance"
+require_contains_fixed scripts/proof-health-summary.sh "repo_root_execution_allowed" "proof health summary reports explicit enablement repo-root allowance"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_explicit_enablement_metadata_only" "proof health summary reports MCP explicit enablement metadata-only state"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_explicit_enablement_write_tools" "proof health summary reports MCP explicit enablement write tool state"
+require_contains_fixed scripts/proof-health-summary.sh "explicit_enablement_status_proof" "proof health summary tracks explicit enablement status proof"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_explicit_enablement_boundary_proof" "proof health summary tracks MCP explicit enablement boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_approval_signing_boundary_proof" "proof health summary tracks MCP approval signing boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "recovery_snapshot_status_proof" "proof health summary tracks recovery snapshot status proof"
 require_contains_fixed scripts/proof-health-summary.sh "recovery_restore_validation_proof" "proof health summary tracks recovery restore validation proof"

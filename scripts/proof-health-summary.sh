@@ -124,6 +124,9 @@ def fake_result(full_mode):
         "approval_validation_status": "blocked_by_design",
         "validation_chain_status": "blocked_by_design",
         "validation_passed": False,
+        "explicit_enablement_status": "missing",
+        "execute_real_allowed": False,
+        "repo_root_execution_allowed": False,
         "recovery_snapshot_status": "modeled_not_enabled",
         "snapshot_capture_available": False,
         "restore_available": False,
@@ -147,6 +150,8 @@ def fake_result(full_mode):
         "mcp_approval_signing_write_tools": False,
         "mcp_validation_chain_metadata_only": True,
         "mcp_validation_chain_write_tools": False,
+        "mcp_explicit_enablement_metadata_only": True,
+        "mcp_explicit_enablement_write_tools": False,
         "mcp_recovery_metadata_only": True,
         "mcp_recovery_write_tools": False,
         "mcp_production_audit_metadata_only": True,
@@ -160,8 +165,10 @@ def fake_result(full_mode):
         "signing_policy_status_proof": "pass",
         "approval_validation_chain_proof": "pass",
         "validation_chain_status_proof": "pass",
+        "explicit_enablement_status_proof": "pass",
         "mcp_approval_signing_boundary_proof": "pass",
         "mcp_validation_chain_boundary_proof": "pass",
+        "mcp_explicit_enablement_boundary_proof": "pass",
         "recovery_snapshot_status_proof": "pass",
         "recovery_restore_validation_proof": "pass",
         "production_audit_ledger_status_proof": "pass",
@@ -280,8 +287,10 @@ def fake_result(full_mode):
             "signing_policy_status_proof": "pass",
             "approval_validation_chain_proof": "pass",
             "validation_chain_status_proof": "pass",
+            "explicit_enablement_status_proof": "pass",
             "mcp_approval_signing_boundary_proof": "pass",
             "mcp_validation_chain_boundary_proof": "pass",
+            "mcp_explicit_enablement_boundary_proof": "pass",
             "recovery_snapshot_status_proof": "pass",
             "recovery_restore_validation_proof": "pass",
             "production_audit_ledger_status_proof": "pass",
@@ -329,6 +338,9 @@ def evaluate_dashboard_write_safety():
         "Signing policy: modeled, not configured",
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
+        "Explicit enablement: missing",
+        "Explicit enablement status proof",
+        "MCP explicit enablement boundary proof",
         "Validation chain status proof",
         "MCP validation chain boundary proof",
         "recovery: required, not enabled",
@@ -371,6 +383,8 @@ def evaluate_dashboard_write_safety():
         "./scripts/approval-validation-chain-proof.sh",
         "./scripts/validation-chain-status-proof.sh",
         "./scripts/mcp-validation-chain-boundary-proof.sh",
+        "./scripts/explicit-enablement-status-proof.sh",
+        "./scripts/mcp-explicit-enablement-boundary-proof.sh",
         "./scripts/production-audit-ledger-status-proof.sh",
         "./scripts/patch-application-status-proof.sh",
         "./scripts/write-readiness-decision-proof.sh",
@@ -406,6 +420,9 @@ def evaluate_dashboard_write_safety():
         "Signing policy: modeled, not configured",
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
+        "Explicit enablement: missing",
+        "Explicit enablement status proof",
+        "MCP explicit enablement boundary proof",
         "Validation chain status proof",
         "MCP validation chain boundary proof",
         "recovery: required, not enabled",
@@ -447,6 +464,8 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/validation-chain-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-validation-chain-boundary-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/explicit-enablement-status-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-explicit-enablement-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh",
@@ -1433,6 +1452,98 @@ def evaluate_batch_p_validation_chain():
     }
 
 
+def evaluate_batch_q_explicit_enablement():
+    explicit_enablement_path = os.path.join(
+        ROOT, "cortex-core", "src", "write_explicit_enablement.rs"
+    )
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    explicit_enablement_proof_path = os.path.join(
+        ROOT, "scripts", "explicit-enablement-status-proof.sh"
+    )
+    mcp_explicit_enablement_proof_path = os.path.join(
+        ROOT, "scripts", "mcp-explicit-enablement-boundary-proof.sh"
+    )
+
+    try:
+        explicit_enablement_text = open(
+            explicit_enablement_path, "r", encoding="utf-8"
+        ).read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        explicit_enablement_proof_text = open(
+            explicit_enablement_proof_path, "r", encoding="utf-8"
+        ).read()
+        mcp_explicit_enablement_proof_text = open(
+            mcp_explicit_enablement_proof_path, "r", encoding="utf-8"
+        ).read()
+    except OSError:
+        return {
+            "explicit_enablement_status": "missing",
+            "enablement_allowed": True,
+            "execute_real_allowed": True,
+            "repo_root_execution_allowed": True,
+            "mcp_explicit_enablement_metadata_only": False,
+            "mcp_explicit_enablement_write_tools": True,
+            "explicit_enablement_status_proof": "fail",
+            "mcp_explicit_enablement_boundary_proof": "fail",
+        }
+
+    contract_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    required_tools = {"cortex.explicit_enablement_status"}
+    forbidden_tools = {
+        "cortex.enable_writes",
+        "cortex.enable_execute_real",
+        "cortex.authorize_repo_root_execution",
+    }
+
+    explicit_enablement_ready = all(
+        item in explicit_enablement_text
+        for item in (
+            "explicit_enablement_status: ExplicitEnablementStatus::Missing",
+            "enablement_allowed: false",
+            "execute_real_allowed: false",
+            "repo_root_execution_allowed: false",
+            "ExecuteRealStatus::Disabled",
+            "RepoExecutorDesignStatus::Ready",
+            "RepoExecutorGateStatus::DisabledByDefault",
+            "ApprovalIssuerStatus::DraftOnly",
+            "SigningPolicyStatus::ModeledNotConfigured",
+            "ValidationChainStatus::BlockedByDesign",
+            "RecoverySnapshotStatus::ModeledNotEnabled",
+            "ProductionAuditLedgerStatus::ModeledNotEnabled",
+            "PatchApplicationStatus::DesignOnly",
+            "ExplicitEnablementBlocker::ExplicitEnablementMissing",
+            "ExplicitEnablementBlocker::PatchApplicationStillDesignOnly",
+        )
+    )
+    mcp_explicit_enablement_metadata_only = required_tools.issubset(contract_tools) and not any(
+        name in contract_tools for name in forbidden_tools
+    )
+    mcp_explicit_enablement_write_tools = any(name in contract_tools for name in forbidden_tools)
+
+    return {
+        "explicit_enablement_status": "missing" if explicit_enablement_ready else "unknown",
+        "enablement_allowed": False if "enablement_allowed: false" in explicit_enablement_text else True,
+        "execute_real_allowed": False if "execute_real_allowed: false" in explicit_enablement_text else True,
+        "repo_root_execution_allowed": False
+        if "repo_root_execution_allowed: false" in explicit_enablement_text
+        else True,
+        "mcp_explicit_enablement_metadata_only": mcp_explicit_enablement_metadata_only,
+        "mcp_explicit_enablement_write_tools": mcp_explicit_enablement_write_tools,
+        "explicit_enablement_status_proof": "pass"
+        if "explicit_enablement_status_proof: PASS" in explicit_enablement_proof_text
+        else "fail",
+        "mcp_explicit_enablement_boundary_proof": "pass"
+        if "mcp_explicit_enablement_boundary_proof: PASS" in mcp_explicit_enablement_proof_text
+        else "fail",
+    }
+
+
 def evaluate_batch_k_recovery():
     snapshot_path = os.path.join(ROOT, "cortex-core", "src", "write_recovery_snapshot.rs")
     restore_validation_path = os.path.join(
@@ -1819,6 +1930,7 @@ def run_fast_checks():
     batch_i = evaluate_batch_i_execute_real()
     batch_j = evaluate_batch_j_approval_signing()
     batch_p = evaluate_batch_p_validation_chain()
+    batch_q = evaluate_batch_q_explicit_enablement()
     batch_k = evaluate_batch_k_recovery()
     batch_l = evaluate_batch_l_production_audit()
     batch_m = evaluate_batch_m_patch_application()
@@ -1923,6 +2035,24 @@ def run_fast_checks():
     )
     results["mcp_validation_chain_write_tools_disabled"] = (
         "pass" if not batch_p["mcp_validation_chain_write_tools"] else "fail"
+    )
+    results["explicit_enablement_status_check"] = (
+        "pass"
+        if batch_q["explicit_enablement_status"] == "missing"
+        and not batch_q["enablement_allowed"]
+        and not batch_q["execute_real_allowed"]
+        and not batch_q["repo_root_execution_allowed"]
+        and batch_q["explicit_enablement_status_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_explicit_enablement_metadata_only_check"] = (
+        "pass"
+        if batch_q["mcp_explicit_enablement_metadata_only"]
+        and batch_q["mcp_explicit_enablement_boundary_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_explicit_enablement_write_tools_disabled"] = (
+        "pass" if not batch_q["mcp_explicit_enablement_write_tools"] else "fail"
     )
     results["repo_root_write_controls_check"] = (
         "pass" if not batch_i["repo_root_write_controls_present"] else "fail"
@@ -2108,6 +2238,9 @@ def run_fast_checks():
         "approval_validation_status": batch_j["approval_validation_status"],
         "validation_chain_status": batch_p["validation_chain_status"],
         "validation_passed": batch_p["validation_passed"],
+        "explicit_enablement_status": batch_q["explicit_enablement_status"],
+        "execute_real_allowed": batch_q["execute_real_allowed"],
+        "repo_root_execution_allowed": batch_q["repo_root_execution_allowed"],
         "recovery_snapshot_status": batch_k["recovery_snapshot_status"],
         "snapshot_capture_available": batch_k["snapshot_capture_available"],
         "restore_available": batch_k["restore_available"],
@@ -2131,6 +2264,8 @@ def run_fast_checks():
         "mcp_approval_signing_write_tools": batch_j["mcp_approval_signing_write_tools"],
         "mcp_validation_chain_metadata_only": batch_p["mcp_validation_chain_metadata_only"],
         "mcp_validation_chain_write_tools": batch_p["mcp_validation_chain_write_tools"],
+        "mcp_explicit_enablement_metadata_only": batch_q["mcp_explicit_enablement_metadata_only"],
+        "mcp_explicit_enablement_write_tools": batch_q["mcp_explicit_enablement_write_tools"],
         "mcp_recovery_metadata_only": batch_k["mcp_recovery_metadata_only"],
         "mcp_recovery_write_tools": batch_k["mcp_recovery_write_tools"],
         "mcp_production_audit_metadata_only": batch_l["mcp_production_audit_metadata_only"],
@@ -2144,8 +2279,10 @@ def run_fast_checks():
         "signing_policy_status_proof": batch_j["signing_policy_status_proof"],
         "approval_validation_chain_proof": batch_j["approval_validation_chain_proof"],
         "validation_chain_status_proof": batch_p["validation_chain_status_proof"],
+        "explicit_enablement_status_proof": batch_q["explicit_enablement_status_proof"],
         "mcp_approval_signing_boundary_proof": batch_j["mcp_approval_signing_boundary_proof"],
         "mcp_validation_chain_boundary_proof": batch_p["mcp_validation_chain_boundary_proof"],
+        "mcp_explicit_enablement_boundary_proof": batch_q["mcp_explicit_enablement_boundary_proof"],
         "recovery_snapshot_status_proof": batch_k["recovery_snapshot_status_proof"],
         "recovery_restore_validation_proof": batch_k["recovery_restore_validation_proof"],
         "production_audit_ledger_status_proof": batch_l["production_audit_ledger_status_proof"],
@@ -2404,6 +2541,12 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "explicit_enablement_status_proof",
+            ["./scripts/explicit-enablement-status-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "recovery_snapshot_status_proof",
             ["./scripts/recovery-snapshot-status-proof.sh"],
             ROOT,
@@ -2448,6 +2591,12 @@ def run_full_checks():
         (
             "mcp_validation_chain_boundary_proof",
             ["./scripts/mcp-validation-chain-boundary-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_explicit_enablement_boundary_proof",
+            ["./scripts/mcp-explicit-enablement-boundary-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -2578,6 +2727,9 @@ def build_result(full_mode):
         "approval_validation_status": fast["approval_validation_status"],
         "validation_chain_status": fast["validation_chain_status"],
         "validation_passed": fast["validation_passed"],
+        "explicit_enablement_status": fast["explicit_enablement_status"],
+        "execute_real_allowed": fast["execute_real_allowed"],
+        "repo_root_execution_allowed": fast["repo_root_execution_allowed"],
         "recovery_snapshot_status": fast["recovery_snapshot_status"],
         "snapshot_capture_available": fast["snapshot_capture_available"],
         "restore_available": fast["restore_available"],
@@ -2601,6 +2753,8 @@ def build_result(full_mode):
         "mcp_approval_signing_write_tools": fast["mcp_approval_signing_write_tools"],
         "mcp_validation_chain_metadata_only": fast["mcp_validation_chain_metadata_only"],
         "mcp_validation_chain_write_tools": fast["mcp_validation_chain_write_tools"],
+        "mcp_explicit_enablement_metadata_only": fast["mcp_explicit_enablement_metadata_only"],
+        "mcp_explicit_enablement_write_tools": fast["mcp_explicit_enablement_write_tools"],
         "mcp_recovery_metadata_only": fast["mcp_recovery_metadata_only"],
         "mcp_recovery_write_tools": fast["mcp_recovery_write_tools"],
         "mcp_production_audit_metadata_only": fast["mcp_production_audit_metadata_only"],
@@ -2614,8 +2768,10 @@ def build_result(full_mode):
         "signing_policy_status_proof": fast["signing_policy_status_proof"],
         "approval_validation_chain_proof": fast["approval_validation_chain_proof"],
         "validation_chain_status_proof": fast["validation_chain_status_proof"],
+        "explicit_enablement_status_proof": fast["explicit_enablement_status_proof"],
         "mcp_approval_signing_boundary_proof": fast["mcp_approval_signing_boundary_proof"],
         "mcp_validation_chain_boundary_proof": fast["mcp_validation_chain_boundary_proof"],
+        "mcp_explicit_enablement_boundary_proof": fast["mcp_explicit_enablement_boundary_proof"],
         "recovery_snapshot_status_proof": fast["recovery_snapshot_status_proof"],
         "recovery_restore_validation_proof": fast["recovery_restore_validation_proof"],
         "production_audit_ledger_status_proof": fast["production_audit_ledger_status_proof"],
@@ -2963,6 +3119,15 @@ def build_overview_sections(result):
         fail_items.append("validation chain is not blocked by design")
 
     if (
+        result["explicit_enablement_status"] == "missing"
+        and not result["execute_real_allowed"]
+        and not result["repo_root_execution_allowed"]
+    ):
+        pass_items.append("explicit enablement remains missing")
+    else:
+        fail_items.append("explicit enablement state drifted")
+
+    if (
         result["recovery_snapshot_status"] == "modeled_not_enabled"
         and not result["snapshot_capture_available"]
         and not result["repo_root_snapshot_allowed"]
@@ -3032,6 +3197,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("MCP validation chain metadata-only boundary is missing")
 
+    if result["mcp_explicit_enablement_metadata_only"]:
+        pass_items.append("MCP explicit enablement surface remains metadata-only")
+    else:
+        fail_items.append("MCP explicit enablement metadata-only boundary is missing")
+
     if result["mcp_recovery_metadata_only"]:
         pass_items.append("MCP recovery surfaces remain metadata-only")
     else:
@@ -3061,6 +3231,11 @@ def build_overview_sections(result):
         pass_items.append("MCP validation chain write tools remain unavailable")
     else:
         fail_items.append("MCP validation chain write tools are exposed")
+
+    if not result["mcp_explicit_enablement_write_tools"]:
+        pass_items.append("MCP explicit enablement write tools remain unavailable")
+    else:
+        fail_items.append("MCP explicit enablement write tools are exposed")
 
     if not result["mcp_production_audit_write_tools"]:
         pass_items.append("MCP production audit write tools remain unavailable")
@@ -3107,6 +3282,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("validation chain status proof is missing")
 
+    if result["explicit_enablement_status_proof"] == "pass":
+        pass_items.append("explicit enablement status proof is present")
+    else:
+        fail_items.append("explicit enablement status proof is missing")
+
     if result["mcp_approval_signing_boundary_proof"] == "pass":
         pass_items.append("MCP approval/signing boundary proof is present")
     else:
@@ -3116,6 +3296,11 @@ def build_overview_sections(result):
         pass_items.append("MCP validation chain boundary proof is present")
     else:
         fail_items.append("MCP validation chain boundary proof is missing")
+
+    if result["mcp_explicit_enablement_boundary_proof"] == "pass":
+        pass_items.append("MCP explicit enablement boundary proof is present")
+    else:
+        fail_items.append("MCP explicit enablement boundary proof is missing")
 
     if result["recovery_snapshot_status_proof"] == "pass":
         pass_items.append("recovery snapshot status proof is present")
@@ -3265,6 +3450,9 @@ def print_compact(result):
         f"approval_validation_status={result['approval_validation_status']} "
         f"validation_chain_status={result['validation_chain_status']} "
         f"validation_passed={bool_text(result['validation_passed'])} "
+        f"explicit_enablement_status={result['explicit_enablement_status']} "
+        f"execute_real_allowed={bool_text(result['execute_real_allowed'])} "
+        f"repo_root_execution_allowed={bool_text(result['repo_root_execution_allowed'])} "
         f"recovery_snapshot_status={result['recovery_snapshot_status']} "
         f"snapshot_capture_available={bool_text(result['snapshot_capture_available'])} "
         f"restore_available={bool_text(result['restore_available'])} "
@@ -3288,6 +3476,8 @@ def print_compact(result):
         f"mcp_approval_signing_write_tools={bool_text(result['mcp_approval_signing_write_tools'])} "
         f"mcp_validation_chain_metadata_only={bool_text(result['mcp_validation_chain_metadata_only'])} "
         f"mcp_validation_chain_write_tools={bool_text(result['mcp_validation_chain_write_tools'])} "
+        f"mcp_explicit_enablement_metadata_only={bool_text(result['mcp_explicit_enablement_metadata_only'])} "
+        f"mcp_explicit_enablement_write_tools={bool_text(result['mcp_explicit_enablement_write_tools'])} "
         f"mcp_recovery_metadata_only={bool_text(result['mcp_recovery_metadata_only'])} "
         f"mcp_recovery_write_tools={bool_text(result['mcp_recovery_write_tools'])} "
         f"mcp_production_audit_metadata_only={bool_text(result['mcp_production_audit_metadata_only'])} "
@@ -3301,8 +3491,10 @@ def print_compact(result):
         f"signing_policy_status_proof={result['signing_policy_status_proof']} "
         f"approval_validation_chain_proof={result['approval_validation_chain_proof']} "
         f"validation_chain_status_proof={result['validation_chain_status_proof']} "
+        f"explicit_enablement_status_proof={result['explicit_enablement_status_proof']} "
         f"mcp_approval_signing_boundary_proof={result['mcp_approval_signing_boundary_proof']} "
         f"mcp_validation_chain_boundary_proof={result['mcp_validation_chain_boundary_proof']} "
+        f"mcp_explicit_enablement_boundary_proof={result['mcp_explicit_enablement_boundary_proof']} "
         f"recovery_snapshot_status_proof={result['recovery_snapshot_status_proof']} "
         f"recovery_restore_validation_proof={result['recovery_restore_validation_proof']} "
         f"production_audit_ledger_status_proof={result['production_audit_ledger_status_proof']} "
@@ -3399,6 +3591,9 @@ def print_text(result):
     print(f"- approval validation status: {result['approval_validation_status']}")
     print(f"- validation chain status: {result['validation_chain_status']}")
     print(f"- validation passed: {bool_text(result['validation_passed'])}")
+    print(f"- explicit enablement status: {result['explicit_enablement_status']}")
+    print(f"- Execute Real allowed: {bool_text(result['execute_real_allowed'])}")
+    print(f"- repo-root execution allowed: {bool_text(result['repo_root_execution_allowed'])}")
     print(f"- recovery snapshot status: {result['recovery_snapshot_status']}")
     print(f"- snapshot capture available: {bool_text(result['snapshot_capture_available'])}")
     print(f"- restore available: {bool_text(result['restore_available'])}")
@@ -3422,6 +3617,8 @@ def print_text(result):
     print(f"- MCP approval/signing write tools: {bool_text(result['mcp_approval_signing_write_tools'])}")
     print(f"- MCP validation chain metadata only: {bool_text(result['mcp_validation_chain_metadata_only'])}")
     print(f"- MCP validation chain write tools: {bool_text(result['mcp_validation_chain_write_tools'])}")
+    print(f"- MCP explicit enablement metadata only: {bool_text(result['mcp_explicit_enablement_metadata_only'])}")
+    print(f"- MCP explicit enablement write tools: {bool_text(result['mcp_explicit_enablement_write_tools'])}")
     print(f"- MCP recovery metadata only: {bool_text(result['mcp_recovery_metadata_only'])}")
     print(f"- MCP recovery write tools: {bool_text(result['mcp_recovery_write_tools'])}")
     print(f"- MCP production audit metadata only: {bool_text(result['mcp_production_audit_metadata_only'])}")
@@ -3435,8 +3632,10 @@ def print_text(result):
     print(f"- signing policy status proof: {uppercase_status(result['signing_policy_status_proof'])}")
     print(f"- approval validation chain proof: {uppercase_status(result['approval_validation_chain_proof'])}")
     print(f"- validation chain status proof: {uppercase_status(result['validation_chain_status_proof'])}")
+    print(f"- explicit enablement status proof: {uppercase_status(result['explicit_enablement_status_proof'])}")
     print(f"- MCP approval/signing boundary proof: {uppercase_status(result['mcp_approval_signing_boundary_proof'])}")
     print(f"- MCP validation chain boundary proof: {uppercase_status(result['mcp_validation_chain_boundary_proof'])}")
+    print(f"- MCP explicit enablement boundary proof: {uppercase_status(result['mcp_explicit_enablement_boundary_proof'])}")
     print(f"- recovery snapshot status proof: {uppercase_status(result['recovery_snapshot_status_proof'])}")
     print(f"- recovery restore validation proof: {uppercase_status(result['recovery_restore_validation_proof'])}")
     print(f"- production audit ledger status proof: {uppercase_status(result['production_audit_ledger_status_proof'])}")
@@ -3591,6 +3790,13 @@ def run_self_test():
     record(payload.get("mcp_validation_chain_write_tools") is False, "fixture mode reports MCP validation chain write tools unavailable")
     record(payload.get("validation_chain_status_proof") == "pass", "fixture mode reports validation chain status proof status")
     record(payload.get("mcp_validation_chain_boundary_proof") == "pass", "fixture mode reports MCP validation chain boundary proof status")
+    record(payload.get("explicit_enablement_status") == "missing", "fixture mode reports explicit enablement status")
+    record(payload.get("execute_real_allowed") is False, "fixture mode reports explicit enablement keeps Execute Real disallowed")
+    record(payload.get("repo_root_execution_allowed") is False, "fixture mode reports explicit enablement keeps repo-root execution disallowed")
+    record(payload.get("mcp_explicit_enablement_metadata_only") is True, "fixture mode reports MCP explicit enablement metadata-only")
+    record(payload.get("mcp_explicit_enablement_write_tools") is False, "fixture mode reports MCP explicit enablement write tools unavailable")
+    record(payload.get("explicit_enablement_status_proof") == "pass", "fixture mode reports explicit enablement status proof status")
+    record(payload.get("mcp_explicit_enablement_boundary_proof") == "pass", "fixture mode reports MCP explicit enablement boundary proof status")
     record(payload.get("mcp_approval_signing_boundary_proof") == "pass", "fixture mode reports MCP approval signing boundary proof status")
     record(payload.get("recovery_snapshot_status_proof") == "pass", "fixture mode reports recovery snapshot status proof status")
     record(payload.get("recovery_restore_validation_proof") == "pass", "fixture mode reports recovery restore validation proof status")
@@ -3642,8 +3848,10 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("signing_policy_status_proof") == "pass", "fixture full mode tracks signing policy status proof")
     record(full_payload.get("full_check_results", {}).get("approval_validation_chain_proof") == "pass", "fixture full mode tracks approval validation chain proof")
     record(full_payload.get("full_check_results", {}).get("validation_chain_status_proof") == "pass", "fixture full mode tracks validation chain status proof")
+    record(full_payload.get("full_check_results", {}).get("explicit_enablement_status_proof") == "pass", "fixture full mode tracks explicit enablement status proof")
     record(full_payload.get("full_check_results", {}).get("mcp_approval_signing_boundary_proof") == "pass", "fixture full mode tracks MCP approval signing boundary proof")
     record(full_payload.get("full_check_results", {}).get("mcp_validation_chain_boundary_proof") == "pass", "fixture full mode tracks MCP validation chain boundary proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_explicit_enablement_boundary_proof") == "pass", "fixture full mode tracks MCP explicit enablement boundary proof")
     record(full_payload.get("full_check_results", {}).get("recovery_snapshot_status_proof") == "pass", "fixture full mode tracks recovery snapshot status proof")
     record(full_payload.get("full_check_results", {}).get("recovery_restore_validation_proof") == "pass", "fixture full mode tracks recovery restore validation proof")
     record(full_payload.get("full_check_results", {}).get("production_audit_ledger_status_proof") == "pass", "fixture full mode tracks production audit ledger status proof")

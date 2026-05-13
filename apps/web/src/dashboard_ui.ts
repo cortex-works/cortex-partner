@@ -1343,6 +1343,8 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/validation-chain-status-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-validation-chain-boundary-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/explicit-enablement-status-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-explicit-enablement-boundary-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh",
@@ -1748,7 +1750,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     const card = renderCard("Planner Proof Status", [
       createText(
         "p",
-        "Local proof commands for normal development. This card shows disabled Execute Real readiness only: repo-root executor stays design-gated, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements stay required and not enabled, recovery snapshot stays modeled but unavailable, snapshot capture stays unavailable, restore execution stays unavailable, restore validation stays blocked by design, the production audit ledger stays modeled but unavailable, tamper evidence, append-only storage, and external export stay required, patch application stays design-only, write readiness stays not ready, enablement stays disallowed, all major write models exist only as metadata or status surfaces, and no dashboard action enables repo-root writes.",
+        "Local proof commands for normal development. This card shows disabled Execute Real readiness only: repo-root executor stays design-gated, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements stay required and not enabled, recovery snapshot stays modeled but unavailable, snapshot capture stays unavailable, restore execution stays unavailable, restore validation stays blocked by design, the production audit ledger stays modeled but unavailable, tamper evidence, append-only storage, and external export stay required, patch application stays design-only, write readiness stays not ready, explicit enablement stays missing, enablement stays disallowed, all major write models exist only as metadata or status surfaces, and no dashboard action enables repo-root writes.",
         "panel-note",
       ),
       createChipRow([
@@ -1772,6 +1774,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         { label: "Production audit ledger: modeled, unavailable", tone: "success" },
         { label: "Patch application: design-only", tone: "success" },
         { label: "Write readiness: not ready", tone: "success" },
+        { label: "Explicit enablement: missing", tone: "success" },
         { label: "MCP tools: metadata-only", tone: "success" },
         { label: "MCP approval/signing tools: metadata-only", tone: "success" },
         { label: "MCP production audit tools: metadata-only", tone: "success" },
@@ -1807,7 +1810,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       ]),
       createText(
         "p",
-        "Write tools stay disabled in the dashboard. Execute Real is visible only as disabled and inert, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements remain required but not enabled, recovery snapshot capture and restore remain unavailable, restore validation remains blocked by design, the production audit ledger remains modeled but unavailable, tamper evidence, append-only storage, and external export remain required, patch application remains design-only, write readiness remains not ready, enablement remains disallowed, all major write models remain metadata or status only, and no Issue Approval, Sign Approval, Execute Real, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.",
+        "Write tools stay disabled in the dashboard. Execute Real is visible only as disabled and inert, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements remain required but not enabled, recovery snapshot capture and restore remain unavailable, restore validation remains blocked by design, the production audit ledger remains modeled but unavailable, tamper evidence, append-only storage, and external export remain required, patch application remains design-only, write readiness remains not ready, explicit enablement remains missing, enablement remains disallowed, all major write models remain metadata or status only, and no Issue Approval, Sign Approval, Execute Real, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.",
         "panel-note",
       ),
       createInfoGrid([
@@ -1818,6 +1821,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["Signing policy status proof", "available"],
         ["Approval validation chain proof", "available"],
         ["Validation chain status proof", "available"],
+        ["Explicit enablement status proof", "available"],
         ["Recovery snapshot status proof", "available"],
         ["Recovery restore validation proof", "available"],
         ["Production audit ledger status proof", "available"],
@@ -1846,6 +1850,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["Production audit ledger", "modeled, unavailable"],
         ["Patch application", "design-only"],
         ["Write readiness", "not ready"],
+        ["Explicit enablement", "missing"],
         ["Limited executor chain proof", "available"],
         ["Production guard proof", "available"],
         ["Write approval issuer proof", "available"],
@@ -1858,6 +1863,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["MCP executor boundary proof", "available"],
         ["MCP approval signing boundary proof", "available"],
         ["MCP validation chain boundary proof", "available"],
+        ["MCP explicit enablement boundary proof", "available"],
         ["MCP recovery boundary proof", "available"],
         ["MCP limited executor boundary proof", "available"],
         ["MCP write safety metadata proof", "available"],

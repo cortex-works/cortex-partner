@@ -2012,6 +2012,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Production audit ledger: modeled, unavailable");
     expect(section?.textContent).toContain("Patch application: design-only");
     expect(section?.textContent).toContain("Write readiness: not ready");
+    expect(section?.textContent).toContain("Explicit enablement: missing");
     expect(section?.textContent).toContain("MCP tools: metadata-only");
     expect(section?.textContent).toContain("MCP approval/signing tools: metadata-only");
     expect(section?.textContent).toContain("MCP production audit tools: metadata-only");
@@ -2083,6 +2084,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Signing policy status proof");
     expect(proofText).toContain("Approval validation chain proof");
     expect(proofText).toContain("Validation chain status proof");
+    expect(proofText).toContain("Explicit enablement status proof");
     expect(proofText).toContain("Write plan proof");
     expect(proofText).toContain("Write executor decision proof");
     expect(proofText).toContain("Fixture executor");
@@ -2102,6 +2104,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("MCP write plan proof");
     expect(proofText).toContain("MCP executor boundary proof");
     expect(proofText).toContain("MCP validation chain boundary proof");
+    expect(proofText).toContain("MCP explicit enablement boundary proof");
     expect(proofText).toContain("MCP limited executor boundary proof");
     expect(proofText).toContain("MCP write safety metadata proof");
     expect(proofText).toContain("MCP write preflight metadata proof");
@@ -2127,6 +2130,8 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("design-only");
     expect(proofText).toContain("Write readiness");
     expect(proofText).toContain("not ready");
+    expect(proofText).toContain("Explicit enablement");
+    expect(proofText).toContain("missing");
     expect(proofText).toContain("MCP tools");
     expect(proofText).toContain("MCP approval/signing tools");
     expect(proofText).toContain("MCP production audit tools");
@@ -2175,6 +2180,8 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/validation-chain-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-validation-chain-boundary-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/explicit-enablement-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-explicit-enablement-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh");
