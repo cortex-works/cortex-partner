@@ -111,6 +111,7 @@ pub mod cortex_handlers {
         write_preflight::{WritePreflightRequest, build_write_preflight_decision},
         write_production_audit_ledger::build_production_audit_ledger_state,
         write_readiness_decision::build_write_readiness_decision,
+        write_readiness_freeze::build_write_readiness_freeze,
         write_recovery::build_write_recovery_packet,
         write_recovery_restore_validation::build_recovery_restore_validation,
         write_recovery_snapshot::build_recovery_snapshot_state,
@@ -849,6 +850,9 @@ pub mod cortex_handlers {
                 }
                 "cortex.write_readiness_decision" => {
                     self.handle_cortex_write_readiness_decision(request)
+                }
+                "cortex.write_readiness_freeze_status" => {
+                    self.handle_cortex_write_readiness_freeze_status(request)
                 }
                 "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
@@ -2356,6 +2360,14 @@ pub mod cortex_handlers {
             self.handle_cortex_write_readiness_decision_with_proof_health(request, &proof_health)
         }
 
+        fn handle_cortex_write_readiness_freeze_status(
+            &self,
+            request: &McpRequest,
+        ) -> McpResponse {
+            let proof_health = Self::load_write_readiness_proof_health();
+            self.handle_cortex_write_readiness_freeze_status_with_proof_health(request, &proof_health)
+        }
+
         fn handle_cortex_write_readiness_decision_with_proof_health(
             &self,
             request: &McpRequest,
@@ -2436,6 +2448,62 @@ pub mod cortex_handlers {
                     "content": [{
                         "type": "text",
                         "text": Self::write_readiness_decision_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_write_readiness_freeze_status_with_proof_health(
+            &self,
+            request: &McpRequest,
+            proof_health: &Value,
+        ) -> McpResponse {
+            let status = build_write_readiness_freeze(proof_health);
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.write_readiness_freeze_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "write_readiness_status": status_value
+                        .get("write_readiness_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "enablement_allowed": status.enablement_allowed,
+                    "execute_real_disabled": status.execute_real_disabled,
+                    "repo_root_execution_disabled": status.repo_root_execution_disabled,
+                    "approval_issuer_draft_only": status.approval_issuer_draft_only,
+                    "signing_policy_not_configured": status.signing_policy_not_configured,
+                    "validation_chain_blocked_by_design": status.validation_chain_blocked_by_design,
+                    "recovery_snapshot_not_enabled": status.recovery_snapshot_not_enabled,
+                    "production_audit_ledger_not_enabled": status.production_audit_ledger_not_enabled,
+                    "patch_application_design_only": status.patch_application_design_only,
+                    "explicit_enablement_missing": status.explicit_enablement_missing,
+                    "final_write_decision_required": status.final_write_decision_required,
+                    "future_enablement_requires_new_approval": status.future_enablement_requires_new_approval,
+                    "proof_health_status": status.proof_health_status,
+                    "proof_health_write_tools_enabled": status.proof_health_write_tools_enabled,
+                    "proof_health_mcp_executable_write_tools": status.proof_health_mcp_executable_write_tools,
+                    "blockers": status_value
+                        .get("blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "recommended_next_decision": status_value
+                        .get("recommended_next_decision")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "human_decision_options": status_value
+                        .get("human_decision_options")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::write_readiness_freeze_summary_text(&status),
                     }],
                 }),
             )
@@ -3691,6 +3759,22 @@ pub mod cortex_handlers {
                 repo_root_execution_allowed = status.repo_root_execution_allowed,
                 proof_health_status = status.proof_health_status,
                 next_required_human_decision = status.next_required_human_decision,
+            )
+        }
+
+        fn write_readiness_freeze_summary_text(
+            status: &cortex_core::write_readiness_freeze::WriteReadinessFreeze,
+        ) -> String {
+            format!(
+                "Read-only write readiness freeze status. mcp_executable_write_tools=false. write_readiness_status={write_readiness_status:?}. enablement_allowed={enablement_allowed}. execute_real_disabled={execute_real_disabled}. repo_root_execution_disabled={repo_root_execution_disabled}. final_write_decision_required={final_write_decision_required}. future_enablement_requires_new_approval={future_enablement_requires_new_approval}. proof_health_status={proof_health_status}. recommended_next_decision={recommended_next_decision:?}",
+                write_readiness_status = status.write_readiness_status,
+                enablement_allowed = status.enablement_allowed,
+                execute_real_disabled = status.execute_real_disabled,
+                repo_root_execution_disabled = status.repo_root_execution_disabled,
+                final_write_decision_required = status.final_write_decision_required,
+                future_enablement_requires_new_approval = status.future_enablement_requires_new_approval,
+                proof_health_status = status.proof_health_status,
+                recommended_next_decision = status.recommended_next_decision,
             )
         }
 
@@ -6092,6 +6176,7 @@ pub mod cortex_handlers {
                 .collect::<Vec<_>>();
 
             assert!(names.contains(&"cortex.write_readiness_decision"));
+            assert!(names.contains(&"cortex.write_readiness_freeze_status"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
             assert!(!names.contains(&"cortex.apply_repo_patch"));
@@ -6622,6 +6707,71 @@ pub mod cortex_handlers {
             assert_eq!(
                 payload["structuredContent"]["explicit_enablement_status"],
                 "missing"
+            );
+            assert!(blocker_values.contains(&"patch_application_design_only"));
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
+            assert!(!blocker_values.contains(&"proof_health_unavailable"));
+            assert!(payload["status"].get("approval_token").is_none());
+            assert!(payload["status"].get("signature").is_none());
+            assert!(payload["status"].get("apply_result").is_none());
+        }
+
+        #[test]
+        fn test_write_readiness_freeze_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let request = tool_call_request(
+                7056,
+                "cortex.write_readiness_freeze_status",
+                serde_json::json!({}),
+            );
+            let proof_health = serde_json::json!({
+                "status": "pass",
+                "write_tools_enabled": false,
+                "mcp_executable_write_tools": false,
+                "approval_validation_status": "blocked_by_design",
+            });
+            let response = handlers.handle_cortex_write_readiness_freeze_status_with_proof_health(
+                &request,
+                &proof_health,
+            );
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let blockers = payload["blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            let decision_options = payload["human_decision_options"].as_array().unwrap();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["write_readiness_status"], "not_ready");
+            assert_eq!(payload["enablement_allowed"], false);
+            assert_eq!(payload["execute_real_disabled"], true);
+            assert_eq!(payload["repo_root_execution_disabled"], true);
+            assert_eq!(payload["approval_issuer_draft_only"], true);
+            assert_eq!(payload["signing_policy_not_configured"], true);
+            assert_eq!(payload["validation_chain_blocked_by_design"], true);
+            assert_eq!(payload["recovery_snapshot_not_enabled"], true);
+            assert_eq!(payload["production_audit_ledger_not_enabled"], true);
+            assert_eq!(payload["patch_application_design_only"], true);
+            assert_eq!(payload["explicit_enablement_missing"], true);
+            assert_eq!(payload["final_write_decision_required"], true);
+            assert_eq!(payload["future_enablement_requires_new_approval"], true);
+            assert_eq!(payload["proof_health_status"], "pass");
+            assert_eq!(payload["proof_health_write_tools_enabled"], false);
+            assert_eq!(payload["proof_health_mcp_executable_write_tools"], false);
+            assert_eq!(
+                payload["recommended_next_decision"],
+                "stop_or_authorize_future_enablement_design"
+            );
+            assert_eq!(decision_options.len(), 2);
+            assert_eq!(decision_options[0]["decision"], "stop");
+            assert_eq!(decision_options[1]["decision"], "proceed_to_future_enablement_design");
+            assert_eq!(payload["status"]["write_readiness_status"], "not_ready");
+            assert_eq!(
+                payload["structuredContent"]["write_readiness_status"],
+                "not_ready"
             );
             assert!(blocker_values.contains(&"patch_application_design_only"));
             assert!(blocker_values.contains(&"explicit_enablement_missing"));

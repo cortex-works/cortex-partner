@@ -614,6 +614,36 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The write readiness decision metadata" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.write_readiness_freeze_status",
+            "Write Readiness Freeze Status",
+            "Read-only. Returns the final write readiness freeze packet without enabling writes, applying patches, or exposing executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "write_readiness_status": { "type": "string" },
+                "enablement_allowed": { "type": "boolean" },
+                "execute_real_disabled": { "type": "boolean" },
+                "repo_root_execution_disabled": { "type": "boolean" },
+                "approval_issuer_draft_only": { "type": "boolean" },
+                "signing_policy_not_configured": { "type": "boolean" },
+                "validation_chain_blocked_by_design": { "type": "boolean" },
+                "recovery_snapshot_not_enabled": { "type": "boolean" },
+                "production_audit_ledger_not_enabled": { "type": "boolean" },
+                "patch_application_design_only": { "type": "boolean" },
+                "explicit_enablement_missing": { "type": "boolean" },
+                "final_write_decision_required": { "type": "boolean" },
+                "future_enablement_requires_new_approval": { "type": "boolean" },
+                "proof_health_status": { "type": "string" },
+                "proof_health_write_tools_enabled": { "type": "boolean" },
+                "proof_health_mcp_executable_write_tools": { "type": "boolean" },
+                "blockers": { "type": "array" },
+                "recommended_next_decision": { "type": "string" },
+                "human_decision_options": { "type": "array" },
+                "status": { "type": "object", "description": "The write readiness freeze metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.approval_validation_chain",
             "Approval Validation Chain",
@@ -931,6 +961,7 @@ mod tests {
         assert!(names.contains(&"cortex.production_audit_ledger_status"));
         assert!(names.contains(&"cortex.patch_application_status"));
         assert!(names.contains(&"cortex.write_readiness_decision"));
+        assert!(names.contains(&"cortex.write_readiness_freeze_status"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.validation_chain_status"));
         assert!(names.contains(&"cortex.explicit_enablement_status"));
