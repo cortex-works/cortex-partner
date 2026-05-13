@@ -615,14 +615,18 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
     let original_content = fs::read_to_string(&repo_target_path).ok();
     let original_content_hash = original_content.as_deref().map(hash_input);
 
-    if let Some(parent) = fixture_path.parent() {
-        if let Err(error) = fs::create_dir_all(parent) {
-            decision.add_blocker(WriteExecutionBlocker::new(
-                WriteExecutionBlockerCode::FixtureRootRequired,
-                format!("failed to create fixture parent directory: {error}"),
-            ));
-            return blocked_fixture_result(decision, result, "fixture apply blocked because fixture directories could not be created");
-        }
+    if let Some(parent) = fixture_path.parent()
+        && let Err(error) = fs::create_dir_all(parent)
+    {
+        decision.add_blocker(WriteExecutionBlocker::new(
+            WriteExecutionBlockerCode::FixtureRootRequired,
+            format!("failed to create fixture parent directory: {error}"),
+        ));
+        return blocked_fixture_result(
+            decision,
+            result,
+            "fixture apply blocked because fixture directories could not be created",
+        );
     }
 
     let snapshot_path = if let Some(content) = original_content.as_deref() {
@@ -631,14 +635,18 @@ pub fn execute_write_plan_in_fixture(plan: &WritePlan, fixture_root: &Path) -> W
             .join(&result.execution_id)
             .join("snapshot")
             .join(&target_path);
-        if let Some(parent) = snapshot_path.parent() {
-            if let Err(error) = fs::create_dir_all(parent) {
-                decision.add_blocker(WriteExecutionBlocker::new(
-                    WriteExecutionBlockerCode::FixtureRootRequired,
-                    format!("failed to create snapshot directory: {error}"),
-                ));
-                return blocked_fixture_result(decision, result, "fixture apply blocked because snapshot directories could not be created");
-            }
+        if let Some(parent) = snapshot_path.parent()
+            && let Err(error) = fs::create_dir_all(parent)
+        {
+            decision.add_blocker(WriteExecutionBlocker::new(
+                WriteExecutionBlockerCode::FixtureRootRequired,
+                format!("failed to create snapshot directory: {error}"),
+            ));
+            return blocked_fixture_result(
+                decision,
+                result,
+                "fixture apply blocked because snapshot directories could not be created",
+            );
         }
         if let Err(error) = fs::write(&snapshot_path, content) {
             decision.add_blocker(WriteExecutionBlocker::new(
@@ -851,17 +859,17 @@ pub fn rollback_write_execution_in_fixture(execution: &WriteExecutionResult) -> 
             }
         };
 
-        if let Some(parent) = fixture_path.parent() {
-            if let Err(error) = fs::create_dir_all(parent) {
-                return block_existing_execution(
-                    result,
-                    WriteExecutionBlocker::new(
-                        WriteExecutionBlockerCode::FixtureRootRequired,
-                        format!("failed to create fixture rollback parent: {error}"),
-                    ),
-                    "fixture rollback blocked because fixture directories could not be created",
-                );
-            }
+        if let Some(parent) = fixture_path.parent()
+            && let Err(error) = fs::create_dir_all(parent)
+        {
+            return block_existing_execution(
+                result,
+                WriteExecutionBlocker::new(
+                    WriteExecutionBlockerCode::FixtureRootRequired,
+                    format!("failed to create fixture rollback parent: {error}"),
+                ),
+                "fixture rollback blocked because fixture directories could not be created",
+            );
         }
 
         if let Err(error) = fs::write(&fixture_path, &snapshot_contents) {
