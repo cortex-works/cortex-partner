@@ -50,9 +50,9 @@ mod exec;
 mod partner_workflow;
 mod reliability;
 mod token_bench;
+mod write_approval;
 mod write_approval_issuer;
 mod write_approval_validation;
-mod write_approval;
 mod write_audit;
 mod write_confirmation;
 mod write_executor;
@@ -64,10 +64,10 @@ mod write_plan;
 mod write_preflight;
 mod write_production_audit_ledger;
 mod write_readiness_decision;
-mod write_repo_executor;
 mod write_recovery;
 mod write_recovery_restore_validation;
 mod write_recovery_snapshot;
+mod write_repo_executor;
 mod write_signing_policy;
 mod write_validation_chain;
 
@@ -2459,9 +2459,17 @@ enum ToolAction {
         about = "Classify limited executor preflight readiness only (never executes or mutates repo files)"
     )]
     WritePreflight {
-        #[arg(long, conflicts_with = "decision_json", required_unless_present = "decision_json")]
+        #[arg(
+            long,
+            conflicts_with = "decision_json",
+            required_unless_present = "decision_json"
+        )]
         plan_json: Option<String>,
-        #[arg(long, conflicts_with = "plan_json", required_unless_present = "plan_json")]
+        #[arg(
+            long,
+            conflicts_with = "plan_json",
+            required_unless_present = "plan_json"
+        )]
         decision_json: Option<String>,
         #[arg(long)]
         approval_json: Option<String>,
@@ -2476,7 +2484,9 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview staged write confirmation only (never executes or mutates repo files)")]
+    #[command(
+        about = "Preview staged write confirmation only (never executes or mutates repo files)"
+    )]
     WriteConfirmationPreview {
         #[arg(long)]
         preflight_json: String,
@@ -2542,7 +2552,11 @@ enum ToolAction {
     },
     #[command(about = "Build a fixture-only write recovery packet from execution JSON")]
     WriteRecoveryPacket {
-        #[arg(long, conflicts_with = "plan_json", required_unless_present = "plan_json")]
+        #[arg(
+            long,
+            conflicts_with = "plan_json",
+            required_unless_present = "plan_json"
+        )]
         execution_json: Option<String>,
         #[arg(long, conflicts_with = "execution_json", requires_all = ["decision_json", "fixture_root"])]
         plan_json: Option<String>,
@@ -2565,12 +2579,16 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the draft-only production approval issuer status only (never issues tokens, signs, or mutates repo files)")]
+    #[command(
+        about = "Show the draft-only production approval issuer status only (never issues tokens, signs, or mutates repo files)"
+    )]
     ApprovalIssuerStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Build the approval validation chain only (never issues, signs, executes, or mutates repo files)")]
+    #[command(
+        about = "Build the approval validation chain only (never issues, signs, executes, or mutates repo files)"
+    )]
     ApprovalValidationChain {
         #[arg(long)]
         preflight_json: String,
@@ -2587,27 +2605,37 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the production signing policy status only (never signs, emits key material, or mutates repo files)")]
+    #[command(
+        about = "Show the production signing policy status only (never signs, emits key material, or mutates repo files)"
+    )]
     SigningPolicyStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the validation chain architecture status only (never validates for write, executes, or mutates repo files)")]
+    #[command(
+        about = "Show the validation chain architecture status only (never validates for write, executes, or mutates repo files)"
+    )]
     ValidationChainStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the explicit enablement status only (never enables Execute Real, authorizes repo-root execution, or mutates repo files)")]
+    #[command(
+        about = "Show the explicit enablement status only (never enables Execute Real, authorizes repo-root execution, or mutates repo files)"
+    )]
     ExplicitEnablementStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the recovery snapshot status only (never captures snapshots, restores, or mutates repo files)")]
+    #[command(
+        about = "Show the recovery snapshot status only (never captures snapshots, restores, or mutates repo files)"
+    )]
     RecoverySnapshotStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Validate restore prerequisites only (never restores, executes, or mutates repo files)")]
+    #[command(
+        about = "Validate restore prerequisites only (never restores, executes, or mutates repo files)"
+    )]
     RecoveryRestoreValidation {
         #[arg(long)]
         preflight_json: String,
@@ -2618,27 +2646,37 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the production audit ledger status only (never writes production audit events, exports, or mutates repo files)")]
+    #[command(
+        about = "Show the production audit ledger status only (never writes production audit events, exports, or mutates repo files)"
+    )]
     ProductionAuditLedgerStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the patch application design status only (never applies patches, writes files, or mutates repo paths)")]
+    #[command(
+        about = "Show the patch application design status only (never applies patches, writes files, or mutates repo paths)"
+    )]
     PatchApplicationStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the final write readiness decision only (never enables writes, applies patches, or mutates repo files)")]
+    #[command(
+        about = "Show the final write readiness decision only (never enables writes, applies patches, or mutates repo files)"
+    )]
     WriteReadinessDecision {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Show the disabled Execute Real status only (never executes or mutates repo files)")]
+    #[command(
+        about = "Show the disabled Execute Real status only (never executes or mutates repo files)"
+    )]
     ExecuteRealStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview the operator approval ceremony only (never signs, issues, executes, or mutates repo files)")]
+    #[command(
+        about = "Preview the operator approval ceremony only (never signs, issues, executes, or mutates repo files)"
+    )]
     OperatorApprovalCeremony {
         #[arg(long)]
         preflight_json: String,
@@ -2650,7 +2688,9 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview repo-root executor preflight only (never executes or mutates repo files)")]
+    #[command(
+        about = "Preview repo-root executor preflight only (never executes or mutates repo files)"
+    )]
     RepoExecutorPreflight {
         #[arg(long)]
         target: String,
@@ -2661,7 +2701,9 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview repo-root executor approval only (never executes or mutates repo files)")]
+    #[command(
+        about = "Preview repo-root executor approval only (never executes or mutates repo files)"
+    )]
     RepoExecutorApprovalCheck {
         #[arg(long)]
         preflight_json: String,
@@ -2670,14 +2712,18 @@ enum ToolAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview repo-root recovery requirements only (never executes or mutates repo files)")]
+    #[command(
+        about = "Preview repo-root recovery requirements only (never executes or mutates repo files)"
+    )]
     RepoExecutorRecoveryPlan {
         #[arg(long)]
         preflight_json: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
-    #[command(about = "Preview a blocked repo-root executor attempt only (never executes or mutates repo files)")]
+    #[command(
+        about = "Preview a blocked repo-root executor attempt only (never executes or mutates repo files)"
+    )]
     RepoExecutorAttempt {
         #[arg(long)]
         preflight_json: String,
@@ -7745,8 +7791,8 @@ mod tests {
 
     #[test]
     fn test_tools_write_production_guard_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "write-production-guard", "--json"])
-            .unwrap();
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "write-production-guard", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7758,8 +7804,8 @@ mod tests {
 
     #[test]
     fn test_tools_execute_real_status_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "execute-real-status", "--json"])
-            .unwrap();
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "execute-real-status", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7771,8 +7817,8 @@ mod tests {
 
     #[test]
     fn test_tools_approval_issuer_status_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "approval-issuer-status", "--json"])
-            .unwrap();
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "approval-issuer-status", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7784,8 +7830,8 @@ mod tests {
 
     #[test]
     fn test_tools_signing_policy_status_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "signing-policy-status", "--json"])
-            .unwrap();
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "signing-policy-status", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7797,8 +7843,8 @@ mod tests {
 
     #[test]
     fn test_tools_recovery_snapshot_status_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "recovery-snapshot-status", "--json"])
-            .unwrap();
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "recovery-snapshot-status", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7859,8 +7905,8 @@ mod tests {
 
     #[test]
     fn test_tools_patch_application_status_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "patch-application-status", "--json"])
-            .unwrap();
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "patch-application-status", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7873,8 +7919,7 @@ mod tests {
     #[test]
     fn test_tools_write_readiness_decision_parses() {
         let cli =
-            Cli::try_parse_from(["cortex", "tools", "write-readiness-decision", "--json"])
-                .unwrap();
+            Cli::try_parse_from(["cortex", "tools", "write-readiness-decision", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7930,8 +7975,7 @@ mod tests {
     #[test]
     fn test_tools_validation_chain_status_parses() {
         let cli =
-            Cli::try_parse_from(["cortex", "tools", "validation-chain-status", "--json"])
-                .unwrap();
+            Cli::try_parse_from(["cortex", "tools", "validation-chain-status", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7943,13 +7987,8 @@ mod tests {
 
     #[test]
     fn test_tools_explicit_enablement_status_parses() {
-        let cli = Cli::try_parse_from([
-            "cortex",
-            "tools",
-            "explicit-enablement-status",
-            "--json",
-        ])
-        .unwrap();
+        let cli = Cli::try_parse_from(["cortex", "tools", "explicit-enablement-status", "--json"])
+            .unwrap();
 
         assert!(matches!(
             cli.command,
@@ -7984,8 +8023,8 @@ mod tests {
 
     #[test]
     fn test_tools_repo_executor_design_status_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "repo-executor-status", "--json"])
-            .unwrap();
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "repo-executor-status", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,
