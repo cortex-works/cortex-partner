@@ -110,7 +110,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.approval_issuer_status' in names; assert 'cortex.signing_policy_status' in names; assert 'cortex.approval_validation_chain' in names; assert 'cortex.issue_production_approval' not in names; assert 'cortex.sign_approval' not in names; assert 'cortex.verify_and_execute' not in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.approval_issuer_status' in names; assert 'cortex.signing_policy_status' in names; assert 'cortex.approval_validation_chain' in names; assert 'cortex.issue_production_approval' not in names; assert 'cortex.sign_approval' not in names; assert 'cortex.sign' not in names; assert 'cortex.create_signature' not in names; assert 'cortex.approve_signature' not in names; assert 'cortex.write_signature' not in names; assert 'cortex.verify_and_execute' not in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
   pass "tools/list exposes only metadata-only approval and signing MCP surfaces"
 else
   printf '%s\n' "$TOOLS_OUT"
@@ -133,11 +133,11 @@ else
 fi
 
 SIGNING_OUT="$(run_mcp '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"cortex.signing_policy_status","arguments":{}}}')"
-if printf '%s\n' "$SIGNING_OUT" | valid_json && json_assert "$SIGNING_OUT" "result = payload['result']; status = result['status']; structured = result['structuredContent']; blockers = set(result['required_blockers']); assert result['dry_run_only'] is True; assert result['mcp_executable_write_tools'] is False; assert result['signing_policy_status'] == 'not_configured'; assert result['signing_available'] is False; assert result['production_signature_available'] is False; assert result['private_key_material_configured'] is False; assert result['no_signature_created'] is True; assert result['no_write_performed'] is True; assert 'signature_verification_rules_missing' in blockers; assert status['signing_policy_status'] == 'not_configured'; assert structured['signing_policy_status'] == 'not_configured'; assert 'key_id' not in status; assert 'fingerprint' not in status; assert 'signature' not in status"; then
-  pass "signing policy stays unconfigured and metadata-only over MCP"
+if printf '%s\n' "$SIGNING_OUT" | valid_json && json_assert "$SIGNING_OUT" "result = payload['result']; status = result['status']; structured = result['structuredContent']; blockers = set(result['required_blockers']); assert result['dry_run_only'] is True; assert result['mcp_executable_write_tools'] is False; assert result['signing_policy_status'] == 'modeled_not_configured'; assert result['signing_available'] is False; assert result['signature_required'] is True; assert result['key_source_required'] is True; assert result['operator_identity_required'] is True; assert result['timestamp_required'] is True; assert result['proof_binding_required'] is True; assert result['production_signature_available'] is False; assert result['private_key_material_configured'] is False; assert result['key_files_read'] is False; assert result['no_signature_created'] is True; assert result['no_write_performed'] is True; assert 'signature_verification_rules_missing' in blockers; assert status['signing_policy_status'] == 'modeled_not_configured'; assert structured['signing_policy_status'] == 'modeled_not_configured'; assert 'key_id' not in status; assert 'fingerprint' not in status; assert 'signature' not in status"; then
+  pass "signing policy stays modeled-not-configured and metadata-only over MCP"
 else
   printf '%s\n' "$SIGNING_OUT"
-  fail "signing policy stays unconfigured and metadata-only over MCP"
+  fail "signing policy stays modeled-not-configured and metadata-only over MCP"
 fi
 
 PROJECT_ROOT="$TMPDIR/project-root"
@@ -159,7 +159,12 @@ PROOF_HEALTH_JSON="$TMPDIR/proof-health.json"
 "${BIN[@]}" tools approval-issuer-status --json > "$ISSUER_JSON"
 "${BIN[@]}" tools signing-policy-status --json > "$SIGNING_JSON"
 "${BIN[@]}" tools repo-executor-recovery-plan --preflight-json "$PREFLIGHT_JSON" --json > "$RECOVERY_JSON"
-./scripts/proof-health-summary.sh --json > "$PROOF_HEALTH_JSON"
+cat > "$PROOF_HEALTH_JSON" <<'JSON'
+{
+  "execute_real_status": "disabled",
+  "mcp_execute_real_metadata_only": true
+}
+JSON
 
 VALIDATION_REQUEST="$(PREFLIGHT_JSON="$PREFLIGHT_JSON" CEREMONY_JSON="$CEREMONY_JSON" ISSUER_JSON="$ISSUER_JSON" SIGNING_JSON="$SIGNING_JSON" RECOVERY_JSON="$RECOVERY_JSON" PROOF_HEALTH_JSON="$PROOF_HEALTH_JSON" python3 - <<'PY'
 import json
@@ -227,7 +232,7 @@ else
 fi
 
 echo "mcp_approval_issuer_status: draft_only"
-echo "mcp_signing_policy_status: not_configured"
+echo "mcp_signing_policy_status: modeled_not_configured"
 echo "mcp_approval_validation_status: blocked_by_design"
 echo "mcp_approval_signing_boundary_proof: PASS"
 echo

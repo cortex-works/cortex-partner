@@ -1947,8 +1947,14 @@ pub mod cortex_handlers {
                         .cloned()
                         .unwrap_or(Value::Null),
                     "signing_available": status.signing_available,
+                    "signature_required": status.signature_required,
+                    "key_source_required": status.key_source_required,
+                    "operator_identity_required": status.operator_identity_required,
+                    "timestamp_required": status.timestamp_required,
+                    "proof_binding_required": status.proof_binding_required,
                     "production_signature_available": status.production_signature_available,
                     "private_key_material_configured": status.private_key_material_configured,
+                    "key_files_read": status.key_files_read,
                     "primary_blocker": status_value
                         .get("primary_blocker")
                         .cloned()
@@ -3435,11 +3441,17 @@ pub mod cortex_handlers {
             status: &cortex_core::write_signing_policy::SigningPolicyState,
         ) -> String {
             format!(
-                "Read-only signing policy status. mcp_executable_write_tools=false. signing_policy_status={signing_policy_status:?}. signing_available={signing_available}. production_signature_available={production_signature_available}. private_key_material_configured={private_key_material_configured}. primary_blocker={primary_blocker:?}",
+                "Read-only signing policy status. mcp_executable_write_tools=false. signing_policy_status={signing_policy_status:?}. signing_available={signing_available}. signature_required={signature_required}. key_source_required={key_source_required}. operator_identity_required={operator_identity_required}. timestamp_required={timestamp_required}. proof_binding_required={proof_binding_required}. production_signature_available={production_signature_available}. private_key_material_configured={private_key_material_configured}. key_files_read={key_files_read}. primary_blocker={primary_blocker:?}",
                 signing_policy_status = status.signing_policy_status,
                 signing_available = status.signing_available,
+                signature_required = status.signature_required,
+                key_source_required = status.key_source_required,
+                operator_identity_required = status.operator_identity_required,
+                timestamp_required = status.timestamp_required,
+                proof_binding_required = status.proof_binding_required,
                 production_signature_available = status.production_signature_available,
                 private_key_material_configured = status.private_key_material_configured,
+                key_files_read = status.key_files_read,
                 primary_blocker = status.primary_blocker,
             )
         }
@@ -6003,15 +6015,21 @@ pub mod cortex_handlers {
                 .collect::<Vec<_>>();
             assert_eq!(payload["dry_run_only"], true);
             assert_eq!(payload["mcp_executable_write_tools"], false);
-            assert_eq!(payload["signing_policy_status"], "not_configured");
+            assert_eq!(payload["signing_policy_status"], "modeled_not_configured");
             assert_eq!(payload["signing_available"], false);
+            assert_eq!(payload["signature_required"], true);
+            assert_eq!(payload["key_source_required"], true);
+            assert_eq!(payload["operator_identity_required"], true);
+            assert_eq!(payload["timestamp_required"], true);
+            assert_eq!(payload["proof_binding_required"], true);
             assert_eq!(payload["production_signature_available"], false);
             assert_eq!(payload["private_key_material_configured"], false);
+            assert_eq!(payload["key_files_read"], false);
             assert_eq!(payload["primary_blocker"], "signing_key_not_configured");
             assert_eq!(payload["no_signature_created"], true);
             assert_eq!(payload["no_write_performed"], true);
-            assert_eq!(payload["status"]["signing_policy_status"], "not_configured");
-            assert_eq!(payload["structuredContent"]["signing_policy_status"], "not_configured");
+            assert_eq!(payload["status"]["signing_policy_status"], "modeled_not_configured");
+            assert_eq!(payload["structuredContent"]["signing_policy_status"], "modeled_not_configured");
             assert!(blocker_values.contains(&"signature_verification_rules_missing"));
             assert!(payload["status"].get("key_id").is_none());
             assert!(payload["status"].get("fingerprint").is_none());
@@ -6241,7 +6259,7 @@ pub mod cortex_handlers {
             assert_eq!(payload["repo_root_execution_enabled"], false);
             assert_eq!(payload["repo_root_mutation_allowed"], false);
             assert_eq!(payload["approval_issuer_status"], "draft_only");
-            assert_eq!(payload["signing_policy_status"], "not_configured");
+            assert_eq!(payload["signing_policy_status"], "modeled_not_configured");
             assert_eq!(payload["validation_chain_status"], "blocked_by_design");
             assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
             assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
