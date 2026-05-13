@@ -220,12 +220,12 @@ fn merge_secret_ranges(matches: Vec<(Range<usize>, SecretMatchKind)>) -> Vec<Sec
 
     let mut merged: Vec<SecretRange> = Vec::new();
     for (range, kind) in sorted_matches {
-        if let Some(last) = merged.last_mut() {
-            if range.start <= last.end {
-                last.end = last.end.max(range.end);
-                last.kinds.insert(kind);
-                continue;
-            }
+        if let Some(last) = merged.last_mut()
+            && range.start <= last.end
+        {
+            last.end = last.end.max(range.end);
+            last.kinds.insert(kind);
+            continue;
         }
 
         let mut kinds = BTreeSet::new();
