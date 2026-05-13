@@ -5277,14 +5277,16 @@ fn run() -> anyhow::Result<()> {
                 json,
             } => {
                 write_preflight::run_write_preflight_preview(
-                    plan_json.as_deref(),
-                    decision_json.as_deref(),
-                    approval_json.as_deref(),
-                    audit_status_json.as_deref(),
-                    recovery_json.as_deref(),
-                    fixture_root.as_deref(),
-                    &repo_root,
-                    json,
+                    write_preflight::WritePreflightPreviewArgs {
+                        plan_json: plan_json.as_deref(),
+                        decision_json: decision_json.as_deref(),
+                        approval_json: approval_json.as_deref(),
+                        audit_status_json: audit_status_json.as_deref(),
+                        recovery_json: recovery_json.as_deref(),
+                        fixture_root: fixture_root.as_deref(),
+                        repo_root: &repo_root,
+                        json,
+                    },
                 )?;
             }
             ToolAction::WriteConfirmationPreview {

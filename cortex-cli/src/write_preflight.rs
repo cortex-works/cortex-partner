@@ -11,16 +11,29 @@ use cortex_core::{
 };
 use serde::Deserialize;
 
-pub fn run_write_preflight_preview(
-    plan_json: Option<&str>,
-    decision_json: Option<&str>,
-    approval_json: Option<&str>,
-    audit_status_json: Option<&str>,
-    recovery_json: Option<&str>,
-    fixture_root: Option<&str>,
-    repo_root: &str,
-    json: bool,
-) -> Result<()> {
+pub struct WritePreflightPreviewArgs<'a> {
+    pub plan_json: Option<&'a str>,
+    pub decision_json: Option<&'a str>,
+    pub approval_json: Option<&'a str>,
+    pub audit_status_json: Option<&'a str>,
+    pub recovery_json: Option<&'a str>,
+    pub fixture_root: Option<&'a str>,
+    pub repo_root: &'a str,
+    pub json: bool,
+}
+
+pub fn run_write_preflight_preview(args: WritePreflightPreviewArgs<'_>) -> Result<()> {
+    let WritePreflightPreviewArgs {
+        plan_json,
+        decision_json,
+        approval_json,
+        audit_status_json,
+        recovery_json,
+        fixture_root,
+        repo_root,
+        json,
+    } = args;
+
     let fixture_root_path = fixture_root.map(Path::new);
     let mut request = if let Some(plan_json) = plan_json {
         let plan_json = read_json_input(plan_json, "write preflight")?;
