@@ -102,6 +102,7 @@ pub mod cortex_handlers {
             build_write_execution_decision, build_write_execution_production_check,
             build_write_production_guard_status,
         },
+        write_explicit_enablement::build_explicit_enablement_state,
         write_fixture_executor::build_fixture_executor_status,
         write_plan::{
             DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
@@ -830,6 +831,9 @@ pub mod cortex_handlers {
                 }
                 "cortex.validation_chain_status" => {
                     self.handle_cortex_validation_chain_status(request)
+                }
+                "cortex.explicit_enablement_status" => {
+                    self.handle_cortex_explicit_enablement_status(request)
                 }
                 "cortex.signing_policy_status" => {
                     self.handle_cortex_signing_policy_status(request)
@@ -2058,6 +2062,82 @@ pub mod cortex_handlers {
                     "content": [{
                         "type": "text",
                         "text": Self::validation_chain_status_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_explicit_enablement_status(&self, request: &McpRequest) -> McpResponse {
+            let status = build_explicit_enablement_state();
+            let status_value = serde_json::to_value(&status)
+                .unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.explicit_enablement_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "explicit_enablement_status": status_value
+                        .get("explicit_enablement_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "enablement_allowed": status.enablement_allowed,
+                    "execute_real_allowed": status.execute_real_allowed,
+                    "repo_root_execution_allowed": status.repo_root_execution_allowed,
+                    "execute_real_status": status_value
+                        .get("execute_real_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "repo_executor_design_status": status_value
+                        .get("repo_executor_design_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "repo_executor_gate_status": status_value
+                        .get("repo_executor_gate_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "approval_issuer_status": status_value
+                        .get("approval_issuer_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "signing_policy_status": status_value
+                        .get("signing_policy_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "validation_chain_status": status_value
+                        .get("validation_chain_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "recovery_snapshot_status": status_value
+                        .get("recovery_snapshot_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "production_audit_ledger_status": status_value
+                        .get("production_audit_ledger_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "patch_application_status": status_value
+                        .get("patch_application_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_prerequisites": status_value
+                        .get("required_prerequisites")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "primary_blocker": status_value
+                        .get("primary_blocker")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "required_blockers": status_value
+                        .get("required_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::explicit_enablement_status_summary_text(&status),
                     }],
                 }),
             )
@@ -3588,6 +3668,19 @@ pub mod cortex_handlers {
                 validation_passed = status.validation_passed,
                 repo_mutation_detected = status.repo_mutation_detected,
                 no_write_performed = status.no_write_performed,
+                primary_blocker = status.primary_blocker,
+            )
+        }
+
+        fn explicit_enablement_status_summary_text(
+            status: &cortex_core::write_explicit_enablement::ExplicitEnablementState,
+        ) -> String {
+            format!(
+                "Read-only explicit enablement status. mcp_executable_write_tools=false. explicit_enablement_status={explicit_enablement_status:?}. enablement_allowed={enablement_allowed}. execute_real_allowed={execute_real_allowed}. repo_root_execution_allowed={repo_root_execution_allowed}. primary_blocker={primary_blocker:?}",
+                explicit_enablement_status = status.explicit_enablement_status,
+                enablement_allowed = status.enablement_allowed,
+                execute_real_allowed = status.execute_real_allowed,
+                repo_root_execution_allowed = status.repo_root_execution_allowed,
                 primary_blocker = status.primary_blocker,
             )
         }
@@ -5967,6 +6060,31 @@ pub mod cortex_handlers {
         }
 
         #[test]
+        fn test_explicit_enablement_status_tools_list_is_metadata_only() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&McpRequest {
+                jsonrpc: "2.0".to_string(),
+                id: serde_json::json!(686),
+                method: "tools/list".to_string(),
+                params: serde_json::json!({}),
+            });
+
+            let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+            let names = tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect::<Vec<_>>();
+
+            assert!(names.contains(&"cortex.explicit_enablement_status"));
+            assert!(!names.contains(&"cortex.enable_writes"));
+            assert!(!names.contains(&"cortex.enable_execute_real"));
+            assert!(!names.contains(&"cortex.authorize_repo_root_execution"));
+            assert!(!names.contains(&"cortex.execute_real"));
+            assert!(!names.contains(&"cortex.repo_write_execute"));
+            assert!(!names.contains(&"cortex.apply_repo_patch"));
+        }
+
+        #[test]
         fn test_repo_executor_boundary_tools_list_is_metadata_only() {
             let handlers = CortexHandlers::new();
             let response = handlers.handle(&McpRequest {
@@ -6463,6 +6581,53 @@ pub mod cortex_handlers {
             assert!(check_values.contains(&"dry_run_plan_matches_patch"));
             assert!(blocker_values.contains(&"validation_execution_blocked_by_design"));
             assert!(blocker_values.contains(&"approval_token_missing"));
+        }
+
+        #[test]
+        fn test_explicit_enablement_status_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                7062,
+                "cortex.explicit_enablement_status",
+                serde_json::json!({}),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let prerequisites = payload["required_prerequisites"].as_array().unwrap();
+            let prerequisite_values = prerequisites
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            let blockers = payload["required_blockers"].as_array().unwrap();
+            let blocker_values = blockers
+                .iter()
+                .filter_map(|item| item.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(payload["explicit_enablement_status"], "missing");
+            assert_eq!(payload["enablement_allowed"], false);
+            assert_eq!(payload["execute_real_allowed"], false);
+            assert_eq!(payload["repo_root_execution_allowed"], false);
+            assert_eq!(payload["execute_real_status"], "disabled");
+            assert_eq!(payload["repo_executor_design_status"], "ready");
+            assert_eq!(payload["repo_executor_gate_status"], "disabled_by_default");
+            assert_eq!(payload["approval_issuer_status"], "draft_only");
+            assert_eq!(payload["signing_policy_status"], "modeled_not_configured");
+            assert_eq!(payload["validation_chain_status"], "blocked_by_design");
+            assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
+            assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
+            assert_eq!(payload["patch_application_status"], "design_only");
+            assert_eq!(payload["status"]["explicit_enablement_status"], "missing");
+            assert_eq!(
+                payload["structuredContent"]["explicit_enablement_status"],
+                "missing"
+            );
+            assert!(prerequisite_values.contains(&"execute_real_available"));
+            assert!(prerequisite_values.contains(&"human_enablement_approval_recorded"));
+            assert!(blocker_values.contains(&"explicit_enablement_missing"));
+            assert!(blocker_values.contains(&"validation_chain_still_blocked"));
         }
 
         #[test]

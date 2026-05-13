@@ -662,6 +662,33 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The validation-chain architecture status metadata" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.explicit_enablement_status",
+            "Explicit Enablement Status",
+            "Read-only. Returns the explicit-enablement architecture status without enabling Execute Real, authorizing repo-root execution, or exposing executable enablement tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "explicit_enablement_status": { "type": "string" },
+                "enablement_allowed": { "type": "boolean" },
+                "execute_real_allowed": { "type": "boolean" },
+                "repo_root_execution_allowed": { "type": "boolean" },
+                "execute_real_status": { "type": "string" },
+                "repo_executor_design_status": { "type": "string" },
+                "repo_executor_gate_status": { "type": "string" },
+                "approval_issuer_status": { "type": "string" },
+                "signing_policy_status": { "type": "string" },
+                "validation_chain_status": { "type": "string" },
+                "recovery_snapshot_status": { "type": "string" },
+                "production_audit_ledger_status": { "type": "string" },
+                "patch_application_status": { "type": "string" },
+                "required_prerequisites": { "type": "array" },
+                "primary_blocker": { "type": "string" },
+                "required_blockers": { "type": "array" },
+                "status": { "type": "object", "description": "The explicit-enablement architecture status metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.write_approval_preview",
             "Write Approval Preview",
@@ -902,6 +929,7 @@ mod tests {
         assert!(names.contains(&"cortex.write_readiness_decision"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.validation_chain_status"));
+        assert!(names.contains(&"cortex.explicit_enablement_status"));
         assert!(names.contains(&"cortex.repo_executor_status"));
         assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
         assert!(names.contains(&"cortex.repo_executor_approval_preview"));
