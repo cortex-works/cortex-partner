@@ -18,7 +18,7 @@ Last updated: 2026-05-13
 - The repo-root executor is design-gated only; `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false` remain enforced.
 - The operator approval ceremony is modeled but draft-only, no production approval token exists, no production signature exists, and no execution path exists.
 - MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, `cortex.execute_real_status`, and `cortex.write_readiness_decision`.
-- The final write-readiness packet reports `write_readiness_status=not_ready` and `enablement_allowed=false`.
+- The final write-readiness packet reports `write_readiness_status=not_ready`, `enablement_allowed=false`, `explicit_enablement_status=missing`, `execute_real_allowed=false`, and `repo_root_execution_allowed=false`.
 - Exact modeled blockers remain `execute_real_disabled`, `repo_root_execution_disabled`, `approval_issuer_draft_only`, `signing_policy_not_configured`, `validation_chain_blocked_by_design`, `recovery_snapshot_not_enabled`, `production_audit_ledger_not_enabled`, `patch_application_design_only`, and `explicit_enablement_missing`.
 - All major write-related models now exist only as metadata or status surfaces; no production enablement exists.
 - Fixture execution remains the only mutation-capable proof path.
@@ -55,7 +55,11 @@ Last updated: 2026-05-13
 - Beta Batch K: completed; recovery snapshot and restore validation are modeled only as status or metadata and remain disabled.
 - Beta Batch L: completed; production audit ledger readiness is modeled only as status or metadata and remains disabled.
 - Beta Batch M: completed; patch application readiness is modeled only as status or metadata and remains design-only.
-- Beta Batch N: completed; write readiness is now aggregated into the final `not_ready` decision packet with `enablement_allowed=false` and exact modeled blockers.
+- Beta Batch N: completed; write readiness is now aggregated into the initial `not_ready` decision packet with `enablement_allowed=false` and exact modeled blockers.
+- Beta Batch O: completed; signing policy readiness is now modeled as a standalone status surface and remains metadata-only.
+- Beta Batch P: completed; the standalone validation chain remains metadata-only and blocked by design.
+- Beta Batch Q: completed; explicit enablement remains a standalone missing state with `execute_real_allowed=false` and `repo_root_execution_allowed=false`.
+- Beta Batch R: completed; final write readiness now aggregates the standalone signing-policy, validation-chain, and explicit-enablement architecture states while remaining `not_ready`.
 - No production enablement batch is scheduled. The only next human option is to approve the next architecture batch or stop.
 
 ## 5. Explicit Non-Goals

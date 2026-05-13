@@ -59,7 +59,7 @@ Last updated: 2026-05-13
   - Purpose: prove limited-executor preflight, staged confirmation, fixture-only recovery drill, disabled `Execute Real` UX, and preview-only MCP metadata stay non-executable while production apply remains unavailable
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proofs
   - Mutation profile: local temp fixtures or local SQLite metadata only, no repository mutation
-- `./scripts/write-readiness-decision-proof.sh`
+- `./scripts/write-readiness-architecture-proof.sh`
   - Purpose: prove the final write-readiness aggregate stays `not_ready`, keeps `enablement_allowed=false`, exposes exact modeled blockers, and leaves repository state untouched
   - Modes: `CORTEX_BIN=target/debug/cortex` friendly normal-mode proof
   - Mutation profile: none
@@ -100,7 +100,7 @@ Heavier normal-mode path behind `--full`:
 - `write-preflight-proof.sh`
 - `write-confirmation-proof.sh`
 - `write-recovery-drill-proof.sh`
-- `write-readiness-decision-proof.sh`
+- `write-readiness-architecture-proof.sh`
 - `repo-executor-preflight-proof.sh`
 - `repo-executor-approval-proof.sh`
 - `repo-executor-recovery-plan-proof.sh`
@@ -163,7 +163,7 @@ Current reviewer-facing state:
 - Execute Real status proof: `pass`
 - Operator approval ceremony proof: `pass`
 - MCP Execute Real boundary proof: `pass`
-- Write readiness decision proof: `pass`
+- Write readiness architecture proof: `pass`
 - Fixture safety chain proof: `pass`
 - MCP write safety metadata proof: `pass`
 - MCP write execute tools: `no`

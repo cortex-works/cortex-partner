@@ -10,7 +10,7 @@ Last updated: 2026-05-13
 - `./scripts/verify-published-release.sh --json` returns `status=pass`
 - `./scripts/normal-proof-meta-audit.sh --self-test` passes
 - `cd apps/web && npm run typecheck` passes
-- Batch N final write-readiness closure is reflected in CLI, MCP, dashboard, and proof-health docs
+- Batch R final write-readiness architecture refresh is reflected in CLI, MCP, dashboard, proof-health, and closeout docs
 
 ## 2. Published Alpha State
 
@@ -85,8 +85,12 @@ Lower risk:
 11. Beta Batch K is closed: recovery snapshot and restore validation remain modeled but disabled, metadata-only, and non-executable. See `docs/beta-batch-k-recovery-model-closure.md`.
 12. Beta Batch L is closed: production audit ledger requirements remain modeled but disabled, metadata-only, and non-executable. See `docs/beta-batch-l-production-audit-closure.md`.
 13. Beta Batch M is closed: patch application remains design-only, metadata-only, and non-executable. See `docs/beta-batch-m-patch-application-closure.md`.
-14. Beta Batch N is closed: the final write-readiness decision packet reports `write_readiness_status=not_ready`, `enablement_allowed=false`, exact modeled blockers, and the next human option to approve the next architecture batch or stop. See `docs/write-readiness-decision-packet.md` and `docs/beta-batch-n-write-readiness-closure.md`.
-15. No production enablement batch is approved. The only next human option is to approve the next architecture batch or stop.
+14. Beta Batch N is closed: the initial write-readiness decision packet reports `write_readiness_status=not_ready`, `enablement_allowed=false`, exact modeled blockers, and the next human option to approve the next architecture batch or stop. See `docs/write-readiness-decision-packet.md` and `docs/beta-batch-n-write-readiness-closure.md`.
+15. Beta Batch O is closed: signing policy readiness is now modeled as a standalone metadata-only architecture surface without enabling signing or repo-root writes. See `docs/beta-batch-o-signing-policy-closure.md`.
+16. Beta Batch P is closed: the standalone validation-chain architecture is now modeled, proof-covered, metadata-only, and blocked by design. See `docs/beta-batch-p-validation-chain-closure.md`.
+17. Beta Batch Q is closed: explicit enablement is now modeled as a standalone missing state with `execute_real_allowed=false` and `repo_root_execution_allowed=false`. See `docs/beta-batch-q-explicit-enablement-closure.md`.
+18. Beta Batch R is closed: final write readiness is refreshed to aggregate the standalone signing-policy, validation-chain, and explicit-enablement architecture states while remaining `not_ready` with `enablement_allowed=false`. See `docs/write-readiness-decision-packet.md` and `docs/beta-batch-r-write-readiness-architecture-closure.md`.
+19. No production enablement batch is approved. The only next human option is to approve the next architecture batch or stop.
 
 ## 8. Recommended Future Prompts
 
