@@ -64,6 +64,7 @@ mod write_plan;
 mod write_preflight;
 mod write_production_audit_ledger;
 mod write_readiness_decision;
+mod write_readiness_freeze;
 mod write_recovery;
 mod write_recovery_restore_validation;
 mod write_recovery_snapshot;
