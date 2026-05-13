@@ -399,8 +399,6 @@ fn write_plan_operation_kind(operation: RepoExecutorOperation) -> WritePlanOpera
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
-
     use cortex_core::write_plan::{
         WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest,
         build_dry_run_write_plan,
