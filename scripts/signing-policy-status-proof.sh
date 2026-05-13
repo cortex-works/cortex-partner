@@ -64,11 +64,11 @@ else
   fail "signing-policy-status emits valid JSON"
 fi
 
-if json_assert "$STATUS_OUT" "assert payload['signing_policy_status'] == 'not_configured'; assert payload['signing_available'] is False; assert payload['production_signature_available'] is False; assert payload['private_key_material_configured'] is False; assert payload['no_signature_created'] is True; assert payload['no_write_performed'] is True"; then
-  pass "signing-policy-status reports the not-configured disabled state"
+if json_assert "$STATUS_OUT" "assert payload['signing_policy_status'] == 'modeled_not_configured'; assert payload['signing_available'] is False; assert payload['signature_required'] is True; assert payload['key_source_required'] is True; assert payload['operator_identity_required'] is True; assert payload['timestamp_required'] is True; assert payload['proof_binding_required'] is True; assert payload['production_signature_available'] is False; assert payload['private_key_material_configured'] is False; assert payload['key_files_read'] is False; assert payload['no_signature_created'] is True; assert payload['no_write_performed'] is True"; then
+  pass "signing-policy-status reports the modeled-not-configured disabled state"
 else
   printf '%s\n' "$STATUS_OUT"
-  fail "signing-policy-status reports the not-configured disabled state"
+  fail "signing-policy-status reports the modeled-not-configured disabled state"
 fi
 
 if json_assert "$STATUS_OUT" "forbidden = {'key_id', 'fingerprint', 'signature'}; assert forbidden.isdisjoint(payload.keys())"; then
@@ -98,8 +98,9 @@ else
   fail "no repo files are created or modified"
 fi
 
-echo "signing_policy_status: not_configured"
+echo "signing_policy_status: modeled_not_configured"
 echo "signing_available: false"
+echo "key_files_read: false"
 echo "production_signature_available: false"
 echo "signing_policy_status_proof: PASS"
 echo
