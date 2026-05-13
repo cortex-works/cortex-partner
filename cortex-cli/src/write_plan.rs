@@ -1171,6 +1171,7 @@ mod tests {
     #[test]
     fn write_plan_new_file_produces_create_preview() {
         let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp.path().join("notes")).unwrap();
 
         let plan = build_dry_run_write_plan(
             temp.path(),
