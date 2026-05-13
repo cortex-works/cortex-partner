@@ -96,6 +96,7 @@ CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh
 
 - Default deliverable for normal work is `cortex-partner-code-review-<sha>.zip`, not a full source archive.
 - Do not use giant chained normal-verification commands with one redirected log; use `./scripts/normal-verify.sh` so every step has visible progress, a timeout, and its own log file.
+- For raw heavy commands such as `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all`, `./scripts/proof-health-summary.sh --full`, or `npm test`, use `./scripts/safe-run.sh` one step at a time or `./scripts/rust-matrix-safe.sh` for the Rust matrix.
 - `./scripts/normal-verify.sh` stays targeted by default and does not run strict release proof, release packaging, live providers, or `cargo test --all` unless you ask for `--full-rust`.
 - If Rust test flake isolation is needed, use `./scripts/normal-verify.sh --full-rust --serial-rust` or set `./scripts/normal-verify.sh --rust-test-threads N`.
 - Proof steps reuse `CORTEX_BIN=target/debug/cortex` when available so normal mode does not repeatedly invoke `cargo run --bin cortex`.

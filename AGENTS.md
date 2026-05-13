@@ -26,6 +26,13 @@ cargo test --all
 ```
 If any of these fail, fix before committing.
 
+## Agent Command Safety
+- Heavy agent-run commands must use `./scripts/safe-run.sh`.
+- Do not chain multiple heavy commands with `&&` or newline blocks.
+- Do not redirect heavy command output silently without a timeout and a log file.
+- For raw Rust matrix verification, run `./scripts/rust-matrix-safe.sh` or separate `safe-run` steps.
+- On timeout, inspect the log tail before rerunning or changing scope.
+
 ## ZIP / Export Policy
 - NEVER manually zip the working directory.
 - Use `git archive --format=zip --output cortex-partner-<tag>.zip HEAD` for clean archives.
