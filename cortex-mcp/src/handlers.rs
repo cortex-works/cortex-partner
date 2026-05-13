@@ -1713,7 +1713,7 @@ pub mod cortex_handlers {
                 "mcp.cortex.write_plan_dry_run",
             ) {
                 Ok(plan) => plan,
-                Err(response) => return response,
+                Err(response) => return *response,
             };
             let plan_value = serde_json::to_value(&plan).unwrap_or_else(|_| serde_json::json!({}));
 
@@ -1755,7 +1755,7 @@ pub mod cortex_handlers {
                 "mcp.cortex.write_executor_decision_dry_run",
             ) {
                 Ok(plan) => plan,
-                Err(response) => return response,
+                Err(response) => return *response,
             };
             let requested_mode = args
                 .get("mode")
@@ -2903,51 +2903,50 @@ pub mod cortex_handlers {
                 )
             };
 
-            if let Some(approval_json) = args.get("approval_json").and_then(|value| value.as_str()) {
-                if !approval_json.trim().is_empty() {
-                    let approval: cortex_core::write_approval::WriteApprovalIssueDecision =
-                        match serde_json::from_str(approval_json) {
-                            Ok(approval) => approval,
-                            Err(_) => {
-                                return McpResponse::error(
-                                    request.id.clone(),
-                                    -32602,
-                                    "approval_json must be valid write approval JSON",
-                                );
-                            }
-                        };
-                    preflight_request.decision_id = preflight_request
-                        .decision_id
-                        .or(approval.decision_id.clone())
-                        .or(approval.execution_id.clone());
-                    preflight_request.approval_token_id =
-                        approval.token.as_ref().map(|token| token.token_id.clone());
-                    preflight_request.approval_fixture_only =
-                        approval.issued && approval.fixture_only && !approval.production_allowed;
-                }
+            if let Some(approval_json) = args.get("approval_json").and_then(|value| value.as_str())
+                && !approval_json.trim().is_empty()
+            {
+                let approval: cortex_core::write_approval::WriteApprovalIssueDecision =
+                    match serde_json::from_str(approval_json) {
+                        Ok(approval) => approval,
+                        Err(_) => {
+                            return McpResponse::error(
+                                request.id.clone(),
+                                -32602,
+                                "approval_json must be valid write approval JSON",
+                            );
+                        }
+                    };
+                preflight_request.decision_id = preflight_request
+                    .decision_id
+                    .or(approval.decision_id.clone())
+                    .or(approval.execution_id.clone());
+                preflight_request.approval_token_id =
+                    approval.token.as_ref().map(|token| token.token_id.clone());
+                preflight_request.approval_fixture_only =
+                    approval.issued && approval.fixture_only && !approval.production_allowed;
             }
 
-            if let Some(recovery_json) = args.get("recovery_json").and_then(|value| value.as_str()) {
-                if !recovery_json.trim().is_empty() {
-                    let recovery: cortex_core::write_recovery::WriteRecoveryPacket =
-                        match serde_json::from_str(recovery_json) {
-                            Ok(recovery) => recovery,
-                            Err(_) => {
-                                return McpResponse::error(
-                                    request.id.clone(),
-                                    -32602,
-                                    "recovery_json must be valid write recovery packet JSON",
-                                );
-                            }
-                        };
-                    preflight_request.decision_id =
-                        preflight_request.decision_id.or(Some(recovery.execution_id.clone()));
-                    preflight_request.recovery_packet_id =
-                        Some(Self::write_recovery_packet_id(&recovery));
-                    preflight_request.recovery_fixture_only =
-                        !recovery.production_recovery_supported
-                            && !recovery.repo_mutation_detected;
-                }
+            if let Some(recovery_json) = args.get("recovery_json").and_then(|value| value.as_str())
+                && !recovery_json.trim().is_empty()
+            {
+                let recovery: cortex_core::write_recovery::WriteRecoveryPacket =
+                    match serde_json::from_str(recovery_json) {
+                        Ok(recovery) => recovery,
+                        Err(_) => {
+                            return McpResponse::error(
+                                request.id.clone(),
+                                -32602,
+                                "recovery_json must be valid write recovery packet JSON",
+                            );
+                        }
+                    };
+                preflight_request.decision_id =
+                    preflight_request.decision_id.or(Some(recovery.execution_id.clone()));
+                preflight_request.recovery_packet_id =
+                    Some(Self::write_recovery_packet_id(&recovery));
+                preflight_request.recovery_fixture_only =
+                    !recovery.production_recovery_supported && !recovery.repo_mutation_detected;
             }
 
             let audit_summary =
@@ -3117,7 +3116,7 @@ pub mod cortex_handlers {
         ) -> McpResponse {
             let preflight = match Self::build_mcp_repo_executor_preflight(request, args) {
                 Ok(preflight) => preflight,
-                Err(response) => return response,
+                Err(response) => return *response,
             };
             let preflight_value = serde_json::to_value(&preflight)
                 .unwrap_or_else(|_| serde_json::json!({}));
@@ -3250,15 +3249,23 @@ pub mod cortex_handlers {
             request: &McpRequest,
             args: &Value,
             requested_by: &str,
-        ) -> Result<WritePlan, McpResponse> {
+        ) -> Result<WritePlan, Box<McpResponse>> {
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             if path.is_empty() {
-                return Err(McpResponse::error(request.id.clone(), -32602, "path is required"));
+                return Err(Box::new(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    "path is required",
+                )));
             }
 
             let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
             if summary.is_empty() {
-                return Err(McpResponse::error(request.id.clone(), -32602, "summary is required"));
+                return Err(Box::new(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    "summary is required",
+                )));
             }
 
             let operation_kind = match args
@@ -3271,11 +3278,11 @@ pub mod cortex_handlers {
                 "create" => WritePlanOperationKind::Create,
                 "delete" => WritePlanOperationKind::Delete,
                 _ => {
-                    return Err(McpResponse::error(
+                    return Err(Box::new(McpResponse::error(
                         request.id.clone(),
                         -32602,
                         "kind must be one of replace, patch, create, delete",
-                    ));
+                    )));
                 }
             };
 
@@ -3292,36 +3299,36 @@ pub mod cortex_handlers {
                 .as_deref()
                 .is_some_and(|content| scan_text(content, SecretScanMode::Block).raw_secret_present)
             {
-                return Err(McpResponse::error(
+                return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
                     "proposed_text looks like a secret and cannot be previewed",
-                ));
+                )));
             }
             let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
                 Some(0) => {
-                    return Err(McpResponse::error(
+                    return Err(Box::new(McpResponse::error(
                         request.id.clone(),
                         -32602,
                         "max_preview_lines must be greater than zero",
-                    ));
+                    )));
                 }
                 Some(value) => value as usize,
                 None => DEFAULT_DIFF_PREVIEW_MAX_LINES,
             };
             if !project_root.exists() {
-                return Err(McpResponse::error(
+                return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
                     &format!("project_root does not exist: {}", project_root.display()),
-                ));
+                )));
             }
             if !project_root.is_dir() {
-                return Err(McpResponse::error(
+                return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
                     &format!("project_root is not a directory: {}", project_root.display()),
-                ));
+                )));
             }
 
             Ok(build_dry_run_write_plan(
@@ -3341,10 +3348,14 @@ pub mod cortex_handlers {
         fn build_mcp_repo_executor_preflight(
             request: &McpRequest,
             args: &Value,
-        ) -> Result<RepoExecutorPreflightDecision, McpResponse> {
+        ) -> Result<RepoExecutorPreflightDecision, Box<McpResponse>> {
             let target = args.get("target").and_then(|value| value.as_str()).unwrap_or("");
             if target.is_empty() {
-                return Err(McpResponse::error(request.id.clone(), -32602, "target is required"));
+                return Err(Box::new(McpResponse::error(
+                    request.id.clone(),
+                    -32602,
+                    "target is required",
+                )));
             }
 
             let (operation, operation_kind, summary) = match args
@@ -3363,11 +3374,11 @@ pub mod cortex_handlers {
                     "repo executor create preflight preview",
                 ),
                 _ => {
-                    return Err(McpResponse::error(
+                    return Err(Box::new(McpResponse::error(
                         request.id.clone(),
                         -32602,
                         "operation must be one of replace_file or create_file",
-                    ));
+                    )));
                 }
             };
 
@@ -3377,18 +3388,18 @@ pub mod cortex_handlers {
                 .unwrap_or(".");
             let project_root = PathBuf::from(project_root);
             if !project_root.exists() {
-                return Err(McpResponse::error(
+                return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
                     &format!("project_root does not exist: {}", project_root.display()),
-                ));
+                )));
             }
             if !project_root.is_dir() {
-                return Err(McpResponse::error(
+                return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
                     &format!("project_root is not a directory: {}", project_root.display()),
-                ));
+                )));
             }
 
             let proposed_text = args
@@ -3399,19 +3410,19 @@ pub mod cortex_handlers {
                 .as_deref()
                 .is_some_and(|content| scan_text(content, SecretScanMode::Block).raw_secret_present)
             {
-                return Err(McpResponse::error(
+                return Err(Box::new(McpResponse::error(
                     request.id.clone(),
                     -32602,
                     "proposed_text looks like a secret and cannot be previewed",
-                ));
+                )));
             }
             let max_preview_lines = match args.get("max_preview_lines").and_then(|value| value.as_u64()) {
                 Some(0) => {
-                    return Err(McpResponse::error(
+                    return Err(Box::new(McpResponse::error(
                         request.id.clone(),
                         -32602,
                         "max_preview_lines must be greater than zero",
-                    ));
+                    )));
                 }
                 Some(value) => value as usize,
                 None => DEFAULT_DIFF_PREVIEW_MAX_LINES,
