@@ -133,7 +133,6 @@ mod tests {
         },
         write_repo_executor::{
             RepoExecutorOperation, build_repo_executor_preflight,
-            detect_repo_executor_dirty_tree_status,
         },
     };
 
