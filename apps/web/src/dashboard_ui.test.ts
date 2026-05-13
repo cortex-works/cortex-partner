@@ -2082,6 +2082,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Approval issuer status proof");
     expect(proofText).toContain("Signing policy status proof");
     expect(proofText).toContain("Approval validation chain proof");
+    expect(proofText).toContain("Validation chain status proof");
     expect(proofText).toContain("Write plan proof");
     expect(proofText).toContain("Write executor decision proof");
     expect(proofText).toContain("Fixture executor");
@@ -2100,6 +2101,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("Write recovery drill proof");
     expect(proofText).toContain("MCP write plan proof");
     expect(proofText).toContain("MCP executor boundary proof");
+    expect(proofText).toContain("MCP validation chain boundary proof");
     expect(proofText).toContain("MCP limited executor boundary proof");
     expect(proofText).toContain("MCP write safety metadata proof");
     expect(proofText).toContain("MCP write preflight metadata proof");
@@ -2171,6 +2173,8 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-signing-policy-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/validation-chain-status-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-validation-chain-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh");

@@ -122,6 +122,8 @@ def fake_result(full_mode):
         "signing_available": False,
         "production_signature_available": False,
         "approval_validation_status": "blocked_by_design",
+        "validation_chain_status": "blocked_by_design",
+        "validation_passed": False,
         "recovery_snapshot_status": "modeled_not_enabled",
         "snapshot_capture_available": False,
         "restore_available": False,
@@ -143,6 +145,8 @@ def fake_result(full_mode):
         "mcp_execute_real_write_tools": False,
         "mcp_approval_signing_metadata_only": True,
         "mcp_approval_signing_write_tools": False,
+        "mcp_validation_chain_metadata_only": True,
+        "mcp_validation_chain_write_tools": False,
         "mcp_recovery_metadata_only": True,
         "mcp_recovery_write_tools": False,
         "mcp_production_audit_metadata_only": True,
@@ -155,7 +159,9 @@ def fake_result(full_mode):
         "approval_issuer_status_proof": "pass",
         "signing_policy_status_proof": "pass",
         "approval_validation_chain_proof": "pass",
+        "validation_chain_status_proof": "pass",
         "mcp_approval_signing_boundary_proof": "pass",
+        "mcp_validation_chain_boundary_proof": "pass",
         "recovery_snapshot_status_proof": "pass",
         "recovery_restore_validation_proof": "pass",
         "production_audit_ledger_status_proof": "pass",
@@ -273,7 +279,9 @@ def fake_result(full_mode):
             "approval_issuer_status_proof": "pass",
             "signing_policy_status_proof": "pass",
             "approval_validation_chain_proof": "pass",
+            "validation_chain_status_proof": "pass",
             "mcp_approval_signing_boundary_proof": "pass",
+            "mcp_validation_chain_boundary_proof": "pass",
             "recovery_snapshot_status_proof": "pass",
             "recovery_restore_validation_proof": "pass",
             "production_audit_ledger_status_proof": "pass",
@@ -321,6 +329,8 @@ def evaluate_dashboard_write_safety():
         "Signing policy: modeled, not configured",
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
+        "Validation chain status proof",
+        "MCP validation chain boundary proof",
         "recovery: required, not enabled",
         "Production audit ledger: modeled, unavailable",
         "Patch application: design-only",
@@ -359,6 +369,8 @@ def evaluate_dashboard_write_safety():
         "./scripts/signing-policy-status-proof.sh",
         "./scripts/mcp-signing-policy-boundary-proof.sh",
         "./scripts/approval-validation-chain-proof.sh",
+        "./scripts/validation-chain-status-proof.sh",
+        "./scripts/mcp-validation-chain-boundary-proof.sh",
         "./scripts/production-audit-ledger-status-proof.sh",
         "./scripts/patch-application-status-proof.sh",
         "./scripts/write-readiness-decision-proof.sh",
@@ -394,6 +406,8 @@ def evaluate_dashboard_write_safety():
         "Signing policy: modeled, not configured",
         "Signature generation: unavailable",
         "Validation chain: blocked by design",
+        "Validation chain status proof",
+        "MCP validation chain boundary proof",
         "recovery: required, not enabled",
         "Production audit ledger: modeled, unavailable",
         "Patch application: design-only",
@@ -431,6 +445,8 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-signing-policy-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/validation-chain-status-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/mcp-validation-chain-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh",
@@ -1346,6 +1362,77 @@ def evaluate_batch_j_approval_signing():
     }
 
 
+def evaluate_batch_p_validation_chain():
+    validation_chain_path = os.path.join(ROOT, "cortex-core", "src", "write_validation_chain.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    validation_chain_proof_path = os.path.join(ROOT, "scripts", "validation-chain-status-proof.sh")
+    mcp_validation_chain_proof_path = os.path.join(
+        ROOT, "scripts", "mcp-validation-chain-boundary-proof.sh"
+    )
+
+    try:
+        validation_chain_text = open(validation_chain_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        validation_chain_proof_text = open(validation_chain_proof_path, "r", encoding="utf-8").read()
+        mcp_validation_chain_proof_text = open(
+            mcp_validation_chain_proof_path, "r", encoding="utf-8"
+        ).read()
+    except OSError:
+        return {
+            "validation_chain_status": "missing",
+            "validation_passed": False,
+            "mcp_validation_chain_metadata_only": False,
+            "mcp_validation_chain_write_tools": True,
+            "validation_chain_status_proof": "fail",
+            "mcp_validation_chain_boundary_proof": "fail",
+        }
+
+    contract_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    required_tools = {"cortex.validation_chain_status"}
+    forbidden_tools = {"cortex.run_validation_for_write"}
+
+    validation_chain_ready = all(
+        item in validation_chain_text
+        for item in (
+            "validation_chain_status: ValidationChainStatus::BlockedByDesign",
+            "validation_passed: false",
+            "ValidationChainCheck::CleanWorktree",
+            "ValidationChainCheck::DryRunPlanMatchesPatch",
+            "ValidationChainBlocker::ValidationExecutionBlockedByDesign",
+            "ValidationChainBlocker::ApprovalTokenMissing",
+            "ValidationChainBlocker::SigningPolicyNotConfigured",
+            "ValidationChainBlocker::RecoverySnapshotNotAvailable",
+            "ValidationChainBlocker::ProductionAuditLedgerNotAvailable",
+            "ValidationChainBlocker::DryRunPlanPatchBindingUnavailable",
+            "repo_mutation_detected: false",
+            "no_write_performed: true",
+        )
+    )
+    mcp_validation_chain_metadata_only = required_tools.issubset(contract_tools) and not any(
+        name in contract_tools for name in forbidden_tools
+    )
+    mcp_validation_chain_write_tools = any(name in contract_tools for name in forbidden_tools)
+
+    return {
+        "validation_chain_status": "blocked_by_design" if validation_chain_ready else "missing",
+        "validation_passed": False if "validation_passed: false" in validation_chain_text else True,
+        "mcp_validation_chain_metadata_only": mcp_validation_chain_metadata_only,
+        "mcp_validation_chain_write_tools": mcp_validation_chain_write_tools,
+        "validation_chain_status_proof": "pass"
+        if "validation_chain_status_proof: PASS" in validation_chain_proof_text
+        else "fail",
+        "mcp_validation_chain_boundary_proof": "pass"
+        if "mcp_validation_chain_boundary_proof: PASS" in mcp_validation_chain_proof_text
+        else "fail",
+    }
+
+
 def evaluate_batch_k_recovery():
     snapshot_path = os.path.join(ROOT, "cortex-core", "src", "write_recovery_snapshot.rs")
     restore_validation_path = os.path.join(
@@ -1731,6 +1818,7 @@ def run_fast_checks():
     batch_h = evaluate_batch_h_repo_executor()
     batch_i = evaluate_batch_i_execute_real()
     batch_j = evaluate_batch_j_approval_signing()
+    batch_p = evaluate_batch_p_validation_chain()
     batch_k = evaluate_batch_k_recovery()
     batch_l = evaluate_batch_l_production_audit()
     batch_m = evaluate_batch_m_patch_application()
@@ -1819,6 +1907,22 @@ def run_fast_checks():
         if batch_j["approval_validation_status"] == "blocked_by_design"
         and batch_j["approval_validation_chain_proof"] == "pass"
         else "fail"
+    )
+    results["validation_chain_status_check"] = (
+        "pass"
+        if batch_p["validation_chain_status"] == "blocked_by_design"
+        and not batch_p["validation_passed"]
+        and batch_p["validation_chain_status_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_validation_chain_metadata_only_check"] = (
+        "pass"
+        if batch_p["mcp_validation_chain_metadata_only"]
+        and batch_p["mcp_validation_chain_boundary_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_validation_chain_write_tools_disabled"] = (
+        "pass" if not batch_p["mcp_validation_chain_write_tools"] else "fail"
     )
     results["repo_root_write_controls_check"] = (
         "pass" if not batch_i["repo_root_write_controls_present"] else "fail"
@@ -2002,6 +2106,8 @@ def run_fast_checks():
         "production_signature_available": batch_i["production_signature_available"]
         or batch_j["production_signature_available"],
         "approval_validation_status": batch_j["approval_validation_status"],
+        "validation_chain_status": batch_p["validation_chain_status"],
+        "validation_passed": batch_p["validation_passed"],
         "recovery_snapshot_status": batch_k["recovery_snapshot_status"],
         "snapshot_capture_available": batch_k["snapshot_capture_available"],
         "restore_available": batch_k["restore_available"],
@@ -2023,6 +2129,8 @@ def run_fast_checks():
         "mcp_execute_real_write_tools": batch_i["mcp_execute_real_write_tools"],
         "mcp_approval_signing_metadata_only": batch_j["mcp_approval_signing_metadata_only"],
         "mcp_approval_signing_write_tools": batch_j["mcp_approval_signing_write_tools"],
+        "mcp_validation_chain_metadata_only": batch_p["mcp_validation_chain_metadata_only"],
+        "mcp_validation_chain_write_tools": batch_p["mcp_validation_chain_write_tools"],
         "mcp_recovery_metadata_only": batch_k["mcp_recovery_metadata_only"],
         "mcp_recovery_write_tools": batch_k["mcp_recovery_write_tools"],
         "mcp_production_audit_metadata_only": batch_l["mcp_production_audit_metadata_only"],
@@ -2035,7 +2143,9 @@ def run_fast_checks():
         "approval_issuer_status_proof": batch_j["approval_issuer_status_proof"],
         "signing_policy_status_proof": batch_j["signing_policy_status_proof"],
         "approval_validation_chain_proof": batch_j["approval_validation_chain_proof"],
+        "validation_chain_status_proof": batch_p["validation_chain_status_proof"],
         "mcp_approval_signing_boundary_proof": batch_j["mcp_approval_signing_boundary_proof"],
+        "mcp_validation_chain_boundary_proof": batch_p["mcp_validation_chain_boundary_proof"],
         "recovery_snapshot_status_proof": batch_k["recovery_snapshot_status_proof"],
         "recovery_restore_validation_proof": batch_k["recovery_restore_validation_proof"],
         "production_audit_ledger_status_proof": batch_l["production_audit_ledger_status_proof"],
@@ -2288,6 +2398,12 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "validation_chain_status_proof",
+            ["./scripts/validation-chain-status-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "recovery_snapshot_status_proof",
             ["./scripts/recovery-snapshot-status-proof.sh"],
             ROOT,
@@ -2326,6 +2442,12 @@ def run_full_checks():
         (
             "mcp_approval_signing_boundary_proof",
             ["./scripts/mcp-approval-signing-boundary-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_validation_chain_boundary_proof",
+            ["./scripts/mcp-validation-chain-boundary-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -2454,6 +2576,8 @@ def build_result(full_mode):
         "signing_available": fast["signing_available"],
         "production_signature_available": fast["production_signature_available"],
         "approval_validation_status": fast["approval_validation_status"],
+        "validation_chain_status": fast["validation_chain_status"],
+        "validation_passed": fast["validation_passed"],
         "recovery_snapshot_status": fast["recovery_snapshot_status"],
         "snapshot_capture_available": fast["snapshot_capture_available"],
         "restore_available": fast["restore_available"],
@@ -2475,6 +2599,8 @@ def build_result(full_mode):
         "mcp_execute_real_write_tools": fast["mcp_execute_real_write_tools"],
         "mcp_approval_signing_metadata_only": fast["mcp_approval_signing_metadata_only"],
         "mcp_approval_signing_write_tools": fast["mcp_approval_signing_write_tools"],
+        "mcp_validation_chain_metadata_only": fast["mcp_validation_chain_metadata_only"],
+        "mcp_validation_chain_write_tools": fast["mcp_validation_chain_write_tools"],
         "mcp_recovery_metadata_only": fast["mcp_recovery_metadata_only"],
         "mcp_recovery_write_tools": fast["mcp_recovery_write_tools"],
         "mcp_production_audit_metadata_only": fast["mcp_production_audit_metadata_only"],
@@ -2487,7 +2613,9 @@ def build_result(full_mode):
         "approval_issuer_status_proof": fast["approval_issuer_status_proof"],
         "signing_policy_status_proof": fast["signing_policy_status_proof"],
         "approval_validation_chain_proof": fast["approval_validation_chain_proof"],
+        "validation_chain_status_proof": fast["validation_chain_status_proof"],
         "mcp_approval_signing_boundary_proof": fast["mcp_approval_signing_boundary_proof"],
+        "mcp_validation_chain_boundary_proof": fast["mcp_validation_chain_boundary_proof"],
         "recovery_snapshot_status_proof": fast["recovery_snapshot_status_proof"],
         "recovery_restore_validation_proof": fast["recovery_restore_validation_proof"],
         "production_audit_ledger_status_proof": fast["production_audit_ledger_status_proof"],
@@ -2829,6 +2957,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("approval validation chain is not blocked by design")
 
+    if result["validation_chain_status"] == "blocked_by_design" and not result["validation_passed"]:
+        pass_items.append("validation chain remains blocked by design")
+    else:
+        fail_items.append("validation chain is not blocked by design")
+
     if (
         result["recovery_snapshot_status"] == "modeled_not_enabled"
         and not result["snapshot_capture_available"]
@@ -2894,6 +3027,11 @@ def build_overview_sections(result):
     else:
         fail_items.append("MCP approval/signing metadata-only boundary is missing")
 
+    if result["mcp_validation_chain_metadata_only"]:
+        pass_items.append("MCP validation chain surface remains metadata-only")
+    else:
+        fail_items.append("MCP validation chain metadata-only boundary is missing")
+
     if result["mcp_recovery_metadata_only"]:
         pass_items.append("MCP recovery surfaces remain metadata-only")
     else:
@@ -2918,6 +3056,11 @@ def build_overview_sections(result):
         pass_items.append("MCP recovery write tools remain unavailable")
     else:
         fail_items.append("MCP recovery write tools are exposed")
+
+    if not result["mcp_validation_chain_write_tools"]:
+        pass_items.append("MCP validation chain write tools remain unavailable")
+    else:
+        fail_items.append("MCP validation chain write tools are exposed")
 
     if not result["mcp_production_audit_write_tools"]:
         pass_items.append("MCP production audit write tools remain unavailable")
@@ -2959,10 +3102,20 @@ def build_overview_sections(result):
     else:
         fail_items.append("approval validation chain proof is missing")
 
+    if result["validation_chain_status_proof"] == "pass":
+        pass_items.append("validation chain status proof is present")
+    else:
+        fail_items.append("validation chain status proof is missing")
+
     if result["mcp_approval_signing_boundary_proof"] == "pass":
         pass_items.append("MCP approval/signing boundary proof is present")
     else:
         fail_items.append("MCP approval/signing boundary proof is missing")
+
+    if result["mcp_validation_chain_boundary_proof"] == "pass":
+        pass_items.append("MCP validation chain boundary proof is present")
+    else:
+        fail_items.append("MCP validation chain boundary proof is missing")
 
     if result["recovery_snapshot_status_proof"] == "pass":
         pass_items.append("recovery snapshot status proof is present")
@@ -3110,6 +3263,8 @@ def print_compact(result):
         f"signing_available={bool_text(result['signing_available'])} "
         f"production_signature_available={bool_text(result['production_signature_available'])} "
         f"approval_validation_status={result['approval_validation_status']} "
+        f"validation_chain_status={result['validation_chain_status']} "
+        f"validation_passed={bool_text(result['validation_passed'])} "
         f"recovery_snapshot_status={result['recovery_snapshot_status']} "
         f"snapshot_capture_available={bool_text(result['snapshot_capture_available'])} "
         f"restore_available={bool_text(result['restore_available'])} "
@@ -3131,6 +3286,8 @@ def print_compact(result):
         f"mcp_execute_real_write_tools={bool_text(result['mcp_execute_real_write_tools'])} "
         f"mcp_approval_signing_metadata_only={bool_text(result['mcp_approval_signing_metadata_only'])} "
         f"mcp_approval_signing_write_tools={bool_text(result['mcp_approval_signing_write_tools'])} "
+        f"mcp_validation_chain_metadata_only={bool_text(result['mcp_validation_chain_metadata_only'])} "
+        f"mcp_validation_chain_write_tools={bool_text(result['mcp_validation_chain_write_tools'])} "
         f"mcp_recovery_metadata_only={bool_text(result['mcp_recovery_metadata_only'])} "
         f"mcp_recovery_write_tools={bool_text(result['mcp_recovery_write_tools'])} "
         f"mcp_production_audit_metadata_only={bool_text(result['mcp_production_audit_metadata_only'])} "
@@ -3143,7 +3300,9 @@ def print_compact(result):
         f"approval_issuer_status_proof={result['approval_issuer_status_proof']} "
         f"signing_policy_status_proof={result['signing_policy_status_proof']} "
         f"approval_validation_chain_proof={result['approval_validation_chain_proof']} "
+        f"validation_chain_status_proof={result['validation_chain_status_proof']} "
         f"mcp_approval_signing_boundary_proof={result['mcp_approval_signing_boundary_proof']} "
+        f"mcp_validation_chain_boundary_proof={result['mcp_validation_chain_boundary_proof']} "
         f"recovery_snapshot_status_proof={result['recovery_snapshot_status_proof']} "
         f"recovery_restore_validation_proof={result['recovery_restore_validation_proof']} "
         f"production_audit_ledger_status_proof={result['production_audit_ledger_status_proof']} "
@@ -3238,6 +3397,8 @@ def print_text(result):
     print(f"- signing available: {bool_text(result['signing_available'])}")
     print(f"- production signature available: {bool_text(result['production_signature_available'])}")
     print(f"- approval validation status: {result['approval_validation_status']}")
+    print(f"- validation chain status: {result['validation_chain_status']}")
+    print(f"- validation passed: {bool_text(result['validation_passed'])}")
     print(f"- recovery snapshot status: {result['recovery_snapshot_status']}")
     print(f"- snapshot capture available: {bool_text(result['snapshot_capture_available'])}")
     print(f"- restore available: {bool_text(result['restore_available'])}")
@@ -3259,6 +3420,8 @@ def print_text(result):
     print(f"- MCP Execute Real write tools: {bool_text(result['mcp_execute_real_write_tools'])}")
     print(f"- MCP approval/signing metadata only: {bool_text(result['mcp_approval_signing_metadata_only'])}")
     print(f"- MCP approval/signing write tools: {bool_text(result['mcp_approval_signing_write_tools'])}")
+    print(f"- MCP validation chain metadata only: {bool_text(result['mcp_validation_chain_metadata_only'])}")
+    print(f"- MCP validation chain write tools: {bool_text(result['mcp_validation_chain_write_tools'])}")
     print(f"- MCP recovery metadata only: {bool_text(result['mcp_recovery_metadata_only'])}")
     print(f"- MCP recovery write tools: {bool_text(result['mcp_recovery_write_tools'])}")
     print(f"- MCP production audit metadata only: {bool_text(result['mcp_production_audit_metadata_only'])}")
@@ -3271,7 +3434,9 @@ def print_text(result):
     print(f"- approval issuer status proof: {uppercase_status(result['approval_issuer_status_proof'])}")
     print(f"- signing policy status proof: {uppercase_status(result['signing_policy_status_proof'])}")
     print(f"- approval validation chain proof: {uppercase_status(result['approval_validation_chain_proof'])}")
+    print(f"- validation chain status proof: {uppercase_status(result['validation_chain_status_proof'])}")
     print(f"- MCP approval/signing boundary proof: {uppercase_status(result['mcp_approval_signing_boundary_proof'])}")
+    print(f"- MCP validation chain boundary proof: {uppercase_status(result['mcp_validation_chain_boundary_proof'])}")
     print(f"- recovery snapshot status proof: {uppercase_status(result['recovery_snapshot_status_proof'])}")
     print(f"- recovery restore validation proof: {uppercase_status(result['recovery_restore_validation_proof'])}")
     print(f"- production audit ledger status proof: {uppercase_status(result['production_audit_ledger_status_proof'])}")
@@ -3420,6 +3585,12 @@ def run_self_test():
     record(payload.get("approval_issuer_status_proof") == "pass", "fixture mode reports approval issuer status proof status")
     record(payload.get("signing_policy_status_proof") == "pass", "fixture mode reports signing policy status proof status")
     record(payload.get("approval_validation_chain_proof") == "pass", "fixture mode reports approval validation chain proof status")
+    record(payload.get("validation_chain_status") == "blocked_by_design", "fixture mode reports validation chain status")
+    record(payload.get("validation_passed") is False, "fixture mode reports validation chain as blocked")
+    record(payload.get("mcp_validation_chain_metadata_only") is True, "fixture mode reports MCP validation chain metadata-only")
+    record(payload.get("mcp_validation_chain_write_tools") is False, "fixture mode reports MCP validation chain write tools unavailable")
+    record(payload.get("validation_chain_status_proof") == "pass", "fixture mode reports validation chain status proof status")
+    record(payload.get("mcp_validation_chain_boundary_proof") == "pass", "fixture mode reports MCP validation chain boundary proof status")
     record(payload.get("mcp_approval_signing_boundary_proof") == "pass", "fixture mode reports MCP approval signing boundary proof status")
     record(payload.get("recovery_snapshot_status_proof") == "pass", "fixture mode reports recovery snapshot status proof status")
     record(payload.get("recovery_restore_validation_proof") == "pass", "fixture mode reports recovery restore validation proof status")
@@ -3470,7 +3641,9 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("approval_issuer_status_proof") == "pass", "fixture full mode tracks approval issuer status proof")
     record(full_payload.get("full_check_results", {}).get("signing_policy_status_proof") == "pass", "fixture full mode tracks signing policy status proof")
     record(full_payload.get("full_check_results", {}).get("approval_validation_chain_proof") == "pass", "fixture full mode tracks approval validation chain proof")
+    record(full_payload.get("full_check_results", {}).get("validation_chain_status_proof") == "pass", "fixture full mode tracks validation chain status proof")
     record(full_payload.get("full_check_results", {}).get("mcp_approval_signing_boundary_proof") == "pass", "fixture full mode tracks MCP approval signing boundary proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_validation_chain_boundary_proof") == "pass", "fixture full mode tracks MCP validation chain boundary proof")
     record(full_payload.get("full_check_results", {}).get("recovery_snapshot_status_proof") == "pass", "fixture full mode tracks recovery snapshot status proof")
     record(full_payload.get("full_check_results", {}).get("recovery_restore_validation_proof") == "pass", "fixture full mode tracks recovery restore validation proof")
     record(full_payload.get("full_check_results", {}).get("production_audit_ledger_status_proof") == "pass", "fixture full mode tracks production audit ledger status proof")
