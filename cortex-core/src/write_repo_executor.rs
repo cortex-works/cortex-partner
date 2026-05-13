@@ -777,6 +777,7 @@ fn target_under_repo_root(path_status: &WritePlanPathPolicyStatus) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::process::Command;
 
     use tempfile::tempdir;
@@ -786,7 +787,7 @@ mod tests {
         RepoExecutorAttemptStatus,
         RepoExecutorBlockerCode, RepoExecutorDesignStatus, RepoExecutorGateStatus,
         RepoExecutorMode, RepoExecutorOperation, RepoExecutorPreflightStatus,
-        RepoExecutorRecoveryStatus,
+        RepoExecutorRecoveryPlan, RepoExecutorRecoveryStatus,
         RepoExecutorTrackedStatus, build_repo_executor_approval_decision,
         build_repo_executor_attempt_decision,
         build_repo_executor_preflight, build_repo_executor_recovery_plan,
@@ -794,8 +795,8 @@ mod tests {
         detect_repo_executor_dirty_tree_status,
     };
     use crate::write_plan::{
-        WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanPathPolicyStatus,
-        WritePlanRequest, build_dry_run_write_plan,
+        WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind,
+        WritePlanPathPolicyStatus, WritePlanRequest, build_dry_run_write_plan,
     };
 
     fn init_repo() -> tempfile::TempDir {
