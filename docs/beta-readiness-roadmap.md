@@ -7,6 +7,7 @@ Last updated: 2026-05-13
 - `v0.1.0-alpha.3` is published as a GitHub pre-release.
 - Dynamic tools remain read-only and compact by default.
 - Dry-run write planning, limited-executor preflight, staged confirmation, disabled executor boundary proofs, fixture-only apply and rollback proofs, fixture-only approval issuance, persistent preview or fixture audit ledger coverage, fixture-only recovery packets, fixture-only recovery drill proof, the repo-root executor design gate, the disabled Execute Real UX and draft-only approval ceremony, approval/signing readiness, recovery snapshot modeling, production audit ledger modeling, patch application modeling, and the final write-readiness decision packet are available through CLI, MCP, dashboard, and proof-health surfaces while real repository mutation remains disabled.
+- Beta Batch T freezes the final write-readiness decision across CLI, MCP, dashboard, proof-health, and docs with metadata-only freeze surfaces and no write-capable MCP tools.
 - Snapshot resources are available through local status/list/read flows.
 - Dashboard planner and snapshot UI surfaces are implemented and proof-covered.
 - MCP resource read/list/templates flows are implemented and validated.
@@ -17,12 +18,13 @@ Last updated: 2026-05-13
 - Execute Real UX is visible only as disabled or inert status, production apply remains unavailable, and repo mutation remains unavailable.
 - The repo-root executor is design-gated only; `repo_root_execution_enabled=false` and `repo_root_mutation_allowed=false` remain enforced.
 - The operator approval ceremony is modeled but draft-only, no production approval token exists, no production signature exists, and no execution path exists.
-- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, `cortex.execute_real_status`, and `cortex.write_readiness_decision`.
+- MCP write surfaces remain metadata-only, including limited-executor preflight, staged confirmation, recovery drill status, repo-root executor status or preview surfaces, `cortex.execute_real_status`, `cortex.write_readiness_decision`, and `cortex.write_readiness_freeze_status`.
 - The final write-readiness packet reports `write_readiness_status=not_ready`, `enablement_allowed=false`, `explicit_enablement_status=missing`, `execute_real_allowed=false`, and `repo_root_execution_allowed=false`.
+- The freeze layer reports `write_readiness_freeze_status=frozen`, `write_readiness_final_decision_required=true`, `write_readiness_stop_option_present=true`, `write_readiness_future_enablement_option_present=true`, `mcp_write_readiness_freeze_status=metadata_only`, `mcp_write_readiness_freeze_write_tools=false`, `execute_real_allowed=false`, and `repo_root_execution_allowed=false`.
 - Exact modeled blockers remain `execute_real_disabled`, `repo_root_execution_disabled`, `approval_issuer_draft_only`, `signing_policy_not_configured`, `validation_chain_blocked_by_design`, `recovery_snapshot_not_enabled`, `production_audit_ledger_not_enabled`, `patch_application_design_only`, and `explicit_enablement_missing`.
 - All major write-related models now exist only as metadata or status surfaces; no production enablement exists.
 - Fixture execution remains the only mutation-capable proof path.
-- The only next required human decision is to approve the next architecture batch or stop.
+- The only remaining human decision is to stop or authorize future enablement design; any future enablement-design work requires a new approval batch.
 - Live providers remain env-gated and non-default.
 - Token usage remains heuristic when provider telemetry is unavailable.
 - Snapshot storage remains local SQLite only.
@@ -31,7 +33,7 @@ Last updated: 2026-05-13
 
 ## 3. Beta Exit Criteria
 
-- Product-approved next architecture work exists before any repo-root write enablement discussion continues.
+- Product-approved future enablement-design work exists before any repo-root write enablement discussion continues.
 - Any future repository-mutation UX remains disabled until `repo_root_execution_enabled` and `repo_root_mutation_allowed` can remain policy-compliant.
 - The exact modeled blockers from the write-readiness packet are resolved before any real repo-root write path is considered.
 - Production approval issuer or signing, recovery snapshot or restore implementation, and durable audit ledger support are decided and documented before any real repo-root write path.
@@ -60,7 +62,9 @@ Last updated: 2026-05-13
 - Beta Batch P: completed; the standalone validation chain remains metadata-only and blocked by design.
 - Beta Batch Q: completed; explicit enablement remains a standalone missing state with `execute_real_allowed=false` and `repo_root_execution_allowed=false`.
 - Beta Batch R: completed; final write readiness now aggregates the standalone signing-policy, validation-chain, and explicit-enablement architecture states while remaining `not_ready`.
-- No production enablement batch is scheduled. The only next human option is to approve the next architecture batch or stop.
+- Beta Batch S: completed; the full normal-mode Rust matrix is green again without changing write boundaries.
+- Beta Batch T: completed; the final write-readiness decision is now frozen across CLI, MCP, dashboard, docs, and proof-health with metadata-only freeze proofs and no write-capable MCP tools.
+- No future enablement-design batch is approved. The only remaining human options are to stop or authorize future enablement design.
 
 ## 5. Explicit Non-Goals
 
