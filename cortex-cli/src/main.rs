@@ -2669,6 +2669,13 @@ enum ToolAction {
         json: bool,
     },
     #[command(
+        about = "Show the final write readiness freeze packet only (never enables writes, applies patches, or mutates repo files)"
+    )]
+    WriteReadinessFreeze {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(
         about = "Show the disabled Execute Real status only (never executes or mutates repo files)"
     )]
     ExecuteRealStatus {
@@ -5426,6 +5433,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteReadinessDecision { json } => {
                 write_readiness_decision::run_write_readiness_decision(json)?;
             }
+            ToolAction::WriteReadinessFreeze { json } => {
+                write_readiness_freeze::run_write_readiness_freeze(json)?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7928,6 +7938,19 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::WriteReadinessDecision { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_write_readiness_freeze_parses() {
+        let cli =
+            Cli::try_parse_from(["cortex", "tools", "write-readiness-freeze", "--json"]).unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::WriteReadinessFreeze { json: true }
             }
         ));
     }
