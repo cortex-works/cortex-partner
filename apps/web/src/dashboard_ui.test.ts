@@ -2130,6 +2130,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("design-only");
     expect(proofText).toContain("Write readiness");
     expect(proofText).toContain("not ready");
+    expect(proofText).toContain("Write readiness architecture proof");
     expect(proofText).toContain("Explicit enablement");
     expect(proofText).toContain("missing");
     expect(proofText).toContain("MCP tools");
@@ -2184,7 +2185,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-explicit-enablement-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh");
-    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-architecture-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh");

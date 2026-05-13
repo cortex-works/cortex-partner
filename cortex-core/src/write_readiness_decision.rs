@@ -4,8 +4,8 @@ use serde_json::Value;
 
 use crate::{
     write_approval_issuer::{ApprovalIssuerStatus, build_approval_issuer_state},
-    write_approval_validation::ApprovalValidationStatus,
     write_execute_real::{ExecuteRealStatus, build_write_execute_real_state},
+    write_explicit_enablement::{ExplicitEnablementStatus, build_explicit_enablement_state},
     write_patch_application::{PatchApplicationStatus, build_patch_application_state},
     write_production_audit_ledger::{
         ProductionAuditLedgerStatus, build_production_audit_ledger_state,
@@ -15,6 +15,7 @@ use crate::{
         RepoExecutorDesignStatus, RepoExecutorGateStatus, build_repo_executor_status,
     },
     write_signing_policy::{SigningPolicyStatus, build_signing_policy_state},
+    write_validation_chain::{ValidationChainStatus, build_validation_chain_state},
 };
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -57,7 +58,10 @@ pub struct WriteReadinessDecision {
     pub repo_root_mutation_allowed: bool,
     pub approval_issuer_status: ApprovalIssuerStatus,
     pub signing_policy_status: SigningPolicyStatus,
-    pub validation_chain_status: ApprovalValidationStatus,
+    pub validation_chain_status: ValidationChainStatus,
+    pub explicit_enablement_status: ExplicitEnablementStatus,
+    pub execute_real_allowed: bool,
+    pub repo_root_execution_allowed: bool,
     pub recovery_snapshot_status: RecoverySnapshotStatus,
     pub production_audit_ledger_status: ProductionAuditLedgerStatus,
     pub patch_application_status: PatchApplicationStatus,
@@ -74,6 +78,8 @@ pub fn build_write_readiness_decision(proof_health: &Value) -> WriteReadinessDec
     let repo_executor = build_repo_executor_status();
     let approval_issuer = build_approval_issuer_state();
     let signing = build_signing_policy_state();
+    let validation_chain = build_validation_chain_state();
+    let explicit_enablement = build_explicit_enablement_state();
     let recovery_snapshot = build_recovery_snapshot_state();
     let production_audit = build_production_audit_ledger_state();
     let patch_application = build_patch_application_state();
@@ -91,25 +97,38 @@ pub fn build_write_readiness_decision(proof_health: &Value) -> WriteReadinessDec
         .get("mcp_executable_write_tools")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let validation_chain_status = match proof_health
-        .get("approval_validation_status")
-        .and_then(Value::as_str)
-    {
-        Some("blocked_by_design") | None => ApprovalValidationStatus::BlockedByDesign,
-        _ => ApprovalValidationStatus::BlockedByDesign,
-    };
 
-    let mut remaining_blockers = vec![
-        WriteReadinessBlocker::ExecuteRealDisabled,
-        WriteReadinessBlocker::RepoRootExecutionDisabled,
-        WriteReadinessBlocker::ApprovalIssuerDraftOnly,
-        WriteReadinessBlocker::SigningPolicyNotConfigured,
-        WriteReadinessBlocker::ValidationChainBlockedByDesign,
-        WriteReadinessBlocker::RecoverySnapshotNotEnabled,
-        WriteReadinessBlocker::ProductionAuditLedgerNotEnabled,
-        WriteReadinessBlocker::PatchApplicationDesignOnly,
-        WriteReadinessBlocker::ExplicitEnablementMissing,
-    ];
+    let mut remaining_blockers = Vec::new();
+
+    if execute_real.execute_real_status == ExecuteRealStatus::Disabled {
+        remaining_blockers.push(WriteReadinessBlocker::ExecuteRealDisabled);
+    }
+    if !repo_executor.repo_root_execution_enabled {
+        remaining_blockers.push(WriteReadinessBlocker::RepoRootExecutionDisabled);
+    }
+    if approval_issuer.approval_issuer_status == ApprovalIssuerStatus::DraftOnly {
+        remaining_blockers.push(WriteReadinessBlocker::ApprovalIssuerDraftOnly);
+    }
+    if signing.signing_policy_status == SigningPolicyStatus::ModeledNotConfigured {
+        remaining_blockers.push(WriteReadinessBlocker::SigningPolicyNotConfigured);
+    }
+    if validation_chain.validation_chain_status == ValidationChainStatus::BlockedByDesign {
+        remaining_blockers.push(WriteReadinessBlocker::ValidationChainBlockedByDesign);
+    }
+    if recovery_snapshot.recovery_snapshot_status == RecoverySnapshotStatus::ModeledNotEnabled {
+        remaining_blockers.push(WriteReadinessBlocker::RecoverySnapshotNotEnabled);
+    }
+    if production_audit.production_audit_ledger_status
+        == ProductionAuditLedgerStatus::ModeledNotEnabled
+    {
+        remaining_blockers.push(WriteReadinessBlocker::ProductionAuditLedgerNotEnabled);
+    }
+    if patch_application.patch_application_status == PatchApplicationStatus::DesignOnly {
+        remaining_blockers.push(WriteReadinessBlocker::PatchApplicationDesignOnly);
+    }
+    if explicit_enablement.explicit_enablement_status == ExplicitEnablementStatus::Missing {
+        remaining_blockers.push(WriteReadinessBlocker::ExplicitEnablementMissing);
+    }
 
     if proof_health_status != "pass" {
         remaining_blockers.push(WriteReadinessBlocker::ProofHealthUnavailable);
@@ -123,7 +142,7 @@ pub fn build_write_readiness_decision(proof_health: &Value) -> WriteReadinessDec
 
     WriteReadinessDecision {
         write_readiness_status: WriteReadinessStatus::NotReady,
-        enablement_allowed: false,
+        enablement_allowed: explicit_enablement.enablement_allowed,
         execute_real_status: execute_real.execute_real_status,
         repo_executor_design_status: repo_executor.design.design_status,
         repo_executor_gate_status: repo_executor.design.status,
@@ -131,7 +150,10 @@ pub fn build_write_readiness_decision(proof_health: &Value) -> WriteReadinessDec
         repo_root_mutation_allowed: repo_executor.repo_root_mutation_allowed,
         approval_issuer_status: approval_issuer.approval_issuer_status,
         signing_policy_status: signing.signing_policy_status,
-        validation_chain_status,
+        validation_chain_status: validation_chain.validation_chain_status,
+        explicit_enablement_status: explicit_enablement.explicit_enablement_status,
+        execute_real_allowed: explicit_enablement.execute_real_allowed,
+        repo_root_execution_allowed: explicit_enablement.repo_root_execution_allowed,
         recovery_snapshot_status: recovery_snapshot.recovery_snapshot_status,
         production_audit_ledger_status: production_audit.production_audit_ledger_status,
         patch_application_status: patch_application.patch_application_status,
@@ -145,6 +167,9 @@ pub fn build_write_readiness_decision(proof_health: &Value) -> WriteReadinessDec
             "docs/write-tool-safety-model.md".to_string(),
             "docs/beta-batch-h-repo-executor-gate-closure.md".to_string(),
             "docs/beta-batch-j-approval-signing-closure.md".to_string(),
+            "docs/beta-batch-o-signing-policy-closure.md".to_string(),
+            "docs/beta-batch-p-validation-chain-closure.md".to_string(),
+            "docs/beta-batch-q-explicit-enablement-closure.md".to_string(),
             "docs/beta-batch-k-recovery-model-closure.md".to_string(),
             "docs/beta-batch-l-production-audit-closure.md".to_string(),
             "docs/beta-batch-m-patch-application-closure.md".to_string(),
@@ -161,11 +186,15 @@ mod tests {
         build_write_readiness_decision,
     };
     use crate::{
+        write_approval_issuer::ApprovalIssuerStatus,
         write_execute_real::ExecuteRealStatus,
+        write_explicit_enablement::ExplicitEnablementStatus,
         write_patch_application::PatchApplicationStatus,
         write_production_audit_ledger::ProductionAuditLedgerStatus,
         write_recovery_snapshot::RecoverySnapshotStatus,
         write_repo_executor::{RepoExecutorDesignStatus, RepoExecutorGateStatus},
+        write_signing_policy::SigningPolicyStatus,
+        write_validation_chain::ValidationChainStatus,
     };
 
     #[test]
@@ -187,6 +216,21 @@ mod tests {
             decision.repo_executor_gate_status,
             RepoExecutorGateStatus::DisabledByDefault
         );
+        assert_eq!(decision.approval_issuer_status, ApprovalIssuerStatus::DraftOnly);
+        assert_eq!(
+            decision.signing_policy_status,
+            SigningPolicyStatus::ModeledNotConfigured
+        );
+        assert_eq!(
+            decision.validation_chain_status,
+            ValidationChainStatus::BlockedByDesign
+        );
+        assert_eq!(
+            decision.explicit_enablement_status,
+            ExplicitEnablementStatus::Missing
+        );
+        assert!(!decision.execute_real_allowed);
+        assert!(!decision.repo_root_execution_allowed);
         assert_eq!(
             decision.recovery_snapshot_status,
             RecoverySnapshotStatus::ModeledNotEnabled
@@ -203,6 +247,9 @@ mod tests {
         assert!(decision
             .remaining_blockers
             .contains(&WriteReadinessBlocker::PatchApplicationDesignOnly));
+        assert!(decision
+            .remaining_blockers
+            .contains(&WriteReadinessBlocker::ExplicitEnablementMissing));
         assert!(!decision
             .remaining_blockers
             .contains(&WriteReadinessBlocker::ProofHealthUnavailable));

@@ -2109,6 +2109,12 @@ pub mod cortex_handlers {
                         .get("validation_chain_status")
                         .cloned()
                         .unwrap_or(Value::Null),
+                    "explicit_enablement_status": status_value
+                        .get("explicit_enablement_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "execute_real_allowed": status.execute_real_allowed,
+                    "repo_root_execution_allowed": status.repo_root_execution_allowed,
                     "recovery_snapshot_status": status_value
                         .get("recovery_snapshot_status")
                         .cloned()
@@ -2408,6 +2414,12 @@ pub mod cortex_handlers {
                         .get("validation_chain_status")
                         .cloned()
                         .unwrap_or(Value::Null),
+                    "explicit_enablement_status": status_value
+                        .get("explicit_enablement_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "execute_real_allowed": status.execute_real_allowed,
+                    "repo_root_execution_allowed": status.repo_root_execution_allowed,
                     "recovery_snapshot_status": status_value
                         .get("recovery_snapshot_status")
                         .cloned()
@@ -2462,19 +2474,23 @@ pub mod cortex_handlers {
                 .output()
                 .map_err(|error| format!("failed to run {}: {error}", script_path.display()))?;
 
-            if !output.status.success() {
-                return Err(format!(
-                    "{} exited with status {}: {}",
-                    script_path.display(),
-                    output.status,
-                    String::from_utf8_lossy(&output.stderr).trim(),
-                ));
-            }
-
             let stdout = String::from_utf8(output.stdout)
                 .map_err(|_| "proof health summary emitted non-utf8 output".to_string())?;
-            serde_json::from_str(&stdout)
-                .map_err(|error| format!("proof health summary did not emit valid JSON: {error}"))
+            match serde_json::from_str(&stdout) {
+                Ok(payload) => Ok(payload),
+                Err(error) => {
+                    if !output.status.success() {
+                        return Err(format!(
+                            "{} exited with status {}: {}",
+                            script_path.display(),
+                            output.status,
+                            String::from_utf8_lossy(&output.stderr).trim(),
+                        ));
+                    }
+
+                    Err(format!("proof health summary did not emit valid JSON: {error}"))
+                }
+            }
         }
 
         fn resolve_proof_health_script() -> Option<PathBuf> {
@@ -3637,9 +3653,13 @@ pub mod cortex_handlers {
             status: &cortex_core::write_readiness_decision::WriteReadinessDecision,
         ) -> String {
             format!(
-                "Read-only write readiness decision. mcp_executable_write_tools=false. write_readiness_status={write_readiness_status:?}. enablement_allowed={enablement_allowed}. proof_health_status={proof_health_status}. next_required_human_decision={next_required_human_decision:?}",
+                "Read-only write readiness decision. mcp_executable_write_tools=false. write_readiness_status={write_readiness_status:?}. enablement_allowed={enablement_allowed}. validation_chain_status={validation_chain_status:?}. explicit_enablement_status={explicit_enablement_status:?}. execute_real_allowed={execute_real_allowed}. repo_root_execution_allowed={repo_root_execution_allowed}. proof_health_status={proof_health_status}. next_required_human_decision={next_required_human_decision:?}",
                 write_readiness_status = status.write_readiness_status,
                 enablement_allowed = status.enablement_allowed,
+                validation_chain_status = status.validation_chain_status,
+                explicit_enablement_status = status.explicit_enablement_status,
+                execute_real_allowed = status.execute_real_allowed,
+                repo_root_execution_allowed = status.repo_root_execution_allowed,
                 proof_health_status = status.proof_health_status,
                 next_required_human_decision = status.next_required_human_decision,
             )
@@ -6459,6 +6479,9 @@ pub mod cortex_handlers {
             assert_eq!(payload["approval_issuer_status"], "draft_only");
             assert_eq!(payload["signing_policy_status"], "modeled_not_configured");
             assert_eq!(payload["validation_chain_status"], "blocked_by_design");
+            assert_eq!(payload["explicit_enablement_status"], "missing");
+            assert_eq!(payload["execute_real_allowed"], false);
+            assert_eq!(payload["repo_root_execution_allowed"], false);
             assert_eq!(payload["recovery_snapshot_status"], "modeled_not_enabled");
             assert_eq!(payload["production_audit_ledger_status"], "modeled_not_enabled");
             assert_eq!(payload["patch_application_status"], "design_only");
@@ -6470,9 +6493,14 @@ pub mod cortex_handlers {
                 "approve_next_architecture_batch_or_stop"
             );
             assert_eq!(payload["status"]["write_readiness_status"], "not_ready");
+            assert_eq!(payload["status"]["explicit_enablement_status"], "missing");
             assert_eq!(
                 payload["structuredContent"]["write_readiness_status"],
                 "not_ready"
+            );
+            assert_eq!(
+                payload["structuredContent"]["explicit_enablement_status"],
+                "missing"
             );
             assert!(blocker_values.contains(&"patch_application_design_only"));
             assert!(blocker_values.contains(&"explicit_enablement_missing"));

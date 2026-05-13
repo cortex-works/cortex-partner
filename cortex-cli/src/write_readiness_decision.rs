@@ -39,22 +39,24 @@ fn try_load_proof_health_payload() -> Result<Value> {
         .arg("--json")
         .output()
         .with_context(|| format!("failed to run {}", script_path.display()))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!(
-            "{} exited with status {}: {}",
-            script_path.display(),
-            output.status,
-            stderr.trim()
-        );
-    }
-
     let stdout = String::from_utf8(output.stdout)
         .context("proof health summary emitted non-utf8 output")?;
-    let payload: Value = serde_json::from_str(&stdout)
-        .context("proof health summary did not emit valid JSON")?;
-    Ok(payload)
+    match serde_json::from_str(&stdout) {
+        Ok(payload) => Ok(payload),
+        Err(parse_error) => {
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                anyhow::bail!(
+                    "{} exited with status {}: {}",
+                    script_path.display(),
+                    output.status,
+                    stderr.trim()
+                );
+            }
+
+            Err(parse_error).context("proof health summary did not emit valid JSON")
+        }
+    }
 }
 
 fn resolve_proof_health_script() -> Option<PathBuf> {
@@ -97,6 +99,15 @@ fn print_write_readiness_decision(decision: &WriteReadinessDecision) {
     println!("signing_policy_status={:?}", decision.signing_policy_status);
     println!("validation_chain_status={:?}", decision.validation_chain_status);
     println!(
+        "explicit_enablement_status={:?}",
+        decision.explicit_enablement_status
+    );
+    println!("execute_real_allowed={}", decision.execute_real_allowed);
+    println!(
+        "repo_root_execution_allowed={}",
+        decision.repo_root_execution_allowed
+    );
+    println!(
         "recovery_snapshot_status={:?}",
         decision.recovery_snapshot_status
     );
@@ -131,6 +142,10 @@ mod tests {
     use cortex_core::write_readiness_decision::{
         WriteReadinessHumanDecision, WriteReadinessStatus, build_write_readiness_decision,
     };
+    use cortex_core::{
+        write_explicit_enablement::ExplicitEnablementStatus,
+        write_validation_chain::ValidationChainStatus,
+    };
 
     #[test]
     fn write_readiness_decision_reports_not_ready_state() {
@@ -144,6 +159,16 @@ mod tests {
         assert_eq!(decision.write_readiness_status, WriteReadinessStatus::NotReady);
         assert!(!decision.enablement_allowed);
         assert_eq!(decision.proof_health_status, "pass");
+        assert_eq!(
+            decision.validation_chain_status,
+            ValidationChainStatus::BlockedByDesign
+        );
+        assert_eq!(
+            decision.explicit_enablement_status,
+            ExplicitEnablementStatus::Missing
+        );
+        assert!(!decision.execute_real_allowed);
+        assert!(!decision.repo_root_execution_allowed);
         assert_eq!(
             decision.next_required_human_decision,
             WriteReadinessHumanDecision::ApproveNextArchitectureBatchOrStop

@@ -57,7 +57,7 @@ AUDIT_BEFORE="$(${BIN[@]} tools write-audit-list --limit 50 --json)"
 STATUS_OUT="$(${BIN[@]} tools write-readiness-decision --json)"
 AUDIT_AFTER="$(${BIN[@]} tools write-audit-list --limit 50 --json)"
 
-echo "=== Write Readiness Decision Proof ==="
+echo "=== Write Readiness Architecture Proof ==="
 echo "$BIN_MODE"
 echo "CORTEX_DATA_DIR=$CORTEX_DATA_DIR"
 
@@ -67,7 +67,7 @@ else
   fail "write-readiness-decision emits valid JSON"
 fi
 
-if json_assert "$STATUS_OUT" "assert payload['write_readiness_status'] == 'not_ready'; assert payload['enablement_allowed'] is False; assert payload['execute_real_status'] == 'disabled'; assert payload['repo_executor_design_status'] == 'ready'; assert payload['repo_executor_gate_status'] == 'disabled_by_default'; assert payload['repo_root_execution_enabled'] is False; assert payload['repo_root_mutation_allowed'] is False; assert payload['approval_issuer_status'] == 'draft_only'; assert payload['signing_policy_status'] == 'not_configured'; assert payload['validation_chain_status'] == 'blocked_by_design'; assert payload['recovery_snapshot_status'] == 'modeled_not_enabled'; assert payload['production_audit_ledger_status'] == 'modeled_not_enabled'; assert payload['patch_application_status'] == 'design_only'; assert payload['proof_health_status'] == 'pass'; assert payload['proof_health_write_tools_enabled'] is False; assert payload['proof_health_mcp_executable_write_tools'] is False; assert payload['next_required_human_decision'] == 'approve_next_architecture_batch_or_stop'"; then
+if json_assert "$STATUS_OUT" "assert payload['write_readiness_status'] == 'not_ready'; assert payload['enablement_allowed'] is False; assert payload['execute_real_status'] == 'disabled'; assert payload['repo_executor_design_status'] == 'ready'; assert payload['repo_executor_gate_status'] == 'disabled_by_default'; assert payload['repo_root_execution_enabled'] is False; assert payload['repo_root_mutation_allowed'] is False; assert payload['approval_issuer_status'] == 'draft_only'; assert payload['signing_policy_status'] == 'modeled_not_configured'; assert payload['validation_chain_status'] == 'blocked_by_design'; assert payload['explicit_enablement_status'] == 'missing'; assert payload['execute_real_allowed'] is False; assert payload['repo_root_execution_allowed'] is False; assert payload['recovery_snapshot_status'] == 'modeled_not_enabled'; assert payload['production_audit_ledger_status'] == 'modeled_not_enabled'; assert payload['patch_application_status'] == 'design_only'; assert payload['proof_health_status'] == 'pass'; assert payload['proof_health_write_tools_enabled'] is False; assert payload['proof_health_mcp_executable_write_tools'] is False; assert payload['next_required_human_decision'] == 'approve_next_architecture_batch_or_stop'"; then
   pass "write-readiness-decision reports the not-ready aggregate state"
 else
   printf '%s\n' "$STATUS_OUT"
@@ -131,7 +131,8 @@ fi
 echo "write_readiness_status: not_ready"
 echo "enablement_allowed: false"
 echo "next_required_human_decision: approve_next_architecture_batch_or_stop"
+echo "write_readiness_architecture_proof: PASS"
 echo "write_readiness_decision_proof: PASS"
 echo
-echo "=== Write Readiness Decision Proof: $PASS passed, $FAIL failed, $WARN warned ==="
+echo "=== Write Readiness Architecture Proof: $PASS passed, $FAIL failed, $WARN warned ==="
 [[ "$FAIL" -eq 0 ]] || exit 1

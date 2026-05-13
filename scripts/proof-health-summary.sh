@@ -347,6 +347,7 @@ def evaluate_dashboard_write_safety():
         "Production audit ledger: modeled, unavailable",
         "Patch application: design-only",
         "Write readiness: not ready",
+        "Write readiness architecture proof",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
         "MCP production audit tools: metadata-only",
@@ -387,7 +388,7 @@ def evaluate_dashboard_write_safety():
         "./scripts/mcp-explicit-enablement-boundary-proof.sh",
         "./scripts/production-audit-ledger-status-proof.sh",
         "./scripts/patch-application-status-proof.sh",
-        "./scripts/write-readiness-decision-proof.sh",
+        "./scripts/write-readiness-architecture-proof.sh",
         "./scripts/write-plan-dry-run-proof.sh",
         "./scripts/write-executor-decision-proof.sh",
         "./scripts/write-fixture-apply-proof.sh",
@@ -429,6 +430,7 @@ def evaluate_dashboard_write_safety():
         "Production audit ledger: modeled, unavailable",
         "Patch application: design-only",
         "Write readiness: not ready",
+        "Write readiness architecture proof",
         "MCP tools: metadata-only",
         "MCP approval/signing tools: metadata-only",
         "MCP production audit tools: metadata-only",
@@ -468,7 +470,7 @@ def evaluate_dashboard_write_safety():
         "CORTEX_BIN=target/debug/cortex ./scripts/mcp-explicit-enablement-boundary-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
-        "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-decision-proof.sh",
+        "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-architecture-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
         "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh",
@@ -1817,7 +1819,7 @@ def evaluate_batch_m_patch_application():
 
 def evaluate_batch_n_write_readiness():
     readiness_path = os.path.join(ROOT, "cortex-core", "src", "write_readiness_decision.rs")
-    proof_path = os.path.join(ROOT, "scripts", "write-readiness-decision-proof.sh")
+    proof_path = os.path.join(ROOT, "scripts", "write-readiness-architecture-proof.sh")
 
     try:
         readiness_text = open(readiness_path, "r", encoding="utf-8").read()
@@ -1826,6 +1828,10 @@ def evaluate_batch_n_write_readiness():
         return {
             "write_readiness_status": "missing",
             "enablement_allowed": True,
+            "validation_chain_status": "missing",
+            "explicit_enablement_status": "missing",
+            "execute_real_allowed": True,
+            "repo_root_execution_allowed": True,
             "next_required_human_decision": "missing",
             "write_readiness_decision_proof": "fail",
         }
@@ -1834,7 +1840,11 @@ def evaluate_batch_n_write_readiness():
         item in readiness_text
         for item in (
             "write_readiness_status: WriteReadinessStatus::NotReady",
-            "enablement_allowed: false",
+            "enablement_allowed: explicit_enablement.enablement_allowed",
+            "validation_chain_status: validation_chain.validation_chain_status",
+            "explicit_enablement_status: explicit_enablement.explicit_enablement_status",
+            "execute_real_allowed: explicit_enablement.execute_real_allowed",
+            "repo_root_execution_allowed: explicit_enablement.repo_root_execution_allowed",
             "WriteReadinessHumanDecision::ApproveNextArchitectureBatchOrStop",
             "WriteReadinessBlocker::ExecuteRealDisabled",
             "WriteReadinessBlocker::RepoRootExecutionDisabled",
@@ -1845,17 +1855,36 @@ def evaluate_batch_n_write_readiness():
             "WriteReadinessBlocker::ProductionAuditLedgerNotEnabled",
             "WriteReadinessBlocker::PatchApplicationDesignOnly",
             "WriteReadinessBlocker::ExplicitEnablementMissing",
+            '"docs/beta-batch-o-signing-policy-closure.md".to_string()',
+            '"docs/beta-batch-p-validation-chain-closure.md".to_string()',
+            '"docs/beta-batch-q-explicit-enablement-closure.md".to_string()',
         )
     )
 
     return {
         "write_readiness_status": "not_ready" if readiness_ready else "missing",
-        "enablement_allowed": False if "enablement_allowed: false" in readiness_text else True,
+        "enablement_allowed": False
+        if "enablement_allowed: explicit_enablement.enablement_allowed" in readiness_text
+        else True,
+        "validation_chain_status": "blocked_by_design"
+        if "validation_chain_status: validation_chain.validation_chain_status" in readiness_text
+        else "missing",
+        "explicit_enablement_status": "missing"
+        if "explicit_enablement_status: explicit_enablement.explicit_enablement_status"
+        in readiness_text
+        else "missing",
+        "execute_real_allowed": False
+        if "execute_real_allowed: explicit_enablement.execute_real_allowed" in readiness_text
+        else True,
+        "repo_root_execution_allowed": False
+        if "repo_root_execution_allowed: explicit_enablement.repo_root_execution_allowed"
+        in readiness_text
+        else True,
         "next_required_human_decision": "approve_next_architecture_batch_or_stop"
         if "WriteReadinessHumanDecision::ApproveNextArchitectureBatchOrStop" in readiness_text
         else "missing",
         "write_readiness_decision_proof": "pass"
-        if "write_readiness_decision_proof: PASS" in proof_text
+        if "write_readiness_architecture_proof: PASS" in proof_text
         else "fail",
     }
 
@@ -2138,6 +2167,10 @@ def run_fast_checks():
         "pass"
         if batch_n["write_readiness_status"] == "not_ready"
         and not batch_n["enablement_allowed"]
+        and batch_n["validation_chain_status"] == "blocked_by_design"
+        and batch_n["explicit_enablement_status"] == "missing"
+        and not batch_n["execute_real_allowed"]
+        and not batch_n["repo_root_execution_allowed"]
         and batch_n["next_required_human_decision"] == "approve_next_architecture_batch_or_stop"
         and batch_n["write_readiness_decision_proof"] == "pass"
         else "fail"
@@ -2572,7 +2605,7 @@ def run_full_checks():
         ),
         (
             "write_readiness_decision_proof",
-            ["./scripts/write-readiness-decision-proof.sh"],
+            ["./scripts/write-readiness-architecture-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -3323,9 +3356,9 @@ def build_overview_sections(result):
         fail_items.append("patch application status proof is missing")
 
     if result["write_readiness_decision_proof"] == "pass":
-        pass_items.append("write readiness decision proof is present")
+        pass_items.append("write readiness architecture proof is present")
     else:
-        fail_items.append("write readiness decision proof is missing")
+        fail_items.append("write readiness architecture proof is missing")
 
     if result["mcp_recovery_boundary_proof"] == "pass":
         pass_items.append("MCP recovery boundary proof is present")
@@ -3640,7 +3673,7 @@ def print_text(result):
     print(f"- recovery restore validation proof: {uppercase_status(result['recovery_restore_validation_proof'])}")
     print(f"- production audit ledger status proof: {uppercase_status(result['production_audit_ledger_status_proof'])}")
     print(f"- patch application status proof: {uppercase_status(result['patch_application_status_proof'])}")
-    print(f"- write readiness decision proof: {uppercase_status(result['write_readiness_decision_proof'])}")
+    print(f"- write readiness architecture proof: {uppercase_status(result['write_readiness_decision_proof'])}")
     print(f"- MCP recovery boundary proof: {uppercase_status(result['mcp_recovery_boundary_proof'])}")
     print(f"- production guard status: {result['production_guard_status']}")
     print(f"- limited executor chain proof: {uppercase_status(result['limited_executor_chain_proof'])}")
