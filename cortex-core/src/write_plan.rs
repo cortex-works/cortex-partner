@@ -804,18 +804,21 @@ pub fn build_write_approval_preview(
         None => None,
     };
 
-    let status = if token_plan_id.is_none() || token_scope.is_none() {
-        WriteApprovalStatus::BlockedMissingApproval
-    } else if token_plan_id != Some(plan.plan_id.as_str()) {
-        WriteApprovalStatus::BlockedPlanMismatch
-    } else if parsed_expiry.as_ref().is_some_and(|value| *value <= Utc::now()) {
-        WriteApprovalStatus::BlockedExpiredApproval
-    } else if approval_scope_rank(token_scope.as_ref().expect("token scope checked"))
-        < approval_scope_rank(&approval_request.approval_scope)
-    {
-        WriteApprovalStatus::BlockedInsufficientScope
-    } else {
-        WriteApprovalStatus::PreviewOnlySatisfied
+    let status = match (token_plan_id, token_scope.as_ref()) {
+        (None, _) | (_, None) => WriteApprovalStatus::BlockedMissingApproval,
+        (Some(token_plan_id), Some(_)) if token_plan_id != plan.plan_id.as_str() => {
+            WriteApprovalStatus::BlockedPlanMismatch
+        }
+        (_, Some(_)) if parsed_expiry.as_ref().is_some_and(|value| *value <= Utc::now()) => {
+            WriteApprovalStatus::BlockedExpiredApproval
+        }
+        (_, Some(token_scope))
+            if approval_scope_rank(token_scope)
+                < approval_scope_rank(&approval_request.approval_scope) =>
+        {
+            WriteApprovalStatus::BlockedInsufficientScope
+        }
+        _ => WriteApprovalStatus::PreviewOnlySatisfied,
     };
 
     let blocked_reason = Some(match status {
