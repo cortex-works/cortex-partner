@@ -23,6 +23,7 @@ pub mod write_approval;
 pub mod write_confirmation;
 pub mod write_execute_real;
 pub mod write_executor;
+pub mod write_explicit_enablement;
 pub mod write_fixture_executor;
 pub mod write_operator_approval;
 pub mod write_patch_application;

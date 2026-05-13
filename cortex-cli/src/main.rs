@@ -56,6 +56,7 @@ mod write_approval;
 mod write_audit;
 mod write_confirmation;
 mod write_executor;
+mod write_explicit_enablement;
 mod write_fixture_executor;
 mod write_operator_approval;
 mod write_patch_application;
@@ -2593,6 +2594,11 @@ enum ToolAction {
     },
     #[command(about = "Show the validation chain architecture status only (never validates for write, executes, or mutates repo files)")]
     ValidationChainStatus {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Show the explicit enablement status only (never enables Execute Real, authorizes repo-root execution, or mutates repo files)")]
+    ExplicitEnablementStatus {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5343,6 +5349,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::ValidationChainStatus { json } => {
                 write_validation_chain::run_validation_chain_status(json)?;
             }
+            ToolAction::ExplicitEnablementStatus { json } => {
+                write_explicit_enablement::run_explicit_enablement_status(json)?;
+            }
             ToolAction::RecoverySnapshotStatus { json } => {
                 write_recovery_snapshot::run_recovery_snapshot_status(json)?;
             }
@@ -7928,6 +7937,24 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::ValidationChainStatus { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_explicit_enablement_status_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "tools",
+            "explicit-enablement-status",
+            "--json",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::ExplicitEnablementStatus { json: true }
             }
         ));
     }
