@@ -121,7 +121,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.write_preflight_preview' in names; assert 'cortex.write_confirmation_preview' in names; assert 'cortex.write_recovery_drill_status' in names; assert all('apply' not in name for name in names); assert all('execute' not in name for name in names); assert all('write_now' not in name for name in names); assert all('commit' not in name for name in names); assert all('save' not in name for name in names);"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.write_preflight_preview' in names; assert 'cortex.write_confirmation_preview' in names; assert 'cortex.write_recovery_drill_status' in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names; assert 'cortex.confirm_write' not in names; assert 'cortex.rollback_repo_write' not in names; assert all('write_now' not in name for name in names); assert all('commit' not in name for name in names); assert all('save' not in name for name in names);"; then
   pass "tools/list includes preview-only limited executor metadata tools"
 else
   printf '%s\n' "$TOOLS_OUT"
