@@ -644,6 +644,30 @@ pub fn mcp_tools() -> Vec<ToolContract> {
                 "status": { "type": "object", "description": "The write readiness freeze metadata" },
             }),
         ),
+        SchemaForge::define(
+            "cortex.architecture_next_status",
+            "Architecture Next Status",
+            "Read-only. Returns the next safe architecture-only work plan without enabling writes, publishing releases, moving tags, calling live providers, or exposing executable write tools over MCP.",
+            serde_json::json!({}),
+            serde_json::json!({
+                "dry_run_only": { "type": "boolean" },
+                "mcp_executable_write_tools": { "type": "boolean" },
+                "architecture_next_status": { "type": "string" },
+                "continuous_architecture_work_allowed": { "type": "boolean" },
+                "irreversible_actions_blocked": { "type": "boolean" },
+                "release_actions_blocked": { "type": "boolean" },
+                "live_provider_actions_blocked": { "type": "boolean" },
+                "production_write_actions_blocked": { "type": "boolean" },
+                "proof_health_status": { "type": "string" },
+                "write_readiness_status": { "type": "string" },
+                "write_readiness_freeze_status": { "type": "string" },
+                "remaining_blockers": { "type": "array" },
+                "next_safe_work_items": { "type": "array" },
+                "blocked_irreversible_work_items": { "type": "array" },
+                "docs_references": { "type": "array" },
+                "status": { "type": "object", "description": "The architecture-next metadata" },
+            }),
+        ),
         SchemaForge::define_with_required(
             "cortex.approval_validation_chain",
             "Approval Validation Chain",
@@ -962,6 +986,7 @@ mod tests {
         assert!(names.contains(&"cortex.patch_application_status"));
         assert!(names.contains(&"cortex.write_readiness_decision"));
         assert!(names.contains(&"cortex.write_readiness_freeze_status"));
+        assert!(names.contains(&"cortex.architecture_next_status"));
         assert!(names.contains(&"cortex.approval_validation_chain"));
         assert!(names.contains(&"cortex.validation_chain_status"));
         assert!(names.contains(&"cortex.explicit_enablement_status"));

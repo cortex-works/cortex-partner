@@ -101,6 +101,7 @@ pub mod cortex_handlers {
             build_write_execution_decision, build_write_execution_production_check,
             build_write_production_guard_status,
         },
+        architecture_next::build_architecture_next_plan,
         write_explicit_enablement::build_explicit_enablement_state,
         write_fixture_executor::build_fixture_executor_status,
         write_patch_application::build_patch_application_state,
@@ -853,6 +854,9 @@ pub mod cortex_handlers {
                 }
                 "cortex.write_readiness_freeze_status" => {
                     self.handle_cortex_write_readiness_freeze_status(request)
+                }
+                "cortex.architecture_next_status" => {
+                    self.handle_cortex_architecture_next_status(request)
                 }
                 "cortex.execute_real_status" => self.handle_cortex_execute_real_status(request),
                 "cortex.write_approval_preview" => {
@@ -2368,6 +2372,11 @@ pub mod cortex_handlers {
             self.handle_cortex_write_readiness_freeze_status_with_proof_health(request, &proof_health)
         }
 
+        fn handle_cortex_architecture_next_status(&self, request: &McpRequest) -> McpResponse {
+            let proof_health = Self::load_write_readiness_proof_health();
+            self.handle_cortex_architecture_next_status_with_proof_health(request, &proof_health)
+        }
+
         fn handle_cortex_write_readiness_decision_with_proof_health(
             &self,
             request: &McpRequest,
@@ -2504,6 +2513,59 @@ pub mod cortex_handlers {
                     "content": [{
                         "type": "text",
                         "text": Self::write_readiness_freeze_summary_text(&status),
+                    }],
+                }),
+            )
+        }
+
+        fn handle_cortex_architecture_next_status_with_proof_health(
+            &self,
+            request: &McpRequest,
+            proof_health: &Value,
+        ) -> McpResponse {
+            let status = build_architecture_next_plan(proof_health);
+            let status_value =
+                serde_json::to_value(&status).unwrap_or_else(|_| serde_json::json!({}));
+
+            McpResponse::success(
+                request.id.clone(),
+                serde_json::json!({
+                    "tool_name": "cortex.architecture_next_status",
+                    "dry_run_only": true,
+                    "mcp_executable_write_tools": false,
+                    "architecture_next_status": status_value
+                        .get("architecture_next_status")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "continuous_architecture_work_allowed": status.continuous_architecture_work_allowed,
+                    "irreversible_actions_blocked": status.irreversible_actions_blocked,
+                    "release_actions_blocked": status.release_actions_blocked,
+                    "live_provider_actions_blocked": status.live_provider_actions_blocked,
+                    "production_write_actions_blocked": status.production_write_actions_blocked,
+                    "proof_health_status": status.proof_health_status,
+                    "write_readiness_status": status.write_readiness_status,
+                    "write_readiness_freeze_status": status.write_readiness_freeze_status,
+                    "remaining_blockers": status_value
+                        .get("remaining_blockers")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "next_safe_work_items": status_value
+                        .get("next_safe_work_items")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "blocked_irreversible_work_items": status_value
+                        .get("blocked_irreversible_work_items")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "docs_references": status_value
+                        .get("docs_references")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!([])),
+                    "status": status_value.clone(),
+                    "structuredContent": status_value.clone(),
+                    "content": [{
+                        "type": "text",
+                        "text": Self::architecture_next_summary_text(&status),
                     }],
                 }),
             )
@@ -3775,6 +3837,23 @@ pub mod cortex_handlers {
                 future_enablement_requires_new_approval = status.future_enablement_requires_new_approval,
                 proof_health_status = status.proof_health_status,
                 recommended_next_decision = status.recommended_next_decision,
+            )
+        }
+
+        fn architecture_next_summary_text(
+            status: &cortex_core::architecture_next::ArchitectureNextPlan,
+        ) -> String {
+            format!(
+                "Read-only architecture-next status. mcp_executable_write_tools=false. architecture_next_status={architecture_next_status:?}. continuous_architecture_work_allowed={continuous_architecture_work_allowed}. irreversible_actions_blocked={irreversible_actions_blocked}. release_actions_blocked={release_actions_blocked}. live_provider_actions_blocked={live_provider_actions_blocked}. production_write_actions_blocked={production_write_actions_blocked}. proof_health_status={proof_health_status}. next_safe_work_count={next_safe_work_count}. blocked_irreversible_work_count={blocked_irreversible_work_count}",
+                architecture_next_status = status.architecture_next_status,
+                continuous_architecture_work_allowed = status.continuous_architecture_work_allowed,
+                irreversible_actions_blocked = status.irreversible_actions_blocked,
+                release_actions_blocked = status.release_actions_blocked,
+                live_provider_actions_blocked = status.live_provider_actions_blocked,
+                production_write_actions_blocked = status.production_write_actions_blocked,
+                proof_health_status = status.proof_health_status,
+                next_safe_work_count = status.next_safe_work_items.len(),
+                blocked_irreversible_work_count = status.blocked_irreversible_work_items.len(),
             )
         }
 
@@ -6177,6 +6256,7 @@ pub mod cortex_handlers {
 
             assert!(names.contains(&"cortex.write_readiness_decision"));
             assert!(names.contains(&"cortex.write_readiness_freeze_status"));
+            assert!(names.contains(&"cortex.architecture_next_status"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
             assert!(!names.contains(&"cortex.apply_repo_patch"));
@@ -6778,6 +6858,61 @@ pub mod cortex_handlers {
             assert!(!blocker_values.contains(&"proof_health_unavailable"));
             assert!(payload["status"].get("approval_token").is_none());
             assert!(payload["status"].get("signature").is_none());
+            assert!(payload["status"].get("apply_result").is_none());
+        }
+
+        #[test]
+        fn test_architecture_next_returns_metadata_only_boundary() {
+            let handlers = CortexHandlers::new();
+            let request = tool_call_request(
+                7057,
+                "cortex.architecture_next_status",
+                serde_json::json!({}),
+            );
+            let proof_health = serde_json::json!({
+                "status": "pass",
+                "write_tools_enabled": false,
+                "mcp_executable_write_tools": false,
+            });
+            let response = handlers
+                .handle_cortex_architecture_next_status_with_proof_health(&request, &proof_health);
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            let safe_items = payload["next_safe_work_items"].as_array().unwrap();
+            let blocked_items = payload["blocked_irreversible_work_items"].as_array().unwrap();
+            let labels = safe_items
+                .iter()
+                .filter_map(|item| item["label"].as_str())
+                .collect::<Vec<_>>();
+            let blocked_labels = blocked_items
+                .iter()
+                .filter_map(|item| item["label"].as_str())
+                .collect::<Vec<_>>();
+
+            assert_eq!(payload["dry_run_only"], true);
+            assert_eq!(payload["mcp_executable_write_tools"], false);
+            assert_eq!(
+                payload["architecture_next_status"],
+                "ready_for_continuous_architecture_work"
+            );
+            assert_eq!(payload["continuous_architecture_work_allowed"], true);
+            assert_eq!(payload["irreversible_actions_blocked"], true);
+            assert_eq!(payload["release_actions_blocked"], true);
+            assert_eq!(payload["live_provider_actions_blocked"], true);
+            assert_eq!(payload["production_write_actions_blocked"], true);
+            assert_eq!(payload["proof_health_status"], "pass");
+            assert_eq!(payload["write_readiness_status"], "not_ready");
+            assert_eq!(payload["write_readiness_freeze_status"], "frozen");
+            assert_eq!(
+                payload["structuredContent"]["architecture_next_status"],
+                "ready_for_continuous_architecture_work"
+            );
+            assert!(labels.contains(&"Refresh frozen-state docs"));
+            assert!(labels.contains(&"Extend metadata-only MCP visibility"));
+            assert!(blocked_labels.contains(&"Enable production writes"));
+            assert!(blocked_labels.contains(&"Expose write-capable MCP tools"));
+            assert!(payload["status"].get("approval_token").is_none());
             assert!(payload["status"].get("apply_result").is_none());
         }
 

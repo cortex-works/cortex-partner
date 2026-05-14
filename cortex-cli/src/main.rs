@@ -47,6 +47,7 @@ mod dashboard_api;
 mod data;
 mod dynamic_tools;
 mod exec;
+mod architecture_next;
 mod partner_workflow;
 mod reliability;
 mod token_bench;
@@ -2672,6 +2673,13 @@ enum ToolAction {
         about = "Show the final write readiness freeze packet only (never enables writes, applies patches, or mutates repo files)"
     )]
     WriteReadinessFreeze {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(
+        about = "Preview the next safe architecture-only work items (never enables writes, calls live providers, publishes, tags, or mutates repo files)"
+    )]
+    ArchitectureNext {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -5436,6 +5444,9 @@ fn run() -> anyhow::Result<()> {
             ToolAction::WriteReadinessFreeze { json } => {
                 write_readiness_freeze::run_write_readiness_freeze(json)?;
             }
+            ToolAction::ArchitectureNext { json } => {
+                architecture_next::run_architecture_next(json)?;
+            }
             ToolAction::ExecuteRealStatus { json } => {
                 write_executor::run_execute_real_status(json)?;
             }
@@ -7951,6 +7962,19 @@ mod tests {
             cli.command,
             Commands::Tools {
                 action: ToolAction::WriteReadinessFreeze { json: true }
+            }
+        ));
+    }
+
+    #[test]
+    fn test_tools_architecture_next_parses() {
+        let cli = Cli::try_parse_from(["cortex", "tools", "architecture-next", "--json"])
+            .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Commands::Tools {
+                action: ToolAction::ArchitectureNext { json: true }
             }
         ));
     }

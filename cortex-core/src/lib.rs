@@ -1,3 +1,4 @@
+pub mod architecture_next;
 pub mod arena;
 pub mod arena_judge;
 pub mod cache;
