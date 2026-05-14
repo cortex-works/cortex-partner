@@ -42,12 +42,12 @@ use cortex_storage::{
     worker::{WorkerRuntime, load_runtime_into_registry},
 };
 
+mod architecture_next;
 mod council;
 mod dashboard_api;
 mod data;
 mod dynamic_tools;
 mod exec;
-mod architecture_next;
 mod partner_workflow;
 mod reliability;
 mod token_bench;
@@ -7968,8 +7968,7 @@ mod tests {
 
     #[test]
     fn test_tools_architecture_next_parses() {
-        let cli = Cli::try_parse_from(["cortex", "tools", "architecture-next", "--json"])
-            .unwrap();
+        let cli = Cli::try_parse_from(["cortex", "tools", "architecture-next", "--json"]).unwrap();
 
         assert!(matches!(
             cli.command,

@@ -81,6 +81,7 @@ pub mod cortex_handlers {
     };
 
     use cortex_core::{
+        architecture_next::build_architecture_next_plan,
         contracts::mcp_tools,
         execution::ProviderExecutionPolicy,
         registry::ProviderRegistry,
@@ -101,7 +102,6 @@ pub mod cortex_handlers {
             build_write_execution_decision, build_write_execution_production_check,
             build_write_production_guard_status,
         },
-        architecture_next::build_architecture_next_plan,
         write_explicit_enablement::build_explicit_enablement_state,
         write_fixture_executor::build_fixture_executor_status,
         write_patch_application::build_patch_application_state,
@@ -2364,12 +2364,12 @@ pub mod cortex_handlers {
             self.handle_cortex_write_readiness_decision_with_proof_health(request, &proof_health)
         }
 
-        fn handle_cortex_write_readiness_freeze_status(
-            &self,
-            request: &McpRequest,
-        ) -> McpResponse {
+        fn handle_cortex_write_readiness_freeze_status(&self, request: &McpRequest) -> McpResponse {
             let proof_health = Self::load_write_readiness_proof_health();
-            self.handle_cortex_write_readiness_freeze_status_with_proof_health(request, &proof_health)
+            self.handle_cortex_write_readiness_freeze_status_with_proof_health(
+                request,
+                &proof_health,
+            )
         }
 
         fn handle_cortex_architecture_next_status(&self, request: &McpRequest) -> McpResponse {
@@ -3834,7 +3834,8 @@ pub mod cortex_handlers {
                 execute_real_disabled = status.execute_real_disabled,
                 repo_root_execution_disabled = status.repo_root_execution_disabled,
                 final_write_decision_required = status.final_write_decision_required,
-                future_enablement_requires_new_approval = status.future_enablement_requires_new_approval,
+                future_enablement_requires_new_approval =
+                    status.future_enablement_requires_new_approval,
                 proof_health_status = status.proof_health_status,
                 recommended_next_decision = status.recommended_next_decision,
             )
@@ -6847,7 +6848,10 @@ pub mod cortex_handlers {
             );
             assert_eq!(decision_options.len(), 2);
             assert_eq!(decision_options[0]["decision"], "stop");
-            assert_eq!(decision_options[1]["decision"], "proceed_to_future_enablement_design");
+            assert_eq!(
+                decision_options[1]["decision"],
+                "proceed_to_future_enablement_design"
+            );
             assert_eq!(payload["status"]["write_readiness_status"], "not_ready");
             assert_eq!(
                 payload["structuredContent"]["write_readiness_status"],
@@ -6880,7 +6884,9 @@ pub mod cortex_handlers {
             assert!(response.error.is_none());
             let payload = response.result.unwrap();
             let safe_items = payload["next_safe_work_items"].as_array().unwrap();
-            let blocked_items = payload["blocked_irreversible_work_items"].as_array().unwrap();
+            let blocked_items = payload["blocked_irreversible_work_items"]
+                .as_array()
+                .unwrap();
             let labels = safe_items
                 .iter()
                 .filter_map(|item| item["label"].as_str())

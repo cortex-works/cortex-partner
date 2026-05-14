@@ -71,14 +71,23 @@ fn resolve_proof_health_script() -> Option<PathBuf> {
 
 fn print_architecture_next(plan: &ArchitectureNextPlan) {
     println!("=== Architecture Next ===");
-    println!("architecture_next_status={:?}", plan.architecture_next_status);
+    println!(
+        "architecture_next_status={:?}",
+        plan.architecture_next_status
+    );
     println!(
         "continuous_architecture_work_allowed={}",
         plan.continuous_architecture_work_allowed
     );
-    println!("irreversible_actions_blocked={}", plan.irreversible_actions_blocked);
+    println!(
+        "irreversible_actions_blocked={}",
+        plan.irreversible_actions_blocked
+    );
     println!("release_actions_blocked={}", plan.release_actions_blocked);
-    println!("live_provider_actions_blocked={}", plan.live_provider_actions_blocked);
+    println!(
+        "live_provider_actions_blocked={}",
+        plan.live_provider_actions_blocked
+    );
     println!(
         "production_write_actions_blocked={}",
         plan.production_write_actions_blocked
@@ -119,10 +128,11 @@ mod tests {
             ArchitectureNextStatus::ReadyForContinuousArchitectureWork
         );
         assert!(plan.continuous_architecture_work_allowed);
-        assert!(plan
-            .next_safe_work_items
-            .iter()
-            .any(|item| item.category == ArchitectureWorkCategory::ProofOnly));
+        assert!(
+            plan.next_safe_work_items
+                .iter()
+                .any(|item| item.category == ArchitectureWorkCategory::ProofOnly)
+        );
         assert!(run_architecture_next(true).is_ok());
     }
 

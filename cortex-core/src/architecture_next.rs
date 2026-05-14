@@ -221,9 +221,10 @@ mod tests {
         assert_eq!(plan.proof_health_status, "pass");
         assert_eq!(plan.write_readiness_status, "not_ready");
         assert_eq!(plan.write_readiness_freeze_status, "frozen");
-        assert!(plan
-            .remaining_blockers
-            .contains(&WriteReadinessBlocker::ExecuteRealDisabled));
+        assert!(
+            plan.remaining_blockers
+                .contains(&WriteReadinessBlocker::ExecuteRealDisabled)
+        );
     }
 
     #[test]
@@ -234,25 +235,31 @@ mod tests {
             "mcp_executable_write_tools": false,
         }));
 
-        assert!(plan
-            .next_safe_work_items
-            .iter()
-            .any(|item| item.category == ArchitectureWorkCategory::DocsOnly));
-        assert!(plan
-            .next_safe_work_items
-            .iter()
-            .any(|item| item.category == ArchitectureWorkCategory::MetadataOnlyMcp));
-        assert!(plan
-            .next_safe_work_items
-            .iter()
-            .any(|item| item.category == ArchitectureWorkCategory::LocalFixtureOnly));
-        assert!(plan
-            .blocked_irreversible_work_items
-            .iter()
-            .any(|item| item.action == ArchitectureBlockedAction::ProductionWriteEnablement));
-        assert!(plan
-            .blocked_irreversible_work_items
-            .iter()
-            .all(|item| item.category == ArchitectureWorkCategory::ForbiddenWithoutExplicitReleaseOrWriteApproval));
+        assert!(
+            plan.next_safe_work_items
+                .iter()
+                .any(|item| item.category == ArchitectureWorkCategory::DocsOnly)
+        );
+        assert!(
+            plan.next_safe_work_items
+                .iter()
+                .any(|item| item.category == ArchitectureWorkCategory::MetadataOnlyMcp)
+        );
+        assert!(
+            plan.next_safe_work_items
+                .iter()
+                .any(|item| item.category == ArchitectureWorkCategory::LocalFixtureOnly)
+        );
+        assert!(
+            plan.blocked_irreversible_work_items
+                .iter()
+                .any(|item| item.action == ArchitectureBlockedAction::ProductionWriteEnablement)
+        );
+        assert!(
+            plan.blocked_irreversible_work_items
+                .iter()
+                .all(|item| item.category
+                    == ArchitectureWorkCategory::ForbiddenWithoutExplicitReleaseOrWriteApproval)
+        );
     }
 }
