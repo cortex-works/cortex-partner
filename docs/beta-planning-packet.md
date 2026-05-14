@@ -1,6 +1,6 @@
 # Beta Planning Packet
 
-Last updated: 2026-05-13
+Last updated: 2026-05-14
 
 ## 1. Current Verified State
 
@@ -11,6 +11,7 @@ Last updated: 2026-05-13
 - `./scripts/normal-proof-meta-audit.sh --self-test` passes
 - `cd apps/web && npm run typecheck` passes
 - Batch R final write-readiness architecture refresh is reflected in CLI, MCP, dashboard, proof-health, and closeout docs
+- Batch U continuous-architecture status is reflected in CLI, MCP, dashboard, proof-health, and closeout docs
 
 ## 2. Published Alpha State
 
@@ -51,7 +52,7 @@ Last updated: 2026-05-13
 
 1. Exact modeled blockers remain `execute_real_disabled`, `repo_root_execution_disabled`, `approval_issuer_draft_only`, `signing_policy_not_configured`, `validation_chain_blocked_by_design`, `recovery_snapshot_not_enabled`, `production_audit_ledger_not_enabled`, `patch_application_design_only`, and `explicit_enablement_missing`
 2. No production enablement exists; all major write-related surfaces remain metadata or status only
-3. The next required human decision is to approve the next architecture batch or stop
+3. Normal-mode architecture work may continue automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only slices while release, tag, live-provider, and production-write enablement remain approval-gated
 
 ## 6. Risk Ranking
 
@@ -85,17 +86,20 @@ Lower risk:
 11. Beta Batch K is closed: recovery snapshot and restore validation remain modeled but disabled, metadata-only, and non-executable. See `docs/beta-batch-k-recovery-model-closure.md`.
 12. Beta Batch L is closed: production audit ledger requirements remain modeled but disabled, metadata-only, and non-executable. See `docs/beta-batch-l-production-audit-closure.md`.
 13. Beta Batch M is closed: patch application remains design-only, metadata-only, and non-executable. See `docs/beta-batch-m-patch-application-closure.md`.
-14. Beta Batch N is closed: the initial write-readiness decision packet reports `write_readiness_status=not_ready`, `enablement_allowed=false`, exact modeled blockers, and the next human option to approve the next architecture batch or stop. See `docs/write-readiness-decision-packet.md` and `docs/beta-batch-n-write-readiness-closure.md`.
+14. Beta Batch N is closed: the initial write-readiness decision packet reports `write_readiness_status=not_ready`, `enablement_allowed=false`, and exact modeled blockers while later follow-on policy separates continuous normal-mode architecture work from still-gated enablement decisions. See `docs/write-readiness-decision-packet.md` and `docs/beta-batch-n-write-readiness-closure.md`.
 15. Beta Batch O is closed: signing policy readiness is now modeled as a standalone metadata-only architecture surface without enabling signing or repo-root writes. See `docs/beta-batch-o-signing-policy-closure.md`.
 16. Beta Batch P is closed: the standalone validation-chain architecture is now modeled, proof-covered, metadata-only, and blocked by design. See `docs/beta-batch-p-validation-chain-closure.md`.
 17. Beta Batch Q is closed: explicit enablement is now modeled as a standalone missing state with `execute_real_allowed=false` and `repo_root_execution_allowed=false`. See `docs/beta-batch-q-explicit-enablement-closure.md`.
 18. Beta Batch R is closed: final write readiness is refreshed to aggregate the standalone signing-policy, validation-chain, and explicit-enablement architecture states while remaining `not_ready` with `enablement_allowed=false`. See `docs/write-readiness-decision-packet.md` and `docs/beta-batch-r-write-readiness-architecture-closure.md`.
-19. No production enablement batch is approved. The only next human option is to approve the next architecture batch or stop.
+19. Beta Batch T is closed: the final write-readiness decision is frozen across CLI, MCP, dashboard, proof-health, and docs with metadata-only freeze surfaces and no write-capable MCP tools. See `docs/beta-batch-t-write-readiness-freeze-closure.md`.
+20. Beta Batch U is closed: architecture-next metadata surfaces now expose continuous normal-mode architecture work in CLI, MCP, dashboard, proof-health, and docs while irreversible actions remain blocked. See `docs/beta-batch-u-architecture-next-closure.md`.
+21. No production enablement batch is approved. Continue normal-mode architecture batches automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only work; release, tag, live-provider, and production-write enablement remain approval-gated.
 
 ## 8. Recommended Future Prompts
 
-- If work continues, require an explicit human approval for the next architecture batch before opening any new write-readiness scope.
-- If no such approval exists, stop at the current `write_readiness_status=not_ready` boundary.
+- Continue normal-mode architecture work automatically when the request is docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, or local fixture-only.
+- Require explicit human approval before release, tag, live-provider, repo-root-write, or other irreversible enablement work.
+- If a request crosses that boundary, stop at `write_readiness_status=not_ready`, `write_readiness_freeze_status=frozen`, and `architecture_next_status=ready_for_continuous_architecture_work`.
 
 Archived closure note:
 - Beta Batch A completed as a design-only, non-executable batch. Use `docs/beta-batch-a-write-safety-closure.md` as the closure record instead of reopening the original prompt.
@@ -132,4 +136,4 @@ Archived closure note:
 - The normal-mode proof entrance is `proof-health-summary.sh`; treat its green state as the default baseline unless your change touches one of the underlying proof scripts.
 - The uploaded alpha.3 assets were already audited and are not an open question.
 - Live-provider paths are intentionally excluded from default proof flows.
-- Write-capable execution is intentionally disabled; limited-executor preflight exists, but any future enablement still requires one explicit user-approved batch.
+- Write-capable execution is intentionally disabled; limited-executor preflight exists, continuous architecture work may proceed automatically within docs/schema/metadata-only MCP/dashboard/proof/local-fixture boundaries, but release/tag/live-provider/production-write enablement still requires one explicit user-approved batch.

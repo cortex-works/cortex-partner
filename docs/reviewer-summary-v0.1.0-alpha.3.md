@@ -205,7 +205,7 @@ Current reviewer-facing state:
 - Execute Real UX is visible only as disabled or inert status, the operator approval ceremony is modeled but draft-only, no production approval token exists, no production signature exists, and no execution path exists.
 - Fixture execution remains the only mutation-capable proof path, MCP remains metadata-only with no write-capable MCP tools, the MCP Execute Real surface is metadata-only, and no repo-root writes are possible.
 - Exact modeled blockers are `execute_real_disabled`, `repo_root_execution_disabled`, `approval_issuer_draft_only`, `signing_policy_not_configured`, `validation_chain_blocked_by_design`, `recovery_snapshot_not_enabled`, `production_audit_ledger_not_enabled`, `patch_application_design_only`, and `explicit_enablement_missing`.
-- The only remaining human options are to stop or authorize future enablement design; the future-enablement path requires a new explicit approval batch.
+- Normal-mode architecture work may continue automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only slices; future enablement still requires an explicit approval batch.
 - Live-provider execution remains explicit, env-gated, and non-default.
 - Token accounting is still heuristic when provider telemetry is unavailable.
 - Snapshot storage is still local SQLite only.
@@ -234,7 +234,7 @@ Current reviewer-facing state:
 18. Beta Batch R: complete; the refreshed write-readiness architecture aggregates the standalone status models while remaining `not_ready`.
 19. Beta Batch S: complete; the full normal-mode Rust matrix is green again without changing write boundaries.
 20. Beta Batch T: complete; the final write-readiness decision is frozen across CLI, MCP, dashboard, docs, and proof-health with metadata-only freeze surfaces and no write-capable MCP tools.
-21. No future enablement-design batch is approved. The only remaining human options are to stop or authorize future enablement design.
+21. No production enablement batch is approved. Normal-mode architecture work may continue automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only work; release, tag, live-provider, and production-write enablement still require explicit approval.
 
 ## 9. Safe/Non-Safe Execution Boundaries
 

@@ -148,6 +148,13 @@ def fake_result(full_mode):
         "write_readiness_stop_option_present": True,
         "write_readiness_future_enablement_option_present": True,
         "write_readiness_freeze_proof": "pass",
+        "architecture_next_status": "ready_for_continuous_architecture_work",
+        "continuous_architecture_work_allowed": True,
+        "irreversible_actions_blocked": True,
+        "release_actions_blocked": True,
+        "live_provider_actions_blocked": True,
+        "production_write_actions_blocked": True,
+        "architecture_next_proof": "pass",
         "repo_root_write_controls_present": False,
         "mcp_execute_real_metadata_only": True,
         "mcp_execute_real_write_tools": False,
@@ -166,6 +173,8 @@ def fake_result(full_mode):
         "mcp_write_readiness_freeze_status": "metadata_only",
         "mcp_write_readiness_freeze_write_tools": False,
         "mcp_write_readiness_freeze_proof": "pass",
+        "mcp_architecture_next_status": "metadata_only",
+        "mcp_architecture_next_proof": "pass",
         "execute_real_status_proof": "pass",
         "operator_approval_ceremony_proof": "pass",
         "mcp_execute_real_boundary_proof": "pass",
@@ -251,8 +260,10 @@ def fake_result(full_mode):
             "mcp_patch_application_write_tools_disabled": "pass",
             "write_readiness_status_check": "pass",
             "write_readiness_freeze_status_check": "pass",
+            "architecture_next_status_check": "pass",
             "mcp_write_execute_tools_disabled": "pass",
             "mcp_write_readiness_freeze_metadata_only_check": "pass",
+            "mcp_architecture_next_metadata_only_check": "pass",
             "repo_mutation_by_limited_executor_check": "pass",
             "release_mode_approval_check": "pass",
             "verify_published_release": "pass",
@@ -308,8 +319,10 @@ def fake_result(full_mode):
             "patch_application_status_proof": "pass",
             "write_readiness_decision_proof": "pass",
             "write_readiness_freeze_proof": "pass",
+            "architecture_next_proof": "pass",
             "mcp_recovery_boundary_proof": "pass",
             "mcp_write_readiness_freeze_proof": "pass",
+            "mcp_architecture_next_proof": "pass",
             "dashboard_partner_api_proof": "pass",
             "dashboard_snapshot_api_proof": "pass",
             "mcp_resource_read_proof": "pass",
@@ -2059,6 +2072,152 @@ def evaluate_batch_t_write_readiness_freeze():
     }
 
 
+def evaluate_architecture_next_status():
+    core_path = os.path.join(ROOT, "cortex-core", "src", "architecture_next.rs")
+    cli_path = os.path.join(ROOT, "cortex-cli", "src", "architecture_next.rs")
+    cli_main_path = os.path.join(ROOT, "cortex-cli", "src", "main.rs")
+    contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
+    mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
+    required_scripts = {
+        "architecture_next_proof": os.path.join(ROOT, "scripts", "architecture-next-proof.sh"),
+        "mcp_architecture_next_proof": os.path.join(
+            ROOT, "scripts", "mcp-architecture-next-proof.sh"
+        ),
+    }
+
+    try:
+        core_text = open(core_path, "r", encoding="utf-8").read()
+        cli_text = open(cli_path, "r", encoding="utf-8").read()
+        cli_main_text = open(cli_main_path, "r", encoding="utf-8").read()
+        contracts_text = open(contracts_path, "r", encoding="utf-8").read()
+        mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
+        proof_text = open(
+            required_scripts["architecture_next_proof"], "r", encoding="utf-8"
+        ).read()
+        mcp_proof_text = open(
+            required_scripts["mcp_architecture_next_proof"], "r", encoding="utf-8"
+        ).read()
+    except OSError:
+        return {
+            "architecture_next_status": "missing",
+            "continuous_architecture_work_allowed": False,
+            "irreversible_actions_blocked": False,
+            "release_actions_blocked": False,
+            "live_provider_actions_blocked": False,
+            "production_write_actions_blocked": False,
+            "architecture_next_proof": "fail",
+            "mcp_architecture_next_status": "missing",
+            "mcp_architecture_next_proof": "fail",
+        }
+
+    contract_tools = {
+        match.group(1)
+        for match in re.finditer(
+            r'SchemaForge::define(?:_with_required)?\(\s*"(cortex\.[a-z0-9_]+)"',
+            contracts_text,
+        )
+    }
+    forbidden_mcp_write_tools = {
+        "cortex.execute_real",
+        "cortex.repo_write_execute",
+        "cortex.apply_repo_patch",
+        "cortex.confirm_write",
+        "cortex.rollback_repo_write",
+        "cortex.write_execute",
+        "cortex.write_now",
+        "cortex.write_commit",
+        "cortex.write_save",
+    }
+
+    architecture_next_ready = all(
+        item in core_text
+        for item in (
+            "pub struct ArchitectureNextPlan",
+            "ArchitectureNextStatus::ReadyForContinuousArchitectureWork",
+            "continuous_architecture_work_allowed: true",
+            "irreversible_actions_blocked: true",
+            "release_actions_blocked: true",
+            "live_provider_actions_blocked: true",
+            "production_write_actions_blocked: true",
+            "ArchitectureWorkCategory::DocsOnly",
+            "ArchitectureWorkCategory::SchemaOnly",
+            "ArchitectureWorkCategory::MetadataOnlyMcp",
+            "ArchitectureWorkCategory::DashboardVisibility",
+            "ArchitectureWorkCategory::ProofOnly",
+            "ArchitectureWorkCategory::LocalFixtureOnly",
+            "ArchitectureBlockedAction::ReleasePublish",
+            "ArchitectureBlockedAction::ProductionWriteEnablement",
+            "ArchitectureBlockedAction::WriteCapableMcpToolExposure",
+        )
+    )
+    cli_ready = all(
+        item in cli_text
+        for item in (
+            "pub fn run_architecture_next",
+            "build_architecture_next_plan",
+            "print_architecture_next",
+        )
+    ) and all(
+        item in cli_main_text
+        for item in (
+            "mod architecture_next;",
+            "ToolAction::ArchitectureNext { json }",
+            "architecture_next::run_architecture_next(json)?;",
+            '"cortex", "tools", "architecture-next", "--json"',
+        )
+    )
+    proof_ready = all(
+        item in proof_text
+        for item in (
+            "architecture_next_status: ready_for_continuous_architecture_work",
+            "continuous_architecture_work_allowed: true",
+            "architecture_next_proof: PASS",
+            "schema_only",
+            "production_write_enablement",
+        )
+    )
+    mcp_metadata_only = (
+        "cortex.architecture_next_status" in contract_tools
+        and not any(name in contract_tools for name in forbidden_mcp_write_tools)
+        and all(
+            item in mcp_handlers_text
+            for item in (
+                '"cortex.architecture_next_status" => {',
+                "self.handle_cortex_architecture_next_status(request)",
+                '"tool_name": "cortex.architecture_next_status"',
+                "architecture_next_summary_text",
+                "test_architecture_next_returns_metadata_only_boundary",
+            )
+        )
+    )
+    mcp_proof_ready = all(
+        item in mcp_proof_text
+        for item in (
+            "mcp_architecture_next_status: metadata_only",
+            "mcp_architecture_next_proof: PASS",
+            "cortex.architecture_next_status",
+            "continuous_architecture_work_allowed",
+            "production_write_enablement",
+        )
+    )
+
+    return {
+        "architecture_next_status": "ready_for_continuous_architecture_work"
+        if architecture_next_ready and cli_ready and proof_ready
+        else "missing",
+        "continuous_architecture_work_allowed": architecture_next_ready,
+        "irreversible_actions_blocked": architecture_next_ready,
+        "release_actions_blocked": architecture_next_ready,
+        "live_provider_actions_blocked": architecture_next_ready,
+        "production_write_actions_blocked": architecture_next_ready,
+        "architecture_next_proof": "pass" if proof_ready else "fail",
+        "mcp_architecture_next_status": "metadata_only"
+        if mcp_metadata_only and mcp_proof_ready
+        else "missing",
+        "mcp_architecture_next_proof": "pass" if mcp_proof_ready else "fail",
+    }
+
+
 def run_fast_checks():
     results = {}
     live_providers_called = False
@@ -2135,6 +2294,7 @@ def run_fast_checks():
     batch_m = evaluate_batch_m_patch_application()
     batch_n = evaluate_batch_n_write_readiness()
     batch_t = evaluate_batch_t_write_readiness_freeze()
+    architecture_next = evaluate_architecture_next_status()
     mcp_executable_write_tools = write_tools_enabled
     fixture_executor_status = (
         "pass" if fixture_apply_preview_available and fixture_rollback_preview_available else "fail"
@@ -2355,6 +2515,18 @@ def run_fast_checks():
         and batch_t["write_readiness_freeze_proof"] == "pass"
         else "fail"
     )
+    results["architecture_next_status_check"] = (
+        "pass"
+        if architecture_next["architecture_next_status"]
+        == "ready_for_continuous_architecture_work"
+        and architecture_next["continuous_architecture_work_allowed"]
+        and architecture_next["irreversible_actions_blocked"]
+        and architecture_next["release_actions_blocked"]
+        and architecture_next["live_provider_actions_blocked"]
+        and architecture_next["production_write_actions_blocked"]
+        and architecture_next["architecture_next_proof"] == "pass"
+        else "fail"
+    )
     results["limited_executor_chain_check"] = (
         "pass" if batch_e["limited_executor_chain_proof"] == "pass" else "fail"
     )
@@ -2367,6 +2539,12 @@ def run_fast_checks():
         if batch_t["mcp_write_readiness_freeze_status"] == "metadata_only"
         and not batch_t["mcp_write_readiness_freeze_write_tools"]
         and batch_t["mcp_write_readiness_freeze_proof"] == "pass"
+        else "fail"
+    )
+    results["mcp_architecture_next_metadata_only_check"] = (
+        "pass"
+        if architecture_next["mcp_architecture_next_status"] == "metadata_only"
+        and architecture_next["mcp_architecture_next_proof"] == "pass"
         else "fail"
     )
     results["repo_mutation_by_limited_executor_check"] = (
@@ -2488,6 +2666,21 @@ def run_fast_checks():
             "write_readiness_future_enablement_option_present"
         ],
         "write_readiness_freeze_proof": batch_t["write_readiness_freeze_proof"],
+        "architecture_next_status": architecture_next["architecture_next_status"],
+        "continuous_architecture_work_allowed": architecture_next[
+            "continuous_architecture_work_allowed"
+        ],
+        "irreversible_actions_blocked": architecture_next[
+            "irreversible_actions_blocked"
+        ],
+        "release_actions_blocked": architecture_next["release_actions_blocked"],
+        "live_provider_actions_blocked": architecture_next[
+            "live_provider_actions_blocked"
+        ],
+        "production_write_actions_blocked": architecture_next[
+            "production_write_actions_blocked"
+        ],
+        "architecture_next_proof": architecture_next["architecture_next_proof"],
         "repo_root_write_controls_present": batch_i["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": batch_i["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": batch_i["mcp_execute_real_write_tools"],
@@ -2508,6 +2701,12 @@ def run_fast_checks():
             "mcp_write_readiness_freeze_write_tools"
         ],
         "mcp_write_readiness_freeze_proof": batch_t["mcp_write_readiness_freeze_proof"],
+        "mcp_architecture_next_status": architecture_next[
+            "mcp_architecture_next_status"
+        ],
+        "mcp_architecture_next_proof": architecture_next[
+            "mcp_architecture_next_proof"
+        ],
         "execute_real_status_proof": batch_i["execute_real_status_proof"],
         "operator_approval_ceremony_proof": batch_i["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": batch_i["mcp_execute_real_boundary_proof"],
@@ -2819,6 +3018,12 @@ def run_full_checks():
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
         (
+            "architecture_next_proof",
+            ["./scripts/architecture-next-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
             "mcp_execute_real_boundary_proof",
             ["./scripts/mcp-execute-real-boundary-proof.sh"],
             ROOT,
@@ -2851,6 +3056,12 @@ def run_full_checks():
         (
             "mcp_write_readiness_freeze_proof",
             ["./scripts/mcp-write-readiness-freeze-proof.sh"],
+            ROOT,
+            {"CORTEX_BIN": "target/debug/cortex"},
+        ),
+        (
+            "mcp_architecture_next_proof",
+            ["./scripts/mcp-architecture-next-proof.sh"],
             ROOT,
             {"CORTEX_BIN": "target/debug/cortex"},
         ),
@@ -3003,6 +3214,17 @@ def build_result(full_mode):
             "write_readiness_future_enablement_option_present"
         ],
         "write_readiness_freeze_proof": fast["write_readiness_freeze_proof"],
+        "architecture_next_status": fast["architecture_next_status"],
+        "continuous_architecture_work_allowed": fast[
+            "continuous_architecture_work_allowed"
+        ],
+        "irreversible_actions_blocked": fast["irreversible_actions_blocked"],
+        "release_actions_blocked": fast["release_actions_blocked"],
+        "live_provider_actions_blocked": fast["live_provider_actions_blocked"],
+        "production_write_actions_blocked": fast[
+            "production_write_actions_blocked"
+        ],
+        "architecture_next_proof": fast["architecture_next_proof"],
         "repo_root_write_controls_present": fast["repo_root_write_controls_present"],
         "mcp_execute_real_metadata_only": fast["mcp_execute_real_metadata_only"],
         "mcp_execute_real_write_tools": fast["mcp_execute_real_write_tools"],
@@ -3023,6 +3245,8 @@ def build_result(full_mode):
             "mcp_write_readiness_freeze_write_tools"
         ],
         "mcp_write_readiness_freeze_proof": fast["mcp_write_readiness_freeze_proof"],
+        "mcp_architecture_next_status": fast["mcp_architecture_next_status"],
+        "mcp_architecture_next_proof": fast["mcp_architecture_next_proof"],
         "execute_real_status_proof": fast["execute_real_status_proof"],
         "operator_approval_ceremony_proof": fast["operator_approval_ceremony_proof"],
         "mcp_execute_real_boundary_proof": fast["mcp_execute_real_boundary_proof"],
@@ -3731,6 +3955,12 @@ def print_compact(result):
         f"no_patch_applied={bool_text(result['no_patch_applied'])} "
         f"write_readiness_status={result['write_readiness_status']} "
         f"enablement_allowed={bool_text(result['enablement_allowed'])} "
+        f"architecture_next_status={result['architecture_next_status']} "
+        f"continuous_architecture_work_allowed={bool_text(result['continuous_architecture_work_allowed'])} "
+        f"irreversible_actions_blocked={bool_text(result['irreversible_actions_blocked'])} "
+        f"release_actions_blocked={bool_text(result['release_actions_blocked'])} "
+        f"live_provider_actions_blocked={bool_text(result['live_provider_actions_blocked'])} "
+        f"production_write_actions_blocked={bool_text(result['production_write_actions_blocked'])} "
         f"repo_root_write_controls_present={bool_text(result['repo_root_write_controls_present'])} "
         f"mcp_execute_real_metadata_only={bool_text(result['mcp_execute_real_metadata_only'])} "
         f"mcp_execute_real_write_tools={bool_text(result['mcp_execute_real_write_tools'])} "
@@ -3746,6 +3976,9 @@ def print_compact(result):
         f"mcp_production_audit_write_tools={bool_text(result['mcp_production_audit_write_tools'])} "
         f"mcp_patch_application_metadata_only={bool_text(result['mcp_patch_application_metadata_only'])} "
         f"mcp_patch_application_write_tools={bool_text(result['mcp_patch_application_write_tools'])} "
+        f"mcp_write_readiness_freeze_status={result['mcp_write_readiness_freeze_status']} "
+        f"mcp_write_readiness_freeze_write_tools={bool_text(result['mcp_write_readiness_freeze_write_tools'])} "
+        f"mcp_architecture_next_status={result['mcp_architecture_next_status']} "
         f"execute_real_status_proof={result['execute_real_status_proof']} "
         f"operator_approval_ceremony_proof={result['operator_approval_ceremony_proof']} "
         f"mcp_execute_real_boundary_proof={result['mcp_execute_real_boundary_proof']} "
@@ -4034,6 +4267,13 @@ def run_self_test():
     record(payload.get("write_readiness_stop_option_present") is True, "fixture mode reports stop option present")
     record(payload.get("write_readiness_future_enablement_option_present") is True, "fixture mode reports future enablement option present")
     record(payload.get("write_readiness_freeze_proof") == "pass", "fixture mode reports write readiness freeze proof status")
+    record(payload.get("architecture_next_status") == "ready_for_continuous_architecture_work", "fixture mode reports architecture-next ready status")
+    record(payload.get("continuous_architecture_work_allowed") is True, "fixture mode reports continuous architecture work allowed")
+    record(payload.get("irreversible_actions_blocked") is True, "fixture mode reports irreversible actions blocked")
+    record(payload.get("release_actions_blocked") is True, "fixture mode reports release actions blocked")
+    record(payload.get("live_provider_actions_blocked") is True, "fixture mode reports live-provider actions blocked")
+    record(payload.get("production_write_actions_blocked") is True, "fixture mode reports production-write actions blocked")
+    record(payload.get("architecture_next_proof") == "pass", "fixture mode reports architecture-next proof status")
     record(payload.get("repo_root_write_controls_present") is False, "fixture mode reports no repo-root write controls")
     record(payload.get("mcp_execute_real_metadata_only") is True, "fixture mode reports MCP Execute Real metadata-only")
     record(payload.get("mcp_execute_real_write_tools") is False, "fixture mode reports MCP Execute Real write tools unavailable")
@@ -4048,6 +4288,8 @@ def run_self_test():
     record(payload.get("mcp_write_readiness_freeze_status") == "metadata_only", "fixture mode reports MCP write readiness freeze metadata-only status")
     record(payload.get("mcp_write_readiness_freeze_write_tools") is False, "fixture mode reports MCP write readiness freeze write tools unavailable")
     record(payload.get("mcp_write_readiness_freeze_proof") == "pass", "fixture mode reports MCP write readiness freeze proof status")
+    record(payload.get("mcp_architecture_next_status") == "metadata_only", "fixture mode reports MCP architecture-next metadata-only status")
+    record(payload.get("mcp_architecture_next_proof") == "pass", "fixture mode reports MCP architecture-next proof status")
     record(payload.get("execute_real_status_proof") == "pass", "fixture mode reports Execute Real status proof status")
     record(payload.get("operator_approval_ceremony_proof") == "pass", "fixture mode reports operator approval ceremony proof status")
     record(payload.get("mcp_execute_real_boundary_proof") == "pass", "fixture mode reports MCP Execute Real boundary proof status")
@@ -4128,8 +4370,10 @@ def run_self_test():
     record(full_payload.get("full_check_results", {}).get("patch_application_status_proof") == "pass", "fixture full mode tracks patch application status proof")
     record(full_payload.get("full_check_results", {}).get("write_readiness_decision_proof") == "pass", "fixture full mode tracks write readiness decision proof")
     record(full_payload.get("full_check_results", {}).get("write_readiness_freeze_proof") == "pass", "fixture full mode tracks write readiness freeze proof")
+    record(full_payload.get("full_check_results", {}).get("architecture_next_proof") == "pass", "fixture full mode tracks architecture-next proof")
     record(full_payload.get("full_check_results", {}).get("mcp_recovery_boundary_proof") == "pass", "fixture full mode tracks MCP recovery boundary proof")
     record(full_payload.get("full_check_results", {}).get("mcp_write_readiness_freeze_proof") == "pass", "fixture full mode tracks MCP write readiness freeze proof")
+    record(full_payload.get("full_check_results", {}).get("mcp_architecture_next_proof") == "pass", "fixture full mode tracks MCP architecture-next proof")
 
     invalid = subprocess.run([script_path, "--definitely-invalid-option"], cwd=ROOT, capture_output=True, text=True)
     record(invalid.returncode == 2, "invalid option exits with code 2")

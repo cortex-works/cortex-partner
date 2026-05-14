@@ -20,7 +20,7 @@ Beta Batch N closes the final write-readiness aggregation without enabling repos
 - All major write-related models remain metadata-only or status-only.
 - No production enablement exists.
 - No repo-root write path exists.
-- The next required human decision remains to approve the next architecture batch or stop.
+- Normal-mode architecture work may continue automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only slices, while irreversible enablement work remains separately gated.
 
 ## Proof Outcomes
 
@@ -41,6 +41,7 @@ Beta Batch N closes the final write-readiness aggregation without enabling repos
 - `patch_application_design_only`
 - `explicit_enablement_missing`
 
-## Next Human Option
+## Current Gate
 
-- Approve the next architecture batch or stop.
+- Continue normal-mode architecture work automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only slices.
+- Release, tag, live-provider, repo-root-write, and other irreversible enablement work still require `stop` or `proceed_to_future_enablement_design` behind a new explicit approval batch.

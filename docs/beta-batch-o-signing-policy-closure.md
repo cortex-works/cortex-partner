@@ -34,6 +34,7 @@ Beta Batch O closes the signing-policy architecture blocker without enabling pro
 
 - `signing_policy_not_configured`
 
-## Next Human Option
+## Current Gate
 
-- Approve the next architecture batch or stop.
+- Continue normal-mode architecture work automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only slices.
+- Release, tag, live-provider, repo-root-write, and other irreversible enablement work still require `stop` or `proceed_to_future_enablement_design` behind a new explicit approval batch.

@@ -58,6 +58,7 @@ key_scripts=(
   scripts/write-readiness-decision-proof.sh
   scripts/write-readiness-architecture-proof.sh
   scripts/write-readiness-freeze-proof.sh
+  scripts/architecture-next-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -68,6 +69,7 @@ key_scripts=(
   scripts/mcp-write-safety-metadata-proof.sh
   scripts/mcp-write-preflight-metadata-proof.sh
   scripts/mcp-write-readiness-freeze-proof.sh
+  scripts/mcp-architecture-next-proof.sh
   scripts/mcp-repo-executor-boundary-proof.sh
   scripts/mcp-execute-real-boundary-proof.sh
   scripts/mcp-approval-signing-boundary-proof.sh
@@ -126,6 +128,7 @@ cortex_bin_scripts=(
   scripts/write-readiness-decision-proof.sh
   scripts/write-readiness-architecture-proof.sh
   scripts/write-readiness-freeze-proof.sh
+  scripts/architecture-next-proof.sh
   scripts/write-fixture-safety-chain-proof.sh
   scripts/write-preflight-proof.sh
   scripts/write-confirmation-proof.sh
@@ -136,6 +139,7 @@ cortex_bin_scripts=(
   scripts/mcp-write-safety-metadata-proof.sh
   scripts/mcp-write-preflight-metadata-proof.sh
   scripts/mcp-write-readiness-freeze-proof.sh
+  scripts/mcp-architecture-next-proof.sh
   scripts/mcp-repo-executor-boundary-proof.sh
   scripts/mcp-execute-real-boundary-proof.sh
   scripts/mcp-approval-signing-boundary-proof.sh
@@ -631,8 +635,19 @@ require_contains_fixed scripts/proof-health-summary.sh "write_readiness_decision
 require_contains_fixed scripts/proof-health-summary.sh "write-readiness-architecture-proof.sh" "proof health summary runs the write readiness architecture proof script"
 require_contains_fixed scripts/proof-health-summary.sh "write_readiness_freeze_proof" "proof health summary tracks write readiness freeze proof"
 require_contains_fixed scripts/proof-health-summary.sh "write-readiness-freeze-proof.sh" "proof health summary runs the write readiness freeze proof script"
+require_contains_fixed scripts/proof-health-summary.sh "architecture_next_status" "proof health summary reports architecture-next status"
+require_contains_fixed scripts/proof-health-summary.sh "continuous_architecture_work_allowed" "proof health summary reports continuous architecture work allowance"
+require_contains_fixed scripts/proof-health-summary.sh "irreversible_actions_blocked" "proof health summary reports irreversible actions blocked"
+require_contains_fixed scripts/proof-health-summary.sh "release_actions_blocked" "proof health summary reports release actions blocked"
+require_contains_fixed scripts/proof-health-summary.sh "live_provider_actions_blocked" "proof health summary reports live-provider actions blocked"
+require_contains_fixed scripts/proof-health-summary.sh "production_write_actions_blocked" "proof health summary reports production-write actions blocked"
+require_contains_fixed scripts/proof-health-summary.sh "architecture_next_proof" "proof health summary tracks architecture-next proof"
+require_contains_fixed scripts/proof-health-summary.sh "architecture-next-proof.sh" "proof health summary runs the architecture-next proof script"
 require_contains_fixed scripts/proof-health-summary.sh "mcp_recovery_boundary_proof" "proof health summary tracks MCP recovery boundary proof"
 require_contains_fixed scripts/proof-health-summary.sh "mcp-write-readiness-freeze-proof.sh" "proof health summary runs the MCP write readiness freeze proof script"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_architecture_next_status" "proof health summary reports MCP architecture-next status"
+require_contains_fixed scripts/proof-health-summary.sh "mcp_architecture_next_proof" "proof health summary tracks MCP architecture-next proof"
+require_contains_fixed scripts/proof-health-summary.sh "mcp-architecture-next-proof.sh" "proof health summary runs the MCP architecture-next proof script"
 require_contains_fixed scripts/proof-health-summary.sh "sandbox_preview_available" "proof health summary reports sandbox preview availability"
 require_contains_fixed scripts/proof-health-summary.sh "write_executor_state" "proof health summary reports write executor state"
 require_contains_fixed scripts/proof-health-summary.sh "fixture_apply_preview_available" "proof health summary reports fixture apply proof availability"
@@ -671,8 +686,12 @@ require_contains_fixed scripts/proof-health-summary.sh "mcp_fixture_executor_sta
 require_contains_fixed scripts/proof-health-summary.sh "mcp_production_guard_status_available" "proof health summary reports MCP production guard status availability"
 require_contains_fixed scripts/write-readiness-freeze-proof.sh "write_readiness_freeze_proof: PASS" "write readiness freeze proof reports PASS"
 require_contains_fixed scripts/write-readiness-freeze-proof.sh "recommended_next_decision: stop_or_authorize_future_enablement_design" "write readiness freeze proof reports final recommendation"
+require_contains_fixed scripts/architecture-next-proof.sh "architecture_next_proof: PASS" "architecture-next proof reports PASS"
+require_contains_fixed scripts/architecture-next-proof.sh "continuous_architecture_work_allowed: true" "architecture-next proof reports continuous architecture work allowance"
 require_contains_fixed scripts/mcp-write-readiness-freeze-proof.sh "mcp_write_readiness_freeze_proof: PASS" "MCP write readiness freeze proof reports PASS"
 require_contains_fixed scripts/mcp-write-readiness-freeze-proof.sh "dry_run_only" "MCP write readiness freeze proof checks dry-run metadata boundary"
+require_contains_fixed scripts/mcp-architecture-next-proof.sh "mcp_architecture_next_proof: PASS" "MCP architecture-next proof reports PASS"
+require_contains_fixed scripts/mcp-architecture-next-proof.sh "cortex.architecture_next_status" "MCP architecture-next proof checks the MCP tool name"
 require_contains_fixed scripts/package-code-review-bundle.sh "BASE_REF" "code review bundle supports BASE_REF"
 require_contains_fixed scripts/package-code-review-bundle.sh "large_file_patches" "code review bundle has patch-only large-file handling"
 require_contains_fixed scripts/package-code-review-bundle.sh "full_file_max_bytes" "code review bundle records full_file_max_bytes"
