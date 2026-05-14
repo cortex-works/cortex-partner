@@ -9,12 +9,14 @@ INCLUDE_ZIPS=false
 INCLUDE_SCREENSHOTS=false
 INCLUDE_LOGS=false
 INCLUDE_BUILD=false
+INCLUDE_PLAYWRIGHT_STATE=false
+INCLUDE_DEPENDENCIES=false
 
 usage() {
   cat <<'EOF'
 Usage:
   ./scripts/cleanup-generated-artifacts.sh
-  ./scripts/cleanup-generated-artifacts.sh --apply --include-zips --include-screenshots --include-logs --include-build
+  ./scripts/cleanup-generated-artifacts.sh --apply --include-zips --include-screenshots --include-logs --include-build --include-playwright-state --include-dependencies
 
 Default mode is dry-run. By default the script lists only safe generated directories such as Playwright outputs.
 
@@ -24,6 +26,9 @@ Flags:
   --include-screenshots  Include artifacts/ui-overview screenshots and manifest
   --include-logs         Include artifacts/logs plus repo logs/ and proof-matrix-results/
   --include-build        Include target/ plus desktop/web build outputs
+  --include-playwright-state
+                         Include .playwright-mcp/ local browser state
+  --include-dependencies Include node_modules/ dependency caches
   --help                 Show this message
 EOF
 }
@@ -67,6 +72,12 @@ while [ "$#" -gt 0 ]; do
     --include-build)
       INCLUDE_BUILD=true
       ;;
+    --include-playwright-state)
+      INCLUDE_PLAYWRIGHT_STATE=true
+      ;;
+    --include-dependencies)
+      INCLUDE_DEPENDENCIES=true
+      ;;
     --help)
       usage
       exit 0
@@ -106,6 +117,15 @@ if [ "$INCLUDE_BUILD" = true ]; then
   add_path "apps/desktop/src-tauri/target"
   add_path "apps/desktop/dist"
   add_path "apps/web/dist"
+fi
+
+if [ "$INCLUDE_PLAYWRIGHT_STATE" = true ]; then
+  add_path ".playwright-mcp"
+fi
+
+if [ "$INCLUDE_DEPENDENCIES" = true ]; then
+  add_path "apps/desktop/node_modules"
+  add_path "apps/web/node_modules"
 fi
 
 if [ "${#TARGETS[@]}" -eq 0 ]; then

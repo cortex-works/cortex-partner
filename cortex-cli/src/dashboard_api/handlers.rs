@@ -30,6 +30,7 @@ use crate::dashboard_api::{
         MatchmakerBuildInput, MatchmakerPartnerSummary, MatchmakerPlanRequest,
         MatchmakerRoleScores, build_cache_key, build_plan, privacy_is_local,
     },
+    real_execution::resolve_dashboard_execution_target,
     response::ApiError,
     security::{cap_text, env_enabled},
     state::DashboardState,
@@ -3212,24 +3213,8 @@ pub async fn post_executions_dashboard_dry_run(
         })));
     }
 
-    let provider_id = input.provider_id.as_deref().unwrap_or("groq");
-    let default_model = input
-        .model_id
-        .as_deref()
-        .filter(|model| !model.trim().is_empty())
-        .unwrap_or(match provider_id {
-            "groq" | "gemini" | "cerebras" | "openrouter" | "ollama" | "ollama_local" => {
-                match provider_id {
-                    "ollama" => "qwen3.5:4b",
-                    "ollama_local" => "qwen3.5:4b",
-                    "gemini" => "gemini-2.5-flash-lite",
-                    "cerebras" => "llama3.1-8b",
-                    "openrouter" => "openrouter/free",
-                    _ => "llama-3.1-8b-instant",
-                }
-            }
-            _ => "llama-3.1-8b-instant",
-        });
+    let target =
+        resolve_dashboard_execution_target(input.provider_id.as_deref(), input.model_id.as_deref());
 
     let db = state
         .open_db()
@@ -3243,20 +3228,21 @@ pub async fn post_executions_dashboard_dry_run(
             requests_today: 0,
         });
 
-    let cost_profile = crate::reliability::CostProfile::for_provider(provider_id, default_model);
-    let estimated_cost_units = cost_profile.estimate_cost_units(input.text.len() as u64 / 4, 100);
+    let estimated_cost_units = target
+        .cost_profile
+        .estimate_cost_units(input.text.len() as u64 / 4, 100);
 
     Ok(Json(serde_json::json!({
         "ok": true,
         "can_execute_real": true,
-        "provider": provider_id,
-        "model": default_model,
-        "model_overridden": input.model_id.as_ref().is_some_and(|model| !model.trim().is_empty()),
+        "provider": target.requested_provider_id,
+        "model": target.model_id,
+        "model_overridden": target.model_overridden,
         "provider_profile": {
-            "provider_id": cost_profile.provider_id,
-            "free_tier": cost_profile.free_tier,
-            "input_units_per_1k": cost_profile.input_units_per_1k,
-            "output_units_per_1k": cost_profile.output_units_per_1k,
+            "provider_id": target.cost_profile.provider_id,
+            "free_tier": target.cost_profile.free_tier,
+            "input_units_per_1k": target.cost_profile.input_units_per_1k,
+            "output_units_per_1k": target.cost_profile.output_units_per_1k,
         },
         "allow_fallback": input.allow_fallback,
         "fallback_chain": ["groq", "ollama_local"],
@@ -3326,13 +3312,16 @@ pub async fn post_executions_dashboard_real(
     let task_hash = cortex_core::valve::hash_input(&input.text);
     let now = chrono::Utc::now().to_rfc3339();
 
+    let target =
+        resolve_dashboard_execution_target(Some(&input.provider_id), input.model_id.as_deref());
+
     db.insert_real_exec_request(
         &request_id,
         "dashboard",
         &cap_text_safe(&input.text, 200),
         &task_hash,
-        Some(&input.provider_id),
-        input.model_id.as_deref(),
+        Some(&target.requested_provider_id),
+        Some(&target.model_id),
         "manual",
         256,
         input.allow_fallback,
@@ -3343,14 +3332,14 @@ pub async fn post_executions_dashboard_real(
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;
 
-    let model_id = input.model_id.as_deref().unwrap_or("llama-3.1-8b-instant");
-    let resolved = match input.provider_id.as_str() {
-        "ollama" => "ollama_local",
-        other => other,
-    };
-
-    let result =
-        crate::exec::execute_single(&db, &request_id, &input.text, resolved, model_id, true);
+    let result = crate::exec::execute_single(
+        &db,
+        &request_id,
+        &input.text,
+        &target.execution_provider_id,
+        &target.model_id,
+        true,
+    );
 
     match result {
         Ok((output, usage)) => {
@@ -3360,8 +3349,8 @@ pub async fn post_executions_dashboard_real(
                 "ok": true,
                 "request_id": request_id,
                 "status": "done",
-                "provider": resolved,
-                "model": model_id,
+                "provider": target.execution_provider_id,
+                "model": target.model_id,
                 "output_preview": cap_text_safe(&output, 200),
                 "output_hash": cortex_core::valve::hash_input(&output),
                 "usage_prompt_tokens": usage.as_ref().and_then(|u| u.prompt_tokens),

@@ -43,6 +43,7 @@ use cortex_storage::{
 };
 
 mod architecture_next;
+mod arena_cli;
 mod council;
 mod dashboard_api;
 mod data;
@@ -3498,21 +3499,23 @@ fn run() -> anyhow::Result<()> {
                 let verification = verify_configured_models(&p.models, &discovered);
                 let missing_count = verification.iter().filter(|result| !result.found).count();
                 for result in &verification {
-                    let status = if result.found { "found" } else { "missing" };
-                    println!("  {}: {}", result.model_id, status);
+                    println!(
+                        "  {} {}",
+                        if result.found { "OK" } else { "MISSING" },
+                        result.model_id
+                    );
                 }
 
                 if missing_count > 0 {
                     if soft {
                         eprintln!(
-                            "Warning: {} configured model(s) missing for {}",
-                            missing_count, p.provider_id
+                            "Warning: {} configured model(s) not found in provider listing",
+                            missing_count
                         );
                     } else {
                         anyhow::bail!(
-                            "{} configured model(s) missing for {}",
-                            missing_count,
-                            p.provider_id
+                            "{} configured model(s) not found in provider listing",
+                            missing_count
                         );
                     }
                 }
@@ -3521,34 +3524,40 @@ fn run() -> anyhow::Result<()> {
         Commands::Partner { action } => match action {
             PartnerAction::Sync => {
                 let db = open_db()?;
-                let registry = load_registry()?;
-                let cli_registry = load_cli_engine_registry()?;
+                let registry = runtime_registry(&db)?;
                 let synced = sync_partner_profiles(&db, &registry)?;
-                let synced_cli = sync_cli_engine_partner_profiles(&db, &cli_registry)?;
-                println!("partner_profiles_synced: {}", synced + synced_cli);
-                println!("provider_model_profiles_synced: {}", synced);
-                println!("cli_engine_profiles_synced: {}", synced_cli);
+                let cli_registry = load_cli_engine_registry()?;
+                let cli_synced = sync_cli_engine_partner_profiles(&db, &cli_registry)?;
+
+                println!("synced_partners: {}", synced + cli_synced);
+                println!("provider_models: {}", synced);
+                println!("cli_engines: {}", cli_synced);
             }
             PartnerAction::List => {
                 let db = open_db()?;
                 let store = PartnerStore::new(db.conn());
-                let profiles = store.list_partner_profiles(100)?;
+                let profiles = store.list_partner_profiles(500)?;
 
                 if profiles.is_empty() {
-                    println!("No partner profiles found. Run `cortex partner sync` first.");
+                    println!("No partner profiles found");
                 }
 
                 for profile in &profiles {
-                    let model_label = profile.model_id.as_deref().unwrap_or("unknown");
+                    println!("partner_id: {}", profile.partner_id);
+                    println!("display_name: {}", profile.display_name);
+                    println!("provider_id: {}", profile.provider_id);
                     println!(
-                        "{} ({}) [{} / {}] enabled={} model={}",
-                        profile.display_name,
-                        profile.partner_id,
-                        profile.partner_kind,
-                        profile.provider_class,
-                        profile.enabled,
-                        model_label,
+                        "model_id: {}",
+                        profile.model_id.as_deref().unwrap_or("none")
                     );
+                    println!("partner_kind: {}", profile.partner_kind);
+                    println!("provider_kind: {}", profile.provider_kind);
+                    println!("provider_class: {}", profile.provider_class);
+                    println!("enabled: {}", profile.enabled);
+                    println!("supports_tools: {}", profile.supports_tools);
+                    println!("recommended_roles: {}", profile.recommended_roles_json);
+                    println!("avoid_roles: {}", profile.avoid_roles_json);
+                    println!("---");
                 }
             }
             PartnerAction::Profile { partner_id } => {
@@ -3558,33 +3567,43 @@ fn run() -> anyhow::Result<()> {
                     .get_partner_profile(&partner_id)?
                     .ok_or_else(|| anyhow::anyhow!("partner not found: {}", partner_id))?;
                 let latest_scorecard = store.latest_partner_scorecard(&partner_id)?;
+                let (recommended_roles, avoid_roles) =
+                    recommendation_roles(&profile, latest_scorecard.as_ref());
 
-                let model_ids = parse_string_list(&profile.model_ids_json);
-                let recommended_roles = parse_string_list(&profile.recommended_roles_json);
-                let avoid_roles = parse_string_list(&profile.avoid_roles_json);
-
-                println!("Partner: {}", profile.partner_id);
-                println!("Display: {}", profile.display_name);
-                println!("Kind: {}", profile.partner_kind);
-                println!("Provider: {}", profile.provider_id);
+                println!("partner_id: {}", profile.partner_id);
+                println!("display_name: {}", profile.display_name);
+                println!("provider_id: {}", profile.provider_id);
                 println!(
-                    "Model: {}",
-                    profile.model_id.as_deref().unwrap_or("unknown")
+                    "model_id: {}",
+                    profile.model_id.as_deref().unwrap_or("none")
                 );
-                println!("Provider kind: {}", profile.provider_kind);
-                println!("Provider class: {}", profile.provider_class);
-                println!("Enabled: {}", profile.enabled);
-                println!("Supports tools: {}", profile.supports_tools);
-                println!("Models: {}", format_string_list(&model_ids));
+                println!("partner_kind: {}", profile.partner_kind);
+                println!("provider_kind: {}", profile.provider_kind);
+                println!("provider_class: {}", profile.provider_class);
+                println!("enabled: {}", profile.enabled);
+                println!("supports_tools: {}", profile.supports_tools);
                 println!(
-                    "Recommended roles: {}",
+                    "model_ids: {}",
+                    format_string_list(&parse_string_list(&profile.model_ids_json))
+                );
+                println!(
+                    "recommended_roles: {}",
                     format_string_list(&recommended_roles)
                 );
-                println!("Avoid roles: {}", format_string_list(&avoid_roles));
-                if let Some(warning) = synthetic_scorecard_warning(latest_scorecard.as_ref()) {
-                    println!("{}", warning);
+                println!("avoid_roles: {}", format_string_list(&avoid_roles));
+
+                if let Some(scorecard) = latest_scorecard.as_ref() {
+                    println!("latest_suite: {}", scorecard.suite_id);
+                    println!("latest_overall: {:.2}", scorecard.overall_score);
+                    println!("latest_source: {}", scorecard.source);
+                    println!(
+                        "latest_dimensions: {}",
+                        format_score_dimensions(&effective_score_dimensions(scorecard))
+                    );
+                    if let Some(warning) = synthetic_scorecard_warning(Some(scorecard)) {
+                        println!("scorecard_warning: {}", warning);
+                    }
                 }
-                println!("Metadata: {}", profile.metadata_json);
             }
             PartnerAction::Scorecards { partner_id } => {
                 let db = open_db()?;
@@ -4197,104 +4216,7 @@ fn run() -> anyhow::Result<()> {
                 }
             }
         }
-        Commands::Arena { action } => match action {
-            ArenaAction::Init => {
-                let db = open_db()?;
-                let _store = ArenaStore::new(db.conn());
-                println!("arena_storage: ready");
-                println!("tables: arena_runs, arena_cases, arena_judgments, arena_tool_events");
-            }
-            ArenaAction::ListSuites => {
-                for suite in list_builtin_suites() {
-                    println!(
-                        "{}\tscenarios={}\tseed={}\t{}",
-                        suite.suite_id.0,
-                        suite.scenario_count,
-                        suite.default_seed,
-                        suite.description
-                    );
-                }
-            }
-            ArenaAction::Run {
-                suite,
-                partner_id,
-                seed,
-                provider_mode,
-                allow_read_tools,
-                allowed_tools,
-                max_tool_calls,
-                simulate_tools,
-                project_root,
-            } => {
-                if simulate_tools && !allow_read_tools {
-                    anyhow::bail!(
-                        "arena simulate-tools requires --allow-read-tools to enable controlled read-only calls"
-                    );
-                }
-                let resolved_max_tool_calls =
-                    resolve_arena_max_tool_calls(simulate_tools, max_tool_calls);
-                let db = open_db()?;
-                let registry = runtime_registry(&db)?;
-                let policy = provider_execution_policy(&provider_mode)?;
-                let mut adapters = AdapterRegistry::from_provider_registry(&registry, &policy)?;
-                ensure_arena_partner_adapter(
-                    &db,
-                    &mut adapters,
-                    &partner_id,
-                    !matches!(policy.mode, ProviderExecutionMode::RealOnly),
-                )?;
-                let runner = ArenaRunner::new(&db, &adapters);
-                let summary = runner.run_suite_with_options(
-                    &suite,
-                    &partner_id,
-                    seed,
-                    &ArenaRunOptions {
-                        simulate_tools,
-                        allow_read_tools,
-                        allow_git_tools: allowed_tools
-                            .iter()
-                            .any(|tool| tool == "git.diff_summary"),
-                        allowed_tools,
-                        max_tool_calls: resolved_max_tool_calls,
-                        project_root,
-                    },
-                )?;
-
-                println!("run_id: {}", summary.arena_run_id);
-                println!("suite: {}", summary.suite_id);
-                println!("partner: {}", summary.partner_id);
-                println!("seed: {}", seed);
-                println!("scenarios: {}", summary.scenario_count);
-                println!("pass: {}", summary.pass_count);
-                println!("borderline: {}", summary.borderline_count);
-                println!("fail: {}", summary.fail_count);
-                println!("overall: {:.3}", summary.overall_score);
-                if simulate_tools && resolved_max_tool_calls == 0 {
-                    println!("note: no simulated tool calls executed because max_tool_calls=0");
-                }
-            }
-            ArenaAction::Report { run_id } => {
-                let db = open_db()?;
-                let arena_store = ArenaStore::new(db.conn());
-                let report = load_arena_report(&arena_store, &run_id)?;
-                let scorecard_source = arena_report_scorecard_source(&report);
-                let output = render_arena_report(&db, &report, &run_id, scorecard_source);
-                println!("{}", output);
-            }
-            ArenaAction::SeedScorecard {
-                partner_id,
-                suite,
-                overall,
-            } => {
-                let db = open_db()?;
-                let partner_store = PartnerStore::new(db.conn());
-                seed_synthetic_scorecard(&partner_store, &partner_id, &suite, overall)?;
-
-                println!("seeded_scorecard: {}", partner_id);
-                println!("suite: {}", suite);
-                println!("overall: {:.2}", overall);
-            }
-        },
+        Commands::Arena { action } => arena_cli::handle_action(action)?,
         Commands::Matchmaker { action } => match action {
             MatchmakerAction::Rank {
                 role,

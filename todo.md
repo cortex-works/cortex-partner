@@ -1,12 +1,18 @@
 # TODO
 
-## Deferred Follow-up
+## Closed In This Batch
 
-- `cortex-storage/src/arena_runner.rs`: route arena execution through `WorkerScheduler` for quota and fairness parity with async job execution. The current inline adapter path is still marked as a Phase 1.8+ follow-up.
-- `cortex-cli/src/main.rs`: split the 10k+ line command surface into domain modules so subcommand wiring, execution policy, dashboard entrypoints, and write-safety flows are reviewable and testable in smaller units.
-- `cortex-mcp/src/handlers.rs`: split protocol types, request parsing, dispatch, resources, and tool handlers out of the 9k+ line monolith. The current file size makes boundary review harder than it should be.
-- `cortex-cli/src/dashboard_api/handlers.rs`: extract shared provider/model resolution and cost-profile selection used by dashboard dry-run and real-execution endpoints to avoid drift between the two paths.
-- `scripts/cleanup-generated-artifacts.sh`: consider optional flags for `.playwright-mcp` and local dependency caches only if the team wants fully disposable workspaces. They are intentionally left untouched in this pass because they may hold reusable local state or expensive installs.
+- `cortex-storage/src/arena_runner.rs`: arena execution now routes through `WorkerScheduler` when the CLI constructs a scheduler-backed runner, preserving quota and fairness checks without dropping `tool_calls`.
+- `cortex-cli/src/dashboard_api/handlers.rs`: shared dashboard execution provider/model/cost resolution now lives in `dashboard_api/real_execution.rs`.
+- `scripts/cleanup-generated-artifacts.sh`: optional cleanup flags now cover `.playwright-mcp` state and local dependency caches when the operator explicitly opts in.
+- `cortex-cli/src/main.rs`: arena command handling moved into `cortex-cli/src/arena_cli.rs`, reducing one command-surface slice out of the main CLI monolith.
+- `cortex-mcp/src/handlers.rs`: MCP protocol/server scaffolding moved into `cortex-mcp/src/handlers/protocol.rs` and `cortex-mcp/src/handlers/server.rs`.
+
+## New Batch
+
+- `cortex-cli/src/main.rs`: continue extracting `partner`, `provider`, and `matchmaker` execution branches into dedicated modules. Arena is separated now, but the remaining command surface is still too large for review-grade locality.
+- `cortex-mcp/src/handlers.rs`: continue extracting request dispatch groups, resource readers, and tool handlers out of `cortex_handlers`. Protocol/server split is in place, but the dispatch body is still too dense.
+- `cortex-cli/src/arena_cli.rs`: replace the inline second `open_db()` + `runtime_registry()` setup with a reusable arena execution context or scheduler factory so routed arena runs do not duplicate runtime bootstrap work.
 
 ## Review Notes
 

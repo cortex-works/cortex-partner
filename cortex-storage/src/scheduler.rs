@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, Utc};
+use cortex_adapters::traits::AdapterError;
 use cortex_core::{
     execution::ProviderExecutionPolicy,
     limits::LimitOracle,
@@ -171,6 +172,12 @@ pub struct WorkerScheduler {
     is_shutdown: AtomicBool,
 }
 
+#[derive(Debug)]
+pub enum RoutedDispatchError<E> {
+    Dispatch(AdapterError),
+    Execute(E),
+}
+
 impl WorkerScheduler {
     pub fn new(
         config: SchedulerConfig,
@@ -257,7 +264,14 @@ impl WorkerScheduler {
             return SchedulerReport::default();
         };
 
-        let reservation = match self.reserve_provider_capacity(&job) {
+        let reservation = match self.reserve_dispatch_target(
+            &job_input_text(job.metadata.as_deref()),
+            job.provider_id.as_deref(),
+            job.model_id.as_deref(),
+            job.route_policy.as_deref(),
+            512,
+            Some(&job.job_id),
+        ) {
             Ok(reservation) => reservation,
             Err(backoff) => {
                 if let Some(retry_after_ms) = backoff.retry_after_ms {
@@ -317,10 +331,7 @@ impl WorkerScheduler {
         }
 
         if let Some(reservation) = reservation {
-            self.oracle
-                .lock()
-                .expect("scheduler oracle poisoned")
-                .release_reservation(reservation.reservation_id);
+            self.release_reservation(&reservation);
         }
 
         report
@@ -354,11 +365,50 @@ impl WorkerScheduler {
         let mut receiver = self.receiver.lock().expect("scheduler receiver poisoned");
         receiver.close();
     }
+
+    pub fn run_with_route<T, E, F>(
+        &self,
+        input_text: &str,
+        provider_id: Option<&str>,
+        model_id: Option<&str>,
+        route_policy: Option<&str>,
+        estimated_output_tokens: u64,
+        run: F,
+    ) -> Result<T, RoutedDispatchError<E>>
+    where
+        F: FnOnce(&ProviderId, &ModelId) -> Result<T, E>,
+    {
+        let reserved = self
+            .reserve_dispatch_target(
+                input_text,
+                provider_id,
+                model_id,
+                route_policy,
+                estimated_output_tokens,
+                None,
+            )
+            .map_err(|backoff| {
+                RoutedDispatchError::Dispatch(adapter_error_from_backoff(backoff))
+            })?;
+
+        let Some(reserved) = reserved else {
+            return Err(RoutedDispatchError::Dispatch(AdapterError::ProviderError(
+                "no usable provider route".to_string(),
+            )));
+        };
+
+        let result =
+            run(&reserved.provider_id, &reserved.model_id).map_err(RoutedDispatchError::Execute);
+        self.release_reservation(&reserved);
+        result
+    }
 }
 
 #[derive(Debug, Clone)]
-struct ActiveReservation {
+struct ReservedDispatch {
     reservation_id: uuid::Uuid,
+    provider_id: ProviderId,
+    model_id: ModelId,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -401,56 +451,67 @@ fn parse_sqlite_timestamp(value: &str) -> Result<DateTime<Utc>, chrono::ParseErr
 }
 
 impl WorkerScheduler {
-    fn reserve_provider_capacity(
+    fn reserve_dispatch_target(
         &self,
-        job: &WorkerJob,
-    ) -> Result<Option<ActiveReservation>, BackoffDecision> {
-        let input_text = job_input_text(job.metadata.as_deref());
-        let estimated_input_tokens = ContextFitter::estimate_tokens(&input_text);
-        let estimated_output_tokens = 512;
+        input_text: &str,
+        provider_id: Option<&str>,
+        model_id: Option<&str>,
+        route_policy: Option<&str>,
+        estimated_output_tokens: u64,
+        job_id: Option<&str>,
+    ) -> Result<Option<ReservedDispatch>, BackoffDecision> {
+        let estimated_input_tokens = ContextFitter::estimate_tokens(input_text);
         let mut oracle = self.oracle.lock().expect("scheduler oracle poisoned");
 
-        let selected =
-            if let (Some(provider_id), Some(model_id)) = (&job.provider_id, &job.model_id) {
-                let provider_id = ProviderId::new(provider_id.clone());
-                let decision = oracle.can_dispatch(
-                    &self.provider_registry,
-                    &provider_id,
-                    estimated_input_tokens,
-                    estimated_output_tokens,
-                );
-                if !decision.allowed {
-                    return Err(backoff_for_decision(decision));
-                }
-                Some((provider_id, ModelId::new(model_id.clone())))
-            } else {
-                let route_policy = route_policy_for_job(job.route_policy.as_deref());
-                RouteBrain::select_candidates(
-                    &self.provider_registry,
-                    &oracle,
-                    estimated_input_tokens,
-                    estimated_output_tokens,
-                    &route_policy,
-                )
-                .into_iter()
-                .next()
-                .map(|candidate| (candidate.provider_id, candidate.model_id))
-            };
+        let selected = if let (Some(provider_id), Some(model_id)) = (provider_id, model_id) {
+            let provider_id = ProviderId::new(provider_id.to_string());
+            let decision = oracle.can_dispatch(
+                &self.provider_registry,
+                &provider_id,
+                estimated_input_tokens,
+                estimated_output_tokens,
+            );
+            if !decision.allowed {
+                return Err(backoff_for_decision(decision));
+            }
+            Some((provider_id, ModelId::new(model_id.to_string())))
+        } else {
+            let route_policy = route_policy_for_job(route_policy);
+            RouteBrain::select_candidates(
+                &self.provider_registry,
+                &oracle,
+                estimated_input_tokens,
+                estimated_output_tokens,
+                &route_policy,
+            )
+            .into_iter()
+            .next()
+            .map(|candidate| (candidate.provider_id, candidate.model_id))
+        };
 
-        let Some((provider_id, _model_id)) = selected else {
+        let Some((provider_id, model_id)) = selected else {
             return Ok(None);
         };
 
         let reservation = oracle.reserve_capacity(
-            parse_job_id(&job.job_id),
+            job_id.map(parse_job_id).unwrap_or_default(),
             provider_id.clone(),
             estimated_input_tokens,
             estimated_output_tokens,
         );
 
-        Ok(Some(ActiveReservation {
+        Ok(Some(ReservedDispatch {
             reservation_id: reservation.reservation_id,
+            provider_id,
+            model_id,
         }))
+    }
+
+    fn release_reservation(&self, reserved: &ReservedDispatch) {
+        self.oracle
+            .lock()
+            .expect("scheduler oracle poisoned")
+            .release_reservation(reserved.reservation_id);
     }
 
     fn is_backing_off(&self, job_id: &str) -> bool {
@@ -489,6 +550,24 @@ fn parse_job_id(job_id: &str) -> JobId {
     uuid::Uuid::parse_str(job_id)
         .map(JobId::from)
         .unwrap_or_default()
+}
+
+fn adapter_error_from_backoff(backoff: BackoffDecision) -> AdapterError {
+    match backoff.outcome {
+        WorkerOutcome::RateLimited => AdapterError::RateLimited {
+            retry_after_secs: backoff.retry_after_ms.map(|ms| ms.div_ceil(1000)),
+            rate_limits: None,
+        },
+        WorkerOutcome::Skipped => {
+            AdapterError::ProviderError("scheduler route skipped".to_string())
+        }
+        WorkerOutcome::Cancelled => {
+            AdapterError::ProviderError("scheduler route cancelled".to_string())
+        }
+        WorkerOutcome::Failed | WorkerOutcome::Done => {
+            AdapterError::ProviderError("scheduler route unavailable".to_string())
+        }
+    }
 }
 
 fn job_input_text(metadata: Option<&str>) -> String {
@@ -774,6 +853,54 @@ mod tests {
         let report = scheduler.run_until_idle(1);
 
         assert_eq!(report.completed, 1);
+        assert_eq!(
+            scheduler
+                .oracle
+                .lock()
+                .unwrap()
+                .active_reservation_count_for_provider(&ProviderId::new("mock")),
+            0
+        );
+    }
+
+    #[test]
+    fn test_scheduler_run_with_route_reuses_reservation_logic() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig::default(),
+            db,
+            route_registry(vec![route_provider(
+                "mock",
+                "mock-model",
+                ProviderKind::Mock,
+                ProviderClass::FreeCloud,
+            )]),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        let mut selected: Option<(ProviderId, ModelId)> = None;
+        let result = scheduler
+            .run_with_route(
+                "route test input",
+                Some("mock"),
+                Some("mock-model"),
+                Some("auto"),
+                64,
+                |provider_id, model_id| {
+                    selected = Some((provider_id.clone(), model_id.clone()));
+                    Ok::<_, ()>("done")
+                },
+            )
+            .unwrap();
+
+        assert_eq!(result, "done");
+        assert_eq!(
+            selected,
+            Some((ProviderId::new("mock"), ModelId::new("mock-model")))
+        );
         assert_eq!(
             scheduler
                 .oracle

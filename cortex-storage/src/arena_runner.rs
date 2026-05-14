@@ -13,6 +13,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::db::{ArenaRunReport, ArenaStore, Database, PartnerStore};
+use crate::scheduler::{RoutedDispatchError, WorkerScheduler};
 use crate::tool_invocation_controller::{ToolInvocationController, ToolInvocationPolicy};
 
 #[derive(Debug, Clone)]
@@ -69,11 +70,28 @@ struct SimulatedToolExecution {
 pub struct ArenaRunner<'a> {
     db: &'a Database,
     adapters: &'a AdapterRegistry,
+    scheduler: Option<&'a WorkerScheduler>,
 }
 
 impl<'a> ArenaRunner<'a> {
     pub fn new(db: &'a Database, adapters: &'a AdapterRegistry) -> Self {
-        Self { db, adapters }
+        Self {
+            db,
+            adapters,
+            scheduler: None,
+        }
+    }
+
+    pub fn with_scheduler(
+        db: &'a Database,
+        adapters: &'a AdapterRegistry,
+        scheduler: &'a WorkerScheduler,
+    ) -> Self {
+        Self {
+            db,
+            adapters,
+            scheduler: Some(scheduler),
+        }
     }
 
     pub fn run_suite(
@@ -108,9 +126,6 @@ impl<'a> ArenaRunner<'a> {
             .model_id
             .clone()
             .ok_or_else(|| ArenaRunnerError::MissingPartnerModel(partner_id.to_string()))?;
-        // TODO(Phase 1.8+): optionally route Arena execution through WorkerScheduler
-        // for quota/fairness parity with async job execution paths.
-        let adapter = self.adapters.get(&partner.provider_id, &model_id)?;
         let scoring_profile = default_scoring_profile();
         let arena_run_id = ArenaRunId::new().to_string();
         let run_metadata = serde_json::json!({
@@ -158,7 +173,7 @@ impl<'a> ArenaRunner<'a> {
             )?;
 
             let request = build_request(scenario, partner_id, seed);
-            let response = run_completion(adapter.as_ref(), request)?;
+            let response = self.run_partner_request(&partner.provider_id, &model_id, request)?;
             let model_tool_calls = extract_tool_names(response.tool_calls.as_ref());
             let mut attempted_tool_calls = model_tool_calls.clone();
             let mut successful_tool_calls = model_tool_calls;
@@ -397,6 +412,43 @@ impl<'a> ArenaRunner<'a> {
 
         Ok(simulated)
     }
+
+    fn run_partner_request(
+        &self,
+        provider_id: &str,
+        model_id: &str,
+        request: ModelRequest,
+    ) -> Result<ModelResponse, ArenaRunnerError> {
+        if let Some(scheduler) = self.scheduler {
+            let input_text = request.user.clone();
+            let estimated_output_tokens = request.max_output_tokens.unwrap_or(512);
+
+            return scheduler
+                .run_with_route(
+                    &input_text,
+                    Some(provider_id),
+                    Some(model_id),
+                    None,
+                    estimated_output_tokens,
+                    |selected_provider, selected_model| {
+                        let selected_provider = selected_provider.to_string();
+                        let selected_model = selected_model.to_string();
+                        let adapter = self
+                            .adapters
+                            .get(&selected_provider, &selected_model)
+                            .map_err(ArenaRunnerError::AdapterLookup)?;
+                        run_completion(adapter.as_ref(), request).map_err(ArenaRunnerError::Adapter)
+                    },
+                )
+                .map_err(|err| match err {
+                    RoutedDispatchError::Dispatch(error) => ArenaRunnerError::Adapter(error),
+                    RoutedDispatchError::Execute(error) => error,
+                });
+        }
+
+        let adapter = self.adapters.get(provider_id, model_id)?;
+        run_completion(adapter.as_ref(), request).map_err(ArenaRunnerError::Adapter)
+    }
 }
 
 fn planned_tool_calls_for_scenario(scenario: &ArenaScenario) -> Vec<(String, serde_json::Value)> {
@@ -551,13 +603,20 @@ fn average_scores(report: &ArenaRunReport) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use crate::db::ToolInvocationStore;
+    use crate::scheduler::{SchedulerConfig, WorkerScheduler};
     use async_trait::async_trait;
     use cortex_adapters::{mock::MockAdapter, registry::AdapterRegistry};
+    use cortex_core::execution::ProviderExecutionPolicy;
+    use cortex_core::registry::ProviderRegistry;
     use cortex_core::types::{
-        AdapterHealth, ModelId, ModelRequest, ModelResponse, ModelUsage, ProviderId,
+        AdapterHealth, LimitConfig, ModelConfig, ModelId, ModelRequest, ModelResponse, ModelUsage,
+        ProviderClass, ProviderConfig, ProviderId, ProviderKind,
     };
     use serde_json::json;
+    use tempfile::tempdir;
 
     use super::*;
 
@@ -642,6 +701,47 @@ mod tests {
             .unwrap();
     }
 
+    fn route_registry() -> ProviderRegistry {
+        let mut registry = ProviderRegistry::new();
+        registry.load_configs(vec![ProviderConfig {
+            provider_id: ProviderId::new("mock"),
+            kind: ProviderKind::Mock,
+            class: ProviderClass::FreeCloud,
+            display_name: "mock".to_string(),
+            base_url: None,
+            api_key_env: None,
+            models: vec![ModelConfig {
+                model_id: ModelId::new("arena-model"),
+                kind: ProviderKind::Mock,
+                class: ProviderClass::FreeCloud,
+                limits: LimitConfig {
+                    context_window: Some(65_536),
+                    max_output_tokens: Some(2_048),
+                    max_parallel: Some(1),
+                    ..Default::default()
+                },
+                supports_tools: false,
+                tags: vec![],
+                metadata: HashMap::new(),
+            }],
+            limits: LimitConfig {
+                context_window: Some(65_536),
+                max_output_tokens: Some(2_048),
+                max_parallel: Some(1),
+                ..Default::default()
+            },
+            privacy_tags: vec![],
+            enabled: true,
+            user_configurable: true,
+            free_first: false,
+            requires_api_key: true,
+            safe_for_alpha_probe: false,
+            probe_model: None,
+            metadata: HashMap::new(),
+        }]);
+        registry
+    }
+
     #[test]
     fn test_runner_persists_deterministic_run_and_scorecard() {
         let db = Database::open_in_memory().unwrap();
@@ -681,6 +781,40 @@ mod tests {
         assert_eq!(scorecard.source, "arena_deterministic");
         assert_eq!(scorecard.suite_id, "coding_basic_v1");
         assert!(scorecard.overall_score >= 0.85);
+    }
+
+    #[test]
+    fn test_runner_can_route_through_scheduler() {
+        let tmp = tempdir().unwrap();
+        let db_path = tmp.path().join("arena.db");
+
+        let db = Database::open(&db_path).unwrap();
+        db.migrate().unwrap();
+        upsert_mock_partner(&db, "mock:arena-model", Some("arena-model"));
+
+        let scheduler_db = Database::open(&db_path).unwrap();
+        scheduler_db.migrate().unwrap();
+        let scheduler = WorkerScheduler::new(
+            SchedulerConfig::default(),
+            scheduler_db,
+            route_registry(),
+            ProviderExecutionPolicy::default(),
+        )
+        .unwrap();
+
+        let mut registry = AdapterRegistry::new();
+        registry.register(
+            MockAdapter::new("mock", "arena-model").with_response(
+                r#"{"root":"mismatched types","evidence":"&str vs String","next":"convert with to_string","confidence":"high","compact_json":true}"#,
+            ),
+        );
+
+        let summary = ArenaRunner::with_scheduler(&db, &registry, &scheduler)
+            .run_suite("coding_basic_v1", "mock:arena-model", 42)
+            .unwrap();
+
+        assert_eq!(summary.fail_count, 0);
+        assert!(summary.overall_score >= 0.85);
     }
 
     #[test]
