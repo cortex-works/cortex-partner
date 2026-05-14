@@ -25,7 +25,19 @@ echo "CORTEX_DATA_DIR=$CORTEX_DATA_DIR"
 echo "--- MCP pre-seed: partner sync + arena simulate-tools run ---"
 $CLI_BIN partner sync >/dev/null
 PARTNER_LIST_OUTPUT=$($CLI_BIN partner list)
-PARTNER_ID=$(echo "$PARTNER_LIST_OUTPUT" | awk 'match($0, /\([^)]*:[^)]*\)/) { print substr($0, RSTART + 1, RLENGTH - 2); exit }')
+PARTNER_ID=$(echo "$PARTNER_LIST_OUTPUT" | awk '
+    /^partner_id: / { partner_id = substr($0, 13) }
+    /^provider_id: ollama_local$/ { print partner_id; exit }
+')
+if [ -z "${PARTNER_ID:-}" ]; then
+    PARTNER_ID=$(echo "$PARTNER_LIST_OUTPUT" | awk '
+    /^partner_id: / { partner_id = substr($0, 13) }
+    /^supports_tools: true$/ { print partner_id; exit }
+')
+fi
+if [ -z "${PARTNER_ID:-}" ]; then
+    PARTNER_ID=$(echo "$PARTNER_LIST_OUTPUT" | awk '/^partner_id: / { print substr($0, 13); exit }')
+fi
 if [ -z "${PARTNER_ID:-}" ]; then
     echo "FAIL: could not derive partner id for MCP arena seed"
     exit 1

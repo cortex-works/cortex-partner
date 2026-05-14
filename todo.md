@@ -16,7 +16,7 @@
 
 ## New Batch
 
-- No new bad-practice batch was identified during this pass.
+- `cortex-cli/src/dashboard_api/handlers.rs` and dashboard model APIs: `POST /api/models/{provider}/selected|auto` persists rows into `browser_settings`, but live `GET /api/models` still does not reflect those overrides. The browser UI now persists provider-model overrides locally via `localStorage` so the user-facing flow works across reloads, but the server-side read path still needs reconciliation or removal to avoid a split-brain config surface.
 
 ## Review Notes
 

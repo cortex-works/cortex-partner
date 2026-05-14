@@ -1793,6 +1793,13 @@ describe("Module 2: localStorage safety QC", () => {
     window.localStorage.removeItem("cortex.alpha.timeline");
   });
 
+  it("corrupt provider-model override JSON recovers without throwing", async () => {
+    window.localStorage.setItem("cortex.dashboard.providerModelOverrides", "{broken");
+    const root = document.createElement("div");
+    await expect(mountDashboard(root, mockApi())).resolves.not.toThrow();
+    window.localStorage.removeItem("cortex.dashboard.providerModelOverrides");
+  });
+
   it("timeline details is capped: long detail strings are stored truncated", async () => {
     window.localStorage.removeItem("cortex.alpha.timeline");
     const root = document.createElement("div");
@@ -1834,6 +1841,10 @@ describe("Module 2: localStorage safety QC", () => {
   it("reset removes progress and timeline localStorage keys", async () => {
     window.localStorage.setItem("cortex.alpha.localProgress", JSON.stringify({ setupViewed: true }));
     window.localStorage.setItem("cortex.alpha.timeline", JSON.stringify([{ at: "t", event: "e" }]));
+    window.localStorage.setItem(
+      "cortex.dashboard.providerModelOverrides",
+      JSON.stringify({ ollama: { selected_model: "qwen3.5:4b", auto_model_enabled: false } }),
+    );
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
     const resetBtn = root.querySelector<HTMLButtonElement>("[data-testid='reset-progress-btn']");
@@ -1842,7 +1853,28 @@ describe("Module 2: localStorage safety QC", () => {
       await new Promise((r) => setTimeout(r, 30));
       expect(window.localStorage.getItem("cortex.alpha.localProgress")).toBeNull();
       expect(window.localStorage.getItem("cortex.alpha.timeline")).toBeNull();
+      expect(window.localStorage.getItem("cortex.dashboard.providerModelOverrides")).toBeNull();
     }
+  });
+
+  it("provider-model overrides restore selected model and auto toggle from localStorage", async () => {
+    window.localStorage.setItem(
+      "cortex.dashboard.providerModelOverrides",
+      JSON.stringify({ ollama: { selected_model: "qwen3.5:4b", auto_model_enabled: false } }),
+    );
+    const root = document.createElement("div");
+    await mountDashboard(root, mockApi());
+    await new Promise((r) => setTimeout(r, 50));
+
+    const select = root.querySelector<HTMLSelectElement>("[data-testid='model-select-ollama']");
+    const autoToggle = root.querySelector<HTMLInputElement>("[data-testid='auto-toggle-ollama']");
+    const card = root.querySelector("[data-testid='model-card-ollama']");
+
+    expect(select?.value).toBe("qwen3.5:4b");
+    expect(autoToggle?.checked).toBe(false);
+    expect(card?.textContent).toContain("manual override");
+
+    window.localStorage.removeItem("cortex.dashboard.providerModelOverrides");
   });
 
   it("progress storage does not contain SECRET_SHOULD_NOT_APPEAR", async () => {
@@ -1998,7 +2030,7 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("Fixture rollback: available");
     expect(section?.textContent).toContain("Repo-root executor: design-gated");
     expect(section?.textContent).toContain("Repo-root execution: disabled");
-    expect(section?.textContent).toContain("Execute Real: disabled");
+    expect(section?.textContent).toContain("Production execution: disabled");
     expect(section?.textContent).toContain("approval ceremony: draft-only");
     expect(section?.textContent).toContain("Approval issuer: draft-only");
     expect(section?.textContent).toContain("Token issuance: unavailable");
@@ -2085,7 +2117,7 @@ describe("partner planner readiness panel", () => {
     const proofButtons = Array.from(proofCard?.querySelectorAll("button") ?? []);
 
     expect(proofText).toContain("Partner command proof");
-    expect(proofText).toContain("Execute Real status proof");
+    expect(proofText).toContain("Production execution status proof");
     expect(proofText).toContain("Operator approval ceremony proof");
     expect(proofText).toContain("Approval issuer status proof");
     expect(proofText).toContain("Signing policy status proof");
@@ -2122,7 +2154,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("MCP resource proof");
     expect(proofText).toContain("Compact snapshot store proof");
     expect(proofText).toContain("Normal verify");
-    expect(proofText).toContain("Execute Real");
+    expect(proofText).not.toContain("Execute Real");
     expect(proofText).toContain("disabled");
     expect(proofText).toContain("Approval ceremony");
     expect(proofText).toContain("draft-only");
@@ -2243,7 +2275,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).not.toContain("Enable Writes");
     expect(proofButtons.find((button) => button.textContent?.includes("Issue Approval"))).toBeUndefined();
     expect(proofButtons.find((button) => button.textContent?.includes("Sign Approval"))).toBeUndefined();
-    expect(proofButtons.find((button) => button.textContent?.includes("Execute Real"))).toBeUndefined();
+    expect(proofButtons.find((button) => button.textContent?.includes("Production execution"))).toBeUndefined();
     expect(proofButtons.find((button) => button.textContent?.includes("Apply"))).toBeUndefined();
     expect(proofButtons.find((button) => button.textContent?.includes("Rollback"))).toBeUndefined();
     expect(proofButtons.find((button) => button.textContent?.includes("Confirm Write"))).toBeUndefined();

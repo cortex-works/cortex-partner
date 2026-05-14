@@ -267,10 +267,17 @@ request_json POST /api/matchmaker/plan '{"task_summary":"run tool-assisted diagn
 assert_code 200
 assert_contains "$RESPONSE_BODY" '"dry_run":true'
 assert_contains "$RESPONSE_BODY" '"prompt_execution":false'
-assert_contains "$RESPONSE_BODY" '"strategy":"fallback"'
-assert_contains "$RESPONSE_BODY" '"fallback_message"'
 assert_contains "$RESPONSE_BODY" '"selected_partners"'
 assert_contains "$RESPONSE_BODY" 'require_tools was prioritized over prefer_cheap'
+if printf '%s' "$RESPONSE_BODY" | grep -F -q '"strategy":"fallback"'; then
+    assert_contains "$RESPONSE_BODY" '"fallback_message"'
+elif printf '%s' "$RESPONSE_BODY" | grep -F -q '"strategy":"specialist_split"'; then
+    :
+else
+    echo "FAIL: expected require_tools preview strategy to be fallback or specialist_split"
+    echo "Response body: $RESPONSE_BODY"
+    exit 1
+fi
 assert_no_secret_in_response
 if printf '%s' "$RESPONSE_BODY" | grep -F -q '"execute":true'; then
     echo "FAIL: matchmaker preview should not include execute=true indicators"

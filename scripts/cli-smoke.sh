@@ -17,6 +17,7 @@ printf 'safe fixture\n' > "$FIXTURE_ROOT/README.md"
 printf 'TOKEN=%s\n' "$SECRET_LITERAL" > "$FIXTURE_ROOT/.env"
 PARTNER_ID=""
 PARTNER_MODEL=""
+TOOL_PARTNER_ID=""
 ARENA_RUN_ID=""
 
 echo "--- config validate ---"
@@ -65,7 +66,7 @@ echo "PASS: cli-engine validation-report"
 echo "--- partner sync ---"
 PARTNER_SYNC_OUTPUT=$($BIN partner sync)
 echo "$PARTNER_SYNC_OUTPUT"
-SYNCED_COUNT=$(echo "$PARTNER_SYNC_OUTPUT" | sed -n 's/^partner_profiles_synced: //p' | head -n 1)
+SYNCED_COUNT=$(echo "$PARTNER_SYNC_OUTPUT" | sed -n 's/^partner_profiles_synced: //p; s/^synced_partners: //p' | head -n 1)
 if [ -z "${SYNCED_COUNT:-}" ] || [ "$SYNCED_COUNT" -lt 1 ]; then
     echo "FAIL: expected partner_profiles_synced >= 1"
     exit 1
@@ -75,13 +76,35 @@ echo "PASS: partner sync"
 echo "--- partner list ---"
 PARTNER_LIST_OUTPUT=$($BIN partner list)
 echo "$PARTNER_LIST_OUTPUT"
-PARTNER_SELECTION=$(echo "$PARTNER_LIST_OUTPUT" | awk 'match($0, /\([^)]*:[^)]*\)/) { partner_id = substr($0, RSTART + 1, RLENGTH - 2); model = $0; sub(/^.* model=/, "", model); print partner_id "|" model; exit }')
+LOCAL_PARTNER_SELECTION=$(echo "$PARTNER_LIST_OUTPUT" | awk '
+    /^partner_id: / { partner_id = substr($0, 13) }
+    /^provider_id: ollama_local$/ { in_local = 1; next }
+    in_local && /^model_id: / { print partner_id "|" substr($0, 11); exit }
+    /^---$/ { in_local = 0 }
+')
+PARTNER_SELECTION=${LOCAL_PARTNER_SELECTION:-$(echo "$PARTNER_LIST_OUTPUT" | awk '
+    /^partner_id: / && partner_id == "" { partner_id = substr($0, 13) }
+    /^model_id: / && model_id == "" { model_id = substr($0, 11) }
+    partner_id != "" && model_id != "" { print partner_id "|" model_id; exit }
+')}
 if [ -z "${PARTNER_SELECTION:-}" ]; then
     echo "FAIL: could not derive a model-level partner ID from partner list"
     exit 1
 fi
 PARTNER_ID=${PARTNER_SELECTION%%|*}
 PARTNER_MODEL=${PARTNER_SELECTION#*|}
+TOOL_PARTNER_ID=$(echo "$PARTNER_LIST_OUTPUT" | awk '
+    /^partner_id: / { partner_id = substr($0, 13) }
+    /^provider_id: ollama_local$/ { local_partner = partner_id }
+    /^supports_tools: true$/ { print partner_id; exit }
+')
+LOCAL_PARTNER_ID=$(echo "$PARTNER_LIST_OUTPUT" | awk '/^partner_id: / { partner_id = substr($0, 13) } /^provider_id: ollama_local$/ { print partner_id; exit }')
+if [ -n "${LOCAL_PARTNER_ID:-}" ]; then
+    TOOL_PARTNER_ID="$LOCAL_PARTNER_ID"
+fi
+if [ -z "${TOOL_PARTNER_ID:-}" ]; then
+    TOOL_PARTNER_ID="$PARTNER_ID"
+fi
 echo "$PARTNER_ID" | grep -q ':'
 echo "$PARTNER_LIST_OUTPUT" | grep -q "$PARTNER_ID"
 echo "PASS: partner list"
@@ -89,9 +112,9 @@ echo "PASS: partner list"
 echo "--- partner profile ---"
 PARTNER_PROFILE_OUTPUT=$($BIN partner profile "$PARTNER_ID")
 echo "$PARTNER_PROFILE_OUTPUT"
-echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Partner: $PARTNER_ID$"
-echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Model: $PARTNER_MODEL$"
-echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^Recommended roles: "
+echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^partner_id: $PARTNER_ID$"
+echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^model_id: $PARTNER_MODEL$"
+echo "$PARTNER_PROFILE_OUTPUT" | grep -q "^recommended_roles: "
 echo "PASS: partner profile"
 
 echo "--- arena init ---"
@@ -212,7 +235,7 @@ fi
 echo "PASS: arena report"
 
 echo "--- arena run tool_use_readonly_v1 --simulate-tools ---"
-ARENA_SIM_RUN_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors)
+ARENA_SIM_RUN_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$TOOL_PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors)
 echo "$ARENA_SIM_RUN_OUTPUT"
 echo "$ARENA_SIM_RUN_OUTPUT" | grep -q "^suite: tool_use_readonly_v1$"
 ARENA_SIM_RUN_ID=$(echo "$ARENA_SIM_RUN_OUTPUT" | awk '/^run_id: /{print $2}')
@@ -240,7 +263,7 @@ fi
 echo "PASS: arena run/report with simulated tools"
 
 echo "--- arena run tool_use_readonly_v1 --simulate-tools --max-tool-calls 0 ---"
-ARENA_SIM_ZERO_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors --max-tool-calls 0)
+ARENA_SIM_ZERO_OUTPUT=$($BIN arena run --suite tool_use_readonly_v1 --partner "$TOOL_PARTNER_ID" --seed 42 --provider-mode mock --allow-read-tools --simulate-tools --project-root "$FIXTURE_ROOT" --allowed-tool project.list_files --allowed-tool project.read_file_excerpt --allowed-tool project.search_text --allowed-tool log.extract_errors --max-tool-calls 0)
 echo "$ARENA_SIM_ZERO_OUTPUT"
 echo "$ARENA_SIM_ZERO_OUTPUT" | grep -q "no simulated tool calls executed because max_tool_calls=0"
 ARENA_SIM_ZERO_ID=$(echo "$ARENA_SIM_ZERO_OUTPUT" | awk '/^run_id: /{print $2}')

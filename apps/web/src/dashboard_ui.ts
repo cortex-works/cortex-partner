@@ -152,6 +152,12 @@ interface PartnerPlannerSectionState<T> {
 
 const LOCAL_PROGRESS_KEY = "cortex.alpha.localProgress";
 const LOCAL_TIMELINE_KEY = "cortex.alpha.timeline";
+const LOCAL_MODEL_OVERRIDES_KEY = "cortex.dashboard.providerModelOverrides";
+
+type ProviderModelOverride = {
+  selected_model?: string | null;
+  auto_model_enabled?: boolean;
+};
 
 function emptyProgress(): LocalDemoProgress {
   return {
@@ -210,6 +216,24 @@ function saveTimeline(entries: TimelineEntry[]): void {
   window.localStorage.setItem(LOCAL_TIMELINE_KEY, JSON.stringify(entries.slice(-50)));
 }
 
+function loadProviderModelOverrides(): Record<string, ProviderModelOverride> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_MODEL_OVERRIDES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, ProviderModelOverride>;
+    if (!parsed || typeof parsed !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, value]) => value && typeof value === "object"),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function saveProviderModelOverrides(overrides: Record<string, ProviderModelOverride>): void {
+  window.localStorage.setItem(LOCAL_MODEL_OVERRIDES_KEY, JSON.stringify(overrides));
+}
+
 function appendTimelineEvent(entries: TimelineEntry[], event: string, details?: string): TimelineEntry[] {
   const safeDetails = details !== undefined ? String(details).slice(0, 120) : undefined;
   const updated = [...entries, { at: new Date().toISOString(), event, details: safeDetails }].slice(-50);
@@ -220,6 +244,7 @@ function appendTimelineEvent(entries: TimelineEntry[], event: string, details?: 
 function resetLocalProgressAndTimeline(): void {
   window.localStorage.removeItem(LOCAL_PROGRESS_KEY);
   window.localStorage.removeItem(LOCAL_TIMELINE_KEY);
+  window.localStorage.removeItem(LOCAL_MODEL_OVERRIDES_KEY);
 }
 
 function copyTextSafe(text: string): boolean {
@@ -1090,14 +1115,25 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
   api.getModels().then((resp) => {
     grid.replaceChildren();
     const providers = resp.providers || [];
+    const modelOverrides = loadProviderModelOverrides();
     if (providers.length === 0) {
       setStatusLine(status, "No provider models available.", "warning");
       return;
     }
 
-    setStatusLine(status, "Provider model state loaded. Changes remain local to this dashboard server.", "success");
+    setStatusLine(status, "Provider model state loaded. Changes remain local to this browser.", "success");
 
     for (const provider of providers) {
+      const override = modelOverrides[provider.provider_id];
+      if (override) {
+        if (override.selected_model === null || typeof override.selected_model === "string") {
+          provider.selected_model = override.selected_model ?? undefined;
+        }
+        if (typeof override.auto_model_enabled === "boolean") {
+          provider.auto_model_enabled = override.auto_model_enabled;
+        }
+      }
+
       const card = document.createElement("article");
       card.className = "model-card";
       card.setAttribute("data-testid", `model-card-${provider.provider_id}`);
@@ -1105,21 +1141,33 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
       const header = document.createElement("div");
       header.className = "card-header";
       header.appendChild(createText("h3", provider.display_name));
-      header.appendChild(
-        createBadgeRow([
-          { label: `key ${yesNo(provider.key_present)}`, tone: toneFromBoolean(provider.key_present) },
-          { label: provider.auto_model_enabled ? "auto on" : "manual", tone: provider.auto_model_enabled ? "accent" : "neutral" },
-          ...modelQualityBadges(provider.models),
-        ]),
+      const badgeRow = document.createElement("div");
+      badgeRow.className = "badge-row";
+      badgeRow.appendChild(createBadge(`key ${yesNo(provider.key_present)}`, toneFromBoolean(provider.key_present)));
+      const autoBadge = createBadge(
+        provider.auto_model_enabled ? "auto on" : "manual",
+        provider.auto_model_enabled ? "accent" : "neutral",
       );
+      badgeRow.appendChild(autoBadge);
+      for (const badge of modelQualityBadges(provider.models)) {
+        badgeRow.appendChild(createBadge(badge.label, badge.tone));
+      }
+      header.appendChild(badgeRow);
       card.appendChild(header);
 
       const infoGrid = document.createElement("div");
       infoGrid.className = "info-grid";
-      infoGrid.appendChild(createInfoPair("Selected model", provider.selected_model || "none"));
+      const selectedModelPair = createInfoPair("Selected model", provider.selected_model || "none");
+      const selectedModelValue = selectedModelPair.querySelector(".info-value") as HTMLElement | null;
+      infoGrid.appendChild(selectedModelPair);
       infoGrid.appendChild(createInfoPair("Recommended", provider.recommended_model || "none"));
       infoGrid.appendChild(createInfoPair("Available models", String(provider.models.length)));
-      infoGrid.appendChild(createInfoPair("Mode", provider.auto_model_enabled ? "auto recommendation" : "manual override"));
+      const modePair = createInfoPair(
+        "Mode",
+        provider.auto_model_enabled ? "auto recommendation" : "manual override",
+      );
+      const modeValue = modePair.querySelector(".info-value") as HTMLElement | null;
+      infoGrid.appendChild(modePair);
       card.appendChild(infoGrid);
 
       const formRow = document.createElement("div");
@@ -1151,8 +1199,26 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
         }
         sel.appendChild(opt);
       }
+      const syncProviderModelUi = () => {
+        provider.selected_model = sel.value || undefined;
+        provider.auto_model_enabled = autoCb.checked;
+        modelOverrides[provider.provider_id] = {
+          selected_model: provider.selected_model ?? null,
+          auto_model_enabled: provider.auto_model_enabled,
+        };
+        saveProviderModelOverrides(modelOverrides);
+        if (selectedModelValue) {
+          selectedModelValue.textContent = provider.selected_model || "none";
+        }
+        if (modeValue) {
+          modeValue.textContent = provider.auto_model_enabled ? "auto recommendation" : "manual override";
+        }
+        autoBadge.textContent = provider.auto_model_enabled ? "auto on" : "manual";
+        autoBadge.className = `badge badge-${provider.auto_model_enabled ? "accent" : "neutral"}`;
+      };
       sel.addEventListener("change", async () => {
         await updateSelection(provider.provider_id, sel.value);
+        syncProviderModelUi();
       });
       selectWrap.appendChild(sel);
       formRow.appendChild(selectWrap);
@@ -1164,6 +1230,7 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
       clearBtn.addEventListener("click", async () => {
         sel.value = "";
         await updateSelection(provider.provider_id, "");
+        syncProviderModelUi();
       });
       formRow.appendChild(clearBtn);
 
@@ -1180,6 +1247,7 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ enabled: autoCb.checked }),
           });
+          syncProviderModelUi();
           setStatusLine(status, `Auto recommendation ${autoCb.checked ? "enabled" : "disabled"}.`, "success");
         } catch {
           setStatusLine(status, "Auto toggle failed.", "danger");
@@ -1762,7 +1830,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         { label: "Fixture rollback: available", tone: "success" },
         { label: "Repo-root executor: design-gated", tone: "success" },
         { label: "Repo-root execution: disabled", tone: "success" },
-        { label: "Execute Real: disabled", tone: "success" },
+        { label: "Production execution: disabled", tone: "success" },
         { label: "approval ceremony: draft-only", tone: "success" },
         { label: "Approval issuer: draft-only", tone: "success" },
         { label: "Token issuance: unavailable", tone: "success" },
@@ -1818,12 +1886,12 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       ]),
       createText(
         "p",
-        "Write tools stay disabled in the dashboard. Execute Real is visible only as disabled and inert, repo-root execution remains disabled, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements remain required but not enabled, recovery snapshot capture and restore remain unavailable, restore validation remains blocked by design, the production audit ledger remains modeled but unavailable, tamper evidence, append-only storage, and external export remain required, patch application remains design-only, write readiness remains not ready, explicit enablement remains missing, enablement allowed remains no, continuous architecture work remains allowed for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only work, irreversible actions remain blocked, release actions remain blocked, live-provider actions remain blocked, production-write actions remain blocked, all major write models remain metadata or status only, the final write decision remains stop or future enablement design, and no Issue Approval, Sign Approval, Execute Real, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.",
+        "Write tools stay disabled in the dashboard. Direct production execution remains disabled and inert, repo-root execution remains disabled, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements remain required but not enabled, recovery snapshot capture and restore remain unavailable, restore validation remains blocked by design, the production audit ledger remains modeled but unavailable, tamper evidence, append-only storage, and external export remain required, patch application remains design-only, write readiness remains not ready, explicit enablement remains missing, enablement allowed remains no, continuous architecture work remains allowed for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only work, irreversible actions remain blocked, release actions remain blocked, live-provider actions remain blocked, production-write actions remain blocked, all major write models remain metadata or status only, the final write decision remains stop or future enablement design, and no Issue Approval, Sign Approval, production execution, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.",
         "panel-note",
       ),
       createInfoGrid([
         ["Partner command proof", "available"],
-        ["Execute Real status proof", "available"],
+        ["Production execution status proof", "available"],
         ["Operator approval ceremony proof", "available"],
         ["Approval issuer status proof", "available"],
         ["Signing policy status proof", "available"],
@@ -1846,7 +1914,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["Fixture rollback proof", "available"],
         ["Repo-root executor", "design-gated"],
         ["Repo-root execution", "disabled"],
-        ["Execute Real", "disabled"],
+        ["Production execution", "disabled"],
         ["Approval ceremony", "draft-only"],
         ["Approval issuer", "draft-only"],
         ["Token issuance", "unavailable"],
