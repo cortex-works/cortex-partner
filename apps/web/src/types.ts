@@ -711,6 +711,122 @@ export interface PartnerRoute {
 
 export interface PartnerRouteResponse { ok: boolean; route?: PartnerRoute; }
 
+export interface ContextCapsuleSafety {
+  read_only: boolean;
+  secret_scanned: boolean;
+  raw_output_stored: boolean;
+}
+
+export interface ContextCapsule {
+  capsule_id: string;
+  project_id: string;
+  kind: string;
+  level: string;
+  summary: string;
+  preview: string;
+  source_uri: string;
+  content_hash: string;
+  freshness: string;
+  confidence: number;
+  noise_score: number;
+  token_estimate: number;
+  byte_count: number;
+  safety: ContextCapsuleSafety;
+  expandable: boolean;
+  resource_uri?: string | null;
+}
+
+export interface SelectedContextCapsule {
+  capsule: ContextCapsule;
+  why_selected: string;
+}
+
+export interface OmittedContextCapsule {
+  capsule_id: string;
+  item_id: string;
+  source_uri?: string | null;
+  token_estimate: number;
+  why_omitted: string;
+}
+
+export interface ContextTraceLane {
+  lane: string;
+  hits: number;
+}
+
+export interface ContextTrace {
+  trace_id: string;
+  request_hash: string;
+  workflow_id: string;
+  retrieval: ContextTraceLane[];
+  selected_capsules: string[];
+  omitted_capsules: string[];
+  token_budget: number;
+  tokens_sent: number;
+  raw_tokens_avoided: number;
+  safety_status: string;
+}
+
+export interface ContextFabricPack {
+  pack_id: string;
+  project_id: string;
+  workflow_id: string;
+  summary: string;
+  max_tokens: number;
+  selected_capsules: SelectedContextCapsule[];
+  omitted_capsules: OmittedContextCapsule[];
+  budget_decision: PartnerBudgetDecision;
+  trace: ContextTrace;
+  safety_status: string;
+  raw_tokens_avoided: number;
+  compact_tokens_sent: number;
+  created_from: string;
+}
+
+export interface ContextIngestStored {
+  pack_id: string;
+  trace_id: string;
+  selected_capsules: number;
+  omitted_capsules: number;
+  compact_tokens_sent: number;
+  raw_tokens_avoided: number;
+}
+
+export interface ContextIngestResponse {
+  ok: boolean;
+  status: string;
+  workflow_id: string;
+  project_id: string;
+  created_at: string;
+  stored: ContextIngestStored;
+  context_pack: ContextFabricPack;
+}
+
+export interface ContextQueryHit {
+  item_id: string;
+  project_id: string;
+  kind: string;
+  source_uri: string;
+  summary?: string | null;
+  preview?: string | null;
+  token_estimate: number;
+  freshness_status: string;
+  confidence?: number | null;
+  score: number;
+  matched_terms: number;
+  updated_at: string;
+}
+
+export interface ContextQueryResponse {
+  ok: boolean;
+  status: string;
+  project_id: string;
+  query: string;
+  limit: number;
+  hit_count: number;
+  hits: ContextQueryHit[];
+}
+
 export interface TokenReportScenario {
   benchmark_id?: string;
   task_id?: string;

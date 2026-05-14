@@ -141,6 +141,7 @@ test.describe("Partner Planner Readiness browser proof", () => {
     await expect(proofCard).toContainText("Normal verify");
     await expect(proofCard).toContainText("./scripts/normal-proof-meta-audit.sh");
     await expect(proofCard).toContainText("./scripts/normal-verify.sh --fast --serial-rust");
+    await expect(proofCard).toContainText("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-context-api-proof.sh");
     await expect(proofCard).toContainText("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
     await expect(proofCard).toContainText("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
     await expect(page.locator("[data-testid='partner-planner-copy-summary']")).toHaveText("Copy Compact Summary");
@@ -186,5 +187,49 @@ test.describe("Partner Planner Readiness browser proof", () => {
     expect(copiedText).toContain("budget used / cap: 1280 / 6800");
     expect(copiedText).toContain("fallback count: 1");
     expect(copiedText).not.toMatch(copiedSecretPattern);
+  });
+
+  test("stores and queries memory context against the real dashboard backend", async ({ page }) => {
+    await page.goto("/");
+
+    const panel = page.locator("#partner-planner-readiness");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText("Planner readiness loaded for repo summary.");
+
+    const projectInput = page.locator("[data-testid='partner-planner-context-project']");
+    const queryInput = page.locator("[data-testid='partner-planner-context-query']");
+    const limitSelect = page.locator("[data-testid='partner-planner-context-limit']");
+    const ingestButton = page.locator("[data-testid='partner-planner-context-ingest']");
+    const queryButton = page.locator("[data-testid='partner-planner-context-query-run']");
+    const results = page.locator("[data-testid='partner-planner-context-results']");
+    const status = page.locator("[data-testid='partner-planner-context-status']");
+
+    await projectInput.fill("browser-proof");
+    await queryInput.fill("project");
+    await limitSelect.selectOption("3");
+
+    const ingestResponse = page.waitForResponse((response) =>
+      response.url().includes("/api/context/ingest")
+      && response.request().method() === "POST"
+      && response.ok(),
+    );
+    await ingestButton.click();
+    await ingestResponse;
+
+    await expect(status).toContainText("Stored");
+    await expect(results).toContainText("Stored Pack");
+    await expect(results).toContainText("Selected capsules");
+
+    const queryResponse = page.waitForResponse((response) =>
+      response.url().includes("/api/context/query?") && response.ok(),
+    );
+    await queryButton.click();
+    const queryPayload = await (await queryResponse).json();
+
+    expect(queryPayload.hit_count).toBeGreaterThan(0);
+    await expect(status).toContainText("Found");
+    await expect(results).toContainText("Query Results");
+    await expect(results).toContainText("score=");
+    expect(await page.locator("body").textContent()).not.toMatch(pageSecretPattern);
   });
 });

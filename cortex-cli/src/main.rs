@@ -45,6 +45,7 @@ use cortex_storage::{
 mod architecture_next;
 mod arena_cli;
 mod context_cli;
+mod context_support;
 mod council;
 mod dashboard_api;
 mod data;

@@ -8,6 +8,8 @@ import type {
   CacheRefreshResponse,
   CliEngineValidation,
   ConfigValidateResponse,
+  ContextIngestResponse,
+  ContextQueryResponse,
   DynamicToolInfo,
   MatchmakerPlanResponse,
   ModelInfo,
@@ -80,6 +82,8 @@ export type DashboardApi = Pick<
   | "getPartnerPlan"
   | "getPartnerBudget"
   | "getPartnerRoute"
+  | "postContextIngest"
+  | "getContextQuery"
   | "getTokenReport"
   | "getProviderParity"
   | "getSnapshotStatus"
@@ -1533,6 +1537,18 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     route: PartnerPlannerSectionState<PartnerRoute>;
   };
 
+  type PartnerContextMemoryState = {
+    projectId: string;
+    queryText: string;
+    limit: number;
+    ingestStatus: "idle" | "loading" | "success" | "error";
+    queryStatus: "idle" | "loading" | "success" | "error";
+    ingest?: ContextIngestResponse;
+    query?: ContextQueryResponse;
+    ingestError?: string;
+    queryError?: string;
+  };
+
   const controls = document.createElement("div");
   controls.className = "routing-controls";
   controls.setAttribute("data-testid", "partner-planner-controls");
@@ -1722,6 +1738,14 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   result.className = "routing-shell";
   result.setAttribute("data-testid", "partner-planner-content");
 
+  let contextMemoryState: PartnerContextMemoryState = {
+    projectId: "default",
+    queryText: "project",
+    limit: 5,
+    ingestStatus: "idle",
+    queryStatus: "idle",
+  };
+
   const proofCommands = [
     "./scripts/normal-proof-meta-audit.sh",
     "./scripts/normal-verify.sh --fast --serial-rust",
@@ -1760,6 +1784,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-approval-signing-boundary-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh",
+    "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-context-api-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh",
     "./scripts/dashboard-planner-browser-proof.sh",
     "CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh",
@@ -2308,6 +2333,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         ["Approval boundary", "production_blocked / dry_run_plan only"],
         ["Safety model", "docs/write-tool-safety-model.md"],
         ["Dashboard API proof", "available"],
+        ["Dashboard context proof", "available"],
         ["Browser planner proof", "optional"],
         ["MCP resource proof", "available"],
         ["Compact snapshot store proof", "available"],
@@ -2320,6 +2346,293 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   };
 
   let summaryCopyFeedback = "";
+
+  const renderContextMemoryCard = (selectedWorkflow: string): HTMLElement => {
+    const card = renderCard("Partner Memory Context", [
+      createText(
+        "p",
+        "Persist compact workflow context into the local SQLite memory layer, then query bounded capsule hits without replaying raw tool output.",
+        "panel-note",
+      ),
+      createChipRow([
+        { label: "local SQLite", tone: "success" },
+        { label: "bounded hits", tone: "success" },
+        { label: "compact capsules only", tone: "success" },
+        { label: "raw output avoided", tone: "success" },
+      ]),
+    ]);
+    card.setAttribute("data-testid", "partner-planner-context-memory-card");
+
+    const controls = document.createElement("div");
+    controls.className = "routing-controls";
+
+    const projectField = document.createElement("label");
+    projectField.className = "control-field";
+    projectField.appendChild(createText("span", "Project ID", "info-label"));
+    const projectInput = document.createElement("input");
+    projectInput.type = "text";
+    projectInput.value = contextMemoryState.projectId;
+    projectInput.placeholder = "default";
+    projectInput.setAttribute("data-testid", "partner-planner-context-project");
+    projectField.appendChild(projectInput);
+    controls.appendChild(projectField);
+
+    const queryField = document.createElement("label");
+    queryField.className = "control-field";
+    queryField.appendChild(createText("span", "Memory query", "info-label"));
+    const queryInput = document.createElement("input");
+    queryInput.type = "text";
+    queryInput.value = contextMemoryState.queryText;
+    queryInput.placeholder = "project";
+    queryInput.setAttribute("data-testid", "partner-planner-context-query");
+    queryField.appendChild(queryInput);
+    controls.appendChild(queryField);
+
+    const limitField = document.createElement("label");
+    limitField.className = "control-field";
+    limitField.appendChild(createText("span", "Hit limit", "info-label"));
+    const limitSelect = document.createElement("select");
+    limitSelect.setAttribute("data-testid", "partner-planner-context-limit");
+    for (const value of [3, 5, 10]) {
+      const option = document.createElement("option");
+      option.value = String(value);
+      option.textContent = String(value);
+      if (contextMemoryState.limit === value) {
+        option.selected = true;
+      }
+      limitSelect.appendChild(option);
+    }
+    limitField.appendChild(limitSelect);
+    controls.appendChild(limitField);
+
+    const actions = document.createElement("div");
+    actions.className = "button-row";
+
+    const ingestButton = document.createElement("button");
+    ingestButton.type = "button";
+    ingestButton.textContent = "Store Workflow Context";
+    ingestButton.setAttribute("data-testid", "partner-planner-context-ingest");
+
+    const queryButton = document.createElement("button");
+    queryButton.type = "button";
+    queryButton.textContent = "Search Memory";
+    queryButton.setAttribute("data-testid", "partner-planner-context-query-run");
+
+    actions.appendChild(ingestButton);
+    actions.appendChild(queryButton);
+
+    const memoryStatus = createStatusLine();
+    memoryStatus.setAttribute("data-testid", "partner-planner-context-status");
+
+    const memoryResults = document.createElement("div");
+    memoryResults.setAttribute("data-testid", "partner-planner-context-results");
+
+    const syncMemoryInputs = (): void => {
+      contextMemoryState.projectId = projectInput.value.trim() || "default";
+      contextMemoryState.queryText = queryInput.value.trim();
+      const parsed = Number.parseInt(limitSelect.value, 10);
+      contextMemoryState.limit = Number.isFinite(parsed) ? parsed : 5;
+    };
+
+    const renderMemoryState = (): void => {
+      const isBusy = contextMemoryState.ingestStatus === "loading" || contextMemoryState.queryStatus === "loading";
+      ingestButton.disabled = isBusy;
+      queryButton.disabled = isBusy;
+
+      if (contextMemoryState.ingestStatus === "loading") {
+        setStatusLine(
+          memoryStatus,
+          `Persisting compact ${humanizeWorkflowId(selectedWorkflow)} context for ${contextMemoryState.projectId}...`,
+          "neutral",
+        );
+      } else if (contextMemoryState.queryStatus === "loading") {
+        setStatusLine(
+          memoryStatus,
+          `Searching memory for \"${summaryValue(contextMemoryState.queryText || "project")}\"...`,
+          "neutral",
+        );
+      } else if (contextMemoryState.queryError) {
+        setStatusLine(memoryStatus, contextMemoryState.queryError, "danger");
+      } else if (contextMemoryState.ingestError) {
+        setStatusLine(memoryStatus, contextMemoryState.ingestError, "danger");
+      } else if (contextMemoryState.query) {
+        setStatusLine(
+          memoryStatus,
+          `Found ${contextMemoryState.query.hit_count} memory hit(s) for ${contextMemoryState.query.project_id}.`,
+          "success",
+        );
+      } else if (contextMemoryState.ingest) {
+        setStatusLine(
+          memoryStatus,
+          `Stored ${contextMemoryState.ingest.stored.selected_capsules} compact capsule(s) for ${humanizeWorkflowId(selectedWorkflow)} in ${contextMemoryState.ingest.project_id}.`,
+          "success",
+        );
+      } else {
+        setStatusLine(
+          memoryStatus,
+          "Store a compact workflow pack, then search the local memory layer.",
+          "neutral",
+        );
+      }
+
+      memoryResults.replaceChildren();
+
+      if (!contextMemoryState.ingest && !contextMemoryState.query) {
+        memoryResults.appendChild(
+          createText(
+            "p",
+            "No memory context stored in this panel yet. Use the buttons above to persist a compact workflow pack and run a bounded retrieval query.",
+            "panel-note",
+          ),
+        );
+        return;
+      }
+
+      if (contextMemoryState.ingest) {
+        const ingest = contextMemoryState.ingest;
+        const metrics = document.createElement("div");
+        metrics.className = "metric-grid";
+        metrics.appendChild(createMetricCard("Stored capsules", String(ingest.stored.selected_capsules), "Selected compact items persisted", "success"));
+        metrics.appendChild(createMetricCard("Omitted capsules", String(ingest.stored.omitted_capsules), "Trimmed from stored compact pack", ingest.stored.omitted_capsules > 0 ? "warning" : "neutral"));
+        metrics.appendChild(createMetricCard("Compact tokens", String(ingest.stored.compact_tokens_sent), "Stored prompt-sized context", "accent"));
+        metrics.appendChild(createMetricCard("Raw tokens avoided", String(ingest.stored.raw_tokens_avoided), "Avoided before memory persistence", ingest.stored.raw_tokens_avoided > 0 ? "success" : "neutral"));
+
+        memoryResults.appendChild(renderCard("Stored Pack", [
+          createInfoGrid([
+            ["workflow_id", ingest.workflow_id],
+            ["project_id", ingest.project_id],
+            ["pack_id", ingest.stored.pack_id],
+            ["trace_id", ingest.stored.trace_id],
+          ]),
+          metrics,
+          createListSection(
+            "Selected capsules",
+            ingest.context_pack.selected_capsules.map((item) => `${summaryValue(item.capsule.summary)} · ${summaryValue(item.capsule.source_uri)}`),
+            "No selected capsules stored.",
+          ),
+          createListSection(
+            "Retrieval lanes",
+            ingest.context_pack.trace.retrieval.map((lane) => `${lane.lane}: ${lane.hits}`),
+            "No retrieval lanes recorded.",
+          ),
+        ]));
+      }
+
+      if (contextMemoryState.query) {
+        const query = contextMemoryState.query;
+        memoryResults.appendChild(renderCard("Query Results", [
+          createInfoGrid([
+            ["project_id", query.project_id],
+            ["query", query.query],
+            ["limit", String(query.limit)],
+            ["hit_count", String(query.hit_count)],
+          ]),
+          createListSection(
+            "Bounded hits",
+            query.hits.map((hit) => {
+              const summary = summaryValue(hit.summary ?? hit.source_uri);
+              const preview = hit.preview ? ` · ${summaryValue(hit.preview)}` : "";
+              return `${summary} [${hit.kind}] score=${hit.score} matched=${hit.matched_terms}${preview}`;
+            }),
+            "No memory hits yet.",
+          ),
+        ]));
+      }
+    };
+
+    ingestButton.addEventListener("click", () => {
+      syncMemoryInputs();
+      const actionLoad = loadVersion;
+      contextMemoryState = {
+        ...contextMemoryState,
+        ingestStatus: "loading",
+        ingestError: undefined,
+      };
+      renderMemoryState();
+
+      void api.postContextIngest(selectedWorkflow, contextMemoryState.projectId, currentGuardrails())
+        .then((response) => {
+          if (actionLoad !== loadVersion) {
+            return;
+          }
+          contextMemoryState = {
+            ...contextMemoryState,
+            ingestStatus: "success",
+            ingest: response,
+            ingestError: undefined,
+          };
+          renderMemoryState();
+        })
+        .catch((error) => {
+          if (actionLoad !== loadVersion) {
+            return;
+          }
+          contextMemoryState = {
+            ...contextMemoryState,
+            ingestStatus: "error",
+            ingestError: `Context ingest failed: ${formatPlannerError(error)}`,
+          };
+          renderMemoryState();
+        });
+    });
+
+    queryButton.addEventListener("click", () => {
+      syncMemoryInputs();
+      if (!contextMemoryState.queryText) {
+        contextMemoryState = {
+          ...contextMemoryState,
+          queryStatus: "error",
+          queryError: "Memory query text is required.",
+        };
+        renderMemoryState();
+        return;
+      }
+
+      const actionLoad = loadVersion;
+      contextMemoryState = {
+        ...contextMemoryState,
+        queryStatus: "loading",
+        queryError: undefined,
+      };
+      renderMemoryState();
+
+      void api.getContextQuery(
+        contextMemoryState.projectId,
+        contextMemoryState.queryText,
+        contextMemoryState.limit,
+      )
+        .then((response) => {
+          if (actionLoad !== loadVersion) {
+            return;
+          }
+          contextMemoryState = {
+            ...contextMemoryState,
+            queryStatus: "success",
+            query: response,
+            queryError: undefined,
+          };
+          renderMemoryState();
+        })
+        .catch((error) => {
+          if (actionLoad !== loadVersion) {
+            return;
+          }
+          contextMemoryState = {
+            ...contextMemoryState,
+            queryStatus: "error",
+            queryError: `Memory query failed: ${formatPlannerError(error)}`,
+          };
+          renderMemoryState();
+        });
+    });
+
+    card.appendChild(controls);
+    card.appendChild(actions);
+    card.appendChild(memoryStatus);
+    card.appendChild(memoryResults);
+    renderMemoryState();
+    return card;
+  };
 
   const renderReadiness = (
     selectedWorkflow: string,
@@ -2421,6 +2734,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
     const cards = document.createElement("div");
     cards.className = "review-grid";
+    cards.appendChild(renderContextMemoryCard(selectedWorkflow));
     cards.appendChild(renderSnapshotStoreCard());
     cards.appendChild(renderProofStatusCard());
     cards.appendChild(compactSummaryCard);
@@ -2492,6 +2806,15 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     const sections = createLoadingSections();
     const requestGuardrails = currentGuardrails();
     summaryCopyFeedback = "";
+    contextMemoryState = {
+      ...contextMemoryState,
+      ingestStatus: "idle",
+      queryStatus: "idle",
+      ingest: undefined,
+      query: undefined,
+      ingestError: undefined,
+      queryError: undefined,
+    };
     safeSetText(workflowDescription, describePartnerWorkflow(selectedWorkflow), 220);
 
     const renderCurrentState = () => {

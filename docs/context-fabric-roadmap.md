@@ -10,7 +10,7 @@ cortex-partner already has the right base layers:
 - Partner planner, budget, route, and workflow surfaces for deterministic read-only task planning.
 - MCP compact result and bounded resource readback, so agents can hold handles instead of raw file/log/search bodies.
 - Local SQLite persistence for jobs, snapshots, cache, scorecards, audit-style rows, and dashboard settings.
-- Dashboard token-reduction and Partner Planner Readiness panels with browser-local budget guardrails.
+- Dashboard token-reduction and Partner Planner Readiness panels with browser-local budget guardrails plus local memory-context store/query controls.
 - Safe defaults: no write-capable dynamic tools, no raw secrets, no raw full outputs by default, and no live provider calls from dashboard planner inspection.
 
 ## Target Architecture
@@ -88,6 +88,8 @@ Implemented foundation:
 cortex context pack --workflow diff_triage --max-tokens 2500 --project-id default --json
 cortex context ingest --workflow diff_triage --max-tokens 2500 --project-id default --json
 cortex context query --text "context capsule" --project-id default --limit 5 --json
+CORTEX_BIN=target/debug/cortex ./scripts/dashboard-context-api-proof.sh
+./scripts/dashboard-planner-browser-proof.sh
 ./scripts/context-capsule-proof.sh
 ./scripts/context-store-proof.sh
 ```
@@ -124,7 +126,7 @@ Acceptance:
 
 Add `context_items`, `context_edges`, `context_packs`, `context_pins`, and `context_usage_events`, plus `cortex context ingest/query`.
 
-Status: base SQLite tables and migration coverage landed first; initial `cortex context ingest/query` now persists selected capsules into the local context store and returns bounded query hits. FTS ranking and explicit lane/score trace remain the next slice.
+Status: base SQLite tables and migration coverage landed first; initial `cortex context ingest/query` now persists selected capsules into the local context store and returns bounded query hits. The dashboard now exercises the same local store through `/api/context/ingest` and `/api/context/query`, with browser-proof coverage for a real local store/query flow. FTS ranking and more explicit per-hit lane/score trace remain the next slice.
 
 Acceptance:
 
@@ -200,6 +202,8 @@ The dashboard should keep two tiers of controls:
 - Advanced tuning for operators: max input tokens, reserved output tokens, tool context budget, context item cap, and preview line cap.
 
 Future Context Fabric UI panels should follow the same split: simple workflow packs first, advanced trace/ranker/budget controls behind explicit operator mode.
+
+The current dashboard already uses that first layer through the `Partner Planner Readiness` panel: operators can store the compact workflow pack into the local memory layer, query bounded hits by project/query text, and review the resulting stored pack plus retrieval hits without enabling live providers or raw-output replay.
 
 ## Priority
 

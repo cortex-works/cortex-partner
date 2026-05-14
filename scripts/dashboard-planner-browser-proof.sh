@@ -10,6 +10,8 @@ usage() {
 Usage: ./scripts/dashboard-planner-browser-proof.sh [--headed] [--debug] [--self-test]
 
 Runs the cheap normal-mode Playwright proof for the Partner Planner Readiness panel.
+It covers the mocked planner-readiness review path plus a real local memory-context
+store/query flow against the dashboard backend on a temporary SQLite data dir.
 It runs only apps/web/e2e/planner-readiness.spec.ts through:
   cd apps/web && npm run e2e:v01 -- planner-readiness
 

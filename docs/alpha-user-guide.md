@@ -19,6 +19,7 @@ Do not use alpha mode as proof that real-provider execution is enabled. Real pro
 - API keys are read from environment variables only when non-alpha commands need them.
 - Demo data is local-only and tagged as synthetic.
 - All state stays in the local SQLite database under `~/.cortex` unless `CORTEX_DATA_DIR` overrides it.
+- Dashboard planner memory context stays local-only as well: compact context packs can be stored and queried through the dashboard without enabling live providers or write tools.
 - Repo-root write tooling is still disabled; alpha mode does not change that boundary.
 
 ## Quick Start
@@ -63,6 +64,8 @@ target/debug/cortex alpha guide
 6. Export a report: `target/debug/cortex alpha report --markdown`
 7. Clear demo data when finished: `target/debug/cortex alpha clear-demo-data`
 
+The same dashboard session can also be used to inspect the `Partner Planner Readiness` panel and exercise the local memory-context store/query flow. This stays read-only, writes only compact context metadata into local SQLite, and does not require live providers.
+
 ## Dashboard Alpha Endpoints
 
 The alpha demo panel is backed by local-only routes under `/api/alpha/`, including:
@@ -81,6 +84,11 @@ List the full dashboard API surface at any time with:
 ```bash
 target/debug/cortex dashboard routes
 ```
+
+The non-alpha read-only planner surfaces also include local context memory endpoints:
+
+- `POST /api/context/ingest`
+- `GET /api/context/query`
 
 ## Demo Data Shape
 

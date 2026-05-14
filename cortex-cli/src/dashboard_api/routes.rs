@@ -129,6 +129,14 @@ const ROUTES: &[DashboardRoute] = &[
     },
     DashboardRoute {
         method: "GET",
+        path: "/api/context/query",
+    },
+    DashboardRoute {
+        method: "POST",
+        path: "/api/context/ingest",
+    },
+    DashboardRoute {
+        method: "GET",
         path: "/api/partner/auto-select",
     },
     DashboardRoute {

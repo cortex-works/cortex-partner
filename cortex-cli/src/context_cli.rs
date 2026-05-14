@@ -1,19 +1,9 @@
 use anyhow::Result;
-use cortex_core::context_capsule::{ContextFabricPack, context_fabric_pack_from_context_pack};
 use serde_json::json;
 
-use crate::{open_db, partner_workflow};
+use crate::{context_support, open_db, partner_workflow};
 
-fn build_context_pack(
-    workflow: &str,
-    max_tokens: Option<u64>,
-    project_id: &str,
-) -> ContextFabricPack {
-    let compact_pack = partner_workflow::context_pack_for_workflow(workflow, max_tokens);
-    context_fabric_pack_from_context_pack(project_id, &compact_pack)
-}
-
-fn print_pack_text(context_pack: &ContextFabricPack) {
+fn print_pack_text(context_pack: &cortex_core::context_capsule::ContextFabricPack) {
     println!("context_pack_id: {}", context_pack.pack_id);
     println!("workflow_id: {}", context_pack.workflow_id);
     println!("summary: {}", context_pack.summary);
@@ -32,7 +22,12 @@ pub(crate) fn run_pack(
     project_id: &str,
     json_output: bool,
 ) -> Result<()> {
-    let context_pack = build_context_pack(workflow, max_tokens, project_id);
+    let guardrails = max_tokens.map(|value| partner_workflow::PartnerPlannerGuardrails {
+        max_input_tokens: Some(value),
+        ..partner_workflow::PartnerPlannerGuardrails::default()
+    });
+    let context_pack =
+        context_support::build_context_pack(workflow, project_id, guardrails.as_ref());
 
     if json_output {
         println!(
@@ -56,9 +51,14 @@ pub(crate) fn run_ingest(
     json_output: bool,
 ) -> Result<()> {
     let db = open_db()?;
-    let context_pack = build_context_pack(workflow, max_tokens, project_id);
-    let created_at = chrono::Utc::now().to_rfc3339();
-    db.ingest_context_fabric_pack(&context_pack, &created_at)?;
+    let guardrails = max_tokens.map(|value| partner_workflow::PartnerPlannerGuardrails {
+        max_input_tokens: Some(value),
+        ..partner_workflow::PartnerPlannerGuardrails::default()
+    });
+    let ingested =
+        context_support::ingest_context_pack(&db, workflow, project_id, guardrails.as_ref())?;
+    let context_pack = ingested.context_pack;
+    let created_at = ingested.created_at;
 
     if json_output {
         println!(
@@ -94,7 +94,7 @@ pub(crate) fn run_query(
     json_output: bool,
 ) -> Result<()> {
     let db = open_db()?;
-    let hits = db.query_context_items(project_id, text, limit)?;
+    let hits = context_support::query_context_items(&db, project_id, text, limit)?;
 
     if json_output {
         println!(

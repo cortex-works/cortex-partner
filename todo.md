@@ -21,6 +21,7 @@
 ## New Batch
 
 - `cortex-storage/src/schema.rs`: add first-class `origin_item_id` and workflow/source namespace fields to `context_items` instead of relying on derived capsule ids alone for storage identity; the current schema loses the original compact item id when data is ingested.
+- `apps/web/src/dashboard_ui.ts`: extract the Partner Planner Readiness panel into dedicated planner/context/proof view modules instead of keeping plan, budget, route, memory-store, and proof rendering in one oversized function; the current monolith now owns too many UI states and action handlers.
 
 ## Review Notes
 

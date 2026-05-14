@@ -81,7 +81,7 @@ cargo run --bin cortex -- partner route --workflow provider_health_report --json
 
 Repository-heavy workflows prefer `ollama/qwen3.5:4b` when usable, with Groq as the healthy cloud fallback. Candidates are rejected or demoted when recent evidence says `rate_limited`, `model_not_found`, `unsupported_tools`, missing key, or unstable `openrouter/free`.
 
-The browser dashboard mirrors this planner, budget, and route data in a read-only `Partner Planner Readiness` panel so you can inspect omitted items, compact budgets, selected providers, and fallback chains without running live providers or real tasks. The panel also includes a `Planner Proof Status` card with the normal-mode proof commands for planner/API/browser/MCP readiness.
+The browser dashboard mirrors this planner, budget, and route data in a read-only `Partner Planner Readiness` panel so you can inspect omitted items, compact budgets, selected providers, and fallback chains without running live providers or real tasks. The same panel now includes a local `Partner Memory Context` card that stores the compact workflow pack into SQLite and queries bounded capsule hits by `project_id` plus query text. The panel also includes a `Planner Proof Status` card with the normal-mode proof commands for planner/API/browser/MCP readiness.
 
 ## Dashboard Guardrails
 
@@ -120,6 +120,8 @@ cortex context query --text "context capsule" --project-id default --limit 5 --j
 `context pack` returns a handle-oriented pack with selected capsules, omitted refs, token budget trace, and safety metadata derived from the existing compact workflow pack.
 
 `context ingest` persists the selected capsules into the local SQLite context store, and `context query` reads back bounded ranked hits from that store without expanding raw tool output.
+
+For browser/API inspection, the same flow is available through `POST /api/context/ingest` and `GET /api/context/query`, and the dashboard panel keeps the query bounded with a local hit-limit control.
 
 ## Benchmark Truth
 
@@ -167,7 +169,7 @@ Token values are estimates based on local character-count heuristics and compact
 
 Current normal-mode proof checks both `repo_summary_large` and `diff_triage_large` on local estimates. `./scripts/partner-context-budget-proof.sh` also validates all ten planner workflows, budgeted context packs, budget-aware routes, and one cheap MCP compact call.
 
-For the dashboard-side view of the same data, use `./scripts/normal-verify.sh --fast --serial-rust` or the standalone proof `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`. Both keep the planner panel read-only and avoid live provider calls.
+For the dashboard-side view of the same data, use `./scripts/normal-verify.sh --fast --serial-rust`, `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh`, `CORTEX_BIN=target/debug/cortex ./scripts/dashboard-context-api-proof.sh`, or `./scripts/dashboard-planner-browser-proof.sh`. All keep the planner panel read-only and avoid live provider calls while the latter two also prove the memory-context store/query path.
 
 For safe compact MCP readback, use `CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh`. It validates that returned compact `resource_link` URIs can be read through `resources/read`, remain bounded/redacted, and still deny `.env` plus traversal paths.
 

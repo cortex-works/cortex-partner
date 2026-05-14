@@ -20,17 +20,18 @@ pub use state::DashboardState;
 use handlers::{
     delete_models_selected, get_alpha_demo_data_status, get_alpha_report, get_alpha_status,
     get_arena_runs, get_benchmark_compare, get_benchmark_partners, get_cache_status,
-    get_cli_engine_validations, get_cli_engines, get_config_status, get_council_plans,
-    get_dashboard_asset, get_dashboard_root, get_dynamic_tools, get_executions_attempts,
-    get_executions_budget, get_executions_dashboard_policy, get_executions_detail,
-    get_executions_policy, get_executions_recent, get_executions_report, get_matchmaker_plan,
-    get_matchmaker_plans, get_models, get_partner_auto_select, get_partner_budget,
-    get_partner_hybrid_plan, get_partner_parity, get_partner_plan, get_partner_route,
-    get_partner_token_report, get_partners, get_providers, get_setup_cli_engines,
-    get_setup_providers, get_snapshot_read, get_snapshot_recent, get_snapshot_status, get_status,
-    get_tools, not_found, post_alpha_clear_demo_data, post_alpha_demo_flow_create_plan,
-    post_alpha_demo_flow_execute_mock, post_alpha_demo_flow_preview, post_alpha_seed_demo_data,
-    post_benchmark_recommend, post_cache_refresh, post_cli_engine_probe, post_config_validate,
+    get_cli_engine_validations, get_cli_engines, get_config_status, get_context_query,
+    get_council_plans, get_dashboard_asset, get_dashboard_root, get_dynamic_tools,
+    get_executions_attempts, get_executions_budget, get_executions_dashboard_policy,
+    get_executions_detail, get_executions_policy, get_executions_recent, get_executions_report,
+    get_matchmaker_plan, get_matchmaker_plans, get_models, get_partner_auto_select,
+    get_partner_budget, get_partner_hybrid_plan, get_partner_parity, get_partner_plan,
+    get_partner_route, get_partner_token_report, get_partners, get_providers,
+    get_setup_cli_engines, get_setup_providers, get_snapshot_read, get_snapshot_recent,
+    get_snapshot_status, get_status, get_tools, not_found, post_alpha_clear_demo_data,
+    post_alpha_demo_flow_create_plan, post_alpha_demo_flow_execute_mock,
+    post_alpha_demo_flow_preview, post_alpha_seed_demo_data, post_benchmark_recommend,
+    post_cache_refresh, post_cli_engine_probe, post_config_validate, post_context_ingest,
     post_executions_dashboard_dry_run, post_executions_dashboard_real, post_matchmaker_create_plan,
     post_matchmaker_plan, post_matchmaker_plan_cancel, post_matchmaker_plan_execute,
     post_models_auto, post_models_refresh, post_models_selected, post_setup_cache_refresh,
@@ -182,6 +183,8 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/partner/plan", get(get_partner_plan))
         .route("/api/partner/budget", get(get_partner_budget))
         .route("/api/partner/route", get(get_partner_route))
+        .route("/api/context/query", get(get_context_query))
+        .route("/api/context/ingest", post(post_context_ingest))
         .route("/api/partner/auto-select", get(get_partner_auto_select))
         .route("/api/partner/hybrid-plan", get(get_partner_hybrid_plan))
         .route("/api/partner/token-report", get(get_partner_token_report))
@@ -414,6 +417,7 @@ mod tests {
             "/api/partner/plan?workflow=repo_summary",
             "/api/partner/budget?workflow=repo_summary",
             "/api/partner/route?workflow=repo_summary",
+            "/api/context/query?project_id=default&text=project",
         ] {
             let (status, json) = read_json_response(&app, Method::GET, path, None).await;
             assert_eq!(status, axum::http::StatusCode::OK, "path {path}");
@@ -492,6 +496,64 @@ mod tests {
                 .as_array()
                 .is_some_and(|lines| lines.is_empty())
         }));
+    }
+
+    #[tokio::test]
+    async fn test_context_memory_endpoints_ingest_and_query_roundtrip() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, ingest) = read_json_response(
+            &app,
+            Method::POST,
+            "/api/context/ingest",
+            Some(json!({
+                "workflow": "repo_summary",
+                "project_id": "dashboard-proof",
+                "max_context_items": 2,
+                "max_preview_lines": 1,
+            })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(ingest["workflow_id"], json!("repo_summary"));
+        assert_eq!(ingest["project_id"], json!("dashboard-proof"));
+        assert!(ingest["stored"]["selected_capsules"].as_u64().unwrap_or(0) > 0);
+
+        let (status, query) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/context/query?project_id=dashboard-proof&text=project&limit=3",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(query["project_id"], json!("dashboard-proof"));
+        assert_eq!(query["limit"], json!(3));
+        assert!(query["hit_count"].as_u64().unwrap_or(0) > 0);
+        let hits = query["hits"].as_array().unwrap();
+        assert!(!hits.is_empty());
+        assert!(
+            hits.iter()
+                .all(|hit| hit["score"].as_i64().unwrap_or(0) > 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn test_context_query_requires_text() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, json) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/context/query?project_id=default&text=",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(json["ok"], json!(false));
+        assert_eq!(json["status"], json!("error"));
     }
 
     #[test]
@@ -906,7 +968,7 @@ mod tests {
 
     #[test]
     fn test_registered_routes_unchanged() {
-        assert_eq!(registered_routes().len(), 45);
+        assert_eq!(registered_routes().len(), 47);
     }
 
     #[test]

@@ -32,7 +32,7 @@ use crate::dashboard_api::{
     },
     real_execution::resolve_dashboard_execution_target,
     response::ApiError,
-    security::{cap_text, env_enabled},
+    security::{cap_text, env_enabled, redact_and_cap},
     state::DashboardState,
 };
 
@@ -3444,6 +3444,108 @@ fn dashboard_partner_guardrails(
         max_preview_lines: params.max_preview_lines,
     };
     guardrails.is_active().then_some(guardrails)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ContextIngestRequest {
+    pub workflow: Option<String>,
+    pub project_id: Option<String>,
+    pub max_input_tokens: Option<u64>,
+    pub reserved_output_tokens: Option<u64>,
+    pub tool_context_budget: Option<u64>,
+    pub max_context_items: Option<u64>,
+    pub max_preview_lines: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ContextQueryRequest {
+    pub text: Option<String>,
+    pub project_id: Option<String>,
+    pub limit: Option<usize>,
+}
+
+fn dashboard_context_project_id(project_id: Option<&str>) -> String {
+    project_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| redact_and_cap(value, 80))
+        .unwrap_or_else(|| "default".to_string())
+}
+
+fn dashboard_context_query_limit(limit: Option<usize>) -> usize {
+    limit.unwrap_or(5).clamp(1, 10)
+}
+
+fn dashboard_context_text(text: Option<&str>) -> Result<String, ApiError> {
+    let query = text
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| ApiError::bad_request("query text is required"))?;
+    Ok(query.to_string())
+}
+
+pub async fn post_context_ingest(
+    State(state): State<DashboardState>,
+    Json(params): Json<ContextIngestRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let project_id = dashboard_context_project_id(params.project_id.as_deref());
+    let workflow_query = PartnerWorkflowQuery {
+        workflow: params.workflow,
+        max_input_tokens: params.max_input_tokens,
+        reserved_output_tokens: params.reserved_output_tokens,
+        tool_context_budget: params.tool_context_budget,
+        max_context_items: params.max_context_items,
+        max_preview_lines: params.max_preview_lines,
+    };
+    let workflow = dashboard_partner_workflow(&workflow_query);
+    let guardrails = dashboard_partner_guardrails(&workflow_query);
+    let db = open_db_for_state(&state)?;
+    let ingested = crate::context_support::ingest_context_pack(
+        &db,
+        workflow,
+        &project_id,
+        guardrails.as_ref(),
+    )
+    .map_err(|error| ApiError::internal(format!("{error}")))?;
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "status": "ok",
+        "workflow_id": ingested.context_pack.workflow_id,
+        "project_id": project_id,
+        "created_at": ingested.created_at,
+        "stored": {
+            "pack_id": ingested.context_pack.pack_id,
+            "trace_id": ingested.context_pack.trace.trace_id,
+            "selected_capsules": ingested.context_pack.selected_capsules.len(),
+            "omitted_capsules": ingested.context_pack.omitted_capsules.len(),
+            "compact_tokens_sent": ingested.context_pack.compact_tokens_sent,
+            "raw_tokens_avoided": ingested.context_pack.raw_tokens_avoided,
+        },
+        "context_pack": ingested.context_pack,
+    })))
+}
+
+pub async fn get_context_query(
+    State(state): State<DashboardState>,
+    Query(params): Query<ContextQueryRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let text = dashboard_context_text(params.text.as_deref())?;
+    let project_id = dashboard_context_project_id(params.project_id.as_deref());
+    let limit = dashboard_context_query_limit(params.limit);
+    let db = open_db_for_state(&state)?;
+    let hits = crate::context_support::query_context_items(&db, &project_id, &text, limit)
+        .map_err(|error| ApiError::internal(format!("{error}")))?;
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "status": "ok",
+        "project_id": project_id,
+        "query": redact_and_cap(&text, 120),
+        "limit": limit,
+        "hit_count": hits.len(),
+        "hits": hits,
+    })))
 }
 
 pub async fn get_partner_plan(

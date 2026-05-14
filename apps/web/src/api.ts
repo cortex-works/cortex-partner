@@ -10,6 +10,8 @@ import type {
   CliEnginesResponse,
   ConfigStatusResponse,
   ConfigValidateResponse,
+  ContextIngestResponse,
+  ContextQueryResponse,
   MatchmakerPlanRequest,
   MatchmakerPlanResponse,
   MixedModeCreatePlanRequest,
@@ -356,6 +358,32 @@ export function getPartnerRoute(
   guardrails?: PartnerPlannerGuardrails,
 ): Promise<PartnerRouteResponse> {
   return requestJson<PartnerRouteResponse>(partnerPlannerPath("route", workflow, guardrails));
+}
+export function postContextIngest(
+  workflow: WorkflowId | string,
+  projectId: string,
+  guardrails?: PartnerPlannerGuardrails,
+): Promise<ContextIngestResponse> {
+  return requestJson<ContextIngestResponse>("/api/context/ingest", {
+    method: "POST",
+    body: JSON.stringify({
+      workflow,
+      project_id: projectId,
+      ...guardrails,
+    }),
+  });
+}
+export function getContextQuery(
+  projectId: string,
+  text: string,
+  limit = 5,
+): Promise<ContextQueryResponse> {
+  const params = new URLSearchParams({
+    project_id: projectId,
+    text,
+    limit: String(limit),
+  });
+  return requestJson<ContextQueryResponse>(`/api/context/query?${params.toString()}`);
 }
 export function getTokenReport(): Promise<TokenReportResponse> {
   return requestJson<TokenReportResponse>("/api/partner/token-report").catch(() => ({ ok: true }));

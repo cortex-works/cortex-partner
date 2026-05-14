@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mountDashboard, type DashboardApi } from "./dashboard_ui";
-import type { PartnerPlannerGuardrails, WorkflowId } from "./types";
+import type {
+  ContextIngestResponse,
+  ContextQueryResponse,
+  PartnerPlannerGuardrails,
+  WorkflowId,
+} from "./types";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -565,6 +570,150 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
         },
       },
     }),
+    postContextIngest: async (workflow: string, projectId: string) => ({
+      ok: true,
+      status: "ok",
+      workflow_id: workflow,
+      project_id: projectId,
+      created_at: "2026-05-05T00:00:00Z",
+      stored: {
+        pack_id: `ctx-pack-${workflow}`,
+        trace_id: `ctx-trace-${workflow}`,
+        selected_capsules: 2,
+        omitted_capsules: 1,
+        compact_tokens_sent: 640,
+        raw_tokens_avoided: 320,
+      },
+      context_pack: {
+        pack_id: `ctx-pack-${workflow}`,
+        project_id: projectId,
+        workflow_id: workflow,
+        summary: `Compact ${workflow} context pack`,
+        max_tokens: 1200,
+        selected_capsules: [
+          {
+            why_selected: "priority 1 compact project.git.status selected within tool_context_budget",
+            capsule: {
+              capsule_id: "cap_project_status",
+              project_id: projectId,
+              kind: "tool_result",
+              level: "l2",
+              summary: "project git status summary",
+              preview: "project working tree clean",
+              source_uri: "cortex://tool/project.git.status/1:project.git.status",
+              content_hash: "hash-status",
+              freshness: "current",
+              confidence: 0.86,
+              noise_score: 0.05,
+              token_estimate: 220,
+              byte_count: 144,
+              safety: { read_only: true, secret_scanned: true, raw_output_stored: false },
+              expandable: true,
+              resource_uri: "cortex://dynamic/project.git.status/repo_summary",
+            },
+          },
+          {
+            why_selected: "priority 2 compact project.search_text selected within tool_context_budget",
+            capsule: {
+              capsule_id: "cap_project_search",
+              project_id: projectId,
+              kind: "tool_result",
+              level: "l2",
+              summary: "project search text summary",
+              preview: "project README and docs references",
+              source_uri: "cortex://tool/project.search_text/2:project.search_text",
+              content_hash: "hash-search",
+              freshness: "current",
+              confidence: 0.82,
+              noise_score: 0.07,
+              token_estimate: 180,
+              byte_count: 136,
+              safety: { read_only: true, secret_scanned: true, raw_output_stored: false },
+              expandable: true,
+              resource_uri: "cortex://dynamic/project.search_text/repo_summary",
+            },
+          },
+        ],
+        omitted_capsules: [
+          {
+            capsule_id: "cap_project_diff",
+            item_id: "3:project.git.diff_summary",
+            source_uri: "cortex://tool/project.git.diff_summary/3:project.git.diff_summary",
+            token_estimate: 140,
+            why_omitted: "token budget",
+          },
+        ],
+        budget_decision: {
+          max_input_tokens: 1200,
+          reserved_output_tokens: 300,
+          tool_context_budget: 900,
+          used_tokens: 640,
+          omitted_tokens: 320,
+          selected_items: ["1:project.git.status", "2:project.search_text"],
+          omitted_items: ["3:project.git.diff_summary"],
+          omitted_count: 1,
+          compression_ratio: 0.31,
+          reason: "Compact memory fixture",
+        },
+        trace: {
+          trace_id: `ctx-trace-${workflow}`,
+          request_hash: "trace-hash",
+          workflow_id: workflow,
+          retrieval: [
+            { lane: "compact_tools", hits: 2 },
+            { lane: "omitted_budget", hits: 1 },
+          ],
+          selected_capsules: ["cap_project_status", "cap_project_search"],
+          omitted_capsules: ["cap_project_diff"],
+          token_budget: 900,
+          tokens_sent: 640,
+          raw_tokens_avoided: 320,
+          safety_status: "read_only",
+        },
+        safety_status: "read_only",
+        raw_tokens_avoided: 320,
+        compact_tokens_sent: 640,
+        created_from: "compact_context_pack",
+      },
+    }),
+    getContextQuery: async (projectId: string, text: string, limit = 5) => ({
+      ok: true,
+      status: "ok",
+      project_id: projectId,
+      query: text,
+      limit,
+      hit_count: 2,
+      hits: [
+        {
+          item_id: "ctx-item-1",
+          project_id: projectId,
+          kind: "tool_result",
+          source_uri: "cortex://tool/project.git.status/1:project.git.status",
+          summary: "project git status summary",
+          preview: "project working tree clean",
+          token_estimate: 220,
+          freshness_status: "current",
+          confidence: 0.86,
+          score: 11,
+          matched_terms: 1,
+          updated_at: "2026-05-05T00:00:00Z",
+        },
+        {
+          item_id: "ctx-item-2",
+          project_id: projectId,
+          kind: "tool_result",
+          source_uri: "cortex://tool/project.search_text/2:project.search_text",
+          summary: "project search text summary",
+          preview: "project README and docs references",
+          token_estimate: 180,
+          freshness_status: "current",
+          confidence: 0.82,
+          score: 9,
+          matched_terms: 1,
+          updated_at: "2026-05-05T00:00:00Z",
+        },
+      ],
+    }),
     getTokenReport: async () => ({
       ok: true,
       report: {
@@ -679,6 +828,21 @@ async function partnerRouteFixture(workflow: WorkflowId = "repo_summary") {
     ...route,
     workflow_id: workflow,
   };
+}
+
+async function contextIngestFixture(
+  workflow: WorkflowId = "repo_summary",
+  projectId = "default",
+): Promise<ContextIngestResponse> {
+  return mockApi().postContextIngest(workflow, projectId);
+}
+
+async function contextQueryFixture(
+  projectId = "default",
+  text = "project",
+  limit = 5,
+): Promise<ContextQueryResponse> {
+  return mockApi().getContextQuery(projectId, text, limit);
 }
 
 function deferred<T>() {
@@ -2110,6 +2274,7 @@ describe("partner planner readiness panel", () => {
 
     expect(status?.textContent).toContain("Planner readiness loaded for repo summary.");
     expect(content?.querySelector("[data-testid='partner-planner-summary-card']")).toBeTruthy();
+    expect(content?.querySelector("[data-testid='partner-planner-context-memory-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-proof-status-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-plan-card']")).toBeTruthy();
     expect(content?.querySelector("[data-testid='partner-planner-budget-card']")).toBeTruthy();
@@ -2162,6 +2327,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("MCP write safety metadata proof");
     expect(proofText).toContain("MCP write preflight metadata proof");
     expect(proofText).toContain("Dashboard API proof");
+    expect(proofText).toContain("Dashboard context proof");
     expect(proofText).toContain("Browser planner proof");
     expect(proofText).toContain("MCP resource proof");
     expect(proofText).toContain("Compact snapshot store proof");
@@ -2273,6 +2439,7 @@ describe("partner planner readiness panel", () => {
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-approval-signing-boundary-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh");
+    expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-context-api-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh");
     expect(proofText).toContain("./scripts/dashboard-planner-browser-proof.sh");
     expect(proofText).toContain("CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh");
@@ -2585,6 +2752,70 @@ describe("partner planner readiness panel", () => {
     expect(summary?.textContent).toContain("fallback count");
     expect(summary?.textContent).toContain(String(route.fallback_chain.length));
     expect(summary?.textContent).toContain(`${budget.budget_decision.used_tokens} / ${budget.context_budget.tool_context_budget}`);
+  });
+
+  it("stores workflow context and queries bounded memory hits from the planner panel", async () => {
+    const root = document.createElement("div");
+    const postContextIngest = vi.fn(async (workflow: string, projectId: string, _guardrails?: PartnerPlannerGuardrails) => {
+      return contextIngestFixture(workflow as WorkflowId, projectId);
+    });
+    const getContextQuery = vi.fn(async (projectId: string, text: string, limit = 5) => {
+      return contextQueryFixture(projectId, text, limit);
+    });
+    const api = mockApi({ postContextIngest, getContextQuery });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const project = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-context-project']");
+    const query = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-context-query']");
+    const limit = root.querySelector<HTMLSelectElement>("[data-testid='partner-planner-context-limit']");
+    const ingestButton = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-context-ingest']");
+    const queryButton = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-context-query-run']");
+    const status = root.querySelector("[data-testid='partner-planner-context-status']");
+    const results = root.querySelector("[data-testid='partner-planner-context-results']");
+
+    if (project) project.value = "workspace-a";
+    if (query) query.value = "git";
+    if (limit) limit.value = "3";
+
+    ingestButton?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(postContextIngest).toHaveBeenCalledWith("repo_summary", "workspace-a", undefined);
+    expect(status?.textContent).toContain("Stored 2 compact capsule(s)");
+    expect(results?.textContent).toContain("Stored Pack");
+    expect(results?.textContent).toContain("ctx-pack-repo_summary");
+    expect(results?.textContent).toContain("Selected capsules");
+
+    queryButton?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(getContextQuery).toHaveBeenCalledWith("workspace-a", "git", 3);
+    expect(status?.textContent).toContain("Found 2 memory hit(s)");
+    expect(results?.textContent).toContain("Query Results");
+    expect(results?.textContent).toContain("project git status summary");
+    expect(results?.textContent).toContain("score=11");
+  });
+
+  it("requires non-empty memory query text before calling the API", async () => {
+    const root = document.createElement("div");
+    const getContextQuery = vi.fn(async () => contextQueryFixture());
+    const api = mockApi({ getContextQuery });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const query = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-context-query']");
+    const button = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-context-query-run']");
+    const status = root.querySelector("[data-testid='partner-planner-context-status']");
+
+    if (query) query.value = "   ";
+    button?.click();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(getContextQuery).not.toHaveBeenCalled();
+    expect(status?.textContent).toContain("Memory query text is required.");
   });
 
   it("copy compact summary uses clipboard and redacts secret-like content", async () => {

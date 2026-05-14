@@ -1145,7 +1145,7 @@ pub(crate) fn context_pack_for_workflow(
     context_pack_for_workflow_with_guardrails(workflow, guardrails.as_ref())
 }
 
-fn context_pack_for_workflow_with_guardrails(
+pub(crate) fn context_pack_for_workflow_with_guardrails(
     workflow: &str,
     guardrails: Option<&PartnerPlannerGuardrails>,
 ) -> ContextPack {
