@@ -4353,6 +4353,47 @@ mod tests {
     }
 
     #[test]
+    fn test_context_fabric_schema_migrations_apply() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let item_columns = db.table_columns("context_items").unwrap();
+        for column in [
+            "item_id",
+            "project_id",
+            "kind",
+            "source_uri",
+            "content_hash",
+            "summary_l0",
+            "token_estimate",
+            "freshness_status",
+        ] {
+            assert!(item_columns.contains(&column.to_string()));
+        }
+
+        assert!(
+            db.table_columns("context_edges")
+                .unwrap()
+                .contains(&"edge_kind".to_string())
+        );
+        assert!(
+            db.table_columns("context_packs")
+                .unwrap()
+                .contains(&"trace_id".to_string())
+        );
+        assert!(
+            db.table_columns("context_pins")
+                .unwrap()
+                .contains(&"pin_kind".to_string())
+        );
+        assert!(
+            db.table_columns("context_usage_events")
+                .unwrap()
+                .contains(&"raw_tokens_avoided".to_string())
+        );
+    }
+
+    #[test]
     fn test_job_lifecycle() {
         let db = Database::open_in_memory().unwrap();
         db.migrate().unwrap();

@@ -516,6 +516,99 @@ CREATE TABLE IF NOT EXISTS dynamic_tool_invocations (
 CREATE INDEX IF NOT EXISTS idx_dynamic_invocations_tool ON dynamic_tool_invocations(tool_id);
 CREATE INDEX IF NOT EXISTS idx_dynamic_invocations_created ON dynamic_tool_invocations(created_at);
 
+CREATE TABLE IF NOT EXISTS context_items (
+    item_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    source_uri TEXT NOT NULL,
+    path TEXT,
+    content_hash TEXT NOT NULL,
+    chunk_hash TEXT NOT NULL,
+    summary_l0 TEXT,
+    summary_l1 TEXT,
+    preview TEXT,
+    token_estimate INTEGER NOT NULL DEFAULT 0,
+    byte_count INTEGER NOT NULL DEFAULT 0,
+    secret_scan_status TEXT NOT NULL DEFAULT 'unknown',
+    freshness_status TEXT NOT NULL DEFAULT 'unknown',
+    confidence REAL,
+    noise_score REAL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_context_items_project ON context_items(project_id);
+CREATE INDEX IF NOT EXISTS idx_context_items_kind ON context_items(kind);
+CREATE INDEX IF NOT EXISTS idx_context_items_path ON context_items(path);
+CREATE INDEX IF NOT EXISTS idx_context_items_content_hash ON context_items(content_hash);
+
+CREATE TABLE IF NOT EXISTS context_edges (
+    edge_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    from_item_id TEXT NOT NULL,
+    to_item_id TEXT NOT NULL,
+    edge_kind TEXT NOT NULL,
+    confidence REAL,
+    evidence TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_context_edges_project ON context_edges(project_id);
+CREATE INDEX IF NOT EXISTS idx_context_edges_from ON context_edges(from_item_id);
+CREATE INDEX IF NOT EXISTS idx_context_edges_to ON context_edges(to_item_id);
+
+CREATE TABLE IF NOT EXISTS context_packs (
+    pack_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    workflow_id TEXT,
+    request_hash TEXT NOT NULL,
+    max_tokens INTEGER NOT NULL DEFAULT 0,
+    selected_items_json TEXT NOT NULL DEFAULT '[]',
+    omitted_items_json TEXT NOT NULL DEFAULT '[]',
+    budget_decision_json TEXT NOT NULL DEFAULT '{}',
+    trace_id TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_context_packs_project ON context_packs(project_id);
+CREATE INDEX IF NOT EXISTS idx_context_packs_workflow ON context_packs(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_context_packs_created ON context_packs(created_at);
+
+CREATE TABLE IF NOT EXISTS context_pins (
+    pin_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    pin_kind TEXT NOT NULL,
+    reason TEXT,
+    ttl_seconds INTEGER,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_context_pins_project ON context_pins(project_id);
+CREATE INDEX IF NOT EXISTS idx_context_pins_item ON context_pins(item_id);
+
+CREATE TABLE IF NOT EXISTS context_usage_events (
+    event_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    workflow_id TEXT,
+    provider_id TEXT,
+    model_id TEXT,
+    estimated_input_tokens INTEGER,
+    reported_input_tokens INTEGER,
+    estimated_output_tokens INTEGER,
+    reported_output_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    raw_tokens_avoided INTEGER,
+    compact_tokens_sent INTEGER,
+    quality_label TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_context_usage_project ON context_usage_events(project_id);
+CREATE INDEX IF NOT EXISTS idx_context_usage_workflow ON context_usage_events(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_context_usage_created ON context_usage_events(created_at);
+
 CREATE TABLE IF NOT EXISTS browser_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,

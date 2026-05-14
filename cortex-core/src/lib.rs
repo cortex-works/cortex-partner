@@ -4,6 +4,7 @@ pub mod arena_judge;
 pub mod cache;
 pub mod classifier;
 pub mod cli_engine_registry;
+pub mod context_capsule;
 pub mod contracts;
 pub mod council;
 pub mod execution;

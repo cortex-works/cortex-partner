@@ -82,6 +82,15 @@ cortex context prune --policy stale_tool_results --json
 cortex context trace <pack-id> --json
 ```
 
+Implemented foundation:
+
+```bash
+cortex context pack --workflow diff_triage --max-tokens 2500 --project-id default --json
+./scripts/context-capsule-proof.sh
+```
+
+The first implementation maps the existing compact workflow `ContextPack` into a Context Fabric pack with selected capsules, omitted capsule refs, budget decision, trace, source URIs, hashes, token estimates, and safety flags.
+
 MCP surfaces should stay minimal and handle-based:
 
 - `cortex.context.query`
@@ -100,6 +109,8 @@ Avoid exposing every internal routine as a separate MCP tool. Use tool search or
 
 Deliver `cortex-core/src/context_capsule.rs` with `ContextCapsule`, `ContextPack`, `ContextTrace`, and conversion helpers from compact dynamic tool envelopes.
 
+Status: initial implementation landed with `ContextCapsule`, `ContextFabricPack`, `ContextTrace`, conversion from compact workflow packs, `cortex context pack`, and `context-capsule-proof.sh`.
+
 Acceptance:
 
 - Every capsule has source URI, hash, token estimate, safety state, and level.
@@ -109,6 +120,8 @@ Acceptance:
 ### Batch W: SQLite Context Store and FTS
 
 Add `context_items`, `context_edges`, `context_packs`, `context_pins`, and `context_usage_events`, plus `cortex context ingest/query`.
+
+Status: base SQLite tables and migration coverage landed. Ingest/query and FTS ranking remain the next slice.
 
 Acceptance:
 

@@ -109,6 +109,14 @@ For browser/API inspection, the same values can be passed as query parameters to
 
 The longer-term context-expansion plan is tracked in `docs/context-fabric-roadmap.md`.
 
+The first Context Fabric command is available as:
+
+```bash
+cortex context pack --workflow diff_triage --max-tokens 2500 --project-id default --json
+```
+
+It returns a handle-oriented pack with selected capsules, omitted refs, token budget trace, and safety metadata derived from the existing compact workflow pack.
+
 ## Benchmark Truth
 
 The benchmark now measures actual compact partner workflow behavior:

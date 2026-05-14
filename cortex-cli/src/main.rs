@@ -13,6 +13,7 @@ use cortex_core::{
     arena::list_builtin_suites,
     classifier::classify_task,
     cli_engine_registry::CliEngineRegistry,
+    context_capsule::context_fabric_pack_from_context_pack,
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     matchmaker::score_matchmaker_request,
     registry::ProviderRegistry,
@@ -1686,6 +1687,11 @@ enum Commands {
         #[command(subcommand)]
         action: PartnerAction,
     },
+    #[command(about = "Context Fabric commands")]
+    Context {
+        #[command(subcommand)]
+        action: ContextAction,
+    },
     #[command(about = "Job commands")]
     Job {
         #[command(subcommand)]
@@ -1938,6 +1944,21 @@ enum PartnerAction {
     HybridPlan {
         #[arg(long)]
         use_case: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ContextAction {
+    #[command(about = "Build a Context Fabric pack from a partner workflow")]
+    Pack {
+        #[arg(long)]
+        workflow: String,
+        #[arg(long, alias = "max-input-tokens")]
+        max_tokens: Option<u64>,
+        #[arg(long, default_value = "default")]
+        project_id: String,
         #[arg(long, default_value_t = false)]
         json: bool,
     },
@@ -3785,6 +3806,40 @@ fn run() -> anyhow::Result<()> {
             }
             PartnerAction::HybridPlan { use_case, json } => {
                 partner_workflow::run_hybrid_plan(&use_case, json)?;
+            }
+        },
+        Commands::Context { action } => match action {
+            ContextAction::Pack {
+                workflow,
+                max_tokens,
+                project_id,
+                json,
+            } => {
+                let compact_pack =
+                    partner_workflow::context_pack_for_workflow(&workflow, max_tokens);
+                let context_pack =
+                    context_fabric_pack_from_context_pack(&project_id, &compact_pack);
+
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "ok": true,
+                            "context_pack": context_pack,
+                        }))?
+                    );
+                } else {
+                    println!("context_pack_id: {}", context_pack.pack_id);
+                    println!("workflow_id: {}", context_pack.workflow_id);
+                    println!("summary: {}", context_pack.summary);
+                    println!(
+                        "selected_capsules: {}",
+                        context_pack.selected_capsules.len()
+                    );
+                    println!("omitted_capsules: {}", context_pack.omitted_capsules.len());
+                    println!("compact_tokens_sent: {}", context_pack.compact_tokens_sent);
+                    println!("raw_tokens_avoided: {}", context_pack.raw_tokens_avoided);
+                }
             }
         },
         Commands::Job { action } => match action {
@@ -8301,6 +8356,41 @@ mod tests {
                 }
             } if workflow == "provider_health_report"
         ));
+    }
+
+    #[test]
+    fn test_context_pack_command_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "context",
+            "pack",
+            "--workflow",
+            "diff_triage",
+            "--max-tokens",
+            "2500",
+            "--project-id",
+            "demo",
+            "--json",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Context {
+                action:
+                    ContextAction::Pack {
+                        workflow,
+                        max_tokens,
+                        project_id,
+                        json,
+                    },
+            } => {
+                assert_eq!(workflow, "diff_triage");
+                assert_eq!(max_tokens, Some(2500));
+                assert_eq!(project_id, "demo");
+                assert!(json);
+            }
+            _ => panic!("expected context pack command"),
+        }
     }
 
     #[test]
