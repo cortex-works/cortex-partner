@@ -1244,7 +1244,6 @@ fn get_native_capabilities(provider: Option<&str>, model: Option<&str>) -> Vec<s
         .unwrap_or_default()
 }
 
-#[allow(dead_code)]
 pub fn classify_use_case(text: &str) -> &str {
     let lower = text.to_lowercase();
     if lower.contains("failing test")

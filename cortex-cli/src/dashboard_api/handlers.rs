@@ -3161,7 +3161,6 @@ pub async fn get_executions_dashboard_policy() -> Result<Json<serde_json::Value>
 }
 
 #[derive(serde::Deserialize)]
-#[allow(dead_code)]
 pub struct DashboardRealInput {
     text: String,
     provider_id: Option<String>,
@@ -3214,19 +3213,23 @@ pub async fn post_executions_dashboard_dry_run(
     }
 
     let provider_id = input.provider_id.as_deref().unwrap_or("groq");
-    let default_model = match provider_id {
-        "groq" | "gemini" | "cerebras" | "openrouter" | "ollama" | "ollama_local" => {
-            match provider_id {
-                "ollama" => "qwen3.5:4b",
-                "ollama_local" => "qwen3.5:4b",
-                "gemini" => "gemini-2.5-flash-lite",
-                "cerebras" => "llama3.1-8b",
-                "openrouter" => "openrouter/free",
-                _ => "llama-3.1-8b-instant",
+    let default_model = input
+        .model_id
+        .as_deref()
+        .filter(|model| !model.trim().is_empty())
+        .unwrap_or(match provider_id {
+            "groq" | "gemini" | "cerebras" | "openrouter" | "ollama" | "ollama_local" => {
+                match provider_id {
+                    "ollama" => "qwen3.5:4b",
+                    "ollama_local" => "qwen3.5:4b",
+                    "gemini" => "gemini-2.5-flash-lite",
+                    "cerebras" => "llama3.1-8b",
+                    "openrouter" => "openrouter/free",
+                    _ => "llama-3.1-8b-instant",
+                }
             }
-        }
-        _ => "llama-3.1-8b-instant",
-    };
+            _ => "llama-3.1-8b-instant",
+        });
 
     let db = state
         .open_db()
@@ -3241,16 +3244,24 @@ pub async fn post_executions_dashboard_dry_run(
         });
 
     let cost_profile = crate::reliability::CostProfile::for_provider(provider_id, default_model);
+    let estimated_cost_units = cost_profile.estimate_cost_units(input.text.len() as u64 / 4, 100);
 
     Ok(Json(serde_json::json!({
         "ok": true,
         "can_execute_real": true,
         "provider": provider_id,
         "model": default_model,
+        "model_overridden": input.model_id.as_ref().is_some_and(|model| !model.trim().is_empty()),
+        "provider_profile": {
+            "provider_id": cost_profile.provider_id,
+            "free_tier": cost_profile.free_tier,
+            "input_units_per_1k": cost_profile.input_units_per_1k,
+            "output_units_per_1k": cost_profile.output_units_per_1k,
+        },
         "allow_fallback": input.allow_fallback,
         "fallback_chain": ["groq", "ollama_local"],
         "budget_requests_today": budget.requests_today,
-        "estimated_cost_units": cost_profile.estimate_cost_units(input.text.len() as u64 / 4, 100),
+        "estimated_cost_units": estimated_cost_units,
         "required_confirmation": "RUN REAL",
         "warning": "Real execution may consume provider quota.",
         "policy_status": {

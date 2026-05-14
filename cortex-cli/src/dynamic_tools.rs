@@ -94,7 +94,6 @@ fn default_tool_catalog() -> Vec<ToolDef> {
     ]
 }
 
-#[allow(dead_code)]
 pub struct ToolDef {
     pub tool_id: String,
     pub display_name: String,
@@ -952,7 +951,6 @@ pub fn provider_native_schema(provider: &str, model: &str) -> Value {
     }
 }
 
-#[allow(dead_code)]
 pub fn supported_tool_ids() -> Vec<String> {
     default_tool_catalog()
         .iter()

@@ -5124,8 +5124,13 @@ fn run() -> anyhow::Result<()> {
                 println!("=== Dynamic Tools ===");
                 for t in &tools {
                     println!(
-                        "  {} | {} | {} | {}",
-                        t.tool_id, t.category, t.safety_level, t.display_name
+                        "  {} | {} | {} | {} | default={} | project_root={}",
+                        t.tool_id,
+                        t.category,
+                        t.safety_level,
+                        t.display_name,
+                        t.enabled_by_default,
+                        t.requires_project_root
                     );
                 }
             }

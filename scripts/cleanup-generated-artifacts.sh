@@ -14,7 +14,7 @@ usage() {
   cat <<'EOF'
 Usage:
   ./scripts/cleanup-generated-artifacts.sh
-  ./scripts/cleanup-generated-artifacts.sh --apply --include-zips --include-screenshots --include-logs
+  ./scripts/cleanup-generated-artifacts.sh --apply --include-zips --include-screenshots --include-logs --include-build
 
 Default mode is dry-run. By default the script lists only safe generated directories such as Playwright outputs.
 
@@ -22,8 +22,8 @@ Flags:
   --apply                Delete matched paths instead of listing them
   --include-zips         Include generated *.zip files
   --include-screenshots  Include artifacts/ui-overview screenshots and manifest
-  --include-logs         Include artifacts/logs JSON and log outputs
-  --include-build        Include target/
+  --include-logs         Include artifacts/logs plus repo logs/ and proof-matrix-results/
+  --include-build        Include target/ plus desktop/web build outputs
   --help                 Show this message
 EOF
 }
@@ -94,6 +94,8 @@ if [ "$INCLUDE_SCREENSHOTS" = true ]; then
 fi
 
 if [ "$INCLUDE_LOGS" = true ]; then
+  add_path "logs"
+  add_path "proof-matrix-results"
   while IFS= read -r path; do
     add_path "$path"
   done < <(find artifacts/logs -maxdepth 1 \( -name '*.json' -o -name '*.log' \) 2>/dev/null | sort)
@@ -101,6 +103,9 @@ fi
 
 if [ "$INCLUDE_BUILD" = true ]; then
   add_path "target"
+  add_path "apps/desktop/src-tauri/target"
+  add_path "apps/desktop/dist"
+  add_path "apps/web/dist"
 fi
 
 if [ "${#TARGETS[@]}" -eq 0 ]; then

@@ -2,26 +2,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-#[allow(dead_code)]
-pub enum McpMessage {
-    Request(McpRequest),
-    Notification(McpNotification),
-}
-
-#[derive(Debug, Serialize, Deserialize)]
 pub struct McpRequest {
     pub jsonrpc: String,
     pub id: Value,
-    pub method: String,
-    #[serde(default)]
-    pub params: Value,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[allow(dead_code)]
-pub struct McpNotification {
-    pub jsonrpc: String,
     pub method: String,
     #[serde(default)]
     pub params: Value,

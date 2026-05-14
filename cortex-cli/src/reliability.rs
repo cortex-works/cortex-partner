@@ -1,12 +1,3 @@
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CircuitState {
-    Closed,
-    Open,
-    HalfOpen,
-}
-
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct CostProfile {
     pub provider_id: String,
@@ -15,7 +6,6 @@ pub struct CostProfile {
     pub free_tier: bool,
 }
 
-#[allow(dead_code)]
 impl CostProfile {
     pub fn for_provider(provider_id: &str, model_id: &str) -> Self {
         match provider_id {
