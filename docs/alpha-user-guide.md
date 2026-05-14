@@ -1,80 +1,104 @@
 # Alpha User Guide
 
-Cortex Partner — Phase 1.36 Provider Closure
+## What Alpha Mode Covers
 
-## What This Is
+The `cortex alpha ...` commands are the mock-safe demo surface for Cortex Partner. They are meant for local dogfooding, smoke checks, and dashboard demos without making real provider calls.
 
-Cortex Partner is a **local prototype** for experimenting with multi-model routing and partner scorecard evaluation.
-This alpha is a dogfood release — safe for internal use by the development team.
+Use alpha mode when you want to:
 
-## Safety Guarantees
+- validate config, database wiring, and dashboard routes
+- seed deterministic demo data
+- preview the alpha flow in the dashboard
+- export a safe local alpha report
 
-- **Mock execution only** — no real LLM provider calls are ever made in this alpha
-- **No secrets stored** — API keys are read from environment variables at runtime only
-- **Local only** — all data stays on your machine (SQLite in `~/.local/share/cortex/`)
-- **No CLI prompt execution** — the alpha does not run LLM prompts from the CLI
-- **No LanceDB** — semantic memory is optional future post-alpha work
-- **No desktop/Tauri expansion** — desktop track remains frozen
-- **No CI/CD rollout** — local verification only in this phase
+Do not use alpha mode as proof that real-provider execution is enabled. Real provider probes and `cortex exec real` are separate, env-gated surfaces outside the alpha commands.
+
+## Safety Boundaries
+
+- Alpha commands are mock-safe. They do not perform real provider execution.
+- API keys are read from environment variables only when non-alpha commands need them.
+- Demo data is local-only and tagged as synthetic.
+- All state stays in the local SQLite database under `~/.cortex` unless `CORTEX_DATA_DIR` overrides it.
+- Repo-root write tooling is still disabled; alpha mode does not change that boundary.
 
 ## Quick Start
 
 ```bash
-# Build
-cargo build --release
-
-# Check alpha readiness
-./target/release/cortex alpha status
-
-# Run doctor check
-./target/release/cortex alpha doctor
-
-# Start the dashboard
-./target/release/cortex dashboard serve
-
-# Open in browser
-open http://127.0.0.1:8787
+cargo build
+target/debug/cortex alpha status
+target/debug/cortex alpha doctor
+target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
+target/debug/cortex alpha open-dashboard --open
 ```
 
-## Alpha CLI Commands
+If you only want the command map first:
 
-| Command | Description |
-|---------|-------------|
-| `cortex alpha status` | Print alpha readiness summary |
-| `cortex alpha doctor` | Validate config and DB |
-| `cortex alpha demo-plan` | Print demo flow steps |
-| `cortex alpha demo-plan --mock-execute` | Preview matchmaker plan (mock) |
-| `cortex alpha open-dashboard` | Print dashboard URL |
-| `cortex alpha open-dashboard --open` | Open dashboard in browser |
-| `cortex alpha seed-demo-data` | Seed synthetic demo data |
-| `cortex alpha clear-demo-data` | Remove synthetic demo data |
-| `cortex alpha report` | Print JSON alpha report |
-| `cortex alpha report --markdown` | Print markdown alpha report |
+```bash
+target/debug/cortex alpha guide
+```
 
-## Dashboard Alpha Demo Panel
+## Alpha Commands
 
-1. Start the dashboard: `cortex dashboard serve`
-2. Open `http://127.0.0.1:8787`
-3. Scroll to **Alpha Demo Panel**
-4. Click **Seed Demo Data** → seeds multiple synthetic alpha demo partner personas
-5. Click **Preview Demo Flow** → shows available partners
-6. Click **Create Mock Plan** → creates a plan (mock, no provider calls)
-7. Click **Execute Mock Plan** → simulates execution (no real provider or CLI calls)
-8. Click **Export Alpha Report** → downloads a safe local report JSON
-9. Click **Clear Demo Data** → removes synthetic data
+| Command | What it does |
+|---|---|
+| `target/debug/cortex alpha status` | Print alpha readiness summary for DB, config, and routes |
+| `target/debug/cortex alpha doctor` | Validate config, DB, and routes without provider calls |
+| `target/debug/cortex alpha demo-plan` | Print the deterministic demo flow |
+| `target/debug/cortex alpha demo-plan --mock-execute` | Include the mock execution step in the demo flow |
+| `target/debug/cortex alpha open-dashboard` | Print the dashboard URL |
+| `target/debug/cortex alpha open-dashboard --open` | Open the dashboard in the default browser |
+| `target/debug/cortex alpha seed-demo-data` | Seed deterministic synthetic demo data |
+| `target/debug/cortex alpha clear-demo-data` | Remove `synthetic_dev` demo data |
+| `target/debug/cortex alpha report --json` | Export the alpha report as JSON |
+| `target/debug/cortex alpha report --markdown` | Export the alpha report as Markdown |
+| `target/debug/cortex alpha guide` | Print the built-in alpha command and route guide |
 
-## Data Model
+## Recommended Demo Flow
 
-- Demo partners:
-	- `alpha_demo:cheap-routine`
-	- `alpha_demo:tool-specialist`
-	- `alpha_demo:safety-reviewer`
-	- `alpha_demo:balanced-generalist`
-- Source field: `synthetic_dev`
-- Metadata includes `"not_real_benchmark": true, "synthetic": true`
+1. Start the API: `target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787`
+2. Seed demo data: `target/debug/cortex alpha seed-demo-data`
+3. Review the flow: `target/debug/cortex alpha demo-plan`
+4. Preview the mock execution path: `target/debug/cortex alpha demo-plan --mock-execute`
+5. Open the dashboard and exercise the alpha panel
+6. Export a report: `target/debug/cortex alpha report --markdown`
+7. Clear demo data when finished: `target/debug/cortex alpha clear-demo-data`
+
+## Dashboard Alpha Endpoints
+
+The alpha demo panel is backed by local-only routes under `/api/alpha/`, including:
+
+- `GET /api/alpha/status`
+- `GET /api/alpha/report`
+- `GET /api/alpha/demo-data/status`
+- `POST /api/alpha/demo-data/seed`
+- `POST /api/alpha/demo-data/clear`
+- `POST /api/alpha/demo-flow/preview`
+- `POST /api/alpha/demo-flow/create-plan`
+- `POST /api/alpha/demo-flow/execute-mock`
+
+List the full dashboard API surface at any time with:
+
+```bash
+target/debug/cortex dashboard routes
+```
+
+## Demo Data Shape
+
+- Demo partners are stored as synthetic local records.
+- Demo rows use `source=synthetic_dev`.
+- Synthetic metadata marks the records as non-benchmark demo data.
+
+## When to Leave Alpha Mode
+
+Use non-alpha commands when you need one of these:
+
+- `target/debug/cortex provider ...` for provider setup, probes, and health
+- `target/debug/cortex partner ...` or `target/debug/cortex matchmaker ...` for partner routing workflows
+- `target/debug/cortex exec real ...` for env-gated real provider execution
+- `target/debug/cortex tools write-plan ...` or `target/debug/cortex tools architecture-next ...` for write-safety and architecture-only previews
 
 ## Reporting Issues Safely
 
 - Do not paste API keys, tokens, or private prompts into bug reports.
-- Include command outputs and endpoint responses only after confirming they contain no secrets.
-- Prefer sharing `task_summary_hash` / safe preview fields instead of raw task text.
+- Prefer command output that contains hashes, summaries, and capped previews over raw task text.
+- If you share dashboard responses, confirm they do not include local secrets first.

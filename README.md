@@ -1,42 +1,86 @@
 cortex-partner
 
-cortex-partner is a Rust-first MCP sidecar for coding assistants. It sits between a frontier coding agent (e.g. Claude Code, Cline, Roo Code) and a pool of cheaper or local LLM workers. The system owns routing, quota policy, durable SQLite memory, compact result handling, and minimal MCP tools while keeping models replaceable behind adapters.
+cortex-partner is a Rust-first MCP sidecar for coding assistants. It combines provider routing, local SQLite state, deterministic partner and matchmaker workflows, compact tool results, and a local dashboard API while keeping adapters replaceable.
 
-Status: Cortex Partner `v0.1.0-alpha.3` is published as a GitHub pre-release. The repository is back in normal development mode, the dashboard remains safe and mock-first, CLI real-provider execution remains env-gated, and beta follow-up work is tracked in [Beta Readiness Roadmap](docs/beta-readiness-roadmap.md). Beta Batch A through Beta Batch N closed the dry-run write-safety, sandbox-preview, disabled-executor, approval-audit-recovery, limited-executor preflight, fixture executor, repo-executor gate, disabled Execute Real UX, approval/signing readiness, recovery snapshot/restore modeling, production audit ledger modeling, patch application design groundwork, and the final write-readiness decision packet without enabling repository mutation: see [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md), [docs/write-readiness-decision-packet.md](docs/write-readiness-decision-packet.md), [docs/beta-batch-a-write-safety-closure.md](docs/beta-batch-a-write-safety-closure.md), [docs/beta-batch-b-write-planning-closure.md](docs/beta-batch-b-write-planning-closure.md), [docs/beta-batch-c-sandbox-preview-closure.md](docs/beta-batch-c-sandbox-preview-closure.md), [docs/beta-batch-d-disabled-executor-closure.md](docs/beta-batch-d-disabled-executor-closure.md), [docs/beta-batch-e-approval-audit-recovery-closure.md](docs/beta-batch-e-approval-audit-recovery-closure.md), [docs/beta-batch-f-limited-executor-preflight-closure.md](docs/beta-batch-f-limited-executor-preflight-closure.md), [docs/beta-batch-g-fixture-executor-closure.md](docs/beta-batch-g-fixture-executor-closure.md), [docs/beta-batch-h-repo-executor-gate-closure.md](docs/beta-batch-h-repo-executor-gate-closure.md), [docs/beta-batch-i-execute-real-ux-closure.md](docs/beta-batch-i-execute-real-ux-closure.md), [docs/beta-batch-j-approval-signing-closure.md](docs/beta-batch-j-approval-signing-closure.md), [docs/beta-batch-k-recovery-model-closure.md](docs/beta-batch-k-recovery-model-closure.md), [docs/beta-batch-l-production-audit-closure.md](docs/beta-batch-l-production-audit-closure.md), [docs/beta-batch-m-patch-application-closure.md](docs/beta-batch-m-patch-application-closure.md), and [docs/beta-batch-n-write-readiness-closure.md](docs/beta-batch-n-write-readiness-closure.md). Beta Batches O through S then refreshed the standalone readiness architecture and restored the full normal-mode Rust matrix so `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --all` are green while `write_readiness_status=not_ready`, `execute_real_allowed=false`, and metadata-only MCP write boundaries remain unchanged: see [docs/beta-batch-q-explicit-enablement-closure.md](docs/beta-batch-q-explicit-enablement-closure.md), [docs/beta-batch-r-write-readiness-architecture-closure.md](docs/beta-batch-r-write-readiness-architecture-closure.md), and [docs/beta-batch-s-full-rust-matrix-closure.md](docs/beta-batch-s-full-rust-matrix-closure.md). See [Published Alpha.3 Release Notes](docs/github-release-v0.1.0-alpha.3.md), [Release Candidate Readiness](docs/release-candidate-readiness.md), [Alpha Known Limitations](docs/alpha-known-limitations.md), [Future Release Draft](docs/github-release-draft-v0.1.0-alpha-next.md), `docs/phase1.70-live-provider-bugfix-closure.md`, `docs/provider-live-parity.md`, `docs/release-candidate-report.md`, and `docs/release-readiness-report.md`.
+## Current State
 
-Beta Batch T freezes the final write-readiness decision across CLI, MCP, dashboard, proof-health, and docs with `write_readiness_freeze_status=frozen`, `write_readiness_final_decision_required=true`, `mcp_write_readiness_freeze_status=metadata_only`, `mcp_write_readiness_freeze_write_tools=false`, `execute_real_allowed=false`, and `enablement_allowed=false`: see [docs/beta-batch-t-write-readiness-freeze-closure.md](docs/beta-batch-t-write-readiness-freeze-closure.md).
+- Workspace package version is `0.1.0-alpha.1`.
+- Normal day-to-day work is local-first: validate config, inspect providers, run partner workflows, and use the dashboard API without live provider calls.
+- Real provider execution exists, but it is explicitly env-gated through `CORTEX_ENABLE_REAL_PROVIDERS=true` and `CORTEX_ENABLE_REAL_EXECUTION=true`.
+- `cortex alpha ...` remains the mock-safe demo surface. It does not perform real provider execution.
+- Repository write tooling remains planning or status only for repo paths. Fixture-only proofs exist, but repo-root writes and write enablement stay disabled.
 
-Beta Batch U adds `cortex tools architecture-next --json`, MCP `cortex.architecture_next_status`, dashboard visibility, proof-health coverage, and docs alignment so normal-mode architecture work can continue automatically for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only slices while release, tag, live-provider, and production-write actions remain blocked: see [docs/beta-batch-u-architecture-next-closure.md](docs/beta-batch-u-architecture-next-closure.md).
+## Key Docs
 
-## Supported Providers
+- [docs/install.md](docs/install.md) for first-time setup and provider wiring.
+- [docs/alpha-user-guide.md](docs/alpha-user-guide.md) for the mock-safe alpha/demo flow.
+- [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md) for the current write boundary.
+- [docs/beta-readiness-roadmap.md](docs/beta-readiness-roadmap.md) for tracked follow-up work.
+- Historical release and closure notes remain under [docs/](docs/), including [docs/github-release-v0.1.0-alpha.3.md](docs/github-release-v0.1.0-alpha.3.md).
 
-| Provider | Kind | Status |
+## Configured Providers
+
+| Provider ID | Kind | Notes |
 |---|---|---|
-| Ollama (Local) | Local | `qwen3.5:4b` is the primary local model and passed the live native-tool proof |
-| Groq | Free Cloud | `llama-3.3-70b-versatile` is the healthy cloud fallback and passed the live native-tool proof |
-| Google Gemini | Free Cloud | `gemini-2.5-flash-lite` is currently rate-limited in live proof; `gemini-2.0-flash-lite` is `unsupported_tools` |
-| Cerebras | Free Cloud | `gpt-oss-120b` is currently `model_not_found` in live proof |
-| OpenRouter | Free Cloud | named free model is currently `model_not_found`; `openrouter/free` remains unstable and demoted |
+| `ollama_local` | Local Ollama | Default local path; probe model is `qwen3.5:4b` |
+| `groq` | OpenAI-compatible free cloud | Requires `GROQ_API_KEY` |
+| `gemini` | Gemini free cloud | Requires `GEMINI_API_KEY` |
+| `cerebras` | OpenAI-compatible free cloud | Requires `CEREBRAS_API_KEY` |
+| `openrouter` | OpenAI-compatible free cloud | Requires `OPENROUTER_API_KEY` |
 
 ## Quick Start
 
 ```bash
-# Configure local env
 cp .env.example .env
+source .env
 
-# Build
-cargo build --release
+# Build the CLI
+cargo build
 
-# Start dashboard
-./target/release/cortex dashboard serve --host 127.0.0.1 --port 8787
+# Validate the bundled config and provider catalog
+target/debug/cortex config validate
 
-# Check providers
-./target/release/cortex provider free-doctor
+# Check provider env readiness
+target/debug/cortex provider free-doctor
 
-# Run real execution (requires env gates)
+# Optional local-model path
+ollama serve
+ollama pull qwen3.5:4b
+
+# Start the local dashboard API
+target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
+
+# In another terminal, run a mock-safe workflow pack
+target/debug/cortex partner workflow --use-case repo_summary --mock-tools --compact --json
+
+# Or open the alpha demo guide
+target/debug/cortex alpha guide
+```
+
+Open `http://127.0.0.1:8787` in your browser, or run `target/debug/cortex alpha open-dashboard --open`.
+
+## Common Workflows
+
+| Goal | Command |
+|---|---|
+| Validate config and provider catalog | `target/debug/cortex config validate` |
+| List providers and env readiness | `target/debug/cortex provider list` / `target/debug/cortex provider free-doctor` |
+| Sync partner profiles into SQLite | `target/debug/cortex partner sync` |
+| Inspect partner recommendations | `target/debug/cortex partner recommend --partner <partner-id>` |
+| Run the mock-safe alpha guide | `target/debug/cortex alpha guide` |
+| Generate a compact partner workflow pack | `target/debug/cortex partner workflow --use-case repo_summary --mock-tools --compact --json` |
+| Suggest a partner for a task | `target/debug/cortex matchmaker suggest --task "summarize this repo"` |
+| Inspect dashboard API routes | `target/debug/cortex dashboard routes` |
+| Preview architecture-only next work | `target/debug/cortex tools architecture-next --json` |
+| Preview a dry-run write plan | `target/debug/cortex tools write-plan --path README.md --summary "example" --proposed-text "updated text" --json` |
+
+Optional env-gated real execution:
+
+```bash
 export CORTEX_ENABLE_REAL_PROVIDERS=true
 export CORTEX_ENABLE_REAL_EXECUTION=true
-./target/release/cortex exec real --text "Say OK" --provider ollama --model qwen3.5:4b
+
+target/debug/cortex exec real --text "Say OK" --provider ollama_local --model qwen3.5:4b
 ```
 
 ## Architecture

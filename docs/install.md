@@ -2,86 +2,128 @@
 
 ## Requirements
 
-- Rust toolchain (stable, via [rustup](https://rustup.rs))
-- Node.js + npm (for web dashboard, optional if using pre-built)
-- Ollama (optional, for local LLM provider)
-- SQLite (included via Rust crate, no system install needed)
+- Rust stable via [rustup](https://rustup.rs)
+- Node.js and npm only if you want to build [apps/web](../apps/web)
+- Ollama only if you want the local-model path
+- Provider API keys only if you want cloud-provider probes or real execution
 
-## Quick Install
+## First-Time Setup
 
 ```bash
-# Clone
 git clone https://github.com/cortex-works/cortex-partner.git
 cd cortex-partner
 
-# Build
-cargo build --release
+cp .env.example .env
+source .env
 
-# Build web dashboard (optional, fallback HTML available)
-cd apps/web && npm install && npm run build && cd ../..
+cargo build
+target/debug/cortex config validate
+target/debug/cortex provider free-doctor
 ```
 
-## Run Dashboard
+What this gives you:
+
+- a local CLI at `target/debug/cortex`
+- a local SQLite data directory at `~/.cortex` by default
+- bundled provider config from `config/default-providers.json`
+
+## Start the Local Dashboard
 
 ```bash
-./target/release/cortex dashboard serve --host 127.0.0.1 --port 8787
+target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
 ```
 
-Open http://127.0.0.1:8787 in your browser.
+Open `http://127.0.0.1:8787` in your browser.
 
-## Development Mode
+To inspect the registered API surface without starting the browser:
 
 ```bash
-# Terminal 1: dashboard server
-cargo run --bin cortex -- dashboard serve --host 127.0.0.1 --port 8787
+target/debug/cortex dashboard routes
+```
 
-# Terminal 2: web dev server (optional, for frontend changes)
-cd apps/web && npm run dev
+## Optional Browser App Build
+
+The dashboard API works without building the web app. Build [apps/web](../apps/web) only if you want the browser bundle:
+
+```bash
+cd apps/web
+npm install
+npm run build
+cd ../..
+```
+
+For active frontend work:
+
+```bash
+cd apps/web
+npm run dev
 ```
 
 ## Provider Setup
 
+### Local Ollama Path
+
 ```bash
-# Copy example env file
-cp .env.example .env
+ollama serve
+ollama pull qwen3.5:4b
 
-# Edit .env with your keys (never commit .env!)
-# Then source it:
-source .env
-
-# Check provider status
-./target/release/cortex provider free-doctor
-./target/release/cortex provider health
-./target/release/cortex provider recommend
+target/debug/cortex provider probe --provider ollama_local
 ```
 
-## Real Provider Execution (CLI only, optional)
+### Cloud Provider Path
+
+Set the API keys you want in `.env`, then re-source it:
+
+```bash
+source .env
+target/debug/cortex provider list
+target/debug/cortex provider free-doctor
+target/debug/cortex provider probe --provider groq --try-fallbacks
+```
+
+## Typical First Commands
+
+```bash
+# Sync provider-backed partner profiles into local storage
+target/debug/cortex partner sync
+
+# Run a mock-safe partner workflow pack
+target/debug/cortex partner workflow --use-case repo_summary --mock-tools --compact --json
+
+# Ask the deterministic matchmaker for a suggestion
+target/debug/cortex matchmaker suggest --task "summarize this repo"
+
+# Show alpha demo guidance
+target/debug/cortex alpha guide
+```
+
+## Optional Real Provider Execution
+
+Real execution is separate from the alpha demo flow and requires explicit env gates:
 
 ```bash
 export CORTEX_ENABLE_REAL_PROVIDERS=true
 export CORTEX_ENABLE_REAL_EXECUTION=true
 
-# Run with local Ollama
-./target/release/cortex exec real --text "Say OK" --provider ollama --model qwen3.5:4b
-
-# Run with Groq
-./target/release/cortex exec real --text "Say OK" --provider groq
+target/debug/cortex exec real --text "Say OK" --provider ollama_local --model qwen3.5:4b
+target/debug/cortex exec real --text "Say OK" --provider groq
 ```
 
-## Data Directory
+## Local Data and Backups
 
-Default: `~/.cortex/cortex.db` (set `CORTEX_DATA_DIR` to override).
+By default, local state lives under `~/.cortex` and the main database is `~/.cortex/cortex.db`.
 
-All data stores locally in SQLite. No cloud upload.
+Useful commands:
+
+```bash
+target/debug/cortex data status
+target/debug/cortex data backup
+target/debug/cortex data backups
+target/debug/cortex data restore
+```
+
+Set `CORTEX_DATA_DIR` if you want to move the whole data directory.
 
 ## Troubleshooting
 
-See `docs/troubleshooting.md` for common issues.
-
-## Limitations (v0.1)
-
-- Dashboard real execution requires explicit triple env gate + typed confirmation
-- No cloud hosting / SaaS
-- No multi-user auth
-- No production monitoring
-- Provider quotas may rate-limit free tier usage
+See [docs/troubleshooting.md](troubleshooting.md) for common startup, provider, and data issues.

@@ -2,6 +2,9 @@
 
 ## Closed In This Batch
 
+- `cortex-cli/src/main.rs`: partner/provider/matchmaker helper-only support code moved into `partner_support.rs`, `provider_support.rs`, and `matchmaker_support.rs`, leaving the entrypoint as orchestration-only wiring.
+- `cortex-mcp/src/handlers.rs`: the remaining write-safety/status handler family now lives in `cortex_handlers/write_tools.rs`, so MCP review no longer depends on one oversized inline handler slice.
+- `README.md`, `docs/install.md`, and `docs/alpha-user-guide.md`: usage docs were refreshed against the current CLI help surface, provider ids, alpha boundaries, and first-run commands.
 - `cortex-storage/src/arena_runner.rs`: arena execution now routes through `WorkerScheduler` when the CLI constructs a scheduler-backed runner, preserving quota and fairness checks without dropping `tool_calls`.
 - `cortex-cli/src/dashboard_api/handlers.rs`: shared dashboard execution provider/model/cost resolution now lives in `dashboard_api/real_execution.rs`.
 - `scripts/cleanup-generated-artifacts.sh`: optional cleanup flags now cover `.playwright-mcp` state and local dependency caches when the operator explicitly opts in.
@@ -13,8 +16,7 @@
 
 ## New Batch
 
-- `cortex-cli/src/main.rs`: helper-only partner/provider/matchmaker support code still sits in the entrypoint module after branch extraction; move the remaining helper slices into shared support modules so `main.rs` becomes orchestration-only.
-- `cortex-mcp/src/handlers.rs`: write-safety/status tool families are still inline under `cortex_handlers`; split the remaining handler groups into cohesive submodules so MCP review no longer depends on one oversized file.
+- No new bad-practice batch was identified during this pass.
 
 ## Review Notes
 
