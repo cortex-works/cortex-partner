@@ -561,6 +561,80 @@ pub fn run_benchmark_partner_workflow(scenario: &str, json: bool) -> anyhow::Res
     Ok(())
 }
 
+pub(crate) fn dashboard_token_report() -> anyhow::Result<Value> {
+    let scenarios = [
+        "repo_summary_large",
+        "diff_triage_large",
+        "provider_health_report",
+        "acceptance_summary_large",
+    ];
+    let reports = scenarios
+        .iter()
+        .map(|scenario| build_compact_partner_workflow_benchmark(scenario))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+
+    let avg_input_reduction = reports
+        .iter()
+        .map(|report| report.input_reduction_percent)
+        .sum::<f64>()
+        / reports.len().max(1) as f64;
+    let avg_total_reduction = reports
+        .iter()
+        .map(|report| report.total_reduction_percent)
+        .sum::<f64>()
+        / reports.len().max(1) as f64;
+    let estimated_tokens_saved = reports
+        .iter()
+        .map(|report| {
+            report
+                .baseline_total_tokens
+                .saturating_sub(report.total_tokens_estimate)
+        })
+        .sum::<u64>();
+    let best_scenario = reports
+        .iter()
+        .max_by(|left, right| {
+            left.total_reduction_percent
+                .partial_cmp(&right.total_reduction_percent)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|report| report.scenario.clone())
+        .unwrap_or_default();
+    let recommendation = if avg_total_reduction >= 25.0 {
+        "Token reduction is strong with compact summaries plus resource references. Keep output reserve explicit and tighten preview/item caps when frontier agents approach token limits.".to_string()
+    } else if avg_total_reduction >= 10.0 {
+        "Token reduction is healthy, but large-context workflows still benefit from tighter preview lines and lower tool context budgets when overflow risk rises.".to_string()
+    } else {
+        "Token savings are limited. Prefer stricter context caps, fewer preview lines, and summary-only packing for large workflows before sending context downstream.".to_string()
+    };
+
+    Ok(json!({
+        "scenarios": reports.iter().map(|report| json!({
+            "benchmark_id": report.scenario,
+            "task_id": report.scenario,
+            "scenario": report.scenario,
+            "baseline_input_tokens": report.baseline_input_tokens,
+            "baseline_output_tokens": report.output_tokens_estimate.saturating_mul(2),
+            "baseline_total_tokens": report.baseline_total_tokens,
+            "optimized_input_tokens": report.compact_workflow_input_tokens,
+            "optimized_output_tokens": report.output_tokens_estimate,
+            "optimized_total_tokens": report.total_tokens_estimate,
+            "input_reduction_percent": report.input_reduction_percent,
+            "total_reduction_percent": report.total_reduction_percent,
+            "tool_count": report.compact_tool_results_used,
+            "success": report.status != "FAIL",
+            "notes": report.notes,
+            "created_at": chrono::Utc::now().to_rfc3339(),
+            "target_met": report.status == "PASS",
+        })).collect::<Vec<_>>(),
+        "avg_input_reduction": avg_input_reduction,
+        "avg_total_reduction": avg_total_reduction,
+        "best_scenario": best_scenario,
+        "estimated_tokens_saved": estimated_tokens_saved,
+        "recommendation": recommendation,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use std::{

@@ -457,6 +457,151 @@ mod tests {
         assert!(route["route"]["tools_first"].is_boolean());
     }
 
+    #[tokio::test]
+    async fn test_partner_budget_query_guardrails_are_applied() {
+        let tmp = TempDir::new().unwrap();
+        let app = build_router(test_state(&tmp));
+
+        let (status, budget) = read_json_response(
+            &app,
+            Method::GET,
+            "/api/partner/budget?workflow=repo_summary&max_input_tokens=900&reserved_output_tokens=200&tool_context_budget=300&max_context_items=1&max_preview_lines=0",
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            budget["budget"]["context_budget"]["max_input_tokens"],
+            json!(900)
+        );
+        assert_eq!(
+            budget["budget"]["context_budget"]["reserved_output_tokens"],
+            json!(200)
+        );
+        assert_eq!(
+            budget["budget"]["context_budget"]["tool_context_budget"],
+            json!(300)
+        );
+
+        let items = budget["budget"]["compact_context_pack"]["items"]
+            .as_array()
+            .unwrap();
+        assert!(items.len() <= 1);
+        assert!(items.iter().all(|item| {
+            item["preview_lines"]
+                .as_array()
+                .is_some_and(|lines| lines.is_empty())
+        }));
+    }
+
+    #[test]
+    fn test_partner_token_report_returns_live_benchmark_shape() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+        // Safety: test-only environment mutation under global lock.
+        unsafe {
+            std::env::set_var("CORTEX_CONFIG_PATH", config_path.as_os_str());
+        }
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let (status, json) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/partner/token-report",
+            None,
+        ));
+
+        // Safety: test-only environment cleanup under global lock.
+        unsafe {
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+        }
+
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let scenarios = json["report"]["scenarios"].as_array().unwrap();
+        assert!(scenarios.len() >= 3);
+        assert!(
+            scenarios
+                .iter()
+                .any(|scenario| scenario["scenario"] == json!("repo_summary_large"))
+        );
+        assert!(
+            scenarios
+                .iter()
+                .any(|scenario| scenario["scenario"] == json!("diff_triage_large"))
+        );
+        assert!(json["report"]["avg_input_reduction"].is_number());
+        assert!(json["report"]["avg_total_reduction"].is_number());
+        assert!(
+            json["report"]["recommendation"]
+                .as_str()
+                .unwrap_or_default()
+                .to_lowercase()
+                .contains("token")
+        );
+    }
+
+    #[test]
+    fn test_models_get_reflects_browser_setting_overrides() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+        // Safety: test-only environment mutation under global lock.
+        unsafe {
+            std::env::set_var("CORTEX_CONFIG_PATH", config_path.as_os_str());
+        }
+        let app = build_router(test_state(&tmp));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let (status, selected) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/models/ollama/selected",
+            Some(json!({"model_id":"qwen3.5:4b"})),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(selected["selected_model"], json!("qwen3.5:4b"));
+
+        let (status, auto) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/models/ollama/auto",
+            Some(json!({"enabled":false})),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(auto["auto_model_enabled"], json!(false));
+
+        let (status, models) =
+            runtime.block_on(read_json_response(&app, Method::GET, "/api/models", None));
+        assert_eq!(status, axum::http::StatusCode::OK);
+
+        let ollama = models["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["provider_id"] == json!("ollama"))
+            .unwrap();
+
+        // Safety: test-only environment cleanup under global lock.
+        unsafe {
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+        }
+
+        assert_eq!(ollama["selected_model"], json!("qwen3.5:4b"));
+        assert_eq!(ollama["auto_model_enabled"], json!(false));
+    }
+
     #[test]
     fn test_provider_endpoint_does_not_leak_env_value() {
         let _lock = lock_env();

@@ -33,6 +33,7 @@ import type {
   AlphaStatusResponse,
   ToolsResponse,
   DynamicToolsResponse,
+  PartnerPlannerGuardrails,
   PartnerBudgetResponse,
   PartnerPlanResponse,
   PartnerRouteResponse,
@@ -318,14 +319,43 @@ export function getDynamicTools(): Promise<DynamicToolsResponse> {
 export function getRoutingPlan(params: string): Promise<RoutingPlanResponse> {
   return requestJson<RoutingPlanResponse>(`/api/partner/${params}`).catch(() => ({ ok: true }));
 }
-export function getPartnerPlan(workflow: WorkflowId | string): Promise<PartnerPlanResponse> {
-  return requestJson<PartnerPlanResponse>(`/api/partner/plan?workflow=${encodeURIComponent(workflow)}`);
+
+function partnerPlannerPath(
+  endpoint: "plan" | "budget" | "route",
+  workflow: WorkflowId | string,
+  guardrails?: PartnerPlannerGuardrails,
+): string {
+  const queryParts = [`workflow=${encodeURIComponent(String(workflow))}`];
+
+  if (guardrails) {
+    for (const [key, value] of Object.entries(guardrails)) {
+      if (value === undefined || value === null || Number.isNaN(value)) {
+        continue;
+      }
+      queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+    }
+  }
+
+  return `/api/partner/${endpoint}?${queryParts.join("&")}`;
 }
-export function getPartnerBudget(workflow: WorkflowId | string): Promise<PartnerBudgetResponse> {
-  return requestJson<PartnerBudgetResponse>(`/api/partner/budget?workflow=${encodeURIComponent(workflow)}`);
+
+export function getPartnerPlan(
+  workflow: WorkflowId | string,
+  guardrails?: PartnerPlannerGuardrails,
+): Promise<PartnerPlanResponse> {
+  return requestJson<PartnerPlanResponse>(partnerPlannerPath("plan", workflow, guardrails));
 }
-export function getPartnerRoute(workflow: WorkflowId | string): Promise<PartnerRouteResponse> {
-  return requestJson<PartnerRouteResponse>(`/api/partner/route?workflow=${encodeURIComponent(workflow)}`);
+export function getPartnerBudget(
+  workflow: WorkflowId | string,
+  guardrails?: PartnerPlannerGuardrails,
+): Promise<PartnerBudgetResponse> {
+  return requestJson<PartnerBudgetResponse>(partnerPlannerPath("budget", workflow, guardrails));
+}
+export function getPartnerRoute(
+  workflow: WorkflowId | string,
+  guardrails?: PartnerPlannerGuardrails,
+): Promise<PartnerRouteResponse> {
+  return requestJson<PartnerRouteResponse>(partnerPlannerPath("route", workflow, guardrails));
 }
 export function getTokenReport(): Promise<TokenReportResponse> {
   return requestJson<TokenReportResponse>("/api/partner/token-report").catch(() => ({ ok: true }));

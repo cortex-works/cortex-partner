@@ -639,6 +639,56 @@ fn workflow_size(workflow: &str) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PartnerPlannerGuardrails {
+    pub max_input_tokens: Option<u64>,
+    pub reserved_output_tokens: Option<u64>,
+    pub tool_context_budget: Option<u64>,
+    pub max_context_items: Option<u64>,
+    pub max_preview_lines: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+struct ResolvedPartnerPlannerGuardrails {
+    budget: ContextBudget,
+    max_context_items: usize,
+    max_preview_lines: usize,
+}
+
+impl PartnerPlannerGuardrails {
+    pub(crate) fn is_active(&self) -> bool {
+        self.max_input_tokens.is_some()
+            || self.reserved_output_tokens.is_some()
+            || self.tool_context_budget.is_some()
+            || self.max_context_items.is_some()
+            || self.max_preview_lines.is_some()
+    }
+
+    fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(value) = self.max_input_tokens {
+            parts.push(format!("max_input_tokens={value}"));
+        }
+        if let Some(value) = self.reserved_output_tokens {
+            parts.push(format!("reserved_output_tokens={value}"));
+        }
+        if let Some(value) = self.tool_context_budget {
+            parts.push(format!("tool_context_budget={value}"));
+        }
+        if let Some(value) = self.max_context_items {
+            parts.push(format!("max_context_items={value}"));
+        }
+        if let Some(value) = self.max_preview_lines {
+            parts.push(format!("max_preview_lines={value}"));
+        }
+        if parts.is_empty() {
+            "workflow defaults".into()
+        } else {
+            parts.join(", ")
+        }
+    }
+}
+
 fn default_budget_for_workflow(workflow: &str, max_input_tokens: Option<u64>) -> ContextBudget {
     let budget = match workflow_size(workflow) {
         "small" => ContextBudget::small(),
@@ -648,6 +698,48 @@ fn default_budget_for_workflow(workflow: &str, max_input_tokens: Option<u64>) ->
     max_input_tokens
         .map(|tokens| budget.clone().with_max_input_tokens(tokens))
         .unwrap_or(budget)
+}
+
+fn resolve_partner_planner_guardrails(
+    workflow: &str,
+    guardrails: Option<&PartnerPlannerGuardrails>,
+) -> ResolvedPartnerPlannerGuardrails {
+    let mut budget = default_budget_for_workflow(
+        workflow,
+        guardrails.and_then(|value| value.max_input_tokens),
+    );
+
+    if let Some(reserved_output_tokens) = guardrails.and_then(|value| value.reserved_output_tokens)
+    {
+        let max_reserved = budget.max_input_tokens.saturating_sub(100).max(50);
+        budget.reserved_output_tokens = reserved_output_tokens.min(max_reserved).max(50);
+    }
+
+    let available_tool_budget = budget
+        .max_input_tokens
+        .saturating_sub(budget.reserved_output_tokens)
+        .max(100);
+    budget.tool_context_budget = guardrails
+        .and_then(|value| value.tool_context_budget)
+        .map(|value| value.min(available_tool_budget).max(100))
+        .unwrap_or_else(|| {
+            budget
+                .tool_context_budget
+                .min(available_tool_budget)
+                .max(100)
+        });
+
+    ResolvedPartnerPlannerGuardrails {
+        budget,
+        max_context_items: guardrails
+            .and_then(|value| value.max_context_items)
+            .map(|value| value.min(8) as usize)
+            .unwrap_or(5),
+        max_preview_lines: guardrails
+            .and_then(|value| value.max_preview_lines)
+            .map(|value| value.min(8) as usize)
+            .unwrap_or(3),
+    }
 }
 
 fn task_text_for_use_case(use_case: &str) -> &'static str {
@@ -926,7 +1018,11 @@ fn workflow_next_actions(workflow: &str) -> Vec<String> {
     }
 }
 
-pub(crate) fn workflow_plan_value(text: Option<&str>, workflow: Option<&str>) -> Value {
+pub(crate) fn workflow_plan_value_with_guardrails(
+    text: Option<&str>,
+    workflow: Option<&str>,
+    guardrails: Option<&PartnerPlannerGuardrails>,
+) -> Value {
     let workflow_id = workflow
         .map(canonical_workflow_id)
         .unwrap_or_else(|| canonical_workflow_id(classify_use_case(text.unwrap_or(""))));
@@ -940,8 +1036,9 @@ pub(crate) fn workflow_plan_value(text: Option<&str>, workflow: Option<&str>) ->
         .into_iter()
         .filter(|tool| !selected_tools.iter().any(|selected| selected == tool))
         .collect();
-    let budget = default_budget_for_workflow(&workflow_id, None);
-    let route = route_value_for_workflow(&workflow_id, None);
+    let resolved = resolve_partner_planner_guardrails(&workflow_id, guardrails);
+    let budget = resolved.budget;
+    let route = route_value_for_workflow_with_guardrails(&workflow_id, guardrails);
     let estimated_input_tokens = estimate_text_tokens(task_text)
         .saturating_add(selected_tools.len() as u64 * 160)
         .min(budget.max_input_tokens);
@@ -950,6 +1047,18 @@ pub(crate) fn workflow_plan_value(text: Option<&str>, workflow: Option<&str>) ->
         "medium" => 500 + selected_tools.len() as u64 * 160,
         _ => selected_tools.len() as u64 * 120,
     };
+    let mut safety_notes = vec![
+        "read-only tools only".to_string(),
+        "no arbitrary shell".to_string(),
+        ".env and key material denied".to_string(),
+        "compact previews only".to_string(),
+    ];
+    if let Some(active_guardrails) = guardrails.filter(|value| value.is_active()) {
+        safety_notes.push(format!(
+            "guardrails active: {}",
+            active_guardrails.summary()
+        ));
+    }
 
     json!({
         "workflow_id": workflow_id,
@@ -962,12 +1071,7 @@ pub(crate) fn workflow_plan_value(text: Option<&str>, workflow: Option<&str>) ->
         "context_budget_tokens": budget.tool_context_budget,
         "estimated_input_tokens": estimated_input_tokens,
         "expected_savings_tokens": expected_savings_tokens,
-        "safety_notes": [
-            "read-only tools only",
-            "no arbitrary shell",
-            ".env and key material denied",
-            "compact previews only",
-        ],
+        "safety_notes": safety_notes,
         "reason": format!(
             "{} mapped to {} with {} selected read-only tools",
             workflow_task_classification(&workflow_id),
@@ -976,6 +1080,10 @@ pub(crate) fn workflow_plan_value(text: Option<&str>, workflow: Option<&str>) ->
         ),
         "next_actions": workflow_next_actions(&workflow_id),
     })
+}
+
+pub(crate) fn workflow_plan_value(text: Option<&str>, workflow: Option<&str>) -> Value {
+    workflow_plan_value_with_guardrails(text, workflow, None)
 }
 
 fn compact_raw_token_estimate(result: &cortex_core::types::CompactToolResult) -> u64 {
@@ -990,6 +1098,7 @@ fn context_item_from_result(
     result: &crate::dynamic_tools::ToolResult,
     priority: u8,
     remaining_tokens: u64,
+    max_preview_lines: usize,
 ) -> Option<ContextPackItem> {
     let compact = &result.compact;
     let mut preview_lines = Vec::new();
@@ -998,7 +1107,7 @@ fn context_item_from_result(
         return None;
     }
 
-    for line in compact.preview_lines.iter().take(3) {
+    for line in compact.preview_lines.iter().take(max_preview_lines) {
         let line_tokens = estimate_text_tokens(line).saturating_add(2);
         if token_estimate.saturating_add(line_tokens) > remaining_tokens
             || token_estimate.saturating_add(line_tokens) > 320
@@ -1029,8 +1138,20 @@ pub(crate) fn context_pack_for_workflow(
     workflow: &str,
     max_input_tokens: Option<u64>,
 ) -> ContextPack {
+    let guardrails = max_input_tokens.map(|value| PartnerPlannerGuardrails {
+        max_input_tokens: Some(value),
+        ..PartnerPlannerGuardrails::default()
+    });
+    context_pack_for_workflow_with_guardrails(workflow, guardrails.as_ref())
+}
+
+fn context_pack_for_workflow_with_guardrails(
+    workflow: &str,
+    guardrails: Option<&PartnerPlannerGuardrails>,
+) -> ContextPack {
     let workflow_id = canonical_workflow_id(workflow);
-    let budget = default_budget_for_workflow(&workflow_id, max_input_tokens);
+    let resolved = resolve_partner_planner_guardrails(&workflow_id, guardrails);
+    let budget = resolved.budget;
     let task_text = task_text_for_use_case(&workflow_id);
     let selected_tools: Vec<String> = if should_skip_tools_for_use_case(&workflow_id) {
         Vec::new()
@@ -1054,7 +1175,17 @@ pub(crate) fn context_pack_for_workflow(
         raw_total = raw_total.saturating_add(raw_estimate);
         let remaining = budget.tool_context_budget.saturating_sub(used_tokens);
         let item_id = format!("{}:{}", index + 1, result.compact.tool_id);
-        if let Some(item) = context_item_from_result(result, (index + 1) as u8, remaining) {
+        if index >= resolved.max_context_items {
+            omitted_tokens = omitted_tokens.saturating_add(result.compact.token_estimate);
+            omitted_items.push(item_id);
+            continue;
+        }
+        if let Some(item) = context_item_from_result(
+            result,
+            (index + 1) as u8,
+            remaining,
+            resolved.max_preview_lines,
+        ) {
             used_tokens = used_tokens.saturating_add(item.token_estimate);
             omitted_tokens = omitted_tokens.saturating_add(item.omitted_tokens);
             selected_items.push(item.item_id.clone());
@@ -1113,7 +1244,18 @@ pub(crate) fn context_pack_for_workflow(
 }
 
 pub(crate) fn context_budget_value(workflow: &str, max_input_tokens: Option<u64>) -> Value {
-    let pack = context_pack_for_workflow(workflow, max_input_tokens);
+    let guardrails = max_input_tokens.map(|value| PartnerPlannerGuardrails {
+        max_input_tokens: Some(value),
+        ..PartnerPlannerGuardrails::default()
+    });
+    context_budget_value_with_guardrails(workflow, guardrails.as_ref())
+}
+
+pub(crate) fn context_budget_value_with_guardrails(
+    workflow: &str,
+    guardrails: Option<&PartnerPlannerGuardrails>,
+) -> Value {
+    let pack = context_pack_for_workflow_with_guardrails(workflow, guardrails);
     json!({
         "workflow_id": &pack.workflow_id,
         "context_budget": &pack.budget,
@@ -1864,13 +2006,26 @@ fn route_score(report: &PartnerModelReport, workflow: &str) -> i32 {
     score
 }
 
+#[cfg(test)]
 fn route_value_from_reports(
     workflow: &str,
     reports: &[PartnerModelReport],
     max_input_tokens: Option<u64>,
 ) -> Value {
+    let guardrails = max_input_tokens.map(|value| PartnerPlannerGuardrails {
+        max_input_tokens: Some(value),
+        ..PartnerPlannerGuardrails::default()
+    });
+    route_value_from_reports_with_guardrails(workflow, reports, guardrails.as_ref())
+}
+
+fn route_value_from_reports_with_guardrails(
+    workflow: &str,
+    reports: &[PartnerModelReport],
+    guardrails: Option<&PartnerPlannerGuardrails>,
+) -> Value {
     let workflow_id = canonical_workflow_id(workflow);
-    let context_pack = context_pack_for_workflow(&workflow_id, max_input_tokens);
+    let context_pack = context_pack_for_workflow_with_guardrails(&workflow_id, guardrails);
     let budget_decision =
         serde_json::to_value(&context_pack.decision).unwrap_or_else(|_| json!({}));
     let mut accepted = reports
@@ -1926,10 +2081,21 @@ fn route_value_from_reports(
 }
 
 pub(crate) fn route_value_for_workflow(workflow: &str, max_input_tokens: Option<u64>) -> Value {
+    let guardrails = max_input_tokens.map(|value| PartnerPlannerGuardrails {
+        max_input_tokens: Some(value),
+        ..PartnerPlannerGuardrails::default()
+    });
+    route_value_for_workflow_with_guardrails(workflow, guardrails.as_ref())
+}
+
+pub(crate) fn route_value_for_workflow_with_guardrails(
+    workflow: &str,
+    guardrails: Option<&PartnerPlannerGuardrails>,
+) -> Value {
     match build_partner_model_reports(None, None) {
-        Ok(reports) => route_value_from_reports(workflow, &reports, max_input_tokens),
+        Ok(reports) => route_value_from_reports_with_guardrails(workflow, &reports, guardrails),
         Err(error) => {
-            let context_pack = context_pack_for_workflow(workflow, max_input_tokens);
+            let context_pack = context_pack_for_workflow_with_guardrails(workflow, guardrails);
             json!({
                 "workflow_id": canonical_workflow_id(workflow),
                 "selected_provider": "none",

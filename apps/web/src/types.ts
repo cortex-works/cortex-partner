@@ -609,6 +609,14 @@ export interface RoutingPlan {
 
 export interface RoutingPlanResponse { ok: boolean; plan?: RoutingPlan; }
 
+export interface PartnerPlannerGuardrails {
+  max_input_tokens?: number;
+  reserved_output_tokens?: number;
+  tool_context_budget?: number;
+  max_context_items?: number;
+  max_preview_lines?: number;
+}
+
 export interface PartnerPlan {
   workflow_id: WorkflowId;
   task_classification: string;

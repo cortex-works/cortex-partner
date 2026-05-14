@@ -3370,9 +3370,38 @@ pub async fn post_executions_dashboard_real(
     }
 }
 
-pub async fn get_models() -> Result<Json<serde_json::Value>, ApiError> {
-    let inventory = crate::partner_workflow::partner_models_inventory_value()
+pub async fn get_models(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let mut inventory = crate::partner_workflow::partner_models_inventory_value()
         .map_err(|e| ApiError::internal(e.to_string()))?;
+    let db = browser_settings_db(&state)?;
+
+    if let Some(providers) = inventory["providers"].as_array_mut() {
+        for provider in providers.iter_mut() {
+            let Some(provider_id) = provider
+                .get("provider_id")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+            else {
+                continue;
+            };
+
+            if let Some(selected_model) =
+                browser_setting_value(&db, &format!("model.{}.selected", provider_id))?
+            {
+                provider["selected_model"] = serde_json::Value::String(selected_model);
+            }
+
+            if let Some(auto_model_enabled) =
+                browser_setting_value(&db, &format!("model.{}.auto", provider_id))?
+            {
+                provider["auto_model_enabled"] =
+                    serde_json::Value::Bool(auto_model_enabled.parse::<bool>().unwrap_or(true));
+            }
+        }
+    }
+
     Ok(Json(
         serde_json::json!({"ok": true, "providers": inventory["providers"]}),
     ))
@@ -3393,17 +3422,40 @@ pub async fn get_dynamic_tools() -> Result<Json<serde_json::Value>, ApiError> {
 #[derive(Debug, Deserialize)]
 pub struct PartnerWorkflowQuery {
     pub workflow: Option<String>,
+    pub max_input_tokens: Option<u64>,
+    pub reserved_output_tokens: Option<u64>,
+    pub tool_context_budget: Option<u64>,
+    pub max_context_items: Option<u64>,
+    pub max_preview_lines: Option<u64>,
 }
 
 fn dashboard_partner_workflow(params: &PartnerWorkflowQuery) -> &str {
     params.workflow.as_deref().unwrap_or("repo_summary")
 }
 
+fn dashboard_partner_guardrails(
+    params: &PartnerWorkflowQuery,
+) -> Option<crate::partner_workflow::PartnerPlannerGuardrails> {
+    let guardrails = crate::partner_workflow::PartnerPlannerGuardrails {
+        max_input_tokens: params.max_input_tokens,
+        reserved_output_tokens: params.reserved_output_tokens,
+        tool_context_budget: params.tool_context_budget,
+        max_context_items: params.max_context_items,
+        max_preview_lines: params.max_preview_lines,
+    };
+    guardrails.is_active().then_some(guardrails)
+}
+
 pub async fn get_partner_plan(
     Query(params): Query<PartnerWorkflowQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let workflow = dashboard_partner_workflow(&params);
-    let plan = crate::partner_workflow::workflow_plan_value(None, Some(workflow));
+    let guardrails = dashboard_partner_guardrails(&params);
+    let plan = crate::partner_workflow::workflow_plan_value_with_guardrails(
+        None,
+        Some(workflow),
+        guardrails.as_ref(),
+    );
     Ok(Json(serde_json::json!({"ok": true, "plan": plan})))
 }
 
@@ -3411,7 +3463,11 @@ pub async fn get_partner_budget(
     Query(params): Query<PartnerWorkflowQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let workflow = dashboard_partner_workflow(&params);
-    let budget = crate::partner_workflow::context_budget_value(workflow, None);
+    let guardrails = dashboard_partner_guardrails(&params);
+    let budget = crate::partner_workflow::context_budget_value_with_guardrails(
+        workflow,
+        guardrails.as_ref(),
+    );
     Ok(Json(serde_json::json!({"ok": true, "budget": budget})))
 }
 
@@ -3419,7 +3475,11 @@ pub async fn get_partner_route(
     Query(params): Query<PartnerWorkflowQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let workflow = dashboard_partner_workflow(&params);
-    let route = crate::partner_workflow::route_value_for_workflow(workflow, None);
+    let guardrails = dashboard_partner_guardrails(&params);
+    let route = crate::partner_workflow::route_value_for_workflow_with_guardrails(
+        workflow,
+        guardrails.as_ref(),
+    );
     Ok(Json(serde_json::json!({"ok": true, "route": route})))
 }
 
@@ -3448,9 +3508,9 @@ pub async fn get_partner_hybrid_plan(
 }
 
 pub async fn get_partner_token_report() -> Result<Json<serde_json::Value>, ApiError> {
-    Ok(Json(
-        serde_json::json!({"ok":true,"report":{"scenarios":[{"scenario":"repo_summary_large","baseline_total_tokens":773,"optimized_total_tokens":138,"total_reduction_percent":82,"tool_count":3,"target_met":true}],"avg_total_reduction":82,"recommendation":"Partner routing reduces tokens for large context tasks."}}),
-    ))
+    let report = crate::token_bench::dashboard_token_report()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(Json(serde_json::json!({"ok":true,"report":report})))
 }
 
 pub async fn get_partner_parity() -> Result<Json<serde_json::Value>, ApiError> {
@@ -3477,6 +3537,26 @@ fn browser_setting(
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn browser_setting_value(
+    db: &cortex_storage::db::Database,
+    key: &str,
+) -> Result<Option<String>, ApiError> {
+    let mut stmt = db
+        .conn()
+        .prepare("SELECT value FROM browser_settings WHERE key=?")
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut rows = stmt
+        .query([key])
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    match rows.next().map_err(|e| ApiError::internal(e.to_string()))? {
+        Some(row) => row
+            .get::<_, String>(0)
+            .map(Some)
+            .map_err(|e| ApiError::internal(e.to_string())),
+        None => Ok(None),
+    }
 }
 
 fn browser_settings_db(state: &DashboardState) -> Result<cortex_storage::db::Database, ApiError> {

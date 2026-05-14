@@ -1,7 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mountDashboard, type DashboardApi } from "./dashboard_ui";
-import type { WorkflowId } from "./types";
+import type { PartnerPlannerGuardrails, WorkflowId } from "./types";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  if (typeof window !== "undefined") {
+    window.localStorage.clear();
+  }
+});
 
 function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
   const base: DashboardApi = {
@@ -1845,6 +1852,10 @@ describe("Module 2: localStorage safety QC", () => {
       "cortex.dashboard.providerModelOverrides",
       JSON.stringify({ ollama: { selected_model: "qwen3.5:4b", auto_model_enabled: false } }),
     );
+    window.localStorage.setItem(
+      "cortex.dashboard.partnerPlannerGuardrails",
+      JSON.stringify({ max_input_tokens: 900, max_preview_lines: 0 }),
+    );
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
     const resetBtn = root.querySelector<HTMLButtonElement>("[data-testid='reset-progress-btn']");
@@ -1854,6 +1865,7 @@ describe("Module 2: localStorage safety QC", () => {
       expect(window.localStorage.getItem("cortex.alpha.localProgress")).toBeNull();
       expect(window.localStorage.getItem("cortex.alpha.timeline")).toBeNull();
       expect(window.localStorage.getItem("cortex.dashboard.providerModelOverrides")).toBeNull();
+      expect(window.localStorage.getItem("cortex.dashboard.partnerPlannerGuardrails")).toBeNull();
     }
   });
 
@@ -2295,9 +2307,9 @@ describe("partner planner readiness panel", () => {
 
     const select = root.querySelector("[data-testid='partner-planner-workflow']") as HTMLSelectElement | null;
     const description = root.querySelector("[data-testid='partner-planner-workflow-description']");
-    expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary");
-    expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary");
-    expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary");
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary", undefined);
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary", undefined);
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary", undefined);
 
     if (select) {
       select.value = "diff_triage";
@@ -2305,9 +2317,9 @@ describe("partner planner readiness panel", () => {
       await new Promise((r) => setTimeout(r, 50));
     }
 
-    expect(getPartnerPlan).toHaveBeenLastCalledWith("diff_triage");
-    expect(getPartnerBudget).toHaveBeenLastCalledWith("diff_triage");
-    expect(getPartnerRoute).toHaveBeenLastCalledWith("diff_triage");
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("diff_triage", undefined);
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("diff_triage", undefined);
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("diff_triage", undefined);
     expect(description?.textContent).toContain("Current diff summary and risk notes.");
   });
 
@@ -2328,6 +2340,100 @@ describe("partner planner readiness panel", () => {
     expect(getPartnerPlan).toHaveBeenCalledTimes(2);
     expect(getPartnerBudget).toHaveBeenCalledTimes(2);
     expect(getPartnerRoute).toHaveBeenCalledTimes(2);
+  });
+
+  it("applying planner guardrails reloads endpoints with browser-local settings", async () => {
+    window.localStorage.removeItem("cortex.dashboard.partnerPlannerGuardrails");
+    const root = document.createElement("div");
+    const getPartnerPlan = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({
+      ok: true,
+      plan: await partnerPlanFixture(workflow as WorkflowId),
+      guardrails,
+    }));
+    const getPartnerBudget = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({
+      ok: true,
+      budget: await partnerBudgetFixture(workflow as WorkflowId),
+      guardrails,
+    }));
+    const getPartnerRoute = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({
+      ok: true,
+      route: await partnerRouteFixture(workflow as WorkflowId),
+      guardrails,
+    }));
+    const api = mockApi({ getPartnerPlan, getPartnerBudget, getPartnerRoute });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const maxInput = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-input-tokens']");
+    const reservedOutput = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-reserved-output-tokens']");
+    const toolBudget = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-tool-context-budget']");
+    const maxItems = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-context-items']");
+    const previewLines = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-preview-lines']");
+    const apply = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-guardrails-apply']");
+    const guardrailStatus = root.querySelector("[data-testid='partner-planner-guardrail-status']");
+
+    if (maxInput) maxInput.value = "900";
+    if (reservedOutput) reservedOutput.value = "200";
+    if (toolBudget) toolBudget.value = "300";
+    if (maxItems) maxItems.value = "2";
+    if (previewLines) previewLines.value = "0";
+    apply?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    const expected = {
+      max_input_tokens: 900,
+      reserved_output_tokens: 200,
+      tool_context_budget: 300,
+      max_context_items: 2,
+      max_preview_lines: 0,
+    };
+
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary", expected);
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary", expected);
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary", expected);
+    const summary = root.querySelector("[data-testid='partner-planner-summary-card']");
+    expect(guardrailStatus?.textContent).toContain("Browser-local guardrails active");
+    expect(summary?.textContent).toContain("guardrails");
+    expect(summary?.textContent).toContain("max input 900");
+    expect(window.localStorage.getItem("cortex.dashboard.partnerPlannerGuardrails")).toContain("\"max_input_tokens\":900");
+
+    window.localStorage.removeItem("cortex.dashboard.partnerPlannerGuardrails");
+  });
+
+  it("planner guardrails restore from localStorage and reset back to defaults", async () => {
+    window.localStorage.setItem(
+      "cortex.dashboard.partnerPlannerGuardrails",
+      JSON.stringify({ max_input_tokens: 900, max_preview_lines: 0 }),
+    );
+    const root = document.createElement("div");
+    const getPartnerPlan = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({ ok: true, plan: await partnerPlanFixture(workflow as WorkflowId), guardrails }));
+    const getPartnerBudget = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({ ok: true, budget: await partnerBudgetFixture(workflow as WorkflowId), guardrails }));
+    const getPartnerRoute = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({ ok: true, route: await partnerRouteFixture(workflow as WorkflowId), guardrails }));
+    const api = mockApi({ getPartnerPlan, getPartnerBudget, getPartnerRoute });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const maxInput = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-input-tokens']");
+    const previewLines = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-preview-lines']");
+    const reset = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-guardrails-reset']");
+    const guardrailStatus = root.querySelector("[data-testid='partner-planner-guardrail-status']");
+
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary", { max_input_tokens: 900, max_preview_lines: 0 });
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary", { max_input_tokens: 900, max_preview_lines: 0 });
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary", { max_input_tokens: 900, max_preview_lines: 0 });
+    expect(maxInput?.value).toBe("900");
+    expect(previewLines?.value).toBe("0");
+
+    reset?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary", undefined);
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary", undefined);
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary", undefined);
+    expect(window.localStorage.getItem("cortex.dashboard.partnerPlannerGuardrails")).toBeNull();
+    expect(guardrailStatus?.textContent).toContain("Using workflow defaults");
   });
 
   it("immediately shows three loading cards while planner endpoints are pending", async () => {

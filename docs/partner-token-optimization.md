@@ -83,6 +83,28 @@ Repository-heavy workflows prefer `ollama/qwen3.5:4b` when usable, with Groq as 
 
 The browser dashboard mirrors this planner, budget, and route data in a read-only `Partner Planner Readiness` panel so you can inspect omitted items, compact budgets, selected providers, and fallback chains without running live providers or real tasks. The panel also includes a `Planner Proof Status` card with the normal-mode proof commands for planner/API/browser/MCP readiness.
 
+## Dashboard Guardrails
+
+The dashboard now exposes browser-local planner guardrails so operators can tune overflow prevention without changing server defaults or enabling write-capable behavior. These settings are stored in `localStorage` and only affect the read-only planner, budget, and route inspection calls.
+
+Available guardrails:
+
+- `max_input_tokens`: hard cap for the planner input budget before routing.
+- `reserved_output_tokens`: headroom held back for the eventual model response.
+- `tool_context_budget`: cap for compact tool-derived context before routing or prompt assembly.
+- `max_context_items`: upper bound on how many compact items survive packing.
+- `max_preview_lines`: upper bound on preview text per compact item.
+
+This follows the intended overflow-control order:
+
+1. cap total input budget early
+2. reserve output headroom before model selection
+3. constrain tool-context share separately from the full prompt budget
+4. drop preview detail before dropping whole context items
+5. keep operator overrides local/read-only until a stronger persisted policy surface is intentionally designed
+
+For browser/API inspection, the same values can be passed as query parameters to `GET /api/partner/plan`, `GET /api/partner/budget`, and `GET /api/partner/route`. This keeps the dashboard aligned with the CLI planner surfaces while avoiding raw-context expansion.
+
 ## Benchmark Truth
 
 The benchmark now measures actual compact partner workflow behavior:

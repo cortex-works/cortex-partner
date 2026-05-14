@@ -16,6 +16,7 @@ import type {
   MixedModePlansResponse,
   ParityEntry,
   PartnerBudget,
+  PartnerPlannerGuardrails,
   PartnerPlan,
   PartnerRoute,
   PlanExecuteResponse,
@@ -153,6 +154,7 @@ interface PartnerPlannerSectionState<T> {
 const LOCAL_PROGRESS_KEY = "cortex.alpha.localProgress";
 const LOCAL_TIMELINE_KEY = "cortex.alpha.timeline";
 const LOCAL_MODEL_OVERRIDES_KEY = "cortex.dashboard.providerModelOverrides";
+const LOCAL_PARTNER_GUARDRAILS_KEY = "cortex.dashboard.partnerPlannerGuardrails";
 
 type ProviderModelOverride = {
   selected_model?: string | null;
@@ -234,6 +236,73 @@ function saveProviderModelOverrides(overrides: Record<string, ProviderModelOverr
   window.localStorage.setItem(LOCAL_MODEL_OVERRIDES_KEY, JSON.stringify(overrides));
 }
 
+function normalizePartnerPlannerGuardrails(
+  raw: Partial<PartnerPlannerGuardrails> | null | undefined,
+): PartnerPlannerGuardrails {
+  const normalized: PartnerPlannerGuardrails = {};
+  const assign = (key: keyof PartnerPlannerGuardrails): void => {
+    const value = raw?.[key];
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return;
+    }
+    normalized[key] = Math.max(0, Math.floor(value));
+  };
+
+  assign("max_input_tokens");
+  assign("reserved_output_tokens");
+  assign("tool_context_budget");
+  assign("max_context_items");
+  assign("max_preview_lines");
+  return normalized;
+}
+
+function hasPartnerPlannerGuardrails(guardrails: PartnerPlannerGuardrails): boolean {
+  return Object.keys(guardrails).length > 0;
+}
+
+function loadPartnerPlannerGuardrails(): PartnerPlannerGuardrails {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PARTNER_GUARDRAILS_KEY);
+    if (!raw) return {};
+    return normalizePartnerPlannerGuardrails(JSON.parse(raw) as Partial<PartnerPlannerGuardrails>);
+  } catch {
+    return {};
+  }
+}
+
+function savePartnerPlannerGuardrails(guardrails: PartnerPlannerGuardrails): void {
+  const normalized = normalizePartnerPlannerGuardrails(guardrails);
+  if (!hasPartnerPlannerGuardrails(normalized)) {
+    window.localStorage.removeItem(LOCAL_PARTNER_GUARDRAILS_KEY);
+    return;
+  }
+  window.localStorage.setItem(LOCAL_PARTNER_GUARDRAILS_KEY, JSON.stringify(normalized));
+}
+
+function partnerPlannerGuardrailSummary(guardrails: PartnerPlannerGuardrails): string {
+  if (!hasPartnerPlannerGuardrails(guardrails)) {
+    return "workflow defaults";
+  }
+
+  const parts: string[] = [];
+  if (guardrails.max_input_tokens !== undefined) {
+    parts.push(`max input ${guardrails.max_input_tokens}`);
+  }
+  if (guardrails.reserved_output_tokens !== undefined) {
+    parts.push(`output reserve ${guardrails.reserved_output_tokens}`);
+  }
+  if (guardrails.tool_context_budget !== undefined) {
+    parts.push(`tool budget ${guardrails.tool_context_budget}`);
+  }
+  if (guardrails.max_context_items !== undefined) {
+    parts.push(`context items ${guardrails.max_context_items}`);
+  }
+  if (guardrails.max_preview_lines !== undefined) {
+    parts.push(`preview lines ${guardrails.max_preview_lines}`);
+  }
+  return parts.join(" · ");
+}
+
 function appendTimelineEvent(entries: TimelineEntry[], event: string, details?: string): TimelineEntry[] {
   const safeDetails = details !== undefined ? String(details).slice(0, 120) : undefined;
   const updated = [...entries, { at: new Date().toISOString(), event, details: safeDetails }].slice(-50);
@@ -245,6 +314,7 @@ function resetLocalProgressAndTimeline(): void {
   window.localStorage.removeItem(LOCAL_PROGRESS_KEY);
   window.localStorage.removeItem(LOCAL_TIMELINE_KEY);
   window.localStorage.removeItem(LOCAL_MODEL_OVERRIDES_KEY);
+  window.localStorage.removeItem(LOCAL_PARTNER_GUARDRAILS_KEY);
 }
 
 function copyTextSafe(text: string): boolean {
@@ -1393,6 +1463,109 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   refreshButton.setAttribute("data-testid", "partner-planner-refresh");
   controls.appendChild(refreshButton);
 
+  let activeGuardrails = loadPartnerPlannerGuardrails();
+
+  const guardrailHint = createText(
+    "p",
+    "Optional token guardrails stay local to this browser. Use them to cap model input, reserve output headroom, and shrink tool context before large results reach downstream agents.",
+    "panel-note",
+  );
+  guardrailHint.setAttribute("data-testid", "partner-planner-guardrail-hint");
+
+  const guardrailControls = document.createElement("div");
+  guardrailControls.className = "routing-controls";
+  guardrailControls.setAttribute("data-testid", "partner-planner-guardrail-controls");
+
+  const createGuardrailField = (
+    labelText: string,
+    testId: string,
+    placeholder: string,
+  ): HTMLInputElement => {
+    const field = document.createElement("label");
+    field.className = "control-field";
+    field.appendChild(createText("span", labelText, "info-label"));
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "0";
+    input.step = "1";
+    input.placeholder = placeholder;
+    input.setAttribute("data-testid", testId);
+    field.appendChild(input);
+    guardrailControls.appendChild(field);
+    return input;
+  };
+
+  const maxInputTokensInput = createGuardrailField("Max input tokens", "partner-planner-max-input-tokens", "workflow default");
+  const reservedOutputTokensInput = createGuardrailField("Reserved output", "partner-planner-reserved-output-tokens", "workflow default");
+  const toolContextBudgetInput = createGuardrailField("Tool context budget", "partner-planner-tool-context-budget", "workflow default");
+  const maxContextItemsInput = createGuardrailField("Max context items", "partner-planner-max-context-items", "all compact items");
+  const maxPreviewLinesInput = createGuardrailField("Max preview lines/item", "partner-planner-max-preview-lines", "default 3");
+
+  const guardrailActions = document.createElement("div");
+  guardrailActions.className = "button-row";
+
+  const applyGuardrailsButton = document.createElement("button");
+  applyGuardrailsButton.type = "button";
+  applyGuardrailsButton.textContent = "Apply Guardrails";
+  applyGuardrailsButton.setAttribute("data-testid", "partner-planner-guardrails-apply");
+
+  const resetGuardrailsButton = document.createElement("button");
+  resetGuardrailsButton.type = "button";
+  resetGuardrailsButton.textContent = "Reset Guardrails";
+  resetGuardrailsButton.setAttribute("data-testid", "partner-planner-guardrails-reset");
+
+  guardrailActions.appendChild(applyGuardrailsButton);
+  guardrailActions.appendChild(resetGuardrailsButton);
+  guardrailControls.appendChild(guardrailActions);
+
+  const guardrailStatus = createStatusLine();
+  guardrailStatus.setAttribute("data-testid", "partner-planner-guardrail-status");
+
+  const syncGuardrailInputs = (guardrails: PartnerPlannerGuardrails): void => {
+    maxInputTokensInput.value = guardrails.max_input_tokens !== undefined ? String(guardrails.max_input_tokens) : "";
+    reservedOutputTokensInput.value = guardrails.reserved_output_tokens !== undefined ? String(guardrails.reserved_output_tokens) : "";
+    toolContextBudgetInput.value = guardrails.tool_context_budget !== undefined ? String(guardrails.tool_context_budget) : "";
+    maxContextItemsInput.value = guardrails.max_context_items !== undefined ? String(guardrails.max_context_items) : "";
+    maxPreviewLinesInput.value = guardrails.max_preview_lines !== undefined ? String(guardrails.max_preview_lines) : "";
+  };
+
+  const readGuardrailsFromInputs = (): PartnerPlannerGuardrails => {
+    const parseField = (input: HTMLInputElement): number | undefined => {
+      const raw = input.value.trim();
+      if (!raw) return undefined;
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+      return parsed;
+    };
+
+    return normalizePartnerPlannerGuardrails({
+      max_input_tokens: parseField(maxInputTokensInput),
+      reserved_output_tokens: parseField(reservedOutputTokensInput),
+      tool_context_budget: parseField(toolContextBudgetInput),
+      max_context_items: parseField(maxContextItemsInput),
+      max_preview_lines: parseField(maxPreviewLinesInput),
+    });
+  };
+
+  const currentGuardrails = (): PartnerPlannerGuardrails | undefined => {
+    return hasPartnerPlannerGuardrails(activeGuardrails) ? activeGuardrails : undefined;
+  };
+
+  const renderGuardrailStatus = (): void => {
+    if (hasPartnerPlannerGuardrails(activeGuardrails)) {
+      setStatusLine(
+        guardrailStatus,
+        `Browser-local guardrails active: ${partnerPlannerGuardrailSummary(activeGuardrails)}.`,
+        "success",
+      );
+      return;
+    }
+    setStatusLine(guardrailStatus, "Using workflow defaults for token budgeting and compact previews.", "neutral");
+  };
+
+  syncGuardrailInputs(activeGuardrails);
+  renderGuardrailStatus();
+
   const status = createStatusLine("Choose a workflow to inspect the read-only plan, context budget, and provider route.");
   status.setAttribute("data-testid", "partner-planner-status");
 
@@ -1559,6 +1732,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
             : errorPlaceholder(sections.budget),
         ),
       ],
+      ["guardrails", summaryValue(partnerPlannerGuardrailSummary(activeGuardrails))],
       ["omitted items count", summaryValue(budget ? String(budget.budget_decision.omitted_items.length) : errorPlaceholder(sections.budget))],
       ["fallback count", summaryValue(route ? String(route.fallback_chain.length) : errorPlaceholder(sections.route))],
     ];
@@ -2059,6 +2233,14 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     overview.appendChild(createMetricCard("Workflow", humanizeWorkflowId(selectedWorkflow), "Requested partner workflow", "accent"));
     overview.appendChild(
       createMetricCard(
+        "Guardrails",
+        hasPartnerPlannerGuardrails(activeGuardrails) ? "custom" : "defaults",
+        partnerPlannerGuardrailSummary(activeGuardrails),
+        hasPartnerPlannerGuardrails(activeGuardrails) ? "success" : "neutral",
+      ),
+    );
+    overview.appendChild(
+      createMetricCard(
         "Plan",
         sections.plan.status,
         plan
@@ -2145,6 +2327,9 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
       { label: "dashboard real execution disabled", tone: "warning" },
     ]),
     controls,
+    guardrailHint,
+    guardrailControls,
+    guardrailStatus,
     workflowDescription,
     status,
     result,
@@ -2156,6 +2341,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     const selectedWorkflow = workflow.value;
     const currentLoad = ++loadVersion;
     const sections = createLoadingSections();
+    const requestGuardrails = currentGuardrails();
     summaryCopyFeedback = "";
     safeSetText(workflowDescription, describePartnerWorkflow(selectedWorkflow), 220);
 
@@ -2193,7 +2379,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
     renderCurrentState();
 
-    api.getPartnerPlan(selectedWorkflow)
+    api.getPartnerPlan(selectedWorkflow, requestGuardrails)
       .then((response) => {
         handleSectionSuccess("Plan", (state: PartnerPlannerSectionState<PartnerPlan>) => {
           sections.plan = state;
@@ -2205,7 +2391,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         }, error);
       });
 
-    api.getPartnerBudget(selectedWorkflow)
+    api.getPartnerBudget(selectedWorkflow, requestGuardrails)
       .then((response) => {
         handleSectionSuccess("Budget", (state: PartnerPlannerSectionState<PartnerBudget>) => {
           sections.budget = state;
@@ -2217,7 +2403,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         }, error);
       });
 
-    api.getPartnerRoute(selectedWorkflow)
+    api.getPartnerRoute(selectedWorkflow, requestGuardrails)
       .then((response) => {
         handleSectionSuccess("Route", (state: PartnerPlannerSectionState<PartnerRoute>) => {
           sections.route = state;
@@ -2229,6 +2415,21 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
         }, error);
       });
   };
+
+  applyGuardrailsButton.addEventListener("click", () => {
+    activeGuardrails = readGuardrailsFromInputs();
+    savePartnerPlannerGuardrails(activeGuardrails);
+    renderGuardrailStatus();
+    load();
+  });
+
+  resetGuardrailsButton.addEventListener("click", () => {
+    activeGuardrails = {};
+    syncGuardrailInputs(activeGuardrails);
+    savePartnerPlannerGuardrails(activeGuardrails);
+    renderGuardrailStatus();
+    load();
+  });
 
   workflow.addEventListener("change", load);
   refreshButton.addEventListener("click", load);
@@ -2419,6 +2620,7 @@ function renderTokenReduction(target: HTMLElement, api: DashboardApi): void {
     recommendation.appendChild(createText("strong", "Recommendation"));
     recommendation.appendChild(createText("p", report?.recommendation || "No recommendation recorded."));
     recommendation.appendChild(createText("p", "Token counts are local estimates unless provider-reported usage is explicitly available.", "panel-note"));
+    recommendation.appendChild(createText("p", "Use Partner Planner Guardrails to cap max input tokens, reserve output headroom, reduce compact context items, and shrink preview lines before large tool results are forwarded to downstream agents.", "panel-note"));
 
     clearAndAppend(result, badges, metrics, details, recommendation);
   };

@@ -13,10 +13,11 @@
 - `cortex-cli/src/main.rs`: `partner`, `provider`, and `matchmaker` execution branches now live in dedicated CLI modules, so the entrypoint no longer owns those command bodies directly.
 - `cortex-cli/src/arena_cli.rs`: arena runtime bootstrap now goes through a reusable `ArenaExecutionContext`, removing duplicate registry setup from the routed execution path.
 - `cortex-mcp/src/handlers.rs`: request dispatch, resource entrypoints, and the read-only job tool handlers now live in dedicated `cortex_handlers` submodules, reducing the remaining monolith to narrower handler families.
+- `cortex-cli/src/dashboard_api/handlers.rs`, `cortex-cli/src/partner_workflow.rs`, `cortex-cli/src/token_bench.rs`, and `apps/web/src/dashboard_ui.ts`: dashboard partner readiness now exposes real token-report data plus browser-local planner guardrails for max input, reserved output, tool context budget, context item count, and preview line caps; `GET /api/models` also now reflects persisted browser model overrides, removing the old split-brain read path.
 
 ## New Batch
 
-- `cortex-cli/src/dashboard_api/handlers.rs` and dashboard model APIs: `POST /api/models/{provider}/selected|auto` persists rows into `browser_settings`, but live `GET /api/models` still does not reflect those overrides. The browser UI now persists provider-model overrides locally via `localStorage` so the user-facing flow works across reloads, but the server-side read path still needs reconciliation or removal to avoid a split-brain config surface.
+- None right now.
 
 ## Review Notes
 

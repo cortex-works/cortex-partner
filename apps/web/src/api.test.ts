@@ -130,6 +130,33 @@ describe("dashboard api client error handling", () => {
     ]);
   });
 
+  it("encodes partner planner guardrail query values", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const guardrails = {
+      max_input_tokens: 900,
+      reserved_output_tokens: 200,
+      tool_context_budget: 300,
+      max_context_items: 2,
+      max_preview_lines: 1,
+    };
+
+    await getPartnerPlan("repo_summary", guardrails);
+    await getPartnerBudget("repo_summary", guardrails);
+    await getPartnerRoute("repo_summary", guardrails);
+
+    expect(fetchSpy.mock.calls.map(([path]) => path)).toEqual([
+      "/api/partner/plan?workflow=repo_summary&max_input_tokens=900&reserved_output_tokens=200&tool_context_budget=300&max_context_items=2&max_preview_lines=1",
+      "/api/partner/budget?workflow=repo_summary&max_input_tokens=900&reserved_output_tokens=200&tool_context_budget=300&max_context_items=2&max_preview_lines=1",
+      "/api/partner/route?workflow=repo_summary&max_input_tokens=900&reserved_output_tokens=200&tool_context_budget=300&max_context_items=2&max_preview_lines=1",
+    ]);
+  });
+
   it("surfaces partner readiness request errors", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ error: "partner route failed" }), {
