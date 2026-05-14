@@ -87,6 +87,8 @@ The browser dashboard mirrors this planner, budget, and route data in a read-onl
 
 The dashboard now exposes browser-local planner guardrails so operators can tune overflow prevention without changing server defaults or enabling write-capable behavior. These settings are stored in `localStorage` and only affect the read-only planner, budget, and route inspection calls.
 
+The UI has two tiers: common presets for routine use (`Workflow defaults`, `Token saver`, `Balanced`, and `Deep context`) and advanced tuning for explicit numeric overrides.
+
 Available guardrails:
 
 - `max_input_tokens`: hard cap for the planner input budget before routing.
@@ -104,6 +106,8 @@ This follows the intended overflow-control order:
 5. keep operator overrides local/read-only until a stronger persisted policy surface is intentionally designed
 
 For browser/API inspection, the same values can be passed as query parameters to `GET /api/partner/plan`, `GET /api/partner/budget`, and `GET /api/partner/route`. This keeps the dashboard aligned with the CLI planner surfaces while avoiding raw-context expansion.
+
+The longer-term context-expansion plan is tracked in `docs/context-fabric-roadmap.md`.
 
 ## Benchmark Truth
 

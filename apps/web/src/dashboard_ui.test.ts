@@ -2342,6 +2342,59 @@ describe("partner planner readiness panel", () => {
     expect(getPartnerRoute).toHaveBeenCalledTimes(2);
   });
 
+  it("common planner guardrail preset applies an easy token saver config", async () => {
+    const root = document.createElement("div");
+    const getPartnerPlan = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({
+      ok: true,
+      plan: await partnerPlanFixture(workflow as WorkflowId),
+      guardrails,
+    }));
+    const getPartnerBudget = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({
+      ok: true,
+      budget: await partnerBudgetFixture(workflow as WorkflowId),
+      guardrails,
+    }));
+    const getPartnerRoute = vi.fn(async (workflow: string, guardrails?: PartnerPlannerGuardrails) => ({
+      ok: true,
+      route: await partnerRouteFixture(workflow as WorkflowId),
+      guardrails,
+    }));
+    const api = mockApi({ getPartnerPlan, getPartnerBudget, getPartnerRoute });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const mode = root.querySelector<HTMLSelectElement>("[data-testid='partner-planner-guardrail-mode']");
+    const preset = root.querySelector<HTMLSelectElement>("[data-testid='partner-planner-guardrail-preset']");
+    const advanced = root.querySelector<HTMLElement>("[data-testid='partner-planner-advanced-guardrails']");
+    const apply = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-guardrails-apply']");
+
+    expect(mode?.value).toBe("common");
+    expect(advanced?.hidden).toBe(true);
+    if (preset) {
+      preset.value = "token_saver";
+      preset.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    apply?.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    const expected = {
+      max_input_tokens: 1200,
+      reserved_output_tokens: 350,
+      tool_context_budget: 650,
+      max_context_items: 3,
+      max_preview_lines: 1,
+    };
+    const stored = window.localStorage.getItem("cortex.dashboard.partnerPlannerGuardrails") ?? "";
+
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary", expected);
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary", expected);
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary", expected);
+    expect(stored).toContain('"mode":"common"');
+    expect(stored).toContain('"preset":"token_saver"');
+    expect(root.querySelector("[data-testid='partner-planner-guardrail-status']")?.textContent).toContain("Token saver");
+  });
+
   it("applying planner guardrails reloads endpoints with browser-local settings", async () => {
     window.localStorage.removeItem("cortex.dashboard.partnerPlannerGuardrails");
     const root = document.createElement("div");
@@ -2365,6 +2418,8 @@ describe("partner planner readiness panel", () => {
     await mountDashboard(root, api);
     await new Promise((r) => setTimeout(r, 50));
 
+    const mode = root.querySelector<HTMLSelectElement>("[data-testid='partner-planner-guardrail-mode']");
+    const advanced = root.querySelector<HTMLElement>("[data-testid='partner-planner-advanced-guardrails']");
     const maxInput = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-input-tokens']");
     const reservedOutput = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-reserved-output-tokens']");
     const toolBudget = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-tool-context-budget']");
@@ -2373,6 +2428,11 @@ describe("partner planner readiness panel", () => {
     const apply = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-guardrails-apply']");
     const guardrailStatus = root.querySelector("[data-testid='partner-planner-guardrail-status']");
 
+    if (mode) {
+      mode.value = "advanced";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    expect(advanced?.hidden).toBe(false);
     if (maxInput) maxInput.value = "900";
     if (reservedOutput) reservedOutput.value = "200";
     if (toolBudget) toolBudget.value = "300";
@@ -2396,6 +2456,7 @@ describe("partner planner readiness panel", () => {
     expect(guardrailStatus?.textContent).toContain("Browser-local guardrails active");
     expect(summary?.textContent).toContain("guardrails");
     expect(summary?.textContent).toContain("max input 900");
+    expect(window.localStorage.getItem("cortex.dashboard.partnerPlannerGuardrails")).toContain('"mode":"advanced"');
     expect(window.localStorage.getItem("cortex.dashboard.partnerPlannerGuardrails")).toContain("\"max_input_tokens\":900");
 
     window.localStorage.removeItem("cortex.dashboard.partnerPlannerGuardrails");
@@ -2415,6 +2476,8 @@ describe("partner planner readiness panel", () => {
     await mountDashboard(root, api);
     await new Promise((r) => setTimeout(r, 50));
 
+    const mode = root.querySelector<HTMLSelectElement>("[data-testid='partner-planner-guardrail-mode']");
+    const advanced = root.querySelector<HTMLElement>("[data-testid='partner-planner-advanced-guardrails']");
     const maxInput = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-input-tokens']");
     const previewLines = root.querySelector<HTMLInputElement>("[data-testid='partner-planner-max-preview-lines']");
     const reset = root.querySelector<HTMLButtonElement>("[data-testid='partner-planner-guardrails-reset']");
@@ -2423,6 +2486,8 @@ describe("partner planner readiness panel", () => {
     expect(getPartnerPlan).toHaveBeenLastCalledWith("repo_summary", { max_input_tokens: 900, max_preview_lines: 0 });
     expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary", { max_input_tokens: 900, max_preview_lines: 0 });
     expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary", { max_input_tokens: 900, max_preview_lines: 0 });
+    expect(mode?.value).toBe("advanced");
+    expect(advanced?.hidden).toBe(false);
     expect(maxInput?.value).toBe("900");
     expect(previewLines?.value).toBe("0");
 
@@ -2433,6 +2498,8 @@ describe("partner planner readiness panel", () => {
     expect(getPartnerBudget).toHaveBeenLastCalledWith("repo_summary", undefined);
     expect(getPartnerRoute).toHaveBeenLastCalledWith("repo_summary", undefined);
     expect(window.localStorage.getItem("cortex.dashboard.partnerPlannerGuardrails")).toBeNull();
+    expect(mode?.value).toBe("common");
+    expect(advanced?.hidden).toBe(true);
     expect(guardrailStatus?.textContent).toContain("Using workflow defaults");
   });
 

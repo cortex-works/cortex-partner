@@ -156,6 +156,56 @@ const LOCAL_TIMELINE_KEY = "cortex.alpha.timeline";
 const LOCAL_MODEL_OVERRIDES_KEY = "cortex.dashboard.providerModelOverrides";
 const LOCAL_PARTNER_GUARDRAILS_KEY = "cortex.dashboard.partnerPlannerGuardrails";
 
+type PartnerPlannerGuardrailMode = "common" | "advanced";
+type PartnerPlannerGuardrailPresetId = "workflow_defaults" | "token_saver" | "balanced" | "deep_context";
+
+interface PartnerPlannerGuardrailConfig {
+  mode: PartnerPlannerGuardrailMode;
+  preset: PartnerPlannerGuardrailPresetId;
+  guardrails: PartnerPlannerGuardrails;
+}
+
+const PARTNER_GUARDRAIL_PRESETS: Array<{
+  id: PartnerPlannerGuardrailPresetId;
+  label: string;
+  guardrails: PartnerPlannerGuardrails;
+}> = [
+  { id: "workflow_defaults", label: "Workflow defaults", guardrails: {} },
+  {
+    id: "token_saver",
+    label: "Token saver",
+    guardrails: {
+      max_input_tokens: 1200,
+      reserved_output_tokens: 350,
+      tool_context_budget: 650,
+      max_context_items: 3,
+      max_preview_lines: 1,
+    },
+  },
+  {
+    id: "balanced",
+    label: "Balanced",
+    guardrails: {
+      max_input_tokens: 2200,
+      reserved_output_tokens: 600,
+      tool_context_budget: 1300,
+      max_context_items: 4,
+      max_preview_lines: 2,
+    },
+  },
+  {
+    id: "deep_context",
+    label: "Deep context",
+    guardrails: {
+      max_input_tokens: 4200,
+      reserved_output_tokens: 900,
+      tool_context_budget: 2800,
+      max_context_items: 6,
+      max_preview_lines: 4,
+    },
+  },
+];
+
 type ProviderModelOverride = {
   selected_model?: string | null;
   auto_model_enabled?: boolean;
@@ -260,23 +310,71 @@ function hasPartnerPlannerGuardrails(guardrails: PartnerPlannerGuardrails): bool
   return Object.keys(guardrails).length > 0;
 }
 
-function loadPartnerPlannerGuardrails(): PartnerPlannerGuardrails {
+function partnerGuardrailPresetById(id: string | null | undefined): PartnerPlannerGuardrailPresetId {
+  return PARTNER_GUARDRAIL_PRESETS.some((preset) => preset.id === id)
+    ? (id as PartnerPlannerGuardrailPresetId)
+    : "workflow_defaults";
+}
+
+function partnerGuardrailPresetLabel(id: PartnerPlannerGuardrailPresetId): string {
+  return PARTNER_GUARDRAIL_PRESETS.find((preset) => preset.id === id)?.label ?? "Workflow defaults";
+}
+
+function partnerGuardrailsForPreset(id: PartnerPlannerGuardrailPresetId): PartnerPlannerGuardrails {
+  const preset = PARTNER_GUARDRAIL_PRESETS.find((item) => item.id === id);
+  return normalizePartnerPlannerGuardrails(preset?.guardrails ?? {});
+}
+
+function partnerGuardrailsEqual(left: PartnerPlannerGuardrails, right: PartnerPlannerGuardrails): boolean {
+  const normalizedLeft = normalizePartnerPlannerGuardrails(left);
+  const normalizedRight = normalizePartnerPlannerGuardrails(right);
+  const keys: Array<keyof PartnerPlannerGuardrails> = [
+    "max_input_tokens",
+    "reserved_output_tokens",
+    "tool_context_budget",
+    "max_context_items",
+    "max_preview_lines",
+  ];
+  return keys.every((key) => normalizedLeft[key] === normalizedRight[key]);
+}
+
+function inferPartnerGuardrailPreset(guardrails: PartnerPlannerGuardrails): PartnerPlannerGuardrailPresetId {
+  return PARTNER_GUARDRAIL_PRESETS.find((preset) => partnerGuardrailsEqual(guardrails, preset.guardrails))?.id
+    ?? "workflow_defaults";
+}
+
+function loadPartnerPlannerGuardrailConfig(): PartnerPlannerGuardrailConfig {
   try {
     const raw = window.localStorage.getItem(LOCAL_PARTNER_GUARDRAILS_KEY);
-    if (!raw) return {};
-    return normalizePartnerPlannerGuardrails(JSON.parse(raw) as Partial<PartnerPlannerGuardrails>);
+    if (!raw) {
+      return { mode: "common", preset: "workflow_defaults", guardrails: {} };
+    }
+    const parsed = JSON.parse(raw) as Partial<PartnerPlannerGuardrails> & {
+      mode?: string;
+      preset?: string;
+    };
+    const parsedGuardrails = normalizePartnerPlannerGuardrails(parsed);
+    const hasStoredMode = parsed.mode === "common" || parsed.mode === "advanced";
+    const mode: PartnerPlannerGuardrailMode = hasStoredMode
+      ? parsed.mode as PartnerPlannerGuardrailMode
+      : (hasPartnerPlannerGuardrails(parsedGuardrails) ? "advanced" : "common");
+    const preset = partnerGuardrailPresetById(parsed.preset ?? inferPartnerGuardrailPreset(parsedGuardrails));
+    const guardrails = mode === "common" ? partnerGuardrailsForPreset(preset) : parsedGuardrails;
+    return { mode, preset, guardrails };
   } catch {
-    return {};
+    return { mode: "common", preset: "workflow_defaults", guardrails: {} };
   }
 }
 
-function savePartnerPlannerGuardrails(guardrails: PartnerPlannerGuardrails): void {
-  const normalized = normalizePartnerPlannerGuardrails(guardrails);
-  if (!hasPartnerPlannerGuardrails(normalized)) {
+function savePartnerPlannerGuardrailConfig(config: PartnerPlannerGuardrailConfig): void {
+  const preset = partnerGuardrailPresetById(config.preset);
+  const mode: PartnerPlannerGuardrailMode = config.mode === "advanced" ? "advanced" : "common";
+  const normalized = normalizePartnerPlannerGuardrails(config.guardrails);
+  if (mode === "common" && preset === "workflow_defaults" && !hasPartnerPlannerGuardrails(normalized)) {
     window.localStorage.removeItem(LOCAL_PARTNER_GUARDRAILS_KEY);
     return;
   }
-  window.localStorage.setItem(LOCAL_PARTNER_GUARDRAILS_KEY, JSON.stringify(normalized));
+  window.localStorage.setItem(LOCAL_PARTNER_GUARDRAILS_KEY, JSON.stringify({ mode, preset, ...normalized }));
 }
 
 function partnerPlannerGuardrailSummary(guardrails: PartnerPlannerGuardrails): string {
@@ -1463,7 +1561,8 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   refreshButton.setAttribute("data-testid", "partner-planner-refresh");
   controls.appendChild(refreshButton);
 
-  let activeGuardrails = loadPartnerPlannerGuardrails();
+  let guardrailConfig = loadPartnerPlannerGuardrailConfig();
+  let activeGuardrails = guardrailConfig.guardrails;
 
   const guardrailHint = createText(
     "p",
@@ -1475,6 +1574,38 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   const guardrailControls = document.createElement("div");
   guardrailControls.className = "routing-controls";
   guardrailControls.setAttribute("data-testid", "partner-planner-guardrail-controls");
+
+  const guardrailModeLabel = document.createElement("label");
+  guardrailModeLabel.className = "control-field";
+  guardrailModeLabel.appendChild(createText("span", "Config mode", "info-label"));
+  const guardrailMode = document.createElement("select");
+  guardrailMode.setAttribute("data-testid", "partner-planner-guardrail-mode");
+  for (const [value, label] of [["common", "Common presets"], ["advanced", "Advanced tuning"]]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    guardrailMode.appendChild(option);
+  }
+  guardrailModeLabel.appendChild(guardrailMode);
+  guardrailControls.appendChild(guardrailModeLabel);
+
+  const guardrailPresetLabel = document.createElement("label");
+  guardrailPresetLabel.className = "control-field";
+  guardrailPresetLabel.appendChild(createText("span", "Preset", "info-label"));
+  const guardrailPreset = document.createElement("select");
+  guardrailPreset.setAttribute("data-testid", "partner-planner-guardrail-preset");
+  for (const preset of PARTNER_GUARDRAIL_PRESETS) {
+    const option = document.createElement("option");
+    option.value = preset.id;
+    option.textContent = preset.label;
+    guardrailPreset.appendChild(option);
+  }
+  guardrailPresetLabel.appendChild(guardrailPreset);
+  guardrailControls.appendChild(guardrailPresetLabel);
+
+  const advancedGuardrailControls = document.createElement("div");
+  advancedGuardrailControls.className = "routing-controls";
+  advancedGuardrailControls.setAttribute("data-testid", "partner-planner-advanced-guardrails");
 
   const createGuardrailField = (
     labelText: string,
@@ -1491,7 +1622,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     input.placeholder = placeholder;
     input.setAttribute("data-testid", testId);
     field.appendChild(input);
-    guardrailControls.appendChild(field);
+    advancedGuardrailControls.appendChild(field);
     return input;
   };
 
@@ -1500,6 +1631,7 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   const toolContextBudgetInput = createGuardrailField("Tool context budget", "partner-planner-tool-context-budget", "workflow default");
   const maxContextItemsInput = createGuardrailField("Max context items", "partner-planner-max-context-items", "all compact items");
   const maxPreviewLinesInput = createGuardrailField("Max preview lines/item", "partner-planner-max-preview-lines", "default 3");
+  guardrailControls.appendChild(advancedGuardrailControls);
 
   const guardrailActions = document.createElement("div");
   guardrailActions.className = "button-row";
@@ -1552,10 +1684,13 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   };
 
   const renderGuardrailStatus = (): void => {
+    const prefix = guardrailConfig.mode === "advanced"
+      ? "Advanced tuning"
+      : partnerGuardrailPresetLabel(guardrailConfig.preset);
     if (hasPartnerPlannerGuardrails(activeGuardrails)) {
       setStatusLine(
         guardrailStatus,
-        `Browser-local guardrails active: ${partnerPlannerGuardrailSummary(activeGuardrails)}.`,
+        `Browser-local guardrails active (${prefix}): ${partnerPlannerGuardrailSummary(activeGuardrails)}.`,
         "success",
       );
       return;
@@ -1563,7 +1698,21 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     setStatusLine(guardrailStatus, "Using workflow defaults for token budgeting and compact previews.", "neutral");
   };
 
-  syncGuardrailInputs(activeGuardrails);
+  const syncGuardrailControls = (): void => {
+    guardrailMode.value = guardrailConfig.mode;
+    guardrailPreset.value = guardrailConfig.preset;
+    advancedGuardrailControls.hidden = guardrailConfig.mode !== "advanced";
+    syncGuardrailInputs(guardrailConfig.mode === "common" ? partnerGuardrailsForPreset(guardrailConfig.preset) : activeGuardrails);
+  };
+
+  const readGuardrailConfigFromControls = (): PartnerPlannerGuardrailConfig => {
+    const mode: PartnerPlannerGuardrailMode = guardrailMode.value === "advanced" ? "advanced" : "common";
+    const preset = partnerGuardrailPresetById(guardrailPreset.value);
+    const guardrails = mode === "common" ? partnerGuardrailsForPreset(preset) : readGuardrailsFromInputs();
+    return { mode, preset, guardrails };
+  };
+
+  syncGuardrailControls();
   renderGuardrailStatus();
 
   const status = createStatusLine("Choose a workflow to inspect the read-only plan, context budget, and provider route.");
@@ -2417,18 +2566,38 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   };
 
   applyGuardrailsButton.addEventListener("click", () => {
-    activeGuardrails = readGuardrailsFromInputs();
-    savePartnerPlannerGuardrails(activeGuardrails);
+    guardrailConfig = readGuardrailConfigFromControls();
+    activeGuardrails = guardrailConfig.guardrails;
+    savePartnerPlannerGuardrailConfig(guardrailConfig);
+    syncGuardrailControls();
     renderGuardrailStatus();
     load();
   });
 
   resetGuardrailsButton.addEventListener("click", () => {
+    guardrailConfig = { mode: "common", preset: "workflow_defaults", guardrails: {} };
     activeGuardrails = {};
-    syncGuardrailInputs(activeGuardrails);
-    savePartnerPlannerGuardrails(activeGuardrails);
+    savePartnerPlannerGuardrailConfig(guardrailConfig);
+    syncGuardrailControls();
     renderGuardrailStatus();
     load();
+  });
+
+  guardrailMode.addEventListener("change", () => {
+    guardrailConfig = {
+      ...guardrailConfig,
+      mode: guardrailMode.value === "advanced" ? "advanced" : "common",
+      preset: partnerGuardrailPresetById(guardrailPreset.value),
+    };
+    syncGuardrailControls();
+  });
+
+  guardrailPreset.addEventListener("change", () => {
+    guardrailConfig = {
+      ...guardrailConfig,
+      preset: partnerGuardrailPresetById(guardrailPreset.value),
+    };
+    syncGuardrailControls();
   });
 
   workflow.addEventListener("change", load);
