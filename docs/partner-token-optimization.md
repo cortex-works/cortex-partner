@@ -113,9 +113,13 @@ The first Context Fabric command is available as:
 
 ```bash
 cortex context pack --workflow diff_triage --max-tokens 2500 --project-id default --json
+cortex context ingest --workflow diff_triage --max-tokens 2500 --project-id default --json
+cortex context query --text "context capsule" --project-id default --limit 5 --json
 ```
 
-It returns a handle-oriented pack with selected capsules, omitted refs, token budget trace, and safety metadata derived from the existing compact workflow pack.
+`context pack` returns a handle-oriented pack with selected capsules, omitted refs, token budget trace, and safety metadata derived from the existing compact workflow pack.
+
+`context ingest` persists the selected capsules into the local SQLite context store, and `context query` reads back bounded ranked hits from that store without expanding raw tool output.
 
 ## Benchmark Truth
 

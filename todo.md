@@ -16,10 +16,11 @@
 - `cortex-cli/src/dashboard_api/handlers.rs`, `cortex-cli/src/partner_workflow.rs`, `cortex-cli/src/token_bench.rs`, and `apps/web/src/dashboard_ui.ts`: dashboard partner readiness now exposes real token-report data plus browser-local planner guardrails for max input, reserved output, tool context budget, context item count, and preview line caps; `GET /api/models` also now reflects persisted browser model overrides, removing the old split-brain read path.
 - `apps/web/src/dashboard_ui.ts` and `docs/context-fabric-roadmap.md`: partner planner guardrails now have common-user presets plus advanced numeric tuning, and the Context Fabric roadmap captures the next must-have modules for context expansion, paging, retrieval, evidence, routine workers, telemetry, and evaluator coverage.
 - `cortex-core/src/context_capsule.rs`, `cortex-cli/src/main.rs`, `cortex-storage/src/schema.rs`, and `scripts/context-capsule-proof.sh`: Context Fabric Batch V now has a capsule/pack/trace contract, `cortex context pack` CLI output, base SQLite context tables, and proof coverage for handle-oriented selected capsules and safety metadata.
+- `cortex-cli/src/context_cli.rs`, `cortex-cli/src/main.rs`, `cortex-storage/src/db.rs`, and `scripts/context-store-proof.sh`: Context Fabric Batch W now has local `cortex context ingest/query` commands, pack persistence into `context_items`/`context_packs`, bounded query ranking, and proof coverage for ingest-to-query roundtrips.
 
 ## New Batch
 
-- None right now.
+- `cortex-storage/src/schema.rs`: add first-class `origin_item_id` and workflow/source namespace fields to `context_items` instead of relying on derived capsule ids alone for storage identity; the current schema loses the original compact item id when data is ingested.
 
 ## Review Notes
 

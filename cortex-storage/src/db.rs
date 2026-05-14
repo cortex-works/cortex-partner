@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use cortex_core::{
+    context_capsule::{ContextCapsule, ContextFabricPack},
     types::{PartnerScoreDimensions, mixed_mode_status},
     valve::{ContextFitter, hash_input},
 };
@@ -24,6 +25,104 @@ fn write_audit_retention_limit() -> i64 {
         .and_then(|s| s.parse::<i64>().ok())
         .filter(|&n| n > 0)
         .unwrap_or(DEFAULT_WRITE_AUDIT_RETENTION)
+}
+
+fn clamp_u64_to_i64(value: u64) -> i64 {
+    value.min(i64::MAX as u64) as i64
+}
+
+fn context_secret_scan_status(capsule: &ContextCapsule) -> &'static str {
+    if capsule.safety.secret_scanned {
+        "clean"
+    } else {
+        "unknown"
+    }
+}
+
+fn context_freshness_status(capsule: &ContextCapsule) -> &'static str {
+    match capsule.freshness {
+        cortex_core::context_capsule::ContextFreshness::Current => "current",
+        cortex_core::context_capsule::ContextFreshness::Stale => "stale",
+        cortex_core::context_capsule::ContextFreshness::Unknown => "unknown",
+    }
+}
+
+fn context_chunk_hash(capsule: &ContextCapsule) -> String {
+    hash_input(&format!(
+        "{}\n{}\n{}",
+        capsule.content_hash, capsule.summary, capsule.preview
+    ))
+}
+
+fn context_storage_item_id(project_id: &str, capsule: &ContextCapsule) -> String {
+    let namespaced = hash_input(&format!("{}\n{}", project_id, capsule.capsule_id));
+    format!("cap_{}", &namespaced[..16])
+}
+
+fn serialize_json<T: Serialize>(value: &T) -> Result<String, rusqlite::Error> {
+    serde_json::to_string(value)
+        .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))
+}
+
+fn context_query_terms(text: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    for raw in text.split(|ch: char| !ch.is_alphanumeric() && ch != '_' && ch != '-') {
+        let term = raw.trim();
+        if term.len() < 2 {
+            continue;
+        }
+        if terms.iter().any(|existing| existing == term) {
+            continue;
+        }
+        terms.push(term.to_string());
+        if terms.len() >= 8 {
+            break;
+        }
+    }
+    terms
+}
+
+fn score_context_item(row: &ContextItemRow, terms: &[String]) -> (i64, u64) {
+    let summary_l0 = row.summary_l0.as_deref().unwrap_or("").to_lowercase();
+    let summary_l1 = row.summary_l1.as_deref().unwrap_or("").to_lowercase();
+    let preview = row.preview.as_deref().unwrap_or("").to_lowercase();
+    let source_uri = row.source_uri.to_lowercase();
+    let path = row.path.as_deref().unwrap_or("").to_lowercase();
+
+    let mut score = 0i64;
+    let mut matched_terms = 0u64;
+
+    for term in terms {
+        let mut matched = false;
+        if summary_l0.contains(term) {
+            score += 8;
+            matched = true;
+        }
+        if summary_l1.contains(term) {
+            score += 5;
+            matched = true;
+        }
+        if preview.contains(term) {
+            score += 3;
+            matched = true;
+        }
+        if source_uri.contains(term) || path.contains(term) {
+            score += 2;
+            matched = true;
+        }
+        if matched {
+            matched_terms += 1;
+        }
+    }
+
+    if row.freshness_status == "current" {
+        score += 1;
+    }
+    if row.secret_scan_status == "clean" {
+        score += 1;
+    }
+
+    (score, matched_terms)
 }
 
 #[derive(Debug, Clone)]
@@ -3287,6 +3386,221 @@ impl<'a> ArenaStore<'a> {
     }
 }
 
+impl Database {
+    pub fn ingest_context_fabric_pack(
+        &self,
+        pack: &ContextFabricPack,
+        created_at: &str,
+    ) -> Result<(), rusqlite::Error> {
+        for selected in &pack.selected_capsules {
+            let capsule = &selected.capsule;
+            let storage_item_id = context_storage_item_id(&pack.project_id, capsule);
+            let summary_l1 = if capsule.preview.is_empty() {
+                None
+            } else {
+                Some(capsule.preview.as_str())
+            };
+
+            self.conn.execute(
+                "INSERT INTO context_items
+                 (item_id, project_id, kind, source_uri, path, content_hash, chunk_hash,
+                  summary_l0, summary_l1, preview, token_estimate, byte_count,
+                  secret_scan_status, freshness_status, confidence, noise_score,
+                  created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                 ON CONFLICT(item_id) DO UPDATE SET
+                    project_id=excluded.project_id,
+                    kind=excluded.kind,
+                    source_uri=excluded.source_uri,
+                    path=excluded.path,
+                    content_hash=excluded.content_hash,
+                    chunk_hash=excluded.chunk_hash,
+                    summary_l0=excluded.summary_l0,
+                    summary_l1=excluded.summary_l1,
+                    preview=excluded.preview,
+                    token_estimate=excluded.token_estimate,
+                    byte_count=excluded.byte_count,
+                    secret_scan_status=excluded.secret_scan_status,
+                    freshness_status=excluded.freshness_status,
+                    confidence=excluded.confidence,
+                    noise_score=excluded.noise_score,
+                    updated_at=excluded.updated_at",
+                params![
+                    storage_item_id,
+                    pack.project_id,
+                    serde_json::to_string(&capsule.kind)
+                        .unwrap_or_else(|_| "\"tool_result\"".to_string())
+                        .trim_matches('"')
+                        .to_string(),
+                    capsule.source_uri,
+                    Option::<String>::None,
+                    capsule.content_hash,
+                    context_chunk_hash(capsule),
+                    capsule.summary,
+                    summary_l1,
+                    capsule.preview,
+                    clamp_u64_to_i64(capsule.token_estimate),
+                    clamp_u64_to_i64(capsule.byte_count),
+                    context_secret_scan_status(capsule),
+                    context_freshness_status(capsule),
+                    capsule.confidence,
+                    capsule.noise_score,
+                    created_at,
+                    created_at,
+                ],
+            )?;
+        }
+
+        let selected_items_json = serialize_json(&pack.selected_capsules)?;
+        let omitted_items_json = serialize_json(&pack.omitted_capsules)?;
+        let budget_decision_json = serialize_json(&pack.budget_decision)?;
+
+        self.conn.execute(
+            "INSERT INTO context_packs
+             (pack_id, project_id, workflow_id, request_hash, max_tokens,
+              selected_items_json, omitted_items_json, budget_decision_json,
+              trace_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(pack_id) DO UPDATE SET
+                project_id=excluded.project_id,
+                workflow_id=excluded.workflow_id,
+                request_hash=excluded.request_hash,
+                max_tokens=excluded.max_tokens,
+                selected_items_json=excluded.selected_items_json,
+                omitted_items_json=excluded.omitted_items_json,
+                budget_decision_json=excluded.budget_decision_json,
+                trace_id=excluded.trace_id,
+                created_at=excluded.created_at",
+            params![
+                pack.pack_id,
+                pack.project_id,
+                pack.workflow_id,
+                pack.trace.request_hash,
+                clamp_u64_to_i64(pack.max_tokens),
+                selected_items_json,
+                omitted_items_json,
+                budget_decision_json,
+                pack.trace.trace_id,
+                created_at,
+            ],
+        )?;
+
+        Ok(())
+    }
+
+    pub fn get_context_pack(
+        &self,
+        pack_id: &str,
+    ) -> Result<Option<ContextPackRow>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT pack_id, project_id, workflow_id, request_hash, max_tokens,
+                    selected_items_json, omitted_items_json, budget_decision_json,
+                    trace_id, created_at
+             FROM context_packs WHERE pack_id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![pack_id], |row| {
+            Ok(ContextPackRow {
+                pack_id: row.get(0)?,
+                project_id: row.get(1)?,
+                workflow_id: row.get(2)?,
+                request_hash: row.get(3)?,
+                max_tokens: row.get(4)?,
+                selected_items_json: row.get(5)?,
+                omitted_items_json: row.get(6)?,
+                budget_decision_json: row.get(7)?,
+                trace_id: row.get(8)?,
+                created_at: row.get(9)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn query_context_items(
+        &self,
+        project_id: &str,
+        text: &str,
+        limit: usize,
+    ) -> Result<Vec<ContextQueryHit>, rusqlite::Error> {
+        let normalized = text.trim().to_lowercase();
+        let terms = context_query_terms(&normalized);
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let limit = limit.clamp(1, 50);
+        let candidate_limit = (limit.saturating_mul(5)).clamp(10, 250);
+
+        let mut stmt = self.conn.prepare(
+            "SELECT item_id, project_id, kind, source_uri, path, content_hash,
+                    summary_l0, summary_l1, preview, token_estimate, byte_count,
+                    secret_scan_status, freshness_status, confidence, noise_score,
+                    created_at, updated_at
+             FROM context_items
+             WHERE project_id = ?1
+             ORDER BY updated_at DESC, created_at DESC
+             LIMIT ?2",
+        )?;
+
+        let rows = stmt.query_map(params![project_id, candidate_limit as i64], |row| {
+            Ok(ContextItemRow {
+                item_id: row.get(0)?,
+                project_id: row.get(1)?,
+                kind: row.get(2)?,
+                source_uri: row.get(3)?,
+                path: row.get(4)?,
+                content_hash: row.get(5)?,
+                summary_l0: row.get(6)?,
+                summary_l1: row.get(7)?,
+                preview: row.get(8)?,
+                token_estimate: row.get(9)?,
+                byte_count: row.get(10)?,
+                secret_scan_status: row.get(11)?,
+                freshness_status: row.get(12)?,
+                confidence: row.get(13)?,
+                noise_score: row.get(14)?,
+                created_at: row.get(15)?,
+                updated_at: row.get(16)?,
+            })
+        })?;
+
+        let mut hits = Vec::new();
+        for row in rows {
+            let row = row?;
+            let (score, matched_terms) = score_context_item(&row, &terms);
+            if score == 0 {
+                continue;
+            }
+            hits.push(ContextQueryHit {
+                item_id: row.item_id,
+                project_id: row.project_id,
+                kind: row.kind,
+                source_uri: row.source_uri,
+                summary: row.summary_l0,
+                preview: row.preview,
+                token_estimate: row.token_estimate,
+                freshness_status: row.freshness_status,
+                confidence: row.confidence,
+                score,
+                matched_terms,
+                updated_at: row.updated_at,
+            });
+        }
+
+        hits.sort_by(|left, right| {
+            right
+                .score
+                .cmp(&left.score)
+                .then_with(|| right.matched_terms.cmp(&left.matched_terms))
+                .then_with(|| right.updated_at.cmp(&left.updated_at))
+        });
+        hits.truncate(limit);
+        Ok(hits)
+    }
+}
+
 #[derive(Debug)]
 pub struct JobRow {
     pub job_id: String,
@@ -3485,6 +3799,57 @@ pub struct ArenaRunReport {
     pub cases: Vec<ArenaCaseRow>,
     pub judgments: Vec<ArenaJudgmentRow>,
     pub tool_events: Vec<ArenaToolEventRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextItemRow {
+    pub item_id: String,
+    pub project_id: String,
+    pub kind: String,
+    pub source_uri: String,
+    pub path: Option<String>,
+    pub content_hash: String,
+    pub summary_l0: Option<String>,
+    pub summary_l1: Option<String>,
+    pub preview: Option<String>,
+    pub token_estimate: i64,
+    pub byte_count: i64,
+    pub secret_scan_status: String,
+    pub freshness_status: String,
+    pub confidence: Option<f64>,
+    pub noise_score: Option<f64>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextPackRow {
+    pub pack_id: String,
+    pub project_id: String,
+    pub workflow_id: Option<String>,
+    pub request_hash: String,
+    pub max_tokens: i64,
+    pub selected_items_json: String,
+    pub omitted_items_json: String,
+    pub budget_decision_json: String,
+    pub trace_id: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextQueryHit {
+    pub item_id: String,
+    pub project_id: String,
+    pub kind: String,
+    pub source_uri: String,
+    pub summary: Option<String>,
+    pub preview: Option<String>,
+    pub token_estimate: i64,
+    pub freshness_status: String,
+    pub confidence: Option<f64>,
+    pub score: i64,
+    pub matched_terms: u64,
+    pub updated_at: String,
 }
 
 #[derive(Debug)]
@@ -4342,9 +4707,56 @@ pub struct MixedModePlanRow {
 
 #[cfg(test)]
 mod tests {
+    use cortex_core::context_capsule::context_fabric_pack_from_context_pack;
+    use cortex_core::types::{
+        ContextBudget, ContextBudgetDecision, ContextPack, ContextPackItem, ToolResultKind,
+    };
     use tempfile::tempdir;
 
     use super::*;
+
+    fn context_pack_fixture(project_id: &str) -> ContextFabricPack {
+        let pack = ContextPack {
+            workflow_id: "diff_triage".to_string(),
+            budget: ContextBudget::medium(),
+            decision: ContextBudgetDecision {
+                max_input_tokens: 2_500,
+                reserved_output_tokens: 600,
+                tool_context_budget: 1_000,
+                used_tokens: 72,
+                omitted_tokens: 0,
+                selected_items: vec!["1:git.diff_summary".to_string()],
+                omitted_items: Vec::new(),
+                omitted_count: 0,
+                compression_ratio: 0.25,
+                reason: "selected summaries and capped previews within budget".to_string(),
+            },
+            items: vec![ContextPackItem {
+                item_id: "1:git.diff_summary".to_string(),
+                tool_id: "git.diff_summary".to_string(),
+                kind: ToolResultKind::GitDiffSummary,
+                priority: 1,
+                summary: "Two Rust files changed in the context capsule slice.".to_string(),
+                preview_lines: vec![
+                    "cortex-core/src/context_capsule.rs".to_string(),
+                    "cortex-storage/src/db.rs".to_string(),
+                ],
+                token_estimate: 72,
+                raw_tokens_avoided: 280,
+                omitted_tokens: 0,
+                resource_ref: Some("git diff summary".to_string()),
+                resource_uri: Some("cortex://dynamic/git.diff_summary/context-fixture".to_string()),
+            }],
+            safety_status: "safe".to_string(),
+            raw_context_avoided_tokens: 280,
+            compact_context_tokens: 72,
+            final_prompt_estimate_tokens: 220,
+            savings_estimate_percent: 74.0,
+            workflow_ready_for_model: true,
+        };
+
+        context_fabric_pack_from_context_pack(project_id, &pack)
+    }
 
     #[test]
     fn test_db_open_and_migrate() {
@@ -4391,6 +4803,54 @@ mod tests {
                 .unwrap()
                 .contains(&"raw_tokens_avoided".to_string())
         );
+    }
+
+    #[test]
+    fn test_context_pack_ingest_and_query_roundtrip() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let pack = context_pack_fixture("default");
+        db.ingest_context_fabric_pack(&pack, "2026-05-15T12:00:00Z")
+            .unwrap();
+
+        let stored_pack = db.get_context_pack(&pack.pack_id).unwrap().unwrap();
+        assert_eq!(stored_pack.project_id, "default");
+        assert_eq!(stored_pack.workflow_id.as_deref(), Some("diff_triage"));
+        assert!(stored_pack.selected_items_json.contains("cap_"));
+
+        let hits = db
+            .query_context_items("default", "rust context capsule", 5)
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].project_id, "default");
+        assert!(hits[0].item_id.starts_with("cap_"));
+        assert!(hits[0].score > 0);
+        assert!(hits[0].matched_terms >= 2);
+    }
+
+    #[test]
+    fn test_context_query_is_project_scoped() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        db.ingest_context_fabric_pack(&context_pack_fixture("default"), "2026-05-15T12:00:00Z")
+            .unwrap();
+        db.ingest_context_fabric_pack(&context_pack_fixture("other"), "2026-05-15T12:01:00Z")
+            .unwrap();
+
+        let default_hits = db
+            .query_context_items("default", "context capsule", 5)
+            .unwrap();
+        let other_hits = db
+            .query_context_items("other", "context capsule", 5)
+            .unwrap();
+
+        assert_eq!(default_hits.len(), 1);
+        assert_eq!(other_hits.len(), 1);
+        assert_eq!(default_hits[0].project_id, "default");
+        assert_eq!(other_hits[0].project_id, "other");
+        assert_ne!(default_hits[0].item_id, other_hits[0].item_id);
     }
 
     #[test]

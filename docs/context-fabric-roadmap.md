@@ -86,7 +86,10 @@ Implemented foundation:
 
 ```bash
 cortex context pack --workflow diff_triage --max-tokens 2500 --project-id default --json
+cortex context ingest --workflow diff_triage --max-tokens 2500 --project-id default --json
+cortex context query --text "context capsule" --project-id default --limit 5 --json
 ./scripts/context-capsule-proof.sh
+./scripts/context-store-proof.sh
 ```
 
 The first implementation maps the existing compact workflow `ContextPack` into a Context Fabric pack with selected capsules, omitted capsule refs, budget decision, trace, source URIs, hashes, token estimates, and safety flags.
@@ -121,7 +124,7 @@ Acceptance:
 
 Add `context_items`, `context_edges`, `context_packs`, `context_pins`, and `context_usage_events`, plus `cortex context ingest/query`.
 
-Status: base SQLite tables and migration coverage landed. Ingest/query and FTS ranking remain the next slice.
+Status: base SQLite tables and migration coverage landed first; initial `cortex context ingest/query` now persists selected capsules into the local context store and returns bounded query hits. FTS ranking and explicit lane/score trace remain the next slice.
 
 Acceptance:
 

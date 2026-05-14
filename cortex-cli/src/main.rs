@@ -13,7 +13,6 @@ use cortex_core::{
     arena::list_builtin_suites,
     classifier::classify_task,
     cli_engine_registry::CliEngineRegistry,
-    context_capsule::context_fabric_pack_from_context_pack,
     execution::{ProviderExecutionMode, ProviderExecutionPolicy},
     matchmaker::score_matchmaker_request,
     registry::ProviderRegistry,
@@ -45,6 +44,7 @@ use cortex_storage::{
 
 mod architecture_next;
 mod arena_cli;
+mod context_cli;
 mod council;
 mod dashboard_api;
 mod data;
@@ -1962,6 +1962,28 @@ enum ContextAction {
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    #[command(about = "Build and persist a Context Fabric pack into the local context store")]
+    Ingest {
+        #[arg(long)]
+        workflow: String,
+        #[arg(long, alias = "max-input-tokens")]
+        max_tokens: Option<u64>,
+        #[arg(long, default_value = "default")]
+        project_id: String,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    #[command(about = "Query persisted Context Fabric capsules from the local context store")]
+    Query {
+        #[arg(long)]
+        text: String,
+        #[arg(long, default_value = "default")]
+        project_id: String,
+        #[arg(long, default_value_t = 8)]
+        limit: usize,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -3814,33 +3836,19 @@ fn run() -> anyhow::Result<()> {
                 max_tokens,
                 project_id,
                 json,
-            } => {
-                let compact_pack =
-                    partner_workflow::context_pack_for_workflow(&workflow, max_tokens);
-                let context_pack =
-                    context_fabric_pack_from_context_pack(&project_id, &compact_pack);
-
-                if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&serde_json::json!({
-                            "ok": true,
-                            "context_pack": context_pack,
-                        }))?
-                    );
-                } else {
-                    println!("context_pack_id: {}", context_pack.pack_id);
-                    println!("workflow_id: {}", context_pack.workflow_id);
-                    println!("summary: {}", context_pack.summary);
-                    println!(
-                        "selected_capsules: {}",
-                        context_pack.selected_capsules.len()
-                    );
-                    println!("omitted_capsules: {}", context_pack.omitted_capsules.len());
-                    println!("compact_tokens_sent: {}", context_pack.compact_tokens_sent);
-                    println!("raw_tokens_avoided: {}", context_pack.raw_tokens_avoided);
-                }
-            }
+            } => context_cli::run_pack(&workflow, max_tokens, &project_id, json)?,
+            ContextAction::Ingest {
+                workflow,
+                max_tokens,
+                project_id,
+                json,
+            } => context_cli::run_ingest(&workflow, max_tokens, &project_id, json)?,
+            ContextAction::Query {
+                text,
+                project_id,
+                limit,
+                json,
+            } => context_cli::run_query(&text, &project_id, limit, json)?,
         },
         Commands::Job { action } => match action {
             JobAction::Submit {
@@ -8390,6 +8398,74 @@ mod tests {
                 assert!(json);
             }
             _ => panic!("expected context pack command"),
+        }
+    }
+
+    #[test]
+    fn test_context_ingest_command_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "context",
+            "ingest",
+            "--workflow",
+            "diff_triage",
+            "--project-id",
+            "demo",
+            "--json",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Context {
+                action:
+                    ContextAction::Ingest {
+                        workflow,
+                        max_tokens,
+                        project_id,
+                        json,
+                    },
+            } => {
+                assert_eq!(workflow, "diff_triage");
+                assert_eq!(max_tokens, None);
+                assert_eq!(project_id, "demo");
+                assert!(json);
+            }
+            _ => panic!("expected context ingest command"),
+        }
+    }
+
+    #[test]
+    fn test_context_query_command_parses() {
+        let cli = Cli::try_parse_from([
+            "cortex",
+            "context",
+            "query",
+            "--text",
+            "context capsule",
+            "--project-id",
+            "demo",
+            "--limit",
+            "3",
+            "--json",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Context {
+                action:
+                    ContextAction::Query {
+                        text,
+                        project_id,
+                        limit,
+                        json,
+                    },
+            } => {
+                assert_eq!(text, "context capsule");
+                assert_eq!(project_id, "demo");
+                assert_eq!(limit, 3);
+                assert!(json);
+            }
+            _ => panic!("expected context query command"),
         }
     }
 
