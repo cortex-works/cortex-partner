@@ -59,6 +59,14 @@ fn context_storage_item_id(project_id: &str, capsule: &ContextCapsule) -> String
     format!("cap_{}", &namespaced[..16])
 }
 
+fn context_source_namespace(source_uri: &str) -> String {
+    source_uri
+        .rsplit_once('/')
+        .map(|(namespace, _)| namespace.to_string())
+        .filter(|namespace| !namespace.is_empty())
+        .unwrap_or_else(|| source_uri.to_string())
+}
+
 fn serialize_json<T: Serialize>(value: &T) -> Result<String, rusqlite::Error> {
     serde_json::to_string(value)
         .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))
@@ -193,8 +201,34 @@ impl Database {
         self.ensure_arena_tool_event_columns()?;
         self.ensure_tool_invocation_columns()?;
         self.ensure_dynamic_tool_invocation_columns()?;
+        self.ensure_context_item_columns()?;
         self.ensure_mixed_mode_plan_indexes()?;
         self.ensure_provider_probe_columns()
+    }
+
+    fn ensure_context_item_columns(&self) -> Result<(), rusqlite::Error> {
+        let existing = self.table_columns("context_items")?;
+        for (column, sql_type) in [
+            ("origin_item_id", "TEXT"),
+            ("workflow_id", "TEXT"),
+            ("source_namespace", "TEXT"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                self.conn.execute(
+                    &format!("ALTER TABLE context_items ADD COLUMN {column} {sql_type}"),
+                    [],
+                )?;
+            }
+        }
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_context_items_origin ON context_items(origin_item_id)",
+            [],
+        )?;
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_context_items_workflow ON context_items(workflow_id)",
+            [],
+        )?;
+        Ok(())
     }
 
     fn ensure_provider_runtime_columns(&self) -> Result<(), rusqlite::Error> {
@@ -3392,9 +3426,16 @@ impl Database {
         pack: &ContextFabricPack,
         created_at: &str,
     ) -> Result<(), rusqlite::Error> {
-        for selected in &pack.selected_capsules {
+        for (index, selected) in pack.selected_capsules.iter().enumerate() {
             let capsule = &selected.capsule;
             let storage_item_id = context_storage_item_id(&pack.project_id, capsule);
+            let origin_item_id = pack
+                .budget_decision
+                .selected_items
+                .get(index)
+                .cloned()
+                .unwrap_or_else(|| storage_item_id.clone());
+            let source_namespace = context_source_namespace(&capsule.source_uri);
             let summary_l1 = if capsule.preview.is_empty() {
                 None
             } else {
@@ -3403,13 +3444,17 @@ impl Database {
 
             self.conn.execute(
                 "INSERT INTO context_items
-                 (item_id, project_id, kind, source_uri, path, content_hash, chunk_hash,
+                 (item_id, project_id, origin_item_id, workflow_id, source_namespace,
+                  kind, source_uri, path, content_hash, chunk_hash,
                   summary_l0, summary_l1, preview, token_estimate, byte_count,
                   secret_scan_status, freshness_status, confidence, noise_score,
                   created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
                  ON CONFLICT(item_id) DO UPDATE SET
                     project_id=excluded.project_id,
+                    origin_item_id=excluded.origin_item_id,
+                    workflow_id=excluded.workflow_id,
+                    source_namespace=excluded.source_namespace,
                     kind=excluded.kind,
                     source_uri=excluded.source_uri,
                     path=excluded.path,
@@ -3428,6 +3473,9 @@ impl Database {
                 params![
                     storage_item_id,
                     pack.project_id,
+                    origin_item_id,
+                    pack.workflow_id,
+                    source_namespace,
                     serde_json::to_string(&capsule.kind)
                         .unwrap_or_else(|_| "\"tool_result\"".to_string())
                         .trim_matches('"')
@@ -3534,7 +3582,8 @@ impl Database {
         let candidate_limit = (limit.saturating_mul(5)).clamp(10, 250);
 
         let mut stmt = self.conn.prepare(
-            "SELECT item_id, project_id, kind, source_uri, path, content_hash,
+            "SELECT item_id, project_id, origin_item_id, workflow_id, source_namespace,
+                    kind, source_uri, path, content_hash,
                     summary_l0, summary_l1, preview, token_estimate, byte_count,
                     secret_scan_status, freshness_status, confidence, noise_score,
                     created_at, updated_at
@@ -3548,21 +3597,24 @@ impl Database {
             Ok(ContextItemRow {
                 item_id: row.get(0)?,
                 project_id: row.get(1)?,
-                kind: row.get(2)?,
-                source_uri: row.get(3)?,
-                path: row.get(4)?,
-                content_hash: row.get(5)?,
-                summary_l0: row.get(6)?,
-                summary_l1: row.get(7)?,
-                preview: row.get(8)?,
-                token_estimate: row.get(9)?,
-                byte_count: row.get(10)?,
-                secret_scan_status: row.get(11)?,
-                freshness_status: row.get(12)?,
-                confidence: row.get(13)?,
-                noise_score: row.get(14)?,
-                created_at: row.get(15)?,
-                updated_at: row.get(16)?,
+                origin_item_id: row.get(2)?,
+                workflow_id: row.get(3)?,
+                source_namespace: row.get(4)?,
+                kind: row.get(5)?,
+                source_uri: row.get(6)?,
+                path: row.get(7)?,
+                content_hash: row.get(8)?,
+                summary_l0: row.get(9)?,
+                summary_l1: row.get(10)?,
+                preview: row.get(11)?,
+                token_estimate: row.get(12)?,
+                byte_count: row.get(13)?,
+                secret_scan_status: row.get(14)?,
+                freshness_status: row.get(15)?,
+                confidence: row.get(16)?,
+                noise_score: row.get(17)?,
+                created_at: row.get(18)?,
+                updated_at: row.get(19)?,
             })
         })?;
 
@@ -3805,6 +3857,9 @@ pub struct ArenaRunReport {
 pub struct ContextItemRow {
     pub item_id: String,
     pub project_id: String,
+    pub origin_item_id: Option<String>,
+    pub workflow_id: Option<String>,
+    pub source_namespace: Option<String>,
     pub kind: String,
     pub source_uri: String,
     pub path: Option<String>,
@@ -4773,6 +4828,9 @@ mod tests {
         for column in [
             "item_id",
             "project_id",
+            "origin_item_id",
+            "workflow_id",
+            "source_namespace",
             "kind",
             "source_uri",
             "content_hash",
@@ -4818,6 +4876,26 @@ mod tests {
         assert_eq!(stored_pack.project_id, "default");
         assert_eq!(stored_pack.workflow_id.as_deref(), Some("diff_triage"));
         assert!(stored_pack.selected_items_json.contains("cap_"));
+
+        let (origin_item_id, workflow_id, source_namespace): (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = db
+            .conn()
+            .query_row(
+                "SELECT origin_item_id, workflow_id, source_namespace
+                 FROM context_items WHERE project_id = ?1 LIMIT 1",
+                params!["default"],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(origin_item_id.as_deref(), Some("1:git.diff_summary"));
+        assert_eq!(workflow_id.as_deref(), Some("diff_triage"));
+        assert_eq!(
+            source_namespace.as_deref(),
+            Some("cortex://dynamic/git.diff_summary")
+        );
 
         let hits = db
             .query_context_items("default", "rust context capsule", 5)

@@ -17,11 +17,12 @@
 - `apps/web/src/dashboard_ui.ts` and `docs/context-fabric-roadmap.md`: partner planner guardrails now have common-user presets plus advanced numeric tuning, and the Context Fabric roadmap captures the next must-have modules for context expansion, paging, retrieval, evidence, routine workers, telemetry, and evaluator coverage.
 - `cortex-core/src/context_capsule.rs`, `cortex-cli/src/main.rs`, `cortex-storage/src/schema.rs`, and `scripts/context-capsule-proof.sh`: Context Fabric Batch V now has a capsule/pack/trace contract, `cortex context pack` CLI output, base SQLite context tables, and proof coverage for handle-oriented selected capsules and safety metadata.
 - `cortex-cli/src/context_cli.rs`, `cortex-cli/src/main.rs`, `cortex-storage/src/db.rs`, and `scripts/context-store-proof.sh`: Context Fabric Batch W now has local `cortex context ingest/query` commands, pack persistence into `context_items`/`context_packs`, bounded query ranking, and proof coverage for ingest-to-query roundtrips.
+- `cortex-storage/src/schema.rs` and `cortex-storage/src/db.rs`: `context_items` now persist first-class `origin_item_id`, `workflow_id`, and `source_namespace` metadata with migration-safe backfill helpers and storage tests covering the new identity fields.
+- `apps/web/src/dashboard_ui.ts`, `apps/web/src/partner_planner_views.ts`, `apps/web/src/partner_planner_context_memory.ts`, and `apps/web/src/partner_planner_proof.ts`: Partner Planner Readiness rendering now delegates plan/budget/route cards, memory-context interactions, and proof status content to dedicated view modules so the dashboard shell stays focused on orchestration/state wiring.
 
 ## New Batch
 
-- `cortex-storage/src/schema.rs`: add first-class `origin_item_id` and workflow/source namespace fields to `context_items` instead of relying on derived capsule ids alone for storage identity; the current schema loses the original compact item id when data is ingested.
-- `apps/web/src/dashboard_ui.ts`: extract the Partner Planner Readiness panel into dedicated planner/context/proof view modules instead of keeping plan, budget, route, memory-store, and proof rendering in one oversized function; the current monolith now owns too many UI states and action handlers.
+- No open items currently.
 
 ## Review Notes
 

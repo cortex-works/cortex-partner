@@ -519,6 +519,9 @@ CREATE INDEX IF NOT EXISTS idx_dynamic_invocations_created ON dynamic_tool_invoc
 CREATE TABLE IF NOT EXISTS context_items (
     item_id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
+    origin_item_id TEXT,
+    workflow_id TEXT,
+    source_namespace TEXT,
     kind TEXT NOT NULL,
     source_uri TEXT NOT NULL,
     path TEXT,
@@ -538,6 +541,8 @@ CREATE TABLE IF NOT EXISTS context_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_context_items_project ON context_items(project_id);
+CREATE INDEX IF NOT EXISTS idx_context_items_origin ON context_items(origin_item_id);
+CREATE INDEX IF NOT EXISTS idx_context_items_workflow ON context_items(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_context_items_kind ON context_items(kind);
 CREATE INDEX IF NOT EXISTS idx_context_items_path ON context_items(path);
 CREATE INDEX IF NOT EXISTS idx_context_items_content_hash ON context_items(content_hash);

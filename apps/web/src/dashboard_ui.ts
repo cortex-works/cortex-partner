@@ -8,8 +8,6 @@ import type {
   CacheRefreshResponse,
   CliEngineValidation,
   ConfigValidateResponse,
-  ContextIngestResponse,
-  ContextQueryResponse,
   DynamicToolInfo,
   MatchmakerPlanResponse,
   ModelInfo,
@@ -32,6 +30,16 @@ import type {
 } from "./types";
 import { WORKFLOW_IDS } from "./types";
 import type * as apiModule from "./api";
+import {
+  renderPartnerContextMemoryCard,
+  type PartnerContextMemoryState,
+} from "./partner_planner_context_memory";
+import { renderPartnerPlannerProofStatusCard } from "./partner_planner_proof";
+import {
+  renderPartnerPlannerBudgetCard,
+  renderPartnerPlannerPlanCard,
+  renderPartnerPlannerRouteCard,
+} from "./partner_planner_views";
 import { escapeHtml, formatStatus } from "./safety";
 import {
   capText,
@@ -1537,18 +1545,6 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     route: PartnerPlannerSectionState<PartnerRoute>;
   };
 
-  type PartnerContextMemoryState = {
-    projectId: string;
-    queryText: string;
-    limit: number;
-    ingestStatus: "idle" | "loading" | "success" | "error";
-    queryStatus: "idle" | "loading" | "success" | "error";
-    ingest?: ContextIngestResponse;
-    query?: ContextQueryResponse;
-    ingestError?: string;
-    queryError?: string;
-  };
-
   const controls = document.createElement("div");
   controls.className = "routing-controls";
   controls.setAttribute("data-testid", "partner-planner-controls");
@@ -1746,51 +1742,6 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     queryStatus: "idle",
   };
 
-  const proofCommands = [
-    "./scripts/normal-proof-meta-audit.sh",
-    "./scripts/normal-verify.sh --fast --serial-rust",
-    "CORTEX_BIN=target/debug/cortex ./scripts/execute-real-status-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/operator-approval-ceremony-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/approval-issuer-status-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/signing-policy-status-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-signing-policy-boundary-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/approval-validation-chain-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/validation-chain-status-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-validation-chain-boundary-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/explicit-enablement-status-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-explicit-enablement-boundary-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/production-audit-ledger-status-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/patch-application-status-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-architecture-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-readiness-freeze-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-plan-dry-run-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-executor-decision-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-apply-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-fixture-rollback-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-production-guard-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-approval-issuer-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-audit-ledger-persistence-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-packet-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-limited-executor-chain-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-preflight-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-confirmation-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/write-recovery-drill-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-plan-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-executor-boundary-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-limited-executor-boundary-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-safety-metadata-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-preflight-metadata-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-write-readiness-freeze-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-repo-executor-boundary-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-approval-signing-boundary-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-partner-api-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-context-api-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/dashboard-snapshot-api-proof.sh",
-    "./scripts/dashboard-planner-browser-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/mcp-resource-read-proof.sh",
-    "CORTEX_BIN=target/debug/cortex ./scripts/compact-snapshot-store-proof.sh",
-  ];
-
   const createListSection = (title: string, items: string[], emptyText: string): HTMLElement => {
     const block = document.createElement("div");
     block.appendChild(createText("h4", `${title} (${items.length})`, "section-label"));
@@ -1875,11 +1826,6 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
 
   const summaryValue = (value: string): string => capText(redactSecretLikeText(value), 120);
 
-  const withTestId = <T extends HTMLElement>(element: T, testId: string): T => {
-    element.setAttribute("data-testid", testId);
-    return element;
-  };
-
   const buildCompactSummary = (
     selectedWorkflow: string,
     sections: PartnerPlannerSections,
@@ -1926,140 +1872,58 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
     return lines.join("\n");
   };
 
-  const renderSectionErrorCard = (title: string, error: string, testId: string): HTMLElement => {
-    return withTestId(renderCard(title, [
-      createBadgeRow([{ label: "error", tone: "danger", chip: true }]),
-      createText("p", `${title} error: ${error}`, "callout"),
-    ]), testId);
-  };
-
-  const renderSectionLoadingCard = (title: string, testId: string): HTMLElement => {
-    return withTestId(renderCard(title, [
-      createBadgeRow([{ label: "loading", tone: "neutral", chip: true }]),
-      createText("p", `${title} loading...`, "callout"),
-    ]), testId);
-  };
-
   const renderPlanCard = (state: PartnerPlannerSectionState<PartnerPlan>): HTMLElement => {
-    const testId = "partner-planner-plan-card";
-    if (state.status === "loading") {
-      return renderSectionLoadingCard("Plan", testId);
-    }
-    if (state.error) {
-      return renderSectionErrorCard("Plan", state.error, testId);
-    }
-
-    const plan = state.data;
-    if (!plan) {
-      return renderSectionErrorCard("Plan", "Plan endpoint returned no data.", testId);
-    }
-
-    const metrics = document.createElement("div");
-    metrics.className = "metric-grid";
-    metrics.appendChild(createMetricCard("Context budget", String(plan.context_budget_tokens), "Planner token cap", "accent"));
-    metrics.appendChild(createMetricCard("Estimated input", String(plan.estimated_input_tokens), "Compact prompt estimate", "neutral"));
-    metrics.appendChild(createMetricCard("Expected savings", String(plan.expected_savings_tokens), "Tokens avoided before routing", plan.expected_savings_tokens > 0 ? "success" : "neutral"));
-
-    return withTestId(renderCard("Plan", [
-      createInfoGrid([
-        ["workflow_id", plan.workflow_id],
-        ["task_classification", plan.task_classification],
-        ["mode", plan.mode],
-        ["provider_recommendation", plan.provider_recommendation ?? "none"],
-        ["model_recommendation", plan.model_recommendation ?? "none"],
-      ]),
-      metrics,
-      createChipSection("Selected tools", plan.selected_tools ?? [], "No tools selected."),
-      createChipSection("Skipped tools", plan.skipped_tools ?? [], "No tools skipped."),
-      createListSection("Safety notes", plan.safety_notes ?? [], "No safety notes recorded."),
-      createListSection("Next actions", plan.next_actions ?? [], "No next actions recorded."),
-      createReasonCallout("Reason", plan.reason || "No planner rationale recorded."),
-    ]), testId);
+    return renderPartnerPlannerPlanCard(state, {
+      renderCard,
+      createText,
+      createBadgeRow,
+      createInfoGrid,
+      createMetricCard,
+      createChipSection,
+      createListSection,
+      createReasonCallout,
+      createCandidateSection,
+      humanizeWorkflowId,
+      yesNo,
+      formatRatio,
+      formatPercent,
+    });
   };
 
   const renderBudgetCard = (state: PartnerPlannerSectionState<PartnerBudget>): HTMLElement => {
-    const testId = "partner-planner-budget-card";
-    if (state.status === "loading") {
-      return renderSectionLoadingCard("Budget", testId);
-    }
-    if (state.error) {
-      return renderSectionErrorCard("Budget", state.error, testId);
-    }
-
-    const budget = state.data;
-    if (!budget) {
-      return renderSectionErrorCard("Budget", "Budget endpoint returned no data.", testId);
-    }
-
-    const decision = budget.budget_decision;
-    const metrics = document.createElement("div");
-    metrics.className = "metric-grid";
-    metrics.appendChild(createMetricCard("Max input", String(budget.context_budget.max_input_tokens), "Requested workflow input cap", "accent"));
-    metrics.appendChild(createMetricCard("Reserved output", String(budget.context_budget.reserved_output_tokens), "Reserved completion budget", "neutral"));
-    metrics.appendChild(createMetricCard("Tool context budget", String(budget.context_budget.tool_context_budget), "Tool-result budget", "neutral"));
-    metrics.appendChild(createMetricCard("Used tokens", String(decision.used_tokens), "Selected compact context", decision.used_tokens <= decision.tool_context_budget ? "success" : "warning"));
-    metrics.appendChild(createMetricCard("Omitted tokens", String(decision.omitted_tokens), "Tokens removed from raw context", decision.omitted_tokens > 0 ? "warning" : "neutral"));
-    metrics.appendChild(createMetricCard("Compression ratio", formatRatio(decision.compression_ratio), "Lower is smaller context", "success"));
-
-    return withTestId(renderCard("Budget", [
-      createInfoGrid([
-        ["workflow_id", budget.workflow_id],
-        ["safety_status", budget.compact_context_pack.safety_status],
-        ["workflow_ready_for_model", yesNo(budget.compact_context_pack.workflow_ready_for_model)],
-        ["compact_context_tokens", String(budget.compact_context_pack.compact_context_tokens)],
-        ["final_prompt_estimate_tokens", String(budget.compact_context_pack.final_prompt_estimate_tokens)],
-        ["savings_estimate_percent", formatPercent(budget.compact_context_pack.savings_estimate_percent)],
-      ]),
-      metrics,
-      createListSection("Selected items", decision.selected_items ?? [], "No compact items selected."),
-      createListSection("Omitted items", decision.omitted_items ?? [], "No compact items omitted."),
-      createReasonCallout("Budget decision", decision.reason || "No budget rationale recorded."),
-    ]), testId);
+    return renderPartnerPlannerBudgetCard(state, {
+      renderCard,
+      createText,
+      createBadgeRow,
+      createInfoGrid,
+      createMetricCard,
+      createChipSection,
+      createListSection,
+      createReasonCallout,
+      createCandidateSection,
+      humanizeWorkflowId,
+      yesNo,
+      formatRatio,
+      formatPercent,
+    });
   };
 
   const renderRouteCard = (state: PartnerPlannerSectionState<PartnerRoute>): HTMLElement => {
-    const testId = "partner-planner-route-card";
-    if (state.status === "loading") {
-      return renderSectionLoadingCard("Route", testId);
-    }
-    if (state.error) {
-      return renderSectionErrorCard("Route", state.error, testId);
-    }
-
-    const route = state.data;
-    if (!route) {
-      return renderSectionErrorCard("Route", "Route endpoint returned no data.", testId);
-    }
-
-    const decision = route.budget_decision;
-    const metrics = document.createElement("div");
-    metrics.className = "metric-grid";
-    metrics.appendChild(createMetricCard("Selected provider", route.selected_provider, "Chosen provider route", "accent"));
-    metrics.appendChild(createMetricCard("Selected model", route.selected_model, "Chosen model route", "success"));
-    metrics.appendChild(createMetricCard("Selected mode", route.selected_mode, humanizeWorkflowId(route.workflow_id), "neutral"));
-    metrics.appendChild(createMetricCard("Tools first", yesNo(route.tools_first), route.tools_first ? "Compact tools precede model routing" : "Direct route first", route.tools_first ? "success" : "warning"));
-    metrics.appendChild(createMetricCard("Fallback chain", String((route.fallback_chain ?? []).length), "Additional candidate routes", (route.fallback_chain ?? []).length > 0 ? "success" : "neutral"));
-    metrics.appendChild(createMetricCard("Rejected candidates", String((route.rejected_candidates ?? []).length), "Candidates excluded by policy or readiness", (route.rejected_candidates ?? []).length > 0 ? "warning" : "neutral"));
-
-    return withTestId(renderCard("Route", [
-      createInfoGrid([
-        ["workflow_id", route.workflow_id],
-        ["selected_provider", route.selected_provider],
-        ["selected_model", route.selected_model],
-        ["selected_mode", route.selected_mode],
-        ["tools_first", yesNo(route.tools_first)],
-      ]),
-      metrics,
-      createReasonCallout("Route reason", route.reason || "No route rationale recorded."),
-      createCandidateSection("Fallback chain", route.fallback_chain ?? [], "No fallback candidates recorded."),
-      createCandidateSection("Rejected candidates", route.rejected_candidates ?? [], "No rejected candidates recorded."),
-      createInfoGrid([
-        ["budget.used_tokens", String(decision.used_tokens)],
-        ["budget.omitted_tokens", String(decision.omitted_tokens)],
-        ["budget.tool_context_budget", String(decision.tool_context_budget)],
-        ["budget.compression_ratio", formatRatio(decision.compression_ratio)],
-      ]),
-    ]), testId);
+    return renderPartnerPlannerRouteCard(state, {
+      renderCard,
+      createText,
+      createBadgeRow,
+      createInfoGrid,
+      createMetricCard,
+      createChipSection,
+      createListSection,
+      createReasonCallout,
+      createCandidateSection,
+      humanizeWorkflowId,
+      yesNo,
+      formatRatio,
+      formatPercent,
+    });
   };
 
   const renderSnapshotStoreCard = (): HTMLElement => {
@@ -2165,473 +2029,41 @@ function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): 
   };
 
   const renderProofStatusCard = (): HTMLElement => {
-    const card = renderCard("Planner Proof Status", [
-      createText(
-        "p",
-        "Local proof commands for normal development. This card shows the frozen write-readiness decision state and the next safe architecture-only work state: repo-root executor stays design-gated, repo-root execution stays disabled, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements stay required and not enabled, recovery snapshot stays modeled but unavailable, snapshot capture stays unavailable, restore execution stays unavailable, restore validation stays blocked by design, the production audit ledger stays modeled but unavailable, tamper evidence, append-only storage, and external export stay required, patch application stays design-only, write readiness stays not ready, explicit enablement stays missing, enablement allowed stays no, continuous architecture work stays allowed, irreversible actions stay blocked, release actions stay blocked, live-provider actions stay blocked, production-write actions stay blocked, the next safe categories stay docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only, MCP write tools stay none, the final write decision remains stop or future enablement design, and the decision packet stays documented at docs/write-readiness-decision-packet.md alongside the freeze proofs.",
-        "panel-note",
-      ),
-      createChipRow([
-        { label: "read-only", tone: "success" },
-        { label: "write tools disabled", tone: "success" },
-        { label: "Fixture executor: available", tone: "success" },
-        { label: "Fixture rollback: available", tone: "success" },
-        { label: "Repo-root executor: design-gated", tone: "success" },
-        { label: "Repo-root execution: disabled", tone: "success" },
-        { label: "Production execution: disabled", tone: "success" },
-        { label: "approval ceremony: draft-only", tone: "success" },
-        { label: "Approval issuer: draft-only", tone: "success" },
-        { label: "Token issuance: unavailable", tone: "success" },
-        { label: "Signing policy: modeled, not configured", tone: "success" },
-        { label: "Signature generation: unavailable", tone: "success" },
-        { label: "Validation chain: blocked by design", tone: "success" },
-        { label: "recovery: required, not enabled", tone: "success" },
-        { label: "Recovery snapshot: modeled, unavailable", tone: "success" },
-        { label: "Snapshot capture: unavailable", tone: "success" },
-        { label: "Restore execution: unavailable", tone: "success" },
-        { label: "Restore validation: blocked by design", tone: "success" },
-        { label: "Production audit ledger: modeled, unavailable", tone: "success" },
-        { label: "Patch application: design-only", tone: "success" },
-        { label: "Write readiness: not ready", tone: "success" },
-        { label: "Explicit enablement: missing", tone: "success" },
-        { label: "Enablement allowed: no", tone: "success" },
-        { label: "Architecture next: ready for continuous work", tone: "success" },
-        { label: "Continuous architecture work: allowed", tone: "success" },
-        { label: "Irreversible actions: blocked", tone: "success" },
-        { label: "Release actions: blocked", tone: "success" },
-        { label: "Live-provider actions: blocked", tone: "success" },
-        { label: "Production-write actions: blocked", tone: "success" },
-        { label: "MCP tools: metadata-only", tone: "success" },
-        { label: "MCP approval/signing tools: metadata-only", tone: "success" },
-        { label: "MCP production audit tools: metadata-only", tone: "success" },
-        { label: "MCP patch application tools: metadata-only", tone: "success" },
-        { label: "MCP recovery tools: metadata-only", tone: "success" },
-        { label: "MCP repo executor: metadata-only", tone: "success" },
-        { label: "limited executor: preflight only", tone: "success" },
-        { label: "confirmation: fixture drill only", tone: "success" },
-        { label: "recovery drill: fixture-only proof available", tone: "success" },
-        { label: "production apply: unavailable", tone: "success" },
-        { label: "MCP write tools: unavailable", tone: "success" },
-        { label: "dry-run write planning available", tone: "success" },
-        { label: "diff preview: available", tone: "success" },
-        { label: "executor status: disabled", tone: "success" },
-        { label: "fixture executor proof: available", tone: "success" },
-        { label: "fixture apply proof: available", tone: "success" },
-        { label: "fixture rollback proof: available", tone: "success" },
-        { label: "limited executor chain: available", tone: "success" },
-        { label: "production execution: unavailable", tone: "success" },
-        { label: "write approval issuer: fixture-only preview", tone: "success" },
-        { label: "audit ledger: preview/fixture persistent", tone: "success" },
-        { label: "recovery packet: fixture-only", tone: "success" },
-        { label: "production approval: unavailable", tone: "success" },
-        { label: "production recovery: unavailable", tone: "success" },
-        { label: "repo mutation: unavailable", tone: "success" },
-        { label: "MCP limited executor boundary: available", tone: "success" },
-        { label: "MCP write tools: none", tone: "success" },
-        { label: "Final decision required: stop or future enablement design", tone: "success" },
-        { label: "mocked browser proof", tone: "success" },
-        { label: "no live provider calls", tone: "success" },
-      ]),
-      createText(
-        "p",
-        "Write tools stay disabled in the dashboard. Direct production execution remains disabled and inert, repo-root execution remains disabled, the operator approval ceremony stays draft-only, the approval issuer stays draft-only, token issuance stays unavailable, the signing policy stays modeled, not configured, signature generation stays unavailable, the approval validation chain stays blocked by design, recovery requirements remain required but not enabled, recovery snapshot capture and restore remain unavailable, restore validation remains blocked by design, the production audit ledger remains modeled but unavailable, tamper evidence, append-only storage, and external export remain required, patch application remains design-only, write readiness remains not ready, explicit enablement remains missing, enablement allowed remains no, continuous architecture work remains allowed for docs-only, schema-only, metadata-only MCP, dashboard visibility, proof-only, and local fixture-only work, irreversible actions remain blocked, release actions remain blocked, live-provider actions remain blocked, production-write actions remain blocked, all major write models remain metadata or status only, the final write decision remains stop or future enablement design, and no Issue Approval, Sign Approval, production execution, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.",
-        "panel-note",
-      ),
-      createInfoGrid([
-        ["Partner command proof", "available"],
-        ["Production execution status proof", "available"],
-        ["Operator approval ceremony proof", "available"],
-        ["Approval issuer status proof", "available"],
-        ["Signing policy status proof", "available"],
-        ["Approval validation chain proof", "available"],
-        ["Validation chain status proof", "available"],
-        ["Explicit enablement status proof", "available"],
-        ["Recovery snapshot status proof", "available"],
-        ["Recovery restore validation proof", "available"],
-        ["Production audit ledger status proof", "available"],
-        ["Patch application status proof", "available"],
-        ["Write readiness architecture proof", "available"],
-        ["Write readiness freeze proof", "available"],
-        ["Architecture next proof", "available"],
-        ["Write plan proof", "available"],
-        ["Write executor decision proof", "available"],
-        ["Fixture executor", "available"],
-        ["Fixture executor proof", "available"],
-        ["Fixture apply proof", "available"],
-        ["Fixture rollback", "available"],
-        ["Fixture rollback proof", "available"],
-        ["Repo-root executor", "design-gated"],
-        ["Repo-root execution", "disabled"],
-        ["Production execution", "disabled"],
-        ["Approval ceremony", "draft-only"],
-        ["Approval issuer", "draft-only"],
-        ["Token issuance", "unavailable"],
-        ["Signing policy", "modeled, not configured"],
-        ["Signature generation", "unavailable"],
-        ["Validation chain", "blocked by design"],
-        ["Recovery", "required, not enabled"],
-        ["Recovery snapshot", "modeled, unavailable"],
-        ["Snapshot capture", "unavailable"],
-        ["Restore execution", "unavailable"],
-        ["Restore validation", "blocked by design"],
-        ["Production audit ledger", "modeled, unavailable"],
-        ["Patch application", "design-only"],
-        ["Write readiness", "not ready"],
-        ["Explicit enablement", "missing"],
-        ["Enablement allowed", "no"],
-        ["Architecture next", "ready for continuous work"],
-        ["Continuous architecture work", "allowed"],
-        ["Irreversible actions", "blocked"],
-        ["Release actions", "blocked"],
-        ["Live-provider actions", "blocked"],
-        ["Production-write actions", "blocked"],
-        ["Limited executor chain proof", "available"],
-        ["Production guard proof", "available"],
-        ["Write approval issuer proof", "available"],
-        ["Write audit ledger proof", "available"],
-        ["Write recovery packet proof", "available"],
-        ["Write preflight proof", "available"],
-        ["Write confirmation proof", "available"],
-        ["Write recovery drill proof", "available"],
-        ["MCP write plan proof", "available"],
-        ["MCP executor boundary proof", "available"],
-        ["MCP approval signing boundary proof", "available"],
-        ["MCP validation chain boundary proof", "available"],
-        ["MCP write readiness freeze proof", "available"],
-        ["MCP architecture next proof", "available"],
-        ["MCP explicit enablement boundary proof", "available"],
-        ["MCP recovery boundary proof", "available"],
-        ["MCP limited executor boundary proof", "available"],
-        ["MCP write safety metadata proof", "available"],
-        ["MCP write preflight metadata proof", "available"],
-        ["MCP tools", "metadata-only"],
-        ["MCP approval/signing tools", "metadata-only"],
-        ["MCP production audit tools", "metadata-only"],
-        ["MCP patch application tools", "metadata-only"],
-        ["MCP recovery tools", "metadata-only"],
-        ["MCP repo executor", "metadata-only"],
-        ["Limited executor", "preflight only"],
-        ["Confirmation", "fixture drill only"],
-        ["Recovery drill", "fixture-only proof available"],
-        ["Production apply", "unavailable"],
-        ["MCP write tools", "none"],
-        ["Write tools", "disabled"],
-        ["Dry-run write plan", "available"],
-        ["Diff preview", "available"],
-        ["Executor status", "disabled"],
-        ["Fixture apply proof", "available"],
-        ["Fixture rollback proof", "available"],
-        ["Write approval issuer", "fixture-only preview"],
-        ["Audit ledger", "preview/fixture persistent"],
-        ["Recovery packet", "fixture-only"],
-        ["Production approval", "unavailable"],
-        ["Production recovery", "unavailable"],
-        ["Production execution", "unavailable"],
-        ["Repo mutation", "unavailable"],
-        ["Final decision required", "stop or future enablement design"],
-        ["Decision packet", "docs/write-readiness-decision-packet.md"],
-        ["Approval boundary", "production_blocked / dry_run_plan only"],
-        ["Safety model", "docs/write-tool-safety-model.md"],
-        ["Dashboard API proof", "available"],
-        ["Dashboard context proof", "available"],
-        ["Browser planner proof", "optional"],
-        ["MCP resource proof", "available"],
-        ["Compact snapshot store proof", "available"],
-        ["Normal verify", "fast/serial recommended"],
-      ]),
-      renderList(proofCommands, { emptyText: "No local proof commands." }),
-    ]);
-    card.setAttribute("data-testid", "partner-planner-proof-status-card");
-    return card;
+    return renderPartnerPlannerProofStatusCard({
+      renderCard,
+      createText,
+      createChipRow,
+      createInfoGrid,
+      renderList,
+    });
   };
 
   let summaryCopyFeedback = "";
 
   const renderContextMemoryCard = (selectedWorkflow: string): HTMLElement => {
-    const card = renderCard("Partner Memory Context", [
-      createText(
-        "p",
-        "Persist compact workflow context into the local SQLite memory layer, then query bounded capsule hits without replaying raw tool output.",
-        "panel-note",
-      ),
-      createChipRow([
-        { label: "local SQLite", tone: "success" },
-        { label: "bounded hits", tone: "success" },
-        { label: "compact capsules only", tone: "success" },
-        { label: "raw output avoided", tone: "success" },
-      ]),
-    ]);
-    card.setAttribute("data-testid", "partner-planner-context-memory-card");
-
-    const controls = document.createElement("div");
-    controls.className = "routing-controls";
-
-    const projectField = document.createElement("label");
-    projectField.className = "control-field";
-    projectField.appendChild(createText("span", "Project ID", "info-label"));
-    const projectInput = document.createElement("input");
-    projectInput.type = "text";
-    projectInput.value = contextMemoryState.projectId;
-    projectInput.placeholder = "default";
-    projectInput.setAttribute("data-testid", "partner-planner-context-project");
-    projectField.appendChild(projectInput);
-    controls.appendChild(projectField);
-
-    const queryField = document.createElement("label");
-    queryField.className = "control-field";
-    queryField.appendChild(createText("span", "Memory query", "info-label"));
-    const queryInput = document.createElement("input");
-    queryInput.type = "text";
-    queryInput.value = contextMemoryState.queryText;
-    queryInput.placeholder = "project";
-    queryInput.setAttribute("data-testid", "partner-planner-context-query");
-    queryField.appendChild(queryInput);
-    controls.appendChild(queryField);
-
-    const limitField = document.createElement("label");
-    limitField.className = "control-field";
-    limitField.appendChild(createText("span", "Hit limit", "info-label"));
-    const limitSelect = document.createElement("select");
-    limitSelect.setAttribute("data-testid", "partner-planner-context-limit");
-    for (const value of [3, 5, 10]) {
-      const option = document.createElement("option");
-      option.value = String(value);
-      option.textContent = String(value);
-      if (contextMemoryState.limit === value) {
-        option.selected = true;
-      }
-      limitSelect.appendChild(option);
-    }
-    limitField.appendChild(limitSelect);
-    controls.appendChild(limitField);
-
-    const actions = document.createElement("div");
-    actions.className = "button-row";
-
-    const ingestButton = document.createElement("button");
-    ingestButton.type = "button";
-    ingestButton.textContent = "Store Workflow Context";
-    ingestButton.setAttribute("data-testid", "partner-planner-context-ingest");
-
-    const queryButton = document.createElement("button");
-    queryButton.type = "button";
-    queryButton.textContent = "Search Memory";
-    queryButton.setAttribute("data-testid", "partner-planner-context-query-run");
-
-    actions.appendChild(ingestButton);
-    actions.appendChild(queryButton);
-
-    const memoryStatus = createStatusLine();
-    memoryStatus.setAttribute("data-testid", "partner-planner-context-status");
-
-    const memoryResults = document.createElement("div");
-    memoryResults.setAttribute("data-testid", "partner-planner-context-results");
-
-    const syncMemoryInputs = (): void => {
-      contextMemoryState.projectId = projectInput.value.trim() || "default";
-      contextMemoryState.queryText = queryInput.value.trim();
-      const parsed = Number.parseInt(limitSelect.value, 10);
-      contextMemoryState.limit = Number.isFinite(parsed) ? parsed : 5;
-    };
-
-    const renderMemoryState = (): void => {
-      const isBusy = contextMemoryState.ingestStatus === "loading" || contextMemoryState.queryStatus === "loading";
-      ingestButton.disabled = isBusy;
-      queryButton.disabled = isBusy;
-
-      if (contextMemoryState.ingestStatus === "loading") {
-        setStatusLine(
-          memoryStatus,
-          `Persisting compact ${humanizeWorkflowId(selectedWorkflow)} context for ${contextMemoryState.projectId}...`,
-          "neutral",
-        );
-      } else if (contextMemoryState.queryStatus === "loading") {
-        setStatusLine(
-          memoryStatus,
-          `Searching memory for \"${summaryValue(contextMemoryState.queryText || "project")}\"...`,
-          "neutral",
-        );
-      } else if (contextMemoryState.queryError) {
-        setStatusLine(memoryStatus, contextMemoryState.queryError, "danger");
-      } else if (contextMemoryState.ingestError) {
-        setStatusLine(memoryStatus, contextMemoryState.ingestError, "danger");
-      } else if (contextMemoryState.query) {
-        setStatusLine(
-          memoryStatus,
-          `Found ${contextMemoryState.query.hit_count} memory hit(s) for ${contextMemoryState.query.project_id}.`,
-          "success",
-        );
-      } else if (contextMemoryState.ingest) {
-        setStatusLine(
-          memoryStatus,
-          `Stored ${contextMemoryState.ingest.stored.selected_capsules} compact capsule(s) for ${humanizeWorkflowId(selectedWorkflow)} in ${contextMemoryState.ingest.project_id}.`,
-          "success",
-        );
-      } else {
-        setStatusLine(
-          memoryStatus,
-          "Store a compact workflow pack, then search the local memory layer.",
-          "neutral",
-        );
-      }
-
-      memoryResults.replaceChildren();
-
-      if (!contextMemoryState.ingest && !contextMemoryState.query) {
-        memoryResults.appendChild(
-          createText(
-            "p",
-            "No memory context stored in this panel yet. Use the buttons above to persist a compact workflow pack and run a bounded retrieval query.",
-            "panel-note",
-          ),
-        );
-        return;
-      }
-
-      if (contextMemoryState.ingest) {
-        const ingest = contextMemoryState.ingest;
-        const metrics = document.createElement("div");
-        metrics.className = "metric-grid";
-        metrics.appendChild(createMetricCard("Stored capsules", String(ingest.stored.selected_capsules), "Selected compact items persisted", "success"));
-        metrics.appendChild(createMetricCard("Omitted capsules", String(ingest.stored.omitted_capsules), "Trimmed from stored compact pack", ingest.stored.omitted_capsules > 0 ? "warning" : "neutral"));
-        metrics.appendChild(createMetricCard("Compact tokens", String(ingest.stored.compact_tokens_sent), "Stored prompt-sized context", "accent"));
-        metrics.appendChild(createMetricCard("Raw tokens avoided", String(ingest.stored.raw_tokens_avoided), "Avoided before memory persistence", ingest.stored.raw_tokens_avoided > 0 ? "success" : "neutral"));
-
-        memoryResults.appendChild(renderCard("Stored Pack", [
-          createInfoGrid([
-            ["workflow_id", ingest.workflow_id],
-            ["project_id", ingest.project_id],
-            ["pack_id", ingest.stored.pack_id],
-            ["trace_id", ingest.stored.trace_id],
-          ]),
-          metrics,
-          createListSection(
-            "Selected capsules",
-            ingest.context_pack.selected_capsules.map((item) => `${summaryValue(item.capsule.summary)} · ${summaryValue(item.capsule.source_uri)}`),
-            "No selected capsules stored.",
-          ),
-          createListSection(
-            "Retrieval lanes",
-            ingest.context_pack.trace.retrieval.map((lane) => `${lane.lane}: ${lane.hits}`),
-            "No retrieval lanes recorded.",
-          ),
-        ]));
-      }
-
-      if (contextMemoryState.query) {
-        const query = contextMemoryState.query;
-        memoryResults.appendChild(renderCard("Query Results", [
-          createInfoGrid([
-            ["project_id", query.project_id],
-            ["query", query.query],
-            ["limit", String(query.limit)],
-            ["hit_count", String(query.hit_count)],
-          ]),
-          createListSection(
-            "Bounded hits",
-            query.hits.map((hit) => {
-              const summary = summaryValue(hit.summary ?? hit.source_uri);
-              const preview = hit.preview ? ` · ${summaryValue(hit.preview)}` : "";
-              return `${summary} [${hit.kind}] score=${hit.score} matched=${hit.matched_terms}${preview}`;
-            }),
-            "No memory hits yet.",
-          ),
-        ]));
-      }
-    };
-
-    ingestButton.addEventListener("click", () => {
-      syncMemoryInputs();
-      const actionLoad = loadVersion;
-      contextMemoryState = {
-        ...contextMemoryState,
-        ingestStatus: "loading",
-        ingestError: undefined,
-      };
-      renderMemoryState();
-
-      void api.postContextIngest(selectedWorkflow, contextMemoryState.projectId, currentGuardrails())
-        .then((response) => {
-          if (actionLoad !== loadVersion) {
-            return;
-          }
-          contextMemoryState = {
-            ...contextMemoryState,
-            ingestStatus: "success",
-            ingest: response,
-            ingestError: undefined,
-          };
-          renderMemoryState();
-        })
-        .catch((error) => {
-          if (actionLoad !== loadVersion) {
-            return;
-          }
-          contextMemoryState = {
-            ...contextMemoryState,
-            ingestStatus: "error",
-            ingestError: `Context ingest failed: ${formatPlannerError(error)}`,
-          };
-          renderMemoryState();
-        });
+    return renderPartnerContextMemoryCard({
+      selectedWorkflow,
+      getState: () => contextMemoryState,
+      setState: (state) => {
+        contextMemoryState = state;
+      },
+      getLoadVersion: () => loadVersion,
+      api,
+      getGuardrails: currentGuardrails,
+      helpers: {
+        renderCard,
+        createText,
+        createChipRow,
+        createStatusLine,
+        setStatusLine,
+        createMetricCard,
+        createInfoGrid,
+        createListSection,
+        humanizeWorkflowId,
+        summaryValue,
+        formatPlannerError,
+      },
     });
-
-    queryButton.addEventListener("click", () => {
-      syncMemoryInputs();
-      if (!contextMemoryState.queryText) {
-        contextMemoryState = {
-          ...contextMemoryState,
-          queryStatus: "error",
-          queryError: "Memory query text is required.",
-        };
-        renderMemoryState();
-        return;
-      }
-
-      const actionLoad = loadVersion;
-      contextMemoryState = {
-        ...contextMemoryState,
-        queryStatus: "loading",
-        queryError: undefined,
-      };
-      renderMemoryState();
-
-      void api.getContextQuery(
-        contextMemoryState.projectId,
-        contextMemoryState.queryText,
-        contextMemoryState.limit,
-      )
-        .then((response) => {
-          if (actionLoad !== loadVersion) {
-            return;
-          }
-          contextMemoryState = {
-            ...contextMemoryState,
-            queryStatus: "success",
-            query: response,
-            queryError: undefined,
-          };
-          renderMemoryState();
-        })
-        .catch((error) => {
-          if (actionLoad !== loadVersion) {
-            return;
-          }
-          contextMemoryState = {
-            ...contextMemoryState,
-            queryStatus: "error",
-            queryError: `Memory query failed: ${formatPlannerError(error)}`,
-          };
-          renderMemoryState();
-        });
-    });
-
-    card.appendChild(controls);
-    card.appendChild(actions);
-    card.appendChild(memoryStatus);
-    card.appendChild(memoryResults);
-    renderMemoryState();
-    return card;
   };
 
   const renderReadiness = (
