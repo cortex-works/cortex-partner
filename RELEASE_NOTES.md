@@ -4,7 +4,7 @@
 
 Cortex Partner `v0.1.0-alpha.3` is the published GitHub pre-release for the current local alpha milestone.
 
-The exact published release text lives in `docs/github-release-v0.1.0-alpha.3.md`. This root file stays as the current release-notes entry point while the repository continues in normal development mode.
+This root file is the canonical published release-notes entry point while the repository continues in normal development mode.
 
 ## Release Snapshot
 
@@ -40,4 +40,4 @@ The exact published release text lives in `docs/github-release-v0.1.0-alpha.3.md
 
 - `docs/beta-readiness-roadmap.md` tracks the beta blockers and next batches
 - `docs/alpha-known-limitations.md` tracks the active post-release limitation set
-- `docs/github-release-draft-v0.1.0-alpha-next.md` is the template for the next release notes cycle
+- `docs/release-notes-template.md` is the template for the next release notes cycle

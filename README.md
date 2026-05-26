@@ -13,10 +13,11 @@ cortex-partner is a Rust-first MCP sidecar for coding assistants. It combines pr
 ## Key Docs
 
 - [docs/install.md](docs/install.md) for first-time setup and provider wiring.
+- [docs/mcp-server-setup.md](docs/mcp-server-setup.md) for real MCP stdio setup in editor clients.
 - [docs/alpha-user-guide.md](docs/alpha-user-guide.md) for the mock-safe alpha/demo flow.
 - [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md) for the current write boundary.
 - [docs/beta-readiness-roadmap.md](docs/beta-readiness-roadmap.md) for tracked follow-up work.
-- Historical release and closure notes remain under [docs/](docs/), including [docs/github-release-v0.1.0-alpha.3.md](docs/github-release-v0.1.0-alpha.3.md).
+- Historical deep-dive notes remain under [docs/](docs/) only when still needed for active operations.
 
 ## Configured Providers
 
@@ -37,11 +38,17 @@ source .env
 # Build the CLI
 cargo build
 
+# Build MCP server binary
+cargo build --release --bin cortex-mcp
+
 # Validate the bundled config and provider catalog
 target/debug/cortex config validate
 
 # Check provider env readiness
 target/debug/cortex provider free-doctor
+
+# MCP acceptance (real stdio JSON-RPC)
+./scripts/real-workflow-mcp.sh
 
 # Optional local-model path
 ollama serve

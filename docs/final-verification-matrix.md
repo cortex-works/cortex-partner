@@ -284,7 +284,7 @@ echo "Exit code: $?"  # Should be 0
   PASS: README.md exists
   PASS: docs/release-candidate-readiness.md exists
   PASS: docs/alpha-known-limitations.md exists
-  PASS: docs/github-release-draft-v0.1.0-alpha-next.md exists
+  PASS: docs/release-notes-template.md exists
   PASS: docs/agent-kickoff.md exists
   PASS: project-vision.md exists
 

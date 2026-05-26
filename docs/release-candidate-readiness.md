@@ -15,7 +15,7 @@ Last updated: 2026-05-11
 - This file records the readiness surface that cleared the published alpha.3 release.
 - It is no longer a no-publish gate or a pending release candidate checklist.
 - Current beta planning lives in `docs/beta-readiness-roadmap.md`.
-- Future release-note drafting starts from `docs/github-release-draft-v0.1.0-alpha-next.md`.
+- Future release-note drafting starts from `docs/release-notes-template.md`.
 
 ## Implemented In The Published Alpha
 

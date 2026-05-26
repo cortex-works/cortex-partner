@@ -145,7 +145,7 @@ REQUIRED_DOCS=(
   "README.md"
   "docs/release-candidate-readiness.md"
   "docs/alpha-known-limitations.md"
-  "docs/github-release-draft-v0.1.0-alpha-next.md"
+  "docs/release-notes-template.md"
   "docs/agent-kickoff.md"
   "project-vision.md"
 )

@@ -24,7 +24,7 @@ Last updated: 2026-05-11
 
 - `docs/beta-readiness-roadmap.md` tracks the beta blockers and next batches.
 - `docs/alpha-known-limitations.md` tracks the active post-release limitation set.
-- `docs/github-release-draft-v0.1.0-alpha-next.md` is the starting template for the next release cycle.
+- `docs/release-notes-template.md` is the starting template for the next release cycle.
 
 ## Future Publish Rules
 
@@ -46,7 +46,7 @@ Expected result remains `status=blocked` until all five approval env vars are ex
 
 - Normal mode artifact: changed-files code-review zip only.
 - Release mode artifacts: source archive and screenshot/log review artifact only after explicit approval.
-- Use `docs/github-release-draft-v0.1.0-alpha-next.md` as the draft entry point for the next publish cycle.
+- Use `docs/release-notes-template.md` as the draft entry point for the next publish cycle.
 
 ## Post-Release Constraint
 

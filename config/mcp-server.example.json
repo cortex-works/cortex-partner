@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "cortex-partner": {
+      "command": "/absolute/path/to/cortex-partner/target/release/cortex-mcp",
+      "args": [],
+      "env": {
+        "CORTEX_PROVIDER_MODE": "mock",
+        "CORTEX_MCP_PROVIDER_MODE": "mock",
+        "CORTEX_DATA_DIR": "/absolute/path/to/.cortex"
+      }
+    }
+  }
+}

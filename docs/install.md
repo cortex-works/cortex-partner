@@ -41,6 +41,26 @@ To inspect the registered API surface without starting the browser:
 target/debug/cortex dashboard routes
 ```
 
+## MCP Server Setup (Real Use)
+
+Build and verify the MCP server binary:
+
+```bash
+cargo build --release --bin cortex-mcp
+
+# protocol acceptance proof
+./scripts/real-workflow-mcp.sh
+./scripts/v0.1-mcp-acceptance.sh
+```
+
+Then configure your MCP client to launch the stdio server command:
+
+```bash
+./target/release/cortex-mcp
+```
+
+For full config examples and troubleshooting, see [docs/mcp-server-setup.md](mcp-server-setup.md).
+
 ## Optional Browser App Build
 
 The dashboard API works without building the web app. Build [apps/web](../apps/web) only if you want the browser bundle:
