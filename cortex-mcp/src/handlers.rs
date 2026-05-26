@@ -373,14 +373,17 @@ pub mod cortex_handlers {
                 .and_then(|value| value.as_bool())
                 .unwrap_or(false);
             let mut tools: Vec<serde_json::Value> = if include_hidden {
-                mcp_tools().iter().map(|t| t.to_mcp_tool()).collect()
+                mcp_tools()
+                    .iter()
+                    .map(|t| advertise_tool_name(t.to_mcp_tool()))
+                    .collect()
             } else {
                 advertised_mcp_tools()
                     .iter()
-                    .map(|t| t.to_mcp_tool())
+                    .map(|t| advertise_tool_name(t.to_mcp_tool()))
                     .collect()
             };
-            tools.extend(dynamic_mcp_tools());
+            tools.extend(dynamic_mcp_tools().into_iter().map(advertise_tool_name));
             McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
         }
 
@@ -738,11 +741,13 @@ pub mod cortex_handlers {
         }
 
         fn handle_tools_call(&self, request: &McpRequest) -> McpResponse {
-            let tool_name = request
+            let requested_tool_name = request
                 .params
                 .get("name")
                 .and_then(|v| v.as_str())
                 .unwrap_or("unknown");
+            let tool_name = resolve_mcp_tool_name(requested_tool_name)
+                .unwrap_or_else(|| requested_tool_name.to_string());
 
             let args = request
                 .params
@@ -750,7 +755,7 @@ pub mod cortex_handlers {
                 .cloned()
                 .unwrap_or(Value::Null);
 
-            match tool_name {
+            match tool_name.as_str() {
                 "cortex.submit" => self.handle_cortex_submit(request, &args),
                 "cortex.status" => self.handle_cortex_status(request, &args),
                 "cortex.result" => self.handle_cortex_result(request, &args),
@@ -833,7 +838,7 @@ pub mod cortex_handlers {
                 _ => {
                     if let Some(result) = try_dynamic_tool(
                         request.id.clone(),
-                        tool_name,
+                        tool_name.as_str(),
                         &args,
                         Some(self.resolved_db_path()),
                     ) {
@@ -842,7 +847,7 @@ pub mod cortex_handlers {
                         McpResponse::error(
                             request.id.clone(),
                             -32602,
-                            &format!("Unknown tool: {}", tool_name),
+                            &format!("Unknown tool: {}", requested_tool_name),
                         )
                     }
                 }
@@ -5023,6 +5028,36 @@ pub mod cortex_handlers {
         })
     }
 
+    const DYNAMIC_TOOL_IDS: [&str; 6] = [
+        "project.git.status",
+        "project.files.read",
+        "project.files.list",
+        "project.search_text",
+        "project.git.diff_summary",
+        "cortex.provider.health",
+    ];
+
+    fn public_tool_name(tool_name: &str) -> String {
+        tool_name.replace('.', "_")
+    }
+
+    fn advertise_tool_name(mut tool: serde_json::Value) -> serde_json::Value {
+        if let Some(tool_object) = tool.as_object_mut() {
+            if let Some(name) = tool_object.get("name").and_then(|value| value.as_str()) {
+                tool_object.insert("name".to_string(), serde_json::json!(public_tool_name(name)));
+            }
+        }
+        tool
+    }
+
+    fn resolve_mcp_tool_name(name: &str) -> Option<String> {
+        mcp_tools()
+            .into_iter()
+            .map(|tool| tool.tool_id.0)
+            .chain(DYNAMIC_TOOL_IDS.into_iter().map(str::to_string))
+            .find(|tool_name| name == tool_name || name == public_tool_name(tool_name))
+    }
+
     fn dynamic_mcp_tools() -> Vec<serde_json::Value> {
         let output_schema = dynamic_compact_output_schema();
         vec![
@@ -5190,15 +5225,7 @@ pub mod cortex_handlers {
         args: &serde_json::Value,
         db_path: Option<std::path::PathBuf>,
     ) -> Option<McpResponse> {
-        let tool_ids = [
-            "project.git.status",
-            "project.files.read",
-            "project.files.list",
-            "project.search_text",
-            "project.git.diff_summary",
-            "cortex.provider.health",
-        ];
-        if !tool_ids.contains(&name) {
+        if !DYNAMIC_TOOL_IDS.contains(&name) {
             return None;
         }
 
@@ -5791,6 +5818,15 @@ pub mod cortex_handlers {
             }
         }
 
+        fn listed_tool_name(name: &str) -> String {
+            public_tool_name(name)
+        }
+
+        fn listed_names_contain(names: &[&str], name: &str) -> bool {
+            let listed_name = listed_tool_name(name);
+            names.contains(&listed_name.as_str())
+        }
+
         fn workspace_root() -> std::path::PathBuf {
             let mut dir = std::env::current_dir().unwrap();
             loop {
@@ -5867,21 +5903,29 @@ pub mod cortex_handlers {
             assert!(
                 tools
                     .iter()
-                    .any(|tool| tool["name"] == "project.git.status")
+                    .any(|tool| tool["name"] == listed_tool_name("project.git.status"))
             );
             assert!(
                 tools
                     .iter()
-                    .any(|tool| tool["name"] == "project.files.read")
+                    .any(|tool| tool["name"] == listed_tool_name("project.files.read"))
             );
             let dynamic_tools = tools
                 .iter()
                 .filter(|tool| {
-                    tool["name"].as_str().is_some_and(|name| {
-                        name.starts_with("project.") || name.starts_with("cortex.provider")
-                    })
+                    tool["name"]
+                        .as_str()
+                        .and_then(resolve_mcp_tool_name)
+                        .is_some_and(|name| {
+                            name.starts_with("project.") || name.starts_with("cortex.provider")
+                        })
                 })
                 .collect::<Vec<_>>();
+            assert!(tools.iter().all(|tool| {
+                tool["name"]
+                    .as_str()
+                    .is_some_and(|name| !name.contains('.'))
+            }));
             assert!(
                 dynamic_tools
                     .iter()
@@ -5910,7 +5954,7 @@ pub mod cortex_handlers {
                 .clone();
             let write_plan_tool = tools
                 .iter()
-                .find(|tool| tool["name"] == "cortex.write_plan_dry_run")
+                .find(|tool| tool["name"] == listed_tool_name("cortex.write_plan_dry_run"))
                 .unwrap();
             assert!(
                 write_plan_tool["description"]
@@ -5940,7 +5984,9 @@ pub mod cortex_handlers {
                 .collect::<Vec<_>>();
             let decision_tool = tools
                 .iter()
-                .find(|tool| tool["name"] == "cortex.write_executor_decision_dry_run")
+                .find(|tool| {
+                    tool["name"] == listed_tool_name("cortex.write_executor_decision_dry_run")
+                })
                 .unwrap();
             assert!(
                 decision_tool["description"]
@@ -5948,9 +5994,9 @@ pub mod cortex_handlers {
                     .unwrap()
                     .contains("Dry-run only")
             );
-            assert!(!names.contains(&"cortex.write_executor_fixture_apply"));
-            assert!(!names.contains(&"cortex.write_executor_fixture_rollback"));
-            assert!(!names.contains(&"cortex.write_executor_production_check"));
+            assert!(!listed_names_contain(&names, "cortex.write_executor_fixture_apply"));
+            assert!(!listed_names_contain(&names, "cortex.write_executor_fixture_rollback"));
+            assert!(!listed_names_contain(&names, "cortex.write_executor_production_check"));
         }
 
         #[test]
@@ -5972,11 +6018,11 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.write_fixture_executor_status"));
-            assert!(names.contains(&"cortex.write_production_guard_status"));
-            assert!(names.contains(&"cortex.write_approval_preview"));
-            assert!(names.contains(&"cortex.write_audit_status"));
-            assert!(names.contains(&"cortex.write_recovery_preview"));
+            assert!(listed_names_contain(&names, "cortex.write_fixture_executor_status"));
+            assert!(listed_names_contain(&names, "cortex.write_production_guard_status"));
+            assert!(listed_names_contain(&names, "cortex.write_approval_preview"));
+            assert!(listed_names_contain(&names, "cortex.write_audit_status"));
+            assert!(listed_names_contain(&names, "cortex.write_recovery_preview"));
             assert!(!names.contains(&"cortex.write_approval_issue"));
             assert!(!names.contains(&"cortex.write_recovery_packet"));
             assert!(!names.contains(&"cortex.write_executor_fixture_apply"));
@@ -6005,9 +6051,9 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.write_preflight_preview"));
-            assert!(names.contains(&"cortex.write_confirmation_preview"));
-            assert!(names.contains(&"cortex.write_recovery_drill_status"));
+            assert!(listed_names_contain(&names, "cortex.write_preflight_preview"));
+            assert!(listed_names_contain(&names, "cortex.write_confirmation_preview"));
+            assert!(listed_names_contain(&names, "cortex.write_recovery_drill_status"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
             assert!(!names.contains(&"cortex.apply_repo_patch"));
@@ -6037,7 +6083,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.execute_real_status"));
+            assert!(listed_names_contain(&names, "cortex.execute_real_status"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
             assert!(!names.contains(&"cortex.apply_repo_patch"));
@@ -6064,7 +6110,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.approval_issuer_status"));
+            assert!(listed_names_contain(&names, "cortex.approval_issuer_status"));
             assert!(!names.contains(&"cortex.issue_production_approval"));
             assert!(!names.contains(&"cortex.sign_approval"));
             assert!(!names.contains(&"cortex.verify_and_execute"));
@@ -6092,7 +6138,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.signing_policy_status"));
+            assert!(listed_names_contain(&names, "cortex.signing_policy_status"));
             assert!(!names.contains(&"cortex.issue_production_approval"));
             assert!(!names.contains(&"cortex.sign_approval"));
             assert!(!names.contains(&"cortex.verify_and_execute"));
@@ -6120,8 +6166,8 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.recovery_snapshot_status"));
-            assert!(names.contains(&"cortex.recovery_restore_validation"));
+            assert!(listed_names_contain(&names, "cortex.recovery_snapshot_status"));
+            assert!(listed_names_contain(&names, "cortex.recovery_restore_validation"));
             assert!(!names.contains(&"cortex.capture_repo_snapshot"));
             assert!(!names.contains(&"cortex.restore_repo_snapshot"));
             assert!(!names.contains(&"cortex.rollback_repo_write"));
@@ -6148,7 +6194,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.production_audit_ledger_status"));
+            assert!(listed_names_contain(&names, "cortex.production_audit_ledger_status"));
             assert!(!names.contains(&"cortex.write_production_audit_event"));
             assert!(!names.contains(&"cortex.export_production_audit_ledger"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
@@ -6174,7 +6220,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.patch_application_status"));
+            assert!(listed_names_contain(&names, "cortex.patch_application_status"));
             assert!(!names.contains(&"cortex.apply_reviewed_patch"));
             assert!(!names.contains(&"cortex.write_patch_set"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
@@ -6200,9 +6246,9 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.write_readiness_decision"));
-            assert!(names.contains(&"cortex.write_readiness_freeze_status"));
-            assert!(names.contains(&"cortex.architecture_next_status"));
+            assert!(listed_names_contain(&names, "cortex.write_readiness_decision"));
+            assert!(listed_names_contain(&names, "cortex.write_readiness_freeze_status"));
+            assert!(listed_names_contain(&names, "cortex.architecture_next_status"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
             assert!(!names.contains(&"cortex.apply_repo_patch"));
@@ -6228,7 +6274,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.approval_validation_chain"));
+            assert!(listed_names_contain(&names, "cortex.approval_validation_chain"));
             assert!(!names.contains(&"cortex.issue_production_approval"));
             assert!(!names.contains(&"cortex.sign_approval"));
             assert!(!names.contains(&"cortex.verify_and_execute"));
@@ -6256,7 +6302,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.validation_chain_status"));
+            assert!(listed_names_contain(&names, "cortex.validation_chain_status"));
             assert!(!names.contains(&"cortex.run_validation_for_write"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
@@ -6282,7 +6328,7 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.explicit_enablement_status"));
+            assert!(listed_names_contain(&names, "cortex.explicit_enablement_status"));
             assert!(!names.contains(&"cortex.enable_writes"));
             assert!(!names.contains(&"cortex.enable_execute_real"));
             assert!(!names.contains(&"cortex.authorize_repo_root_execution"));
@@ -6310,11 +6356,11 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(names.contains(&"cortex.repo_executor_status"));
-            assert!(names.contains(&"cortex.repo_executor_preflight_preview"));
-            assert!(names.contains(&"cortex.repo_executor_approval_preview"));
-            assert!(names.contains(&"cortex.repo_executor_recovery_requirements"));
-            assert!(names.contains(&"cortex.execute_real_status"));
+            assert!(listed_names_contain(&names, "cortex.repo_executor_status"));
+            assert!(listed_names_contain(&names, "cortex.repo_executor_preflight_preview"));
+            assert!(listed_names_contain(&names, "cortex.repo_executor_approval_preview"));
+            assert!(listed_names_contain(&names, "cortex.repo_executor_recovery_requirements"));
+            assert!(listed_names_contain(&names, "cortex.execute_real_status"));
             assert!(!names.contains(&"cortex.repo_executor_attempt"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
@@ -6380,6 +6426,41 @@ pub mod cortex_handlers {
                 "disabled"
             );
             assert!(blocker_values.contains(&"explicit_enablement_missing"));
+        }
+
+        #[test]
+        fn test_tools_call_accepts_safe_alias_for_advertised_tool() {
+            let handlers = CortexHandlers::new();
+            let response = handlers.handle(&tool_call_request(
+                7031,
+                &listed_tool_name("cortex.write_plan_dry_run"),
+                serde_json::json!({
+                    "path": "README.md",
+                    "kind": "replace",
+                    "summary": "safe alias dry run"
+                }),
+            ));
+
+            assert!(response.error.is_none());
+            let payload = response.result.unwrap();
+            assert_eq!(payload["execution_enabled"], false);
+            assert_eq!(payload["write_tools_enabled"], false);
+        }
+
+        #[test]
+        fn test_tools_call_accepts_safe_alias_for_dynamic_tool() {
+            with_workspace_root(|| {
+                let handlers = CortexHandlers::new();
+                let response = handlers.handle(&tool_call_request(
+                    7032,
+                    &listed_tool_name("project.git.status"),
+                    serde_json::json!({}),
+                ));
+
+                assert!(response.error.is_none());
+                let payload = response.result.unwrap();
+                assert_eq!(payload["structuredContent"]["kind"], "git_status");
+            });
         }
 
         #[test]

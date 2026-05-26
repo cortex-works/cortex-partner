@@ -80,7 +80,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.write_plan_dry_run' in names; tool = next(tool for tool in tools if tool['name'] == 'cortex.write_plan_dry_run'); props = tool['inputSchema']['properties']; assert 'Dry-run only' in tool['description']; assert 'proposed_text' in props; assert 'max_preview_lines' in props; assert 'cortex.write_execute' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex_write_plan_dry_run' in names; tool = next(tool for tool in tools if tool['name'] == 'cortex_write_plan_dry_run'); props = tool['inputSchema']['properties']; assert 'Dry-run only' in tool['description']; assert 'proposed_text' in props; assert 'max_preview_lines' in props; assert 'cortex.write_execute' not in names"; then
   pass "tools/list exposes only the dry-run write planner"
 else
   printf '%s\n' "$TOOLS_OUT"

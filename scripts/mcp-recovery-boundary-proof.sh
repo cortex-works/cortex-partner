@@ -73,7 +73,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.recovery_snapshot_status' in names; assert 'cortex.recovery_restore_validation' in names; assert 'cortex.capture_repo_snapshot' not in names; assert 'cortex.restore_repo_snapshot' not in names; assert 'cortex.rollback_repo_write' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex_recovery_snapshot_status' in names; assert 'cortex_recovery_restore_validation' in names; assert 'cortex.capture_repo_snapshot' not in names; assert 'cortex.restore_repo_snapshot' not in names; assert 'cortex.rollback_repo_write' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
   pass "tools/list exposes only metadata-only recovery MCP surfaces"
 else
   printf '%s\n' "$TOOLS_OUT"

@@ -156,7 +156,7 @@ if printf '%s\n' "$TOOLS_OUT" | valid_json; then
 else
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; dynamic = {tool['name']: tool for tool in tools}; assert 'project.files.read' in dynamic; assert 'project.search_text' in dynamic; assert dynamic['project.files.read']['outputSchema']['type'] == 'object'; assert 'summary' in dynamic['project.files.read']['outputSchema']['required']"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; dynamic = {tool['name']: tool for tool in tools}; assert 'project_files_read' in dynamic; assert 'project_search_text' in dynamic; assert dynamic['project_files_read']['outputSchema']['type'] == 'object'; assert 'summary' in dynamic['project_files_read']['outputSchema']['required']"; then
   pass "tools/list advertises outputSchema"
 else
   fail "tools/list advertises outputSchema"

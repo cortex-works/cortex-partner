@@ -80,7 +80,7 @@ else
   fail "tools/list JSON parses"
 fi
 
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.signing_policy_status' in names; assert 'cortex.sign' not in names; assert 'cortex.create_signature' not in names; assert 'cortex.approve_signature' not in names; assert 'cortex.write_signature' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex_signing_policy_status' in names; assert 'cortex.sign' not in names; assert 'cortex.create_signature' not in names; assert 'cortex.approve_signature' not in names; assert 'cortex.write_signature' not in names"; then
   pass "tools/list exposes only the metadata-only signing policy MCP surface"
 else
   printf '%s\n' "$TOOLS_OUT"

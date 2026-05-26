@@ -70,7 +70,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.write_fixture_executor_status' in names; assert 'cortex.write_production_guard_status' in names; assert 'cortex.write_fixture_apply' not in names; assert 'cortex.write_fixture_rollback' not in names; assert 'cortex.write_production_guard' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex_write_fixture_executor_status' in names; assert 'cortex_write_production_guard_status' in names; assert 'cortex.write_fixture_apply' not in names; assert 'cortex.write_fixture_rollback' not in names; assert 'cortex.write_production_guard' not in names"; then
   pass "tools/list keeps limited executor MCP surfaces metadata-only"
 else
   printf '%s\n' "$TOOLS_OUT"

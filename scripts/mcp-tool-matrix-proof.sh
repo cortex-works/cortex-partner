@@ -60,21 +60,25 @@ SECRET_RE = re.compile(
     r"SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY",
     re.I,
 )
+
+def public_name(name: str) -> str:
+    return name.replace(".", "_")
+
 DEFAULT_TOOLS = [
-    "cortex.submit",
-    "cortex.status",
-    "cortex.result",
-    "cortex.run",
-    "cortex.batch",
-    "cortex.resume_context",
-    "cortex.write_plan_dry_run",
-    "cortex.write_executor_decision_dry_run",
-    "project.git.status",
-    "project.files.read",
-    "project.files.list",
-    "project.search_text",
-    "project.git.diff_summary",
-    "cortex.provider.health",
+    "cortex_submit",
+    "cortex_status",
+    "cortex_result",
+    "cortex_run",
+    "cortex_batch",
+    "cortex_resume_context",
+    "cortex_write_plan_dry_run",
+    "cortex_write_executor_decision_dry_run",
+    "project_git_status",
+    "project_files_read",
+    "project_files_list",
+    "project_search_text",
+    "project_git_diff_summary",
+    "cortex_provider_health",
 ]
 
 all_outputs = []
@@ -142,13 +146,14 @@ def tools_list(include_hidden: bool = False) -> list[str]:
 
 
 def call_tool(name: str, arguments: dict) -> dict:
-    called_tools.append(name)
+    public_tool = public_name(name)
+    called_tools.append(public_tool)
     response = initialized_request(
         {
             "jsonrpc": "2.0",
             "id": 10 + len(called_tools),
             "method": "tools/call",
-            "params": {"name": name, "arguments": arguments},
+            "params": {"name": public_tool, "arguments": arguments},
         }
     )
     if "error" in response:

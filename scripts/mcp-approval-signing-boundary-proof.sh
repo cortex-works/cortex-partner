@@ -73,7 +73,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.approval_issuer_status' in names; assert 'cortex.signing_policy_status' in names; assert 'cortex.approval_validation_chain' in names; assert 'cortex.issue_production_approval' not in names; assert 'cortex.sign_approval' not in names; assert 'cortex.sign' not in names; assert 'cortex.create_signature' not in names; assert 'cortex.approve_signature' not in names; assert 'cortex.write_signature' not in names; assert 'cortex.verify_and_execute' not in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex_approval_issuer_status' in names; assert 'cortex_signing_policy_status' in names; assert 'cortex_approval_validation_chain' in names; assert 'cortex.issue_production_approval' not in names; assert 'cortex.sign_approval' not in names; assert 'cortex.sign' not in names; assert 'cortex.create_signature' not in names; assert 'cortex.approve_signature' not in names; assert 'cortex.write_signature' not in names; assert 'cortex.verify_and_execute' not in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
   pass "tools/list exposes only metadata-only approval and signing MCP surfaces"
 else
   printf '%s\n' "$TOOLS_OUT"

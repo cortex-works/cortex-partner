@@ -81,7 +81,7 @@ else
   fail "tools/list JSON parses"
 fi
 
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.validation_chain_status' in names; assert 'cortex.run_validation_for_write' not in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex_validation_chain_status' in names; assert 'cortex.run_validation_for_write' not in names; assert 'cortex.execute_real' not in names; assert 'cortex.repo_write_execute' not in names; assert 'cortex.apply_repo_patch' not in names"; then
   pass "tools/list exposes only the metadata-only validation-chain MCP surface"
 else
   printf '%s\n' "$TOOLS_OUT"

@@ -77,7 +77,7 @@ else
   printf '%s\n' "$TOOLS_OUT"
   fail "tools/list JSON parses"
 fi
-if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex.write_executor_decision_dry_run' in names; tool = next(tool for tool in tools if tool['name'] == 'cortex.write_executor_decision_dry_run'); assert 'Dry-run only' in tool['description']; assert 'mode' in tool['inputSchema']['properties']; assert 'cortex.write_executor_fixture_apply' not in names; assert 'cortex.write_executor_fixture_rollback' not in names; assert 'cortex.write_executor_production_check' not in names"; then
+if json_assert "$TOOLS_OUT" "tools = payload['result']['tools']; names = {tool['name'] for tool in tools}; assert 'cortex_write_executor_decision_dry_run' in names; tool = next(tool for tool in tools if tool['name'] == 'cortex_write_executor_decision_dry_run'); assert 'Dry-run only' in tool['description']; assert 'mode' in tool['inputSchema']['properties']; assert 'cortex.write_executor_fixture_apply' not in names; assert 'cortex.write_executor_fixture_rollback' not in names; assert 'cortex.write_executor_production_check' not in names"; then
   pass "tools/list exposes only dry-run executor visibility"
 else
   printf '%s\n' "$TOOLS_OUT"

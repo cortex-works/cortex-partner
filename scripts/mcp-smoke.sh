@@ -81,12 +81,12 @@ import json, sys
 payload = json.load(sys.stdin)
 tools = payload["result"]["tools"]
 expected = {
-    "cortex.submit": ["tool", "text"],
-    "cortex.status": ["job_id"],
-    "cortex.result": ["job_id"],
-    "cortex.run": ["tool", "text"],
-    "cortex.batch": ["jobs"],
-    "cortex.resume_context": ["project_id"],
+    "cortex_submit": ["tool", "text"],
+    "cortex_status": ["job_id"],
+    "cortex_result": ["job_id"],
+    "cortex_run": ["tool", "text"],
+    "cortex_batch": ["jobs"],
+    "cortex_resume_context": ["project_id"],
 }
 assert len(tools) >= 6, f"expected >= 6 tools, got {len(tools)}"
 seen = {tool["name"] for tool in tools}

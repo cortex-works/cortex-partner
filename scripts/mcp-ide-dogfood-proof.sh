@@ -142,7 +142,7 @@ log_line "--- tools/list ---"
 TOOLS_OUT="$(run_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')"
 record_output "$TOOLS_OUT"
 if printf '%s\n' "$TOOLS_OUT" | valid_json; then pass "tools/list JSON parses"; else fail "tools/list JSON parses"; fi
-if json_assert "$TOOLS_OUT" "tools = {t['name'] for t in payload['result']['tools']}; assert {'project.git.status','project.files.read','project.search_text','project.git.diff_summary'}.issubset(tools)"; then
+if json_assert "$TOOLS_OUT" "tools = {t['name'] for t in payload['result']['tools']}; assert {'project_git_status','project_files_read','project_search_text','project_git_diff_summary'}.issubset(tools)"; then
   pass "tools/list includes read-only dogfood set"
 else
   fail "tools/list includes read-only dogfood set"
