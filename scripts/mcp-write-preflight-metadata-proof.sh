@@ -12,8 +12,8 @@ if [[ -n "${CORTEX_BIN:-}" && -x "${CORTEX_BIN}" ]]; then
   BIN=("${CORTEX_BIN}")
   BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN}"
 else
-  BIN=(cargo run --quiet --bin cortex --)
-  BIN_MODE="cargo-run mode: cargo run --quiet --bin cortex --"
+  BIN=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex --)
+  BIN_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex --"
 fi
 
 mcp_companion_is_fresh() {
@@ -29,12 +29,12 @@ if [[ -n "${CORTEX_BIN:-}" && -x "${CORTEX_BIN}" ]]; then
     MCP_CMD=("$CORTEX_BIN_DIR/cortex-mcp")
     MCP_MODE="CORTEX_BIN companion mode: $CORTEX_BIN_DIR/cortex-mcp"
   else
-    MCP_CMD=(cargo run --quiet --bin cortex-mcp --)
-    MCP_MODE="cargo-run fallback mode: cargo run --quiet --bin cortex-mcp --"
+    MCP_CMD=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex-mcp --)
+    MCP_MODE="cargo-run fallback mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex-mcp --"
   fi
 else
-  MCP_CMD=(cargo run --quiet --bin cortex-mcp --)
-  MCP_MODE="cargo-run mode: cargo run --quiet --bin cortex-mcp --"
+  MCP_CMD=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex-mcp --)
+  MCP_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex-mcp --"
 fi
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }

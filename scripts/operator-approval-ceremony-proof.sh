@@ -21,8 +21,8 @@ if [[ -n "${CORTEX_BIN_RESOLVED:-}" && -x "${CORTEX_BIN_RESOLVED}" ]]; then
   BIN=("${CORTEX_BIN_RESOLVED}")
   BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN_RESOLVED}"
 else
-  BIN=(cargo run --quiet --bin cortex --)
-  BIN_MODE="cargo-run mode: cargo run --quiet --bin cortex --"
+  BIN=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex --)
+  BIN_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex --"
 fi
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }

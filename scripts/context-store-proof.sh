@@ -12,8 +12,8 @@ if [[ -n "${CORTEX_BIN:-}" && -x "${CORTEX_BIN}" ]]; then
   BIN=("${CORTEX_BIN}")
   BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN}"
 else
-  BIN=(cargo run --quiet --bin cortex --)
-  BIN_MODE="cargo-run mode: cargo run --quiet --bin cortex --"
+  BIN=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex --)
+  BIN_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex --"
 fi
 
 cleanup() {

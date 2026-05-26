@@ -56,7 +56,7 @@ fi
 
 if command -v cargo >/dev/null 2>&1; then
   cd "$ROOT"
-  exec cargo run --quiet --bin cortex-mcp -- 2>>"$LOG_FILE"
+  exec cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex-mcp -- 2>>"$LOG_FILE"
 fi
 
 echo "cortex-mcp launcher failed: no runnable binary and cargo not found" >&2
