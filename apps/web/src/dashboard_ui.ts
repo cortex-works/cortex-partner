@@ -1505,24 +1505,39 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
       cb.type = "checkbox";
       cb.checked = tool.enabled;
       cb.setAttribute("data-testid", `tool-toggle-${tool.tool_id.replace(/\./g, "-")}`);
-      if (tool.safety_level !== "readonly") {
+      const locked = tool.safety_level !== "readonly";
+      if (locked) {
         cb.disabled = true;
       }
+      const enabledBadge = createBadge(cb.checked ? "on" : "off", cb.checked ? "success" : "warning");
+      const syncEnabledBadge = (): void => {
+        safeSetText(enabledBadge, cb.checked ? "on" : "off");
+        enabledBadge.className = `badge badge-${cb.checked ? "success" : "warning"}`;
+      };
       cb.addEventListener("change", async () => {
+        const previous = !cb.checked;
+        cb.disabled = true;
         try {
-          await fetch(`/api/tools/dynamic/${tool.tool_id}/enabled`, {
+          const response = await fetch(`/api/tools/dynamic/${tool.tool_id}/enabled`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ enabled: cb.checked }),
           });
+          if (!response.ok) {
+            throw new Error("toggle failed");
+          }
+          syncEnabledBadge();
           setStatusLine(status, `${tool.tool_id}: ${cb.checked ? "enabled" : "disabled"}`, "success");
         } catch {
-          cb.checked = !cb.checked;
+          cb.checked = previous;
+          syncEnabledBadge();
           setStatusLine(status, "Toggle failed.", "danger");
+        } finally {
+          cb.disabled = locked;
         }
       });
       toggleCell.appendChild(cb);
-      toggleCell.appendChild(createBadge(cb.checked ? "on" : "off", cb.checked ? "success" : "warning"));
+      toggleCell.appendChild(enabledBadge);
       if (cb.disabled) {
         toggleCell.appendChild(createBadge("locked", "warning"));
       }

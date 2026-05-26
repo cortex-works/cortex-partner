@@ -34,8 +34,8 @@ use handlers::{
     post_cache_refresh, post_cli_engine_probe, post_config_validate, post_context_ingest,
     post_executions_dashboard_dry_run, post_executions_dashboard_real, post_matchmaker_create_plan,
     post_matchmaker_plan, post_matchmaker_plan_cancel, post_matchmaker_plan_execute,
-    post_models_auto, post_models_refresh, post_models_selected, post_setup_cache_refresh,
-    post_setup_cli_probe, post_setup_config_validate,
+    post_dynamic_tools_enabled, post_models_auto, post_models_refresh, post_models_selected,
+    post_setup_cache_refresh, post_setup_cli_probe, post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -180,6 +180,10 @@ pub fn build_router(state: DashboardState) -> Router {
         )
         .route("/api/models/{provider_id}/auto", post(post_models_auto))
         .route("/api/tools/dynamic", get(get_dynamic_tools))
+        .route(
+            "/api/tools/dynamic/{tool_id}/enabled",
+            post(post_dynamic_tools_enabled),
+        )
         .route("/api/partner/plan", get(get_partner_plan))
         .route("/api/partner/budget", get(get_partner_budget))
         .route("/api/partner/route", get(get_partner_route))
@@ -662,6 +666,81 @@ mod tests {
 
         assert_eq!(ollama["selected_model"], json!("qwen3.5:4b"));
         assert_eq!(ollama["auto_model_enabled"], json!(false));
+    }
+
+    #[test]
+    fn test_dynamic_tool_toggle_changes_partner_plan_selection() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("cortex.db");
+        let db = Database::open(&db_path).unwrap();
+        db.migrate().unwrap();
+        // Safety: test-only environment mutation under global lock.
+        unsafe {
+            std::env::set_var("CORTEX_DATA_DIR", tmp.path());
+        }
+        let state = DashboardState::new(db_path, false);
+        let app = build_router(state);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let (status, initial) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/dynamic",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let initial_search = initial["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["tool_id"] == json!("project.search_text"))
+            .unwrap();
+        assert_eq!(initial_search["enabled"], json!(true));
+
+        let (status, toggled) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/tools/dynamic/project.search_text/enabled",
+            Some(json!({"enabled":false})),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(toggled["enabled"], json!(false));
+
+        let (status, tools) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/dynamic",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let search_tool = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["tool_id"] == json!("project.search_text"))
+            .unwrap();
+        assert_eq!(search_tool["enabled"], json!(false));
+        assert_eq!(search_tool["provider_native_compatible"], json!(false));
+
+        let (status, plan) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/partner/plan?workflow=bug_investigation_readonly",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let selected_tools = plan["plan"]["selected_tools"].as_array().unwrap();
+        assert!(selected_tools.iter().all(|tool| tool != &json!("project.search_text")));
+        assert!(selected_tools.iter().any(|tool| tool == &json!("project.files.read")));
+
+        // Safety: test-only environment cleanup under global lock.
+        unsafe {
+            std::env::remove_var("CORTEX_DATA_DIR");
+        }
     }
 
     #[test]

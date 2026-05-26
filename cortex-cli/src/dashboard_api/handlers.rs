@@ -3407,15 +3407,25 @@ pub async fn get_models(
     ))
 }
 
-pub async fn get_dynamic_tools() -> Result<Json<serde_json::Value>, ApiError> {
-    let tools = vec![
-        serde_json::json!({"tool_id":"project.files.list","display_name":"List Files","safety_level":"readonly","enabled":true,"mcp_exposed":true,"provider_native_compatible":true}),
-        serde_json::json!({"tool_id":"project.files.read","display_name":"Read File","safety_level":"readonly","enabled":true,"mcp_exposed":true,"provider_native_compatible":true}),
-        serde_json::json!({"tool_id":"project.search_text","display_name":"Search Text","safety_level":"readonly","enabled":true,"mcp_exposed":true,"provider_native_compatible":true}),
-        serde_json::json!({"tool_id":"project.git.status","display_name":"Git Status","safety_level":"readonly","enabled":true,"mcp_exposed":true,"provider_native_compatible":true}),
-        serde_json::json!({"tool_id":"project.git.diff_summary","display_name":"Git Diff","safety_level":"readonly","enabled":true,"mcp_exposed":true,"provider_native_compatible":true}),
-        serde_json::json!({"tool_id":"cortex.provider.health","display_name":"Provider Health","safety_level":"readonly","enabled":true,"mcp_exposed":true,"provider_native_compatible":true}),
-    ];
+pub async fn get_dynamic_tools(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = browser_settings_db(&state)?;
+    let tools = crate::dynamic_tools::list_tools()
+        .into_iter()
+        .map(|tool| {
+            let enabled = crate::dynamic_tools::tool_enabled_with_db(&db, &tool.tool_id);
+            let exported = enabled && tool.safety_level == "readonly";
+            serde_json::json!({
+                "tool_id": tool.tool_id,
+                "display_name": tool.display_name,
+                "safety_level": tool.safety_level,
+                "enabled": enabled,
+                "mcp_exposed": exported,
+                "provider_native_compatible": exported,
+            })
+        })
+        .collect::<Vec<_>>();
     Ok(Json(serde_json::json!({"ok":true,"tools":tools})))
 }
 
@@ -3714,6 +3724,40 @@ pub async fn post_models_auto(
     .map_err(ApiError::internal)?;
     Ok(Json(
         serde_json::json!({"ok":true,"provider_id":provider_id,"auto_model_enabled":enabled}),
+    ))
+}
+
+pub async fn post_dynamic_tools_enabled(
+    State(state): State<DashboardState>,
+    AxumPath(tool_id): AxumPath<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let enabled = body
+        .get("enabled")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(true);
+    let tool = crate::dynamic_tools::list_tools()
+        .into_iter()
+        .find(|candidate| candidate.tool_id == tool_id)
+        .ok_or_else(|| ApiError::bad_request("unknown dynamic tool"))?;
+
+    if enabled && tool.safety_level != "readonly" {
+        return Err(ApiError::bad_request(
+            "only readonly tools can be enabled from the dashboard",
+        ));
+    }
+
+    let db = browser_settings_db(&state)?;
+    let key = crate::dynamic_tools::tool_enabled_setting_key(&tool_id);
+    let override_value = if enabled == tool.enabled_by_default {
+        None
+    } else {
+        Some(enabled.to_string())
+    };
+    browser_setting(&db, &key, override_value.as_deref()).map_err(ApiError::internal)?;
+
+    Ok(Json(
+        serde_json::json!({"ok":true,"tool_id":tool_id,"enabled":enabled}),
     ))
 }
 

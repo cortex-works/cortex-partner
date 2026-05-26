@@ -1207,10 +1207,7 @@ pub(crate) fn workflow_result_for_use_case(
     let selected_tools: Vec<String> = if skip_tools {
         Vec::new()
     } else {
-        selected_tools_for_use_case(&workflow_id)
-            .into_iter()
-            .map(str::to_string)
-            .collect()
+        enabled_selected_tools_for_use_case(&workflow_id)
     };
     let results = execute_compact_tools(&selected_tools, text, Some(&workflow_id));
     let compact_tokens = compact_context_tokens(&results);
@@ -1249,7 +1246,8 @@ pub(crate) fn workflow_result_for_use_case(
 }
 
 fn workflow_mode(workflow: &str) -> &'static str {
-    if should_skip_tools_for_use_case(workflow) || selected_tools_for_use_case(workflow).is_empty()
+    if should_skip_tools_for_use_case(workflow)
+        || enabled_selected_tools_for_use_case(workflow).is_empty()
     {
         "no_tools"
     } else if workflow_size(workflow) == "large" {
@@ -1313,10 +1311,7 @@ pub(crate) fn workflow_plan_value_with_guardrails(
         .map(canonical_workflow_id)
         .unwrap_or_else(|| canonical_workflow_id(classify_use_case(text.unwrap_or(""))));
     let task_text = text.unwrap_or_else(|| task_text_for_use_case(&workflow_id));
-    let selected_tools: Vec<String> = selected_tools_for_use_case(&workflow_id)
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+    let selected_tools: Vec<String> = enabled_selected_tools_for_use_case(&workflow_id);
     let all_tools: Vec<String> = crate::dynamic_tools::supported_tool_ids();
     let skipped_tools: Vec<String> = all_tools
         .into_iter()
@@ -1442,10 +1437,7 @@ pub(crate) fn context_pack_for_workflow_with_guardrails(
     let selected_tools: Vec<String> = if should_skip_tools_for_use_case(&workflow_id) {
         Vec::new()
     } else {
-        selected_tools_for_use_case(&workflow_id)
-            .into_iter()
-            .map(str::to_string)
-            .collect()
+        enabled_selected_tools_for_use_case(&workflow_id)
     };
     let results = execute_compact_tools(&selected_tools, task_text, Some(&workflow_id));
 
@@ -2225,6 +2217,15 @@ fn selected_tools_for_use_case(use_case: &str) -> Vec<&'static str> {
     }
 }
 
+fn enabled_selected_tools_for_use_case(use_case: &str) -> Vec<String> {
+    let enabled = crate::dynamic_tools::supported_tool_ids();
+    selected_tools_for_use_case(use_case)
+        .into_iter()
+        .filter(|tool_id| enabled.iter().any(|enabled_id| enabled_id == tool_id))
+        .map(str::to_string)
+        .collect()
+}
+
 fn rank_report_for_use_case(report: &PartnerModelReport, use_case: &str) -> i32 {
     let mut score = preferred_model_score(report);
 
@@ -2388,7 +2389,7 @@ pub(crate) fn route_value_for_workflow_with_guardrails(
                 "selected_provider": "none",
                 "selected_model": "none",
                 "selected_mode": workflow_mode(workflow),
-                "tools_first": !selected_tools_for_use_case(workflow).is_empty(),
+                "tools_first": !enabled_selected_tools_for_use_case(workflow).is_empty(),
                 "reason": format!("provider registry unavailable: {}", error),
                 "fallback_chain": [],
                 "rejected_candidates": [],
@@ -2454,7 +2455,7 @@ pub(crate) fn partner_recommend_value(use_case: &str) -> anyhow::Result<Value> {
 
 pub(crate) fn partner_hybrid_plan_value(use_case: &str) -> anyhow::Result<Value> {
     let auto = partner_auto_select_value(use_case)?;
-    let selected_tools = selected_tools_for_use_case(use_case);
+    let selected_tools = enabled_selected_tools_for_use_case(use_case);
     let strategy = if selected_tools.is_empty() {
         "no_tools"
     } else {

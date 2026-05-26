@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     fmt::Write,
     path::{Component, Path, PathBuf},
     process::Command,
@@ -9,6 +10,7 @@ use cortex_core::{
     types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
     valve::hash_input,
 };
+use cortex_storage::db::Database;
 use serde_json::{Value, json};
 
 const FILE_PREVIEW_LINES: usize = 32;
@@ -18,6 +20,8 @@ const SEARCH_HIT_LIMIT: usize = 12;
 const SEARCH_FILE_LIMIT: usize = 240;
 const SEARCH_SNIPPET_CHARS: usize = 160;
 const COMMAND_PREVIEW_CHARS: usize = 2_000;
+const TOOL_ENABLED_KEY_PREFIX: &str = "dynamic_tool.";
+const TOOL_ENABLED_KEY_SUFFIX: &str = ".enabled";
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ToolResult {
@@ -94,6 +98,7 @@ fn default_tool_catalog() -> Vec<ToolDef> {
     ]
 }
 
+#[derive(Debug, Clone)]
 pub struct ToolDef {
     pub tool_id: String,
     pub display_name: String,
@@ -106,6 +111,105 @@ pub struct ToolDef {
 
 pub fn list_tools() -> Vec<ToolDef> {
     default_tool_catalog()
+}
+
+pub fn tool_enabled_setting_key(tool_id: &str) -> String {
+    format!(
+        "{TOOL_ENABLED_KEY_PREFIX}{tool_id}{TOOL_ENABLED_KEY_SUFFIX}"
+    )
+}
+
+fn tool_id_from_setting_key(key: &str) -> Option<String> {
+    key.strip_prefix(TOOL_ENABLED_KEY_PREFIX)
+        .and_then(|value| value.strip_suffix(TOOL_ENABLED_KEY_SUFFIX))
+        .map(str::to_string)
+}
+
+fn find_tool(tool_id: &str) -> Option<ToolDef> {
+    default_tool_catalog()
+        .into_iter()
+        .find(|tool| tool.tool_id == tool_id)
+}
+
+fn tool_enabled_from_overrides(tool: &ToolDef, overrides: &HashMap<String, bool>) -> bool {
+    overrides
+        .get(&tool.tool_id)
+        .copied()
+        .unwrap_or(tool.enabled_by_default)
+}
+
+fn tool_enabled_overrides_from_db(db: &Database) -> HashMap<String, bool> {
+    let pattern = format!("{TOOL_ENABLED_KEY_PREFIX}%{TOOL_ENABLED_KEY_SUFFIX}");
+    let mut stmt = match db
+        .conn()
+        .prepare("SELECT key, value FROM browser_settings WHERE key LIKE ?")
+    {
+        Ok(stmt) => stmt,
+        Err(_) => return HashMap::new(),
+    };
+    let rows = match stmt.query_map([pattern.as_str()], |row| {
+        let key: String = row.get(0)?;
+        let value: String = row.get(1)?;
+        Ok((key, value))
+    }) {
+        Ok(rows) => rows,
+        Err(_) => return HashMap::new(),
+    };
+
+    let mut overrides = HashMap::new();
+    for row in rows.flatten() {
+        let (key, value) = row;
+        let Some(tool_id) = tool_id_from_setting_key(&key) else {
+            continue;
+        };
+        overrides.insert(tool_id, value.parse::<bool>().unwrap_or(true));
+    }
+    overrides
+}
+
+fn browser_settings_db() -> Option<Database> {
+    let path = crate::data_dir().join("cortex.db");
+    if !path.exists() {
+        return None;
+    }
+    let db = Database::open(&path).ok()?;
+    db.migrate().ok()?;
+    Some(db)
+}
+
+pub fn tool_enabled_with_db(db: &Database, tool_id: &str) -> bool {
+    let Some(tool) = find_tool(tool_id) else {
+        return false;
+    };
+    let overrides = tool_enabled_overrides_from_db(db);
+    tool_enabled_from_overrides(&tool, &overrides)
+}
+
+pub fn tool_enabled(tool_id: &str) -> bool {
+    match browser_settings_db() {
+        Some(db) => tool_enabled_with_db(&db, tool_id),
+        None => find_tool(tool_id)
+            .map(|tool| tool.enabled_by_default)
+            .unwrap_or(false),
+    }
+}
+
+pub fn enabled_tools_with_db(db: &Database) -> Vec<ToolDef> {
+    let overrides = tool_enabled_overrides_from_db(db);
+    default_tool_catalog()
+        .into_iter()
+        .filter(|tool| tool_enabled_from_overrides(tool, &overrides))
+        .collect()
+}
+
+pub fn enabled_tools() -> Vec<ToolDef> {
+    match browser_settings_db() {
+        Some(db) => enabled_tools_with_db(&db),
+        None => default_tool_catalog()
+            .into_iter()
+            .filter(|tool| tool.enabled_by_default)
+            .collect(),
+    }
 }
 
 pub fn native_tool_name(tool_id: &str) -> String {
@@ -516,6 +620,28 @@ fn path_display_relative(root: &Path, path: &Path) -> String {
 pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResult> {
     let start = Instant::now();
 
+    let Some(tool_def) = find_tool(tool_id) else {
+        return Ok(error_result(
+            tool_id,
+            "error",
+            "Tool not found",
+            start.elapsed().as_millis() as u64,
+            "tool_not_found",
+        ));
+    };
+    if !tool_enabled(tool_id) {
+        return Ok(error_result(
+            tool_id,
+            "denied",
+            &format!(
+                "{} is disabled by dashboard configuration",
+                tool_def.display_name
+            ),
+            start.elapsed().as_millis() as u64,
+            "tool_disabled",
+        ));
+    }
+
     match tool_id {
         "project.files.list" => {
             let subpath = args_json
@@ -895,7 +1021,7 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
 }
 
 pub fn provider_native_schema(provider: &str, model: &str) -> Value {
-    let tools = default_tool_catalog();
+    let tools = enabled_tools();
     match provider {
         "ollama" | "ollama_local" => {
             let tool_defs: Vec<Value> = tools
@@ -972,7 +1098,7 @@ pub fn provider_native_schema(provider: &str, model: &str) -> Value {
 }
 
 pub fn supported_tool_ids() -> Vec<String> {
-    default_tool_catalog()
+    enabled_tools()
         .iter()
         .map(|t| t.tool_id.clone())
         .collect()
@@ -980,13 +1106,22 @@ pub fn supported_tool_ids() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, OnceLock};
+    use std::{
+        ffi::OsString,
+        sync::{Mutex, OnceLock},
+    };
 
+    use cortex_storage::db::Database;
     use tempfile::tempdir;
 
     use super::*;
 
     fn cwd_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    fn env_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
         LOCK.get_or_init(|| Mutex::new(()))
     }
@@ -998,6 +1133,39 @@ mod tests {
         std::env::set_current_dir(dir.path()).unwrap();
         let result = f();
         std::env::set_current_dir(original).unwrap();
+        result
+    }
+
+    fn with_temp_data_dir<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
+        let _guard = env_lock().lock().unwrap();
+        let dir = tempdir().unwrap();
+        let previous = std::env::var_os("CORTEX_DATA_DIR");
+        // Safety: test-only env mutation under process-wide mutex.
+        unsafe {
+            std::env::set_var("CORTEX_DATA_DIR", dir.path());
+        }
+
+        let db_path = dir.path().join("cortex.db");
+        let db = Database::open(&db_path).unwrap();
+        db.migrate().unwrap();
+
+        let result = f(dir.path());
+
+        match previous {
+            Some(value) => {
+                // Safety: test-only env mutation under process-wide mutex.
+                unsafe {
+                    std::env::set_var("CORTEX_DATA_DIR", OsString::from(value));
+                }
+            }
+            None => {
+                // Safety: test-only env mutation under process-wide mutex.
+                unsafe {
+                    std::env::remove_var("CORTEX_DATA_DIR");
+                }
+            }
+        }
+
         result
     }
 
@@ -1150,6 +1318,36 @@ mod tests {
                     .contains("No readable resource")
             );
             assert!(denied.compact.response_byte_count > 0);
+        });
+    }
+
+    #[test]
+    fn disabled_tool_setting_blocks_execution_and_native_schema_export() {
+        with_temp_data_dir(|path| {
+            let db_path = path.join("cortex.db");
+            let db = Database::open(&db_path).unwrap();
+            db.conn()
+                .execute(
+                    "INSERT OR REPLACE INTO browser_settings(key,value,updated_at) VALUES(?,?,?)",
+                    [
+                        tool_enabled_setting_key("project.search_text").as_str(),
+                        "false",
+                        chrono::Utc::now().to_rfc3339().as_str(),
+                    ],
+                )
+                .unwrap();
+
+            let denied = execute_tool("project.search_text", &json!({"query": "alpha"})).unwrap();
+            let schema = provider_native_schema("ollama", "qwen3.5:4b");
+            let native_tools = schema["tools"].as_array().unwrap();
+            let enabled_ids = supported_tool_ids();
+
+            assert_eq!(denied.status, "denied");
+            assert_eq!(denied.error_kind.as_deref(), Some("tool_disabled"));
+            assert!(!enabled_ids.iter().any(|tool_id| tool_id == "project.search_text"));
+            assert!(!native_tools.iter().any(|tool| {
+                tool["function"]["name"] == json!(native_tool_name("project.search_text"))
+            }));
         });
     }
 }
