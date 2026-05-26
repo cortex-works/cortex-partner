@@ -8,7 +8,7 @@ use cortex_core::{
     registry::ProviderRegistry,
     types::{
         ContextBudget, ContextBudgetDecision, ContextPack, ContextPackItem, ModelConfig, ModelId,
-        ModelRequest, ModelResponse, ProviderConfig, ProviderId, ProviderKind,
+        ModelRequest, ModelResponse, ModelUsage, ProviderConfig, ProviderId, ProviderKind,
     },
     valve::hash_input,
 };
@@ -37,6 +37,38 @@ struct PartnerToolCall {
 struct ExecutedPartnerToolCall {
     call: PartnerToolCall,
     result: crate::dynamic_tools::ToolResult,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct NativeToolCallReport {
+    turn: usize,
+    call_id: String,
+    native_name: String,
+    tool_id: String,
+    status: String,
+    summary: String,
+    token_estimate: u64,
+    duration_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_kind: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct NativeToolLoopReport {
+    status: String,
+    provider: String,
+    model: String,
+    turns: usize,
+    max_turns: usize,
+    total_duration_ms: u64,
+    tool_result_tokens: u64,
+    tool_calls: Vec<NativeToolCallReport>,
+    final_answer: String,
+    final_answer_preview: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_usage: Option<ModelUsage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 fn canonical_partner_provider_id(provider: &str) -> &str {
@@ -255,9 +287,216 @@ fn complete_with_adapter(
     runtime.block_on(async move { Ok(adapter.complete(request).await?) })
 }
 
+fn add_usage_field(total: &mut Option<u64>, value: Option<u64>) {
+    if let Some(value) = value {
+        *total = Some(total.unwrap_or(0) + value);
+    }
+}
+
+fn accumulate_model_usage(total: &mut Option<ModelUsage>, usage: Option<&ModelUsage>) {
+    if let Some(usage) = usage {
+        let aggregate = total.get_or_insert_with(ModelUsage::default);
+        add_usage_field(&mut aggregate.prompt_tokens, usage.prompt_tokens);
+        add_usage_field(&mut aggregate.completion_tokens, usage.completion_tokens);
+        add_usage_field(&mut aggregate.total_tokens, usage.total_tokens);
+    }
+}
+
+fn build_tool_call_report(turn: usize, executed: &ExecutedPartnerToolCall) -> NativeToolCallReport {
+    NativeToolCallReport {
+        turn,
+        call_id: executed.call.call_id.clone(),
+        native_name: executed.call.native_name.clone(),
+        tool_id: executed.call.tool_id.clone(),
+        status: executed.result.status.clone(),
+        summary: executed.result.compact.summary.clone(),
+        token_estimate: executed.result.compact.token_estimate,
+        duration_ms: executed.result.duration_ms,
+        error_kind: executed.result.error_kind.clone(),
+    }
+}
+
+fn finalize_native_tool_loop_report(
+    provider: &str,
+    model: &str,
+    turns: usize,
+    total_duration_ms: u64,
+    tool_result_tokens: u64,
+    tool_calls: Vec<NativeToolCallReport>,
+    final_answer: String,
+    provider_usage: Option<ModelUsage>,
+    error: Option<String>,
+) -> NativeToolLoopReport {
+    NativeToolLoopReport {
+        status: if error.is_some() {
+            "error".to_string()
+        } else {
+            "success".to_string()
+        },
+        provider: provider.to_string(),
+        model: model.to_string(),
+        turns,
+        max_turns: MAX_NATIVE_TOOL_TURNS,
+        total_duration_ms,
+        tool_result_tokens,
+        tool_calls,
+        final_answer_preview: if final_answer.is_empty() {
+            "no final answer captured".to_string()
+        } else {
+            cap_text(&final_answer, 300)
+        },
+        final_answer,
+        provider_usage,
+        error,
+    }
+}
+
+fn print_native_tool_loop_report(report: &NativeToolLoopReport, json: bool) -> anyhow::Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(report)?);
+        return Ok(());
+    }
+
+    println!("=== Native Tool Loop ===");
+    println!("  provider: {}", report.provider);
+    println!("  model: {}", report.model);
+
+    for turn in 1..=report.turns {
+        let turn_calls: Vec<&NativeToolCallReport> = report
+            .tool_calls
+            .iter()
+            .filter(|call| call.turn == turn)
+            .collect();
+        if turn_calls.is_empty() {
+            continue;
+        }
+
+        println!("  turn {} requested {} tool calls", turn, turn_calls.len());
+        for call in turn_calls {
+            println!("  tool_call: {}", call.tool_id);
+            println!("  result: {}", cap_text(&call.summary, 140));
+        }
+    }
+
+    if !report.final_answer.is_empty() {
+        println!("  final_answer: {}", report.final_answer_preview);
+    }
+    println!("  turns: {}", report.turns);
+    println!("  total_duration: {}ms", report.total_duration_ms);
+    println!("  tool_result_tokens: {}", report.tool_result_tokens);
+    if let Some(usage) = &report.provider_usage {
+        println!(
+            "  provider_usage: prompt={} completion={} total={}",
+            usage.prompt_tokens.unwrap_or(0),
+            usage.completion_tokens.unwrap_or(0),
+            usage.total_tokens.unwrap_or(0)
+        );
+    }
+    if let Some(error) = &report.error {
+        println!("  error: {}", error);
+    }
+    Ok(())
+}
+
+fn task_mentions_project_paths(text: &str) -> bool {
+    text.split(|char: char| {
+        char.is_whitespace() || matches!(char, ',' | ':' | ';' | '(' | ')' | '"' | '\'')
+    })
+    .any(|token| {
+        token.contains('/')
+            || token.ends_with(".md")
+            || token.ends_with(".json")
+            || token.ends_with(".rs")
+            || token.ends_with(".toml")
+    })
+}
+
+fn concise_rewrite_instruction() -> &'static str {
+    "Rewrite your last answer as exactly one concise paragraph that directly answers only the requested facts. Do not add headings, tables, bullet lists, disclaimers, recommendations, or follow-up questions."
+}
+
+fn needs_concise_rewrite(prompt: &str, answer: &str) -> bool {
+    let prompt = prompt.to_ascii_lowercase();
+    let answer = answer.trim();
+    if answer.is_empty() || !prompt.contains("one concise paragraph") {
+        return false;
+    }
+
+    answer.len() > 450
+        || answer.contains('\n')
+        || answer.contains('|')
+        || answer.contains("##")
+        || answer.contains("Would you like")
+}
+
+fn maybe_rewrite_final_answer_with_messages(
+    adapter: RegisteredAdapter,
+    prompt: &str,
+    messages: &[Value],
+    response: &ModelResponse,
+) -> anyhow::Result<(ModelResponse, bool)> {
+    if !needs_concise_rewrite(prompt, &response.text) {
+        return Ok((response.clone(), false));
+    }
+
+    let mut rewrite_messages = messages.to_vec();
+    rewrite_messages.push(json!({"role": "assistant", "content": response.text.clone()}));
+    rewrite_messages.push(json!({"role": "user", "content": concise_rewrite_instruction()}));
+    let rewritten = complete_with_adapter(
+        adapter,
+        ModelRequest {
+            user: prompt.to_string(),
+            max_output_tokens: Some(192),
+            tool_schemas: None,
+            metadata: Some(json!({"messages": rewrite_messages})),
+            ..Default::default()
+        },
+    )?;
+
+    Ok((rewritten, true))
+}
+
+fn maybe_rewrite_final_answer_with_contents(
+    adapter: RegisteredAdapter,
+    prompt: &str,
+    contents: &[Value],
+    response: &ModelResponse,
+) -> anyhow::Result<(ModelResponse, bool)> {
+    if !needs_concise_rewrite(prompt, &response.text) {
+        return Ok((response.clone(), false));
+    }
+
+    let mut rewrite_contents = contents.to_vec();
+    rewrite_contents.push(json!({
+        "role": "model",
+        "parts": [{"text": response.text.clone()}],
+    }));
+    rewrite_contents.push(json!({
+        "role": "user",
+        "parts": [{"text": concise_rewrite_instruction()}],
+    }));
+    let rewritten = complete_with_adapter(
+        adapter,
+        ModelRequest {
+            user: prompt.to_string(),
+            max_output_tokens: Some(192),
+            tool_schemas: None,
+            metadata: Some(json!({"contents": rewrite_contents})),
+            ..Default::default()
+        },
+    )?;
+
+    Ok((rewritten, true))
+}
+
 fn partner_prompt(text: &str) -> String {
     format!(
-        "Use the available read-only tools when they reduce uncertainty. If a path may be a directory, list it before reading files. Prefer README, requirements, and generated report files before large raw datasets when they can answer the task faster. Once you have enough evidence, stop calling tools and answer directly. Task: {}",
+        "Use the available read-only tools when they reduce uncertainty. If the task already names exact project files or directories, inspect those exact paths in the order given before broader exploration. Read named files directly; only list a named directory when you need its children. When several paths are named, treat later paths as fallback evidence and only open them if earlier paths are insufficient or conflicting. If a path may be a directory and was not named explicitly, list it before reading files. Prefer README, requirements, and generated report files before large raw datasets when they can answer the task faster. Once you have enough evidence, stop calling tools and answer directly. Follow the output shape requested by the task exactly. If the task asks for one concise paragraph, return one concise paragraph only with the requested facts and no tables, headings, recommendations, or extra analysis.{} Task: {}",
+        if task_mentions_project_paths(text) {
+            " The task already contains project paths, so avoid rediscovering them from parent directories first."
+        } else {
+            ""
+        },
         text
     )
 }
@@ -323,10 +562,12 @@ fn run_openai_native_tool_loop(
     adapter: RegisteredAdapter,
     tool_schema: Value,
     prompt: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<(usize, u64, u64, Vec<NativeToolCallReport>, String, Option<ModelUsage>, Option<String>)> {
     let start = Instant::now();
     let mut messages = vec![json!({"role": "user", "content": prompt})];
     let mut total_tool_tokens = 0u64;
+    let mut provider_usage = None;
+    let mut tool_reports = Vec::new();
 
     for turn in 0..MAX_NATIVE_TOOL_TURNS {
         let response = complete_with_adapter(
@@ -339,6 +580,7 @@ fn run_openai_native_tool_loop(
                 ..Default::default()
             },
         )?;
+        accumulate_model_usage(&mut provider_usage, response.usage.as_ref());
         let tool_calls = response
             .tool_calls
             .as_ref()
@@ -346,28 +588,28 @@ fn run_openai_native_tool_loop(
             .unwrap_or_default();
 
         if tool_calls.is_empty() {
-            println!("  final_answer: {}", cap_text(&response.text, 300));
-            println!("  turns: {}", turn + 1);
-            println!("  total_duration: {}ms", start.elapsed().as_millis());
-            println!("  tool_result_tokens: {}", total_tool_tokens);
-            return Ok(());
+            let (final_response, rewritten) =
+                maybe_rewrite_final_answer_with_messages(adapter.clone(), prompt, &messages, &response)?;
+            if rewritten {
+                accumulate_model_usage(&mut provider_usage, final_response.usage.as_ref());
+            }
+            return Ok((
+                turn + 1 + usize::from(rewritten),
+                start.elapsed().as_millis() as u64,
+                total_tool_tokens,
+                tool_reports,
+                final_response.text,
+                provider_usage,
+                None,
+            ));
         }
 
-        println!(
-            "  turn {} requested {} tool calls",
-            turn + 1,
-            tool_calls.len()
-        );
         let executed_calls = execute_partner_tool_calls(&tool_calls);
         messages.push(openai_assistant_message(&response.text, &tool_calls));
 
         for executed in &executed_calls {
             total_tool_tokens += executed.result.compact.token_estimate;
-            println!("  tool_call: {}", executed.call.tool_id);
-            println!(
-                "  result: {}",
-                cap_text(&executed.result.compact.summary, 140)
-            );
+            tool_reports.push(build_tool_call_report(turn + 1, executed));
             messages.push(json!({
                 "role": "tool",
                 "tool_call_id": executed.call.call_id,
@@ -377,20 +619,30 @@ fn run_openai_native_tool_loop(
         }
     }
 
-    anyhow::bail!(
-        "native tool loop exceeded {} turns without a final answer",
-        MAX_NATIVE_TOOL_TURNS
-    )
+    Ok((
+        MAX_NATIVE_TOOL_TURNS,
+        start.elapsed().as_millis() as u64,
+        total_tool_tokens,
+        tool_reports,
+        String::new(),
+        provider_usage,
+        Some(format!(
+            "native tool loop exceeded {} turns without a final answer",
+            MAX_NATIVE_TOOL_TURNS
+        )),
+    ))
 }
 
 fn run_ollama_native_tool_loop(
     adapter: RegisteredAdapter,
     tool_schema: Value,
     prompt: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<(usize, u64, u64, Vec<NativeToolCallReport>, String, Option<ModelUsage>, Option<String>)> {
     let start = Instant::now();
     let mut messages = vec![json!({"role": "user", "content": prompt})];
     let mut total_tool_tokens = 0u64;
+    let mut provider_usage = None;
+    let mut tool_reports = Vec::new();
 
     for turn in 0..MAX_NATIVE_TOOL_TURNS {
         let response = complete_with_adapter(
@@ -403,6 +655,7 @@ fn run_ollama_native_tool_loop(
                 ..Default::default()
             },
         )?;
+        accumulate_model_usage(&mut provider_usage, response.usage.as_ref());
         let tool_calls = response
             .tool_calls
             .as_ref()
@@ -410,49 +663,59 @@ fn run_ollama_native_tool_loop(
             .unwrap_or_default();
 
         if tool_calls.is_empty() {
-            println!("  final_answer: {}", cap_text(&response.text, 300));
-            println!("  turns: {}", turn + 1);
-            println!("  total_duration: {}ms", start.elapsed().as_millis());
-            println!("  tool_result_tokens: {}", total_tool_tokens);
-            return Ok(());
+            let (final_response, rewritten) =
+                maybe_rewrite_final_answer_with_messages(adapter.clone(), prompt, &messages, &response)?;
+            if rewritten {
+                accumulate_model_usage(&mut provider_usage, final_response.usage.as_ref());
+            }
+            return Ok((
+                turn + 1 + usize::from(rewritten),
+                start.elapsed().as_millis() as u64,
+                total_tool_tokens,
+                tool_reports,
+                final_response.text,
+                provider_usage,
+                None,
+            ));
         }
 
-        println!(
-            "  turn {} requested {} tool calls",
-            turn + 1,
-            tool_calls.len()
-        );
         let executed_calls = execute_partner_tool_calls(&tool_calls);
         messages.push(ollama_assistant_message(&response.text, &tool_calls));
 
         for executed in &executed_calls {
             total_tool_tokens += executed.result.compact.token_estimate;
-            println!("  tool_call: {}", executed.call.tool_id);
-            println!(
-                "  result: {}",
-                cap_text(&executed.result.compact.summary, 140)
-            );
+            tool_reports.push(build_tool_call_report(turn + 1, executed));
             messages.push(ollama_tool_message(executed));
         }
     }
 
-    anyhow::bail!(
-        "native tool loop exceeded {} turns without a final answer",
-        MAX_NATIVE_TOOL_TURNS
-    )
+    Ok((
+        MAX_NATIVE_TOOL_TURNS,
+        start.elapsed().as_millis() as u64,
+        total_tool_tokens,
+        tool_reports,
+        String::new(),
+        provider_usage,
+        Some(format!(
+            "native tool loop exceeded {} turns without a final answer",
+            MAX_NATIVE_TOOL_TURNS
+        )),
+    ))
 }
 
 fn run_gemini_native_tool_loop(
     adapter: RegisteredAdapter,
     tool_schema: Value,
     prompt: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<(usize, u64, u64, Vec<NativeToolCallReport>, String, Option<ModelUsage>, Option<String>)> {
     let start = Instant::now();
     let mut contents = vec![json!({
         "role": "user",
         "parts": [{"text": prompt}],
     })];
     let mut total_tool_tokens = 0u64;
+    let mut provider_usage = None;
+    let mut tool_reports = Vec::new();
 
     for turn in 0..MAX_NATIVE_TOOL_TURNS {
         let response = complete_with_adapter(
@@ -465,6 +728,7 @@ fn run_gemini_native_tool_loop(
                 ..Default::default()
             },
         )?;
+        accumulate_model_usage(&mut provider_usage, response.usage.as_ref());
         let tool_calls = response
             .tool_calls
             .as_ref()
@@ -472,18 +736,22 @@ fn run_gemini_native_tool_loop(
             .unwrap_or_default();
 
         if tool_calls.is_empty() {
-            println!("  final_answer: {}", cap_text(&response.text, 300));
-            println!("  turns: {}", turn + 1);
-            println!("  total_duration: {}ms", start.elapsed().as_millis());
-            println!("  tool_result_tokens: {}", total_tool_tokens);
-            return Ok(());
+            let (final_response, rewritten) =
+                maybe_rewrite_final_answer_with_contents(adapter.clone(), prompt, &contents, &response)?;
+            if rewritten {
+                accumulate_model_usage(&mut provider_usage, final_response.usage.as_ref());
+            }
+            return Ok((
+                turn + 1 + usize::from(rewritten),
+                start.elapsed().as_millis() as u64,
+                total_tool_tokens,
+                tool_reports,
+                final_response.text,
+                provider_usage,
+                None,
+            ));
         }
 
-        println!(
-            "  turn {} requested {} tool calls",
-            turn + 1,
-            tool_calls.len()
-        );
         let executed_calls = execute_partner_tool_calls(&tool_calls);
         contents.push(json!({
             "role": "model",
@@ -502,11 +770,7 @@ fn run_gemini_native_tool_loop(
 
         for executed in &executed_calls {
             total_tool_tokens += executed.result.compact.token_estimate;
-            println!("  tool_call: {}", executed.call.tool_id);
-            println!(
-                "  result: {}",
-                cap_text(&executed.result.compact.summary, 140)
-            );
+            tool_reports.push(build_tool_call_report(turn + 1, executed));
         }
 
         contents.push(json!({
@@ -527,13 +791,21 @@ fn run_gemini_native_tool_loop(
         }));
     }
 
-    anyhow::bail!(
-        "native tool loop exceeded {} turns without a final answer",
-        MAX_NATIVE_TOOL_TURNS
-    )
+    Ok((
+        MAX_NATIVE_TOOL_TURNS,
+        start.elapsed().as_millis() as u64,
+        total_tool_tokens,
+        tool_reports,
+        String::new(),
+        provider_usage,
+        Some(format!(
+            "native tool loop exceeded {} turns without a final answer",
+            MAX_NATIVE_TOOL_TURNS
+        )),
+    ))
 }
 
-fn run_provider_native_tools(text: &str, provider: &str, model: &str) -> anyhow::Result<()> {
+fn run_provider_native_tools(text: &str, provider: &str, model: &str, json: bool) -> anyhow::Result<()> {
     require_real_native_tool_gates()?;
 
     let (provider_config, model_config) = resolve_provider_and_model(provider, model)?;
@@ -554,12 +826,9 @@ fn run_provider_native_tools(text: &str, provider: &str, model: &str) -> anyhow:
     }
 
     let adapter = build_live_adapter(&provider_config, &model_config)?;
-    println!("=== Native Tool Loop ===");
-    println!("  provider: {}", display_provider);
-    println!("  model: {}", model_config.model_id.0);
 
     let prompt = partner_prompt(text);
-    match provider_config.kind {
+    let (turns, total_duration_ms, tool_result_tokens, tool_calls, final_answer, provider_usage, error) = match provider_config.kind {
         ProviderKind::Gemini => run_gemini_native_tool_loop(adapter, tool_schema, &prompt),
         ProviderKind::OpenAiCompatible => {
             run_openai_native_tool_loop(adapter, tool_schema, &prompt)
@@ -569,7 +838,24 @@ fn run_provider_native_tools(text: &str, provider: &str, model: &str) -> anyhow:
             "provider kind {:?} is not supported for native tools",
             provider_config.kind
         ),
+    }?;
+
+    let report = finalize_native_tool_loop_report(
+        display_provider,
+        &model_config.model_id.0,
+        turns,
+        total_duration_ms,
+        tool_result_tokens,
+        tool_calls,
+        final_answer,
+        provider_usage,
+        error,
+    );
+    print_native_tool_loop_report(&report, json)?;
+    if let Some(error) = &report.error {
+        anyhow::bail!(error.clone());
     }
+    Ok(())
 }
 
 fn select_tools_for_task(text: &str) -> Vec<String> {
@@ -1331,9 +1617,10 @@ pub fn run_partner_with_tools(
     provider: &str,
     model: &str,
     native_tools: bool,
+    json: bool,
 ) -> anyhow::Result<()> {
     if native_tools {
-        return run_provider_native_tools(text, provider, model);
+        return run_provider_native_tools(text, provider, model, json);
     }
     run_partner_mock_tools(text)
 }
@@ -2571,10 +2858,13 @@ pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ExecutedPartnerToolCall, PartnerModelReport, PartnerToolCall, context_budget_value,
-        model_recommendation, ollama_assistant_message, ollama_tool_message,
+        ExecutedPartnerToolCall, PartnerModelReport, PartnerToolCall,
+        accumulate_model_usage, context_budget_value, model_recommendation,
+        needs_concise_rewrite, ollama_assistant_message, ollama_tool_message,
+        partner_prompt,
         route_value_from_reports, workflow_plan_value, workflow_result_for_use_case,
     };
+    use cortex_core::types::ModelUsage;
     use serde_json::{Value, json};
 
     const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
@@ -2674,6 +2964,57 @@ mod tests {
         assert_eq!(content["safety"]["raw_output_stored"], json!(false));
         assert!(message.get("tool_call_id").is_none());
         assert!(message.get("name").is_none());
+    }
+
+    #[test]
+    fn accumulate_model_usage_sums_present_fields() {
+        let mut total = None;
+
+        accumulate_model_usage(
+            &mut total,
+            Some(&ModelUsage {
+                prompt_tokens: Some(11),
+                completion_tokens: Some(17),
+                total_tokens: Some(28),
+            }),
+        );
+        accumulate_model_usage(
+            &mut total,
+            Some(&ModelUsage {
+                prompt_tokens: Some(5),
+                completion_tokens: None,
+                total_tokens: Some(5),
+            }),
+        );
+
+        let total = total.unwrap();
+        assert_eq!(total.prompt_tokens, Some(16));
+        assert_eq!(total.completion_tokens, Some(17));
+        assert_eq!(total.total_tokens, Some(33));
+    }
+
+    #[test]
+    fn partner_prompt_prioritizes_named_paths() {
+        let prompt = partner_prompt(
+            "Review benchmarks/thai-election-2026/README.md and benchmarks/thai-election-2026/reports/feb-2026-election-report.md",
+        );
+
+        assert!(prompt.contains("inspect those exact paths in the order given"));
+        assert!(prompt.contains("treat later paths as fallback evidence"));
+        assert!(prompt.contains("Read named files directly"));
+        assert!(prompt.contains("avoid rediscovering them from parent directories first"));
+        assert!(prompt.contains("one concise paragraph only"));
+    }
+
+    #[test]
+    fn concise_rewrite_detects_verbose_paragraph_request_violations() {
+        let prompt = partner_prompt(
+            "Answer in one concise paragraph with the majority threshold and coalition.",
+        );
+        let verbose_answer = "## Analysis\n\n| Field | Value |\n| --- | --- |\nWould you like more details?";
+
+        assert!(needs_concise_rewrite(&prompt, verbose_answer));
+        assert!(!needs_concise_rewrite(&prompt, "The data is synthetic and the majority threshold is 251 seats."));
     }
 
     #[test]

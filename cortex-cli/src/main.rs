@@ -1862,6 +1862,8 @@ enum PartnerAction {
         model: String,
         #[arg(long, default_value_t = false)]
         native_tools: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
     #[command(about = "Show provider tool parity matrix")]
     ProviderParity {
@@ -3759,13 +3761,20 @@ fn run() -> anyhow::Result<()> {
                 provider,
                 model,
                 native_tools,
+                json,
             } => {
                 if dry_run {
+                    if json {
+                        anyhow::bail!("--json is only supported with --native-tools");
+                    }
                     partner_workflow::run_partner_dry_run(&text)?;
                 } else if native_tools {
                     let provider = provider.as_deref().unwrap_or("ollama");
-                    partner_workflow::run_partner_with_tools(&text, provider, &model, true)?;
+                    partner_workflow::run_partner_with_tools(&text, provider, &model, true, json)?;
                 } else if tools || mock_tools {
+                    if json {
+                        anyhow::bail!("--json is only supported with --native-tools");
+                    }
                     partner_workflow::run_partner_mock_tools(&text)?;
                 } else {
                     println!("Use --mock-tools, --tools, or --dry-run.");

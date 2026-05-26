@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `cortex-cli/src/main.rs`, `cortex-cli/src/partner_workflow.rs`, `scripts/thai-election-live-assessment.sh`, `benchmarks/thai-election-2026/src/live-assessment.mjs`, and `docs/thai-election-cortex-partner-live-assessment.md`: `cortex partner run --native-tools` now supports structured `--json` output with aggregated provider usage, the native loop applies a concise-answer rewrite when local models over-answer, and the Thai election live assessment harness/report now consume the structured partner telemetry and capture the real tradeoff seen on local Ollama: faster wall clock than the packed baseline, but higher provider-token usage.
+
 - `cortex-adapters/src/registry.rs`, `scripts/run-cortex-mcp.sh`, `scripts/real-provider-smoke.sh`, and `scripts/mcp-tool-matrix-proof.sh`: real/provider-backed MCP execution now survives blocked adapters, the launcher avoids stale compiled binaries, and the repo has one end-to-end MCP matrix proof for the curated default surface plus the hidden advanced surface.
 - `README.md`, `docs/install.md`, and `docs/mcp-server-setup.md`: MCP docs now describe the 14-tool default discovery surface, the `include_hidden=true` escape hatch for the full 39-tool surface, and the full live/provider-backed matrix proof command.
 - `cortex-cli/src/main.rs`: partner/provider/matchmaker helper-only support code moved into `partner_support.rs`, `provider_support.rs`, and `matchmaker_support.rs`, leaving the entrypoint as orchestration-only wiring.
@@ -34,6 +36,8 @@
 - Rust workspace dependencies: run a dedicated Rust dependency audit/update batch with explicit tooling and full verification instead of blind `Cargo.lock` churn, then document the supported upgrade policy.
 
 ## Review Notes
+
+- Bad practice fixed: the Thai election live assessment was parsing partner native-tool traces from ad-hoc text logs with regex and had no stable machine-readable contract; it now consumes structured `partner run --json` telemetry, and the native loop has an explicit concise-answer repair pass so live benchmark results stay comparable instead of drifting into verbose model-specific output.
 
 - No `todo!()` or `unimplemented!()` calls were found in the Rust application sources inspected in this pass.
 - Mock adapters and mock-safe execution paths are intentional product behavior in this repo and were not treated as leftover stubs to delete.

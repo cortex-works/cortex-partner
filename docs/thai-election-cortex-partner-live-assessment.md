@@ -8,7 +8,7 @@ The workload is the same synthetic Thai election reporting task in benchmarks/th
 
 ## Environment Snapshot
 
-- HEAD: 4d7b11e6454629b760140d6d8dee59ec21eeb39c
+- HEAD: b6a9bb5d6c8b229b7e00a7c909fd3b609d64860c
 - Real provider gate enabled by default: no
 - Real execution gate enabled by default: no
 - Live provider dogfood gate enabled by default: no
@@ -36,47 +36,48 @@ Both live runs used ollama/qwen3.5:4b because it is the only provider that is cu
 | --- | --- | --- |
 | Status | success | success |
 | Provider / model | ollama / qwen3.5:4b | ollama_local / qwen3.5:4b |
-| Tool calls | 3 | 0 |
-| Native loop turns | 4 | 1 provider completion |
-| Tool result tokens | 1,452 | 0 |
-| Provider prompt tokens | n/a | 308 |
-| Provider completion tokens | n/a | 3,013 |
-| Provider total tokens | n/a | 3,321 |
-| In-loop duration | 28,549 ms | n/a |
-| Wall clock | 29 s | 91 s |
+| Tool calls | 2 | 0 |
+| Native loop turns | 3 | 1 provider completion |
+| Tool result tokens | 1,370 | 0 |
+| Provider prompt tokens | 5,773 | 308 |
+| Provider completion tokens | 501 | 954 |
+| Provider total tokens | 6,274 | 1,262 |
+| In-loop duration | 23,896 ms | n/a |
+| Wall clock | 25 s | 31 s |
 
 Partner tool sequence:
 
-- project.files.list
 - project.files.read
 - project.files.read
 
 Partner final answer preview:
 
-> The data in the Thai election benchmark is entirely synthetic, as explicitly stated in the README. The majority threshold is 251 seats out of 500 total. The leading party is the Renewal Movement with 219 seats. The cleanest majority coalition is the Renewal Movement + Thai Civic Alliance alliance to...
+> The synthetic data confirms the benchmark is not a real election, with a majority threshold of 251 of 500 seats, leading party Renewal Movement holding 219 seats, the cleanest majority coalition being Renewal Movement plus Thai Civic Alliance at 307 combined seats, and Chiang Mai as the top-turnout ...
 
 Baseline output preview:
 
-> The data is confirmed to be synthetic, and the majority threshold is 251 out of 500 seats. The leading party is the Renewal Movement with 219 seats, while the cleanest majority coalition is the Renewa...
+> The data is synthetic, set against a majority threshold of 251 out of 500 seats. The Renewal Movement is the leading party with 219 seats, but the cleanest majority coalition comprises the Renewal Mov...
 
 ## What The Real Evidence Says
 
 - cortex-partner is useful on a real local coding-style workload because it completed the fact-finding task safely through read-only tools and returned the right election facts from bounded project context.
+- On this run, cortex-partner was faster in wall-clock time (25 s vs 31 s), but it used more provider tokens (6,274 vs 1,262) because the tool loop required multiple model turns to gather evidence.
 - The local direct baseline also succeeded, but it depended on a manually packed prompt that already contained the answer-bearing report details. That does not scale as cleanly when the workspace or evidence surface grows.
+- The partner path now exposes structured loop telemetry plus aggregated provider usage, so this live comparison is more reproducible than the earlier log-only trace.
 - The partner path is now operational on this workload after raising the native loop turn budget and improving the prompt heuristics. Before that fix, the same live trace failed by exhausting the tool-loop turn cap.
 
 ## Current Weaknesses
 
-- Native tool loops still do not expose provider-measured token usage, so the live comparison cannot yet produce a fair apples-to-apples token table against exec real.
+- Tool-result token accounting is still an internal compact-result estimate, not provider-billed usage, so cost reporting is better than before but still not fully normalized.
 - Live evaluation is effectively local-only on this machine right now because all cloud providers are missing API keys.
-- Even after the prompt and error-path fixes, the native loop still spends multiple turns on path discovery before answering. That is acceptable for this benchmark, but it is not yet optimal.
-- Tool-loop traces are log-shaped rather than returned as a structured JSON report, which makes benchmarking and regression tracking harder than it should be.
+- Even after the prompt and error-path fixes, the native loop may still spend extra turns on directory confirmation before answering. That is acceptable for this benchmark, but it is not yet optimal.
+- The assessment harness still extracts JSON from safe-run logs instead of writing dedicated sidecar JSON artifacts, which is more robust than regex parsing but still not the cleanest contract.
 
 ## Recommended Improvements
 
-1. Add structured JSON output for partner run --native-tools with turns, tool calls, tool token estimates, final answer, and provider usage when available.
+1. Emit dedicated live assessment JSON sidecars from the harness so regression tooling can read artifacts directly instead of extracting them from safe-run logs.
 2. Seed benchmark-aware path hints or workflow-specific retrieval plans so the native loop reaches README, generated reports, and requirements files faster on bounded project tasks.
-3. Persist native-loop usage and latency telemetry in the same way exec real --json exposes usage, so live partner and baseline runs can be compared directly.
+3. Normalize provider-billed usage and compact tool-result estimates into one cost model so partner and baseline runs can be compared more fairly.
 4. Expand configured live providers beyond local Ollama. The parity matrix already shows multiple tool-capable cloud models, but this environment cannot validate them yet because the keys are absent.
 
 ## Artifacts

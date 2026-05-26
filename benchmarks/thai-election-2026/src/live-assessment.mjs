@@ -54,6 +54,17 @@ function formatNumber(value) {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
+function formatMetric(value) {
+  return value == null ? "n/a" : formatNumber(value);
+}
+
+function displayStatus(status) {
+  if (status == null) {
+    return "unknown";
+  }
+  return status === "done" ? "success" : status;
+}
+
 function extractBalancedJson(text, openingChar) {
   const closingChar = openingChar === "[" ? "]" : "}";
   const start = text.indexOf(openingChar);
@@ -121,6 +132,7 @@ function parsePartnerLog(text) {
   );
 
   return {
+    status: "success",
     provider,
     model,
     turns,
@@ -128,7 +140,36 @@ function parsePartnerLog(text) {
     toolResultTokens,
     finalAnswer,
     toolCalls,
+    providerUsage: null,
+    error: null,
   };
+}
+
+function parsePartnerTrace(text) {
+  try {
+    const structured = extractJsonObject(text);
+    if (structured && structured.provider && Array.isArray(structured.tool_calls)) {
+      return {
+        status: structured.status ?? "success",
+        provider: structured.provider ?? "unknown",
+        model: structured.model ?? "unknown",
+        turns: Number(structured.turns ?? 0),
+        totalDurationMs: Number(structured.total_duration_ms ?? 0),
+        toolResultTokens: Number(structured.tool_result_tokens ?? 0),
+        finalAnswer:
+          structured.final_answer_preview ??
+          structured.final_answer ??
+          "no final answer captured",
+        toolCalls: structured.tool_calls.map((call) => call.tool_id ?? call.native_name ?? "unknown"),
+        providerUsage: structured.provider_usage ?? null,
+        error: structured.error ?? null,
+      };
+    }
+  } catch {
+    // Fall back to legacy text parsing for older artifacts.
+  }
+
+  return parsePartnerLog(text);
 }
 
 function buildReadinessSummary(envStatus, parity, capabilities) {
@@ -165,6 +206,13 @@ function buildMarkdown({ envStatus, partnerTrace, baselineTrace, parity, capabil
   const caveatLines = readiness.notableCaveats.map(
     (entry) => `- ${entry.provider}/${entry.model}: ${entry.quality} (${entry.recommendation})`,
   );
+  const partnerProviderTokens = partnerTrace.providerUsage?.total_tokens ?? null;
+  const baselineProviderTokens = baselineTrace.usage?.total_tokens ?? null;
+  const partnerFaster = partnerWallSeconds < baselineWallSeconds;
+  const partnerUsesMoreTokens =
+    partnerProviderTokens != null &&
+    baselineProviderTokens != null &&
+    partnerProviderTokens > baselineProviderTokens;
 
   return `# Thai Election Live Assessment
 
@@ -204,14 +252,14 @@ Both live runs used ollama/qwen3.5:4b because it is the only provider that is cu
 
 | Metric | With cortex-partner native tools | Without partner tools |
 | --- | --- | --- |
-| Status | success | success |
+| Status | ${displayStatus(partnerTrace.status ?? "success")} | ${displayStatus(baselineTrace.status ?? "success")} |
 | Provider / model | ${partnerTrace.provider} / ${partnerTrace.model} | ${baselineTrace.provider} / ${baselineTrace.model} |
 | Tool calls | ${formatNumber(partnerTrace.toolCalls.length)} | 0 |
 | Native loop turns | ${formatNumber(partnerTrace.turns)} | 1 provider completion |
 | Tool result tokens | ${formatNumber(partnerTrace.toolResultTokens)} | 0 |
-| Provider prompt tokens | n/a | ${formatNumber(baselineTrace.usage?.prompt_tokens ?? 0)} |
-| Provider completion tokens | n/a | ${formatNumber(baselineTrace.usage?.completion_tokens ?? 0)} |
-| Provider total tokens | n/a | ${formatNumber(baselineTrace.usage?.total_tokens ?? 0)} |
+| Provider prompt tokens | ${formatMetric(partnerTrace.providerUsage?.prompt_tokens)} | ${formatMetric(baselineTrace.usage?.prompt_tokens)} |
+| Provider completion tokens | ${formatMetric(partnerTrace.providerUsage?.completion_tokens)} | ${formatMetric(baselineTrace.usage?.completion_tokens)} |
+| Provider total tokens | ${formatMetric(partnerTrace.providerUsage?.total_tokens)} | ${formatMetric(baselineTrace.usage?.total_tokens)} |
 | In-loop duration | ${formatNumber(partnerTrace.totalDurationMs)} ms | n/a |
 | Wall clock | ${formatNumber(partnerWallSeconds)} s | ${formatNumber(baselineWallSeconds)} s |
 
@@ -230,21 +278,23 @@ Baseline output preview:
 ## What The Real Evidence Says
 
 - cortex-partner is useful on a real local coding-style workload because it completed the fact-finding task safely through read-only tools and returned the right election facts from bounded project context.
+- On this run, cortex-partner was ${partnerFaster ? "faster in wall-clock time" : "slower in wall-clock time"} (${formatNumber(partnerWallSeconds)} s vs ${formatNumber(baselineWallSeconds)} s), but it ${partnerUsesMoreTokens ? "used more provider tokens" : "did not use more provider tokens"} (${formatMetric(partnerProviderTokens)} vs ${formatMetric(baselineProviderTokens)}) because the tool loop required multiple model turns to gather evidence.
 - The local direct baseline also succeeded, but it depended on a manually packed prompt that already contained the answer-bearing report details. That does not scale as cleanly when the workspace or evidence surface grows.
+- The partner path now exposes structured loop telemetry plus aggregated provider usage, so this live comparison is more reproducible than the earlier log-only trace.
 - The partner path is now operational on this workload after raising the native loop turn budget and improving the prompt heuristics. Before that fix, the same live trace failed by exhausting the tool-loop turn cap.
 
 ## Current Weaknesses
 
-- Native tool loops still do not expose provider-measured token usage, so the live comparison cannot yet produce a fair apples-to-apples token table against exec real.
+- Tool-result token accounting is still an internal compact-result estimate, not provider-billed usage, so cost reporting is better than before but still not fully normalized.
 - Live evaluation is effectively local-only on this machine right now because all cloud providers are missing API keys.
-- Even after the prompt and error-path fixes, the native loop still spends multiple turns on path discovery before answering. That is acceptable for this benchmark, but it is not yet optimal.
-- Tool-loop traces are log-shaped rather than returned as a structured JSON report, which makes benchmarking and regression tracking harder than it should be.
+- Even after the prompt and error-path fixes, the native loop may still spend extra turns on directory confirmation before answering. That is acceptable for this benchmark, but it is not yet optimal.
+- The assessment harness still extracts JSON from safe-run logs instead of writing dedicated sidecar JSON artifacts, which is more robust than regex parsing but still not the cleanest contract.
 
 ## Recommended Improvements
 
-1. Add structured JSON output for partner run --native-tools with turns, tool calls, tool token estimates, final answer, and provider usage when available.
+1. Emit dedicated live assessment JSON sidecars from the harness so regression tooling can read artifacts directly instead of extracting them from safe-run logs.
 2. Seed benchmark-aware path hints or workflow-specific retrieval plans so the native loop reaches README, generated reports, and requirements files faster on bounded project tasks.
-3. Persist native-loop usage and latency telemetry in the same way exec real --json exposes usage, so live partner and baseline runs can be compared directly.
+3. Normalize provider-billed usage and compact tool-result estimates into one cost model so partner and baseline runs can be compared more fairly.
 4. Expand configured live providers beyond local Ollama. The parity matrix already shows multiple tool-capable cloud models, but this environment cannot validate them yet because the keys are absent.
 
 ## Artifacts
@@ -263,7 +313,7 @@ const parity = extractJsonArray(readText(path.join(options.artifactsDir, "provid
 const capabilities = extractJsonArray(
   readText(path.join(options.artifactsDir, "native-capabilities.log")),
 );
-const partnerTrace = parsePartnerLog(
+const partnerTrace = parsePartnerTrace(
   readText(path.join(options.artifactsDir, "live-partner.log")),
 );
 const baselineTrace = extractJsonObject(

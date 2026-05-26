@@ -45,7 +45,7 @@ BASELINE_TASK="You are reviewing a synthetic Thai election reporting benchmark. 
 SECONDS=0
 "$ROOT/scripts/safe-run.sh" --label thai-election-live-partner --timeout 300 --log "$ARTIFACT_DIR/live-partner.log" -- \
   env CORTEX_ENABLE_REAL_PROVIDERS=true CORTEX_ENABLE_REAL_EXECUTION=true \
-  cargo run --quiet --bin cortex -- partner run --text "$PARTNER_TASK" --native-tools --provider ollama --model qwen3.5:4b
+  cargo run --quiet --bin cortex -- partner run --text "$PARTNER_TASK" --native-tools --provider ollama --model qwen3.5:4b --json
 printf '%s\n' "$SECONDS" > "$ARTIFACT_DIR/live-partner-wall-seconds.txt"
 
 SECONDS=0
