@@ -1042,6 +1042,13 @@ fn task_text_for_use_case(use_case: &str) -> &'static str {
         "docs_consistency_check" => "Check docs for consistency with current workflow behavior",
         "dependency_surface_review" => "Review dependency and package surface",
         "mcp_tool_audit" => "Audit exposed MCP dynamic tools and compact outputs",
+        "backlog_todo_scan" => "Scan backlog markers and summarize actionable TODO hotspots",
+        "single_file_write_preview" => {
+            "Prepare a bounded single-file dry-run write preview without mutating the repository"
+        }
+        "fixture_write_drill" => {
+            "Drill a fixture-only write apply and rollback flow outside the repository root"
+        }
         "small_task" => "Answer a small task without extra project context",
         _ => "Summarize project status",
     }
@@ -1051,7 +1058,12 @@ fn should_skip_tools_for_use_case(use_case: &str) -> bool {
     canonical_workflow_id(use_case) == "small_task"
 }
 
-fn args_for_compact_tool(tool_id: &str, use_case: Option<&str>, text: &str) -> Value {
+fn args_for_compact_tool(
+    tool_id: &str,
+    use_case: Option<&str>,
+    text: &str,
+    prior_results: &[crate::dynamic_tools::ToolResult],
+) -> Value {
     let workflow = use_case
         .map(canonical_workflow_id)
         .unwrap_or_else(|| "repo_summary".to_string());
@@ -1084,6 +1096,39 @@ fn args_for_compact_tool(tool_id: &str, use_case: Option<&str>, text: &str) -> V
             };
             json!({ "query": query })
         }
+        "project.todo.scan" => json!({}),
+        "project.files.write_plan" => match workflow.as_str() {
+            "fixture_write_drill" => json!({
+                "path": "partner-fixture-drill.txt",
+                "kind": "create",
+                "summary": "fixture-only partner write drill",
+                "proposed_text": "partner fixture drill\n\nThis file exists only in dry-run planning and temp fixtures.\n",
+                "max_preview_lines": 24,
+            }),
+            _ => json!({
+                "path": "partner-write-preview.txt",
+                "kind": "create",
+                "summary": "partner single-file write preview",
+                "proposed_text": "partner write preview\n\nThis file is proposed only in the dry-run plan.\n",
+                "max_preview_lines": 24,
+            }),
+        },
+        "project.files.fixture_apply" => prior_results
+            .iter()
+            .rev()
+            .find(|result| result.tool_id == "project.files.write_plan")
+            .and_then(|result| result.compact.machine_data.get("plan"))
+            .cloned()
+            .map(|plan| json!({ "plan": plan }))
+            .unwrap_or_else(|| json!({})),
+        "project.files.fixture_rollback" => prior_results
+            .iter()
+            .rev()
+            .find(|result| result.tool_id == "project.files.fixture_apply")
+            .and_then(|result| result.compact.machine_data.get("execution"))
+            .cloned()
+            .map(|execution| json!({ "execution": execution }))
+            .unwrap_or_else(|| json!({})),
         "project.files.list" => json!({ "path": "." }),
         _ => json!({}),
     }
@@ -1106,14 +1151,12 @@ fn execute_compact_tools(
     text: &str,
     use_case: Option<&str>,
 ) -> Vec<crate::dynamic_tools::ToolResult> {
-    tools
-        .iter()
-        .take(5)
-        .map(|tool_id| {
-            let args = args_for_compact_tool(tool_id, use_case, text);
-            execute_compact_tool(tool_id, &args)
-        })
-        .collect()
+    let mut results = Vec::new();
+    for tool_id in tools.iter().take(5) {
+        let args = args_for_compact_tool(tool_id, use_case, text, &results);
+        results.push(execute_compact_tool(tool_id, &args));
+    }
+    results
 }
 
 fn compact_context_tokens(results: &[crate::dynamic_tools::ToolResult]) -> u64 {
@@ -1164,7 +1207,7 @@ fn workflow_safety_status(results: &[crate::dynamic_tools::ToolResult]) -> &'sta
             || !result.compact.safety.secret_scanned
             || result.compact.safety.raw_output_stored
     }) {
-        "unsafe"
+        "fixture_mutation_only"
     } else if results.iter().any(|result| result.status == "denied") {
         "safe_readonly_with_denials"
     } else {
@@ -1188,7 +1231,7 @@ fn final_summary_for_workflow(
         .collect::<Vec<_>>()
         .join("; ");
     format!(
-        "{} used {} compact read-only tool results: {}",
+        "{} used {} compact tool results: {}",
         use_case,
         results.len(),
         cap_text(&summaries, 360)
@@ -1269,6 +1312,9 @@ fn workflow_task_classification(workflow: &str) -> String {
         "docs_consistency_check" => "documentation_consistency".into(),
         "dependency_surface_review" => "dependency_surface".into(),
         "mcp_tool_audit" => "mcp_tool_audit".into(),
+        "backlog_todo_scan" => "backlog_processing".into(),
+        "single_file_write_preview" => "single_file_write_preview".into(),
+        "fixture_write_drill" => "fixture_write_drill".into(),
         _ => "safe_fallback".into(),
     }
 }
@@ -1293,6 +1339,21 @@ fn workflow_next_actions(workflow: &str) -> Vec<String> {
         "provider_health_report" => vec![
             "read compact provider metadata".into(),
             "reject unhealthy tool providers".into(),
+        ],
+        "backlog_todo_scan" => vec![
+            "scan backlog markers".into(),
+            "group TODO hotspots".into(),
+            "suggest bounded cleanup follow-ups".into(),
+        ],
+        "single_file_write_preview" => vec![
+            "build dry-run write plan".into(),
+            "review bounded diff preview".into(),
+            "stop before repo mutation".into(),
+        ],
+        "fixture_write_drill" => vec![
+            "build dry-run write plan".into(),
+            "apply only inside temp fixture root".into(),
+            "rollback fixture result".into(),
         ],
         _ => vec![
             "select read-only tools".into(),
@@ -1667,7 +1728,22 @@ fn get_native_capabilities(provider: Option<&str>, model: Option<&str>) -> Vec<s
 
 pub fn classify_use_case(text: &str) -> &str {
     let lower = text.to_lowercase();
-    if lower.contains("failing test")
+    if lower.contains("fixture")
+        || lower.contains("rollback drill")
+        || lower.contains("sandbox write")
+    {
+        "fixture_write_drill"
+    } else if lower.contains("write plan")
+        || lower.contains("edit file")
+        || lower.contains("update file")
+        || lower.contains("create file")
+        || lower.contains("patch file")
+        || lower.contains("draft change")
+    {
+        "single_file_write_preview"
+    } else if lower.contains("todo") || lower.contains("backlog") || lower.contains("fixme") {
+        "backlog_todo_scan"
+    } else if lower.contains("failing test")
         || lower.contains("test failure")
         || lower.contains("failed test")
     {
@@ -1704,7 +1780,7 @@ pub fn classify_use_case(text: &str) -> &str {
 
 const PARTNER_PROVIDER_ORDER: [&str; 5] =
     ["ollama_local", "groq", "cerebras", "gemini", "openrouter"];
-const PARTNER_USE_CASES: [&str; 10] = [
+const PARTNER_USE_CASES: [&str; 13] = [
     "repo_summary",
     "diff_triage",
     "bug_investigation_readonly",
@@ -1715,6 +1791,9 @@ const PARTNER_USE_CASES: [&str; 10] = [
     "docs_consistency_check",
     "dependency_surface_review",
     "mcp_tool_audit",
+    "backlog_todo_scan",
+    "single_file_write_preview",
+    "fixture_write_drill",
 ];
 
 #[derive(Debug, Clone)]
@@ -1910,7 +1989,7 @@ fn native_support(provider_id: &str, model_id: &str) -> (bool, String, Option<St
             .or_else(|| Some("native tools unsupported".into()))
     };
     let supported_tool_count = if schema_export_supported {
-        crate::dynamic_tools::supported_tool_ids().len() as u64
+        crate::dynamic_tools::provider_native_supported_tool_ids().len() as u64
     } else {
         0
     };
@@ -2189,6 +2268,9 @@ fn use_case_prefers_local(use_case: &str) -> bool {
             | "docs_consistency_check"
             | "dependency_surface_review"
             | "mcp_tool_audit"
+            | "backlog_todo_scan"
+            | "single_file_write_preview"
+            | "fixture_write_drill"
     )
 }
 
@@ -2212,6 +2294,13 @@ fn selected_tools_for_use_case(use_case: &str) -> Vec<&'static str> {
         "docs_consistency_check" => vec!["project.search_text", "project.files.read"],
         "dependency_surface_review" => vec!["project.files.read", "project.search_text"],
         "mcp_tool_audit" => vec!["project.files.read", "project.search_text"],
+        "backlog_todo_scan" => vec!["project.todo.scan"],
+        "single_file_write_preview" => vec!["project.files.write_plan"],
+        "fixture_write_drill" => vec![
+            "project.files.write_plan",
+            "project.files.fixture_apply",
+            "project.files.fixture_rollback",
+        ],
         "small_task" => Vec::new(),
         _ => vec!["project.git.status"],
     }
@@ -2858,6 +2947,8 @@ pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Mutex, OnceLock};
+
     use super::{
         ExecutedPartnerToolCall, PartnerModelReport, PartnerToolCall,
         accumulate_model_usage, context_budget_value, model_recommendation,
@@ -2867,8 +2958,24 @@ mod tests {
     };
     use cortex_core::types::ModelUsage;
     use serde_json::{Value, json};
+    use tempfile::tempdir;
 
     const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
+
+    fn cwd_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    fn with_temp_cwd<T>(f: impl FnOnce() -> T) -> T {
+        let _guard = cwd_lock().lock().unwrap();
+        let original = std::env::current_dir().unwrap();
+        let dir = tempdir().unwrap();
+        std::env::set_current_dir(dir.path()).unwrap();
+        let result = f();
+        std::env::set_current_dir(original).unwrap();
+        result
+    }
 
     #[test]
     fn empty_output_recommendation_beats_missing_key_prompt() {
@@ -3160,6 +3267,71 @@ mod tests {
         assert!(result["compact_context_pack"]["items"].as_array().is_some());
         assert!(result["budget_decision"]["used_tokens"].as_u64().unwrap() > 0);
         assert!(result["workflow_ready_for_model"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn partner_workflow_backlog_scan_uses_processing_tool() {
+        with_temp_cwd(|| {
+            std::fs::write(
+                "notes.md",
+                "TODO: tighten proof coverage\nplain text\nFIXME: verify fixture drill\n",
+            )
+            .unwrap();
+
+            let result = workflow_result_for_use_case("backlog_todo_scan", true, true, false);
+
+            assert_eq!(result["use_case"], json!("backlog_todo_scan"));
+            assert_eq!(result["safety_status"], json!("safe_readonly"));
+            assert!(result["compact_tool_summaries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["tool_id"] == json!("project.todo.scan")));
+        });
+    }
+
+    #[test]
+    fn workflow_planner_write_preview_selects_dry_run_tool() {
+        let plan = workflow_plan_value(Some("prepare a write plan for one file"), None);
+        let tools = plan["selected_tools"].as_array().unwrap();
+
+        assert_eq!(plan["workflow_id"], json!("single_file_write_preview"));
+        assert!(tools.iter().any(|tool| tool == "project.files.write_plan"));
+    }
+
+    #[test]
+    fn partner_workflow_write_preview_stays_readonly() {
+        with_temp_cwd(|| {
+            let result = workflow_result_for_use_case("single_file_write_preview", true, true, false);
+
+            assert_eq!(result["use_case"], json!("single_file_write_preview"));
+            assert_eq!(result["safety_status"], json!("safe_readonly"));
+            assert!(result["compact_tool_summaries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["tool_id"] == json!("project.files.write_plan")));
+        });
+    }
+
+    #[test]
+    fn partner_workflow_fixture_write_drill_reports_fixture_only_mutation() {
+        with_temp_cwd(|| {
+            let result = workflow_result_for_use_case("fixture_write_drill", true, true, false);
+            let summaries = result["compact_tool_summaries"].as_array().unwrap();
+
+            assert_eq!(result["use_case"], json!("fixture_write_drill"));
+            assert_eq!(result["safety_status"], json!("fixture_mutation_only"));
+            assert!(summaries
+                .iter()
+                .any(|entry| entry["tool_id"] == json!("project.files.write_plan")));
+            assert!(summaries
+                .iter()
+                .any(|entry| entry["tool_id"] == json!("project.files.fixture_apply")));
+            assert!(summaries
+                .iter()
+                .any(|entry| entry["tool_id"] == json!("project.files.fixture_rollback")));
+        });
     }
 
     fn synthetic_report(

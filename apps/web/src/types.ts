@@ -35,6 +35,9 @@ export const WORKFLOW_IDS = [
   "docs_consistency_check",
   "dependency_surface_review",
   "mcp_tool_audit",
+  "backlog_todo_scan",
+  "single_file_write_preview",
+  "fixture_write_drill",
 ] as const;
 
 export type WorkflowId = (typeof WORKFLOW_IDS)[number];

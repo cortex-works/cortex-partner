@@ -697,10 +697,13 @@ const PARTNER_WORKFLOW_PRESET_DESCRIPTIONS: Record<WorkflowId, string> = {
   docs_consistency_check: "Docs and README consistency review.",
   dependency_surface_review: "Dependency/config surface overview.",
   mcp_tool_audit: "Read-only MCP tool availability and safety audit.",
+  backlog_todo_scan: "Process TODO/FIXME hotspots into a bounded backlog summary.",
+  single_file_write_preview: "Draft a single-file dry-run write preview without mutating the repository.",
+  fixture_write_drill: "Run a temp-fixture-only apply and rollback drill outside the repository root.",
 };
 
 function describePartnerWorkflow(value: string): string {
-  return PARTNER_WORKFLOW_PRESET_DESCRIPTIONS[value as WorkflowId] ?? "Read-only workflow summary.";
+  return PARTNER_WORKFLOW_PRESET_DESCRIPTIONS[value as WorkflowId] ?? "Workflow summary.";
 }
 
 function formatPercent(value: number | undefined): string {
@@ -1020,7 +1023,7 @@ function renderHomeSummary(target: HTMLElement, status: StatusResponse, alphaSta
     createSectionHeader("Home", "Local-first review surface for routing, proof, and SQLite-backed state."),
     createBadgeRow([
       { label: "mock-only dashboard", tone: "accent" },
-      { label: "read-only dynamic tools", tone: "success" },
+      { label: "mixed-safety dynamic tools", tone: "success" },
       { label: "CLI-only real execution", tone: "warning" },
       { label: "local SQLite data", tone: "neutral" },
     ]),
@@ -1465,7 +1468,7 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
   clearAndAppend(
     target,
     createSectionHeader("Dynamic Tools", "Review tool exposure, safety, and native-schema compatibility without enabling mutating browser actions."),
-    createText("p", "Read-only tools can be toggled here. Locked tools remain visibly disabled and browser-safe.", "panel-note"),
+    createText("p", "Read-only and processing tools can be toggled here. Write-preview and fixture-only tools stay locked and browser-safe.", "panel-note"),
     status,
     table,
   );

@@ -10,6 +10,8 @@ use cortex_core::{
     types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
     valve::hash_input,
 };
+use cortex_core::write_executor::{WriteExecutionResult, execute_write_plan_in_fixture, rollback_write_execution_in_fixture};
+use cortex_core::write_plan::{DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan};
 use cortex_storage::db::Database;
 use serde_json::{Value, json};
 
@@ -69,6 +71,16 @@ fn default_tool_catalog() -> Vec<ToolDef> {
             requires_project_root: true,
         },
         ToolDef {
+            tool_id: "project.todo.scan".into(),
+            display_name: "Scan TODO Markers".into(),
+            description: "Scan capped TODO, FIXME, XXX, and HACK markers under the project root"
+                .into(),
+            category: "project_processing".into(),
+            safety_level: "readonly".into(),
+            enabled_by_default: true,
+            requires_project_root: true,
+        },
+        ToolDef {
             tool_id: "project.git.status".into(),
             display_name: "Git Status".into(),
             description: "Return a concise git status summary".into(),
@@ -92,6 +104,39 @@ fn default_tool_catalog() -> Vec<ToolDef> {
             description: "Return configured provider health metadata without secrets".into(),
             category: "cortex_status".into(),
             safety_level: "readonly".into(),
+            enabled_by_default: true,
+            requires_project_root: false,
+        },
+        ToolDef {
+            tool_id: "project.files.write_plan".into(),
+            display_name: "Write Plan Preview".into(),
+            description:
+                "Build a dry-run single-file write plan preview with diff preview and safety findings"
+                    .into(),
+            category: "project_write_preview".into(),
+            safety_level: "write_preview".into(),
+            enabled_by_default: true,
+            requires_project_root: true,
+        },
+        ToolDef {
+            tool_id: "project.files.fixture_apply".into(),
+            display_name: "Fixture Apply".into(),
+            description:
+                "Apply a dry-run write plan only inside an explicit or auto-created temp fixture root"
+                    .into(),
+            category: "project_fixture_write".into(),
+            safety_level: "fixture_write".into(),
+            enabled_by_default: true,
+            requires_project_root: false,
+        },
+        ToolDef {
+            tool_id: "project.files.fixture_rollback".into(),
+            display_name: "Fixture Rollback".into(),
+            description:
+                "Rollback a prior fixture-only write execution inside the recorded temp fixture root"
+                    .into(),
+            category: "project_fixture_write".into(),
+            safety_level: "fixture_write".into(),
             enabled_by_default: true,
             requires_project_root: false,
         },
@@ -212,6 +257,20 @@ pub fn enabled_tools() -> Vec<ToolDef> {
     }
 }
 
+fn provider_native_enabled_tools() -> Vec<ToolDef> {
+    enabled_tools()
+        .into_iter()
+        .filter(|tool| tool.safety_level == "readonly")
+        .collect()
+}
+
+pub fn provider_native_supported_tool_ids() -> Vec<String> {
+    provider_native_enabled_tools()
+        .into_iter()
+        .map(|tool| tool.tool_id)
+        .collect()
+}
+
 pub fn native_tool_name(tool_id: &str) -> String {
     tool_id.replace('.', "_")
 }
@@ -256,6 +315,83 @@ fn tool_parameters_schema(tool_id: &str) -> Value {
                 }
             },
             "required": ["query"]
+        }),
+        "project.todo.scan" => json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Optional project-relative file or directory to scope the marker scan. Defaults to project root."
+                },
+                "markers": {
+                    "type": "array",
+                    "description": "Optional marker list. Defaults to TODO, FIXME, XXX, HACK.",
+                    "items": { "type": "string" }
+                }
+            }
+        }),
+        "project.files.write_plan" => json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Project-relative target file path for the dry-run write plan."
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["replace", "patch", "create", "delete"],
+                    "description": "Write operation kind. Defaults to replace."
+                },
+                "summary": {
+                    "type": "string",
+                    "description": "Short operator-facing summary for the proposed change."
+                },
+                "proposed_text": {
+                    "type": "string",
+                    "description": "Optional proposed file content or patch body used to build the preview."
+                },
+                "max_preview_lines": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 128,
+                    "description": "Maximum diff preview lines to keep in the dry-run plan."
+                }
+            },
+            "required": ["path"]
+        }),
+        "project.files.fixture_apply" => json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "plan": {
+                    "type": "object",
+                    "description": "Write plan object from project.files.write_plan machine_data.plan."
+                },
+                "plan_json": {
+                    "type": "string",
+                    "description": "Serialized write plan JSON if an object value is unavailable."
+                },
+                "fixture_root": {
+                    "type": "string",
+                    "description": "Optional existing temp fixture root. If omitted, the tool creates one under the OS temp directory."
+                }
+            }
+        }),
+        "project.files.fixture_rollback" => json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "execution": {
+                    "type": "object",
+                    "description": "Fixture execution result object from project.files.fixture_apply machine_data.execution."
+                },
+                "execution_json": {
+                    "type": "string",
+                    "description": "Serialized fixture execution JSON if an object value is unavailable."
+                }
+            }
         }),
         _ => json!({
             "type": "object",
@@ -446,10 +582,203 @@ fn result_from_compact(
         truncated: compact.truncated,
         estimated_tokens: compact.token_estimate,
         duration_ms,
-        safety_level: "readonly".into(),
+        safety_level: find_tool(&compact.tool_id)
+            .map(|tool| tool.safety_level)
+            .unwrap_or_else(|| "readonly".to_string()),
         error_kind,
         compact,
     }
+}
+
+fn default_todo_markers() -> Vec<String> {
+    vec!["TODO", "FIXME", "XXX", "HACK"]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}
+
+fn scan_target_files(path: &Path) -> Vec<PathBuf> {
+    if path.is_file() {
+        return vec![path.to_path_buf()];
+    }
+    collect_search_files(path, SEARCH_FILE_LIMIT)
+}
+
+fn parse_write_plan_kind(args_json: &Value) -> Result<WritePlanOperationKind, String> {
+    let raw = args_json
+        .get("kind")
+        .and_then(|value| value.as_str())
+        .unwrap_or("replace");
+    match raw {
+        "replace" => Ok(WritePlanOperationKind::Replace),
+        "patch" => Ok(WritePlanOperationKind::Patch),
+        "create" => Ok(WritePlanOperationKind::Create),
+        "delete" => Ok(WritePlanOperationKind::Delete),
+        _ => Err(format!("unsupported write plan kind: {raw}")),
+    }
+}
+
+fn parse_write_plan(args_json: &Value) -> Result<WritePlan, String> {
+    if let Some(plan) = args_json.get("plan") {
+        return serde_json::from_value(plan.clone())
+            .map_err(|error| format!("invalid plan object: {error}"));
+    }
+    if let Some(plan_json) = args_json.get("plan_json").and_then(|value| value.as_str()) {
+        return serde_json::from_str(plan_json)
+            .map_err(|error| format!("invalid plan_json payload: {error}"));
+    }
+    Err("missing plan or plan_json".into())
+}
+
+fn parse_write_execution(args_json: &Value) -> Result<WriteExecutionResult, String> {
+    if let Some(execution) = args_json.get("execution") {
+        return serde_json::from_value(execution.clone())
+            .map_err(|error| format!("invalid execution object: {error}"));
+    }
+    if let Some(execution_json) = args_json
+        .get("execution_json")
+        .and_then(|value| value.as_str())
+    {
+        return serde_json::from_str(execution_json)
+            .map_err(|error| format!("invalid execution_json payload: {error}"));
+    }
+    Err("missing execution or execution_json".into())
+}
+
+fn ensure_fixture_root(requested: Option<&str>) -> Result<PathBuf, String> {
+    let path = requested
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("cortex-partner-fixtures").join(uuid::Uuid::new_v4().to_string()));
+    std::fs::create_dir_all(&path)
+        .map_err(|error| format!("failed to create fixture root {}: {error}", path.display()))?;
+    Ok(path)
+}
+
+fn compact_from_write_plan(tool_id: &str, path: &str, plan: &WritePlan) -> CompactToolResult {
+    let operation = plan.operations.first();
+    let preview_text = operation.and_then(|value| value.diff_preview.clone());
+    let preview_lines: Vec<String> = preview_text
+        .as_deref()
+        .map(|text| text.lines().take(FILE_PREVIEW_LINES).map(str::to_string).collect())
+        .unwrap_or_else(|| {
+            plan.safety_report
+                .safety_findings
+                .iter()
+                .take(FILE_PREVIEW_LINES)
+                .map(|finding| format!("{}: {}", finding.code, finding.message))
+                .collect()
+        });
+    let status = if plan.blocked_reason.is_some() { "blocked" } else { "ok" };
+    let summary = if let Some(blocked_reason) = plan.blocked_reason.as_deref() {
+        format!("Dry-run write plan for {} is blocked: {}", path, blocked_reason)
+    } else {
+        format!(
+            "Dry-run {:?} plan ready for {} with {} preview lines",
+            operation
+                .map(|value| value.operation_kind.clone())
+                .unwrap_or(WritePlanOperationKind::Replace),
+            path,
+            preview_lines.len()
+        )
+    };
+    let mut compact = build_compact_result(
+        tool_id,
+        status,
+        ToolResultKind::TextSummary,
+        summary,
+        preview_lines,
+        preview_text,
+        plan.operations.len() as u64,
+        0,
+        serde_json::to_string(plan).unwrap_or_default().len() as u64,
+        operation.is_some_and(|value| value.diff_preview_truncated),
+        Some(format!("write-plan:{}", plan.plan_id)),
+        None,
+        json!({
+            "plan": plan,
+            "sandbox_eligible": plan.sandbox_eligible,
+            "sandbox_reason": plan.sandbox_reason,
+            "approval_required": plan.approval_required,
+            "blocked_reason": plan.blocked_reason,
+        }),
+    );
+    compact.safety.read_only = true;
+    compact.recompute_response_byte_count();
+    compact
+}
+
+fn compact_from_fixture_execution(
+    tool_id: &str,
+    execution: &WriteExecutionResult,
+    rolled_back: bool,
+) -> CompactToolResult {
+    let preview_lines: Vec<String> = if !execution.blockers.is_empty() {
+        execution
+            .blockers
+            .iter()
+            .take(FILE_PREVIEW_LINES)
+            .map(|blocker| blocker.message.clone())
+            .collect()
+    } else {
+        let mut lines = Vec::new();
+        if let Some(fixture_root) = execution.fixture_root.as_deref() {
+            lines.push(format!("fixture_root={fixture_root}"));
+        }
+        for file in execution.files.iter().take(FILE_PREVIEW_LINES.saturating_sub(lines.len())) {
+            lines.push(format!(
+                "{} | applied={} restored={} deleted={}",
+                file.target_path, file.applied, file.restored, file.deleted
+            ));
+        }
+        if lines.is_empty() {
+            lines = execution
+                .audit_events
+                .iter()
+                .take(FILE_PREVIEW_LINES)
+                .map(|event| event.detail.clone())
+                .collect();
+        }
+        lines
+    };
+    let preview_text = (!preview_lines.is_empty()).then(|| preview_lines.join("\n"));
+    let status = if execution.blockers.is_empty() { "ok" } else { "blocked" };
+    let summary = if let Some(blocked_reason) = execution.blocked_reason.as_deref() {
+        format!("Fixture write blocked: {blocked_reason}")
+    } else if rolled_back {
+        format!(
+            "Fixture rollback completed for {} file(s)",
+            execution.files.len()
+        )
+    } else {
+        format!(
+            "Fixture apply completed for {} file(s)",
+            execution.files.len()
+        )
+    };
+    let mut compact = build_compact_result(
+        tool_id,
+        status,
+        ToolResultKind::TextSummary,
+        summary,
+        preview_lines,
+        preview_text,
+        execution.files.len() as u64,
+        0,
+        serde_json::to_string(execution).unwrap_or_default().len() as u64,
+        false,
+        Some(format!("fixture-execution:{}", execution.execution_id)),
+        None,
+        json!({
+            "execution": execution,
+            "fixture_root": execution.fixture_root,
+            "rolled_back": rolled_back,
+            "repo_mutated": execution.repo_mutated,
+            "production_mutated": execution.production_mutated,
+        }),
+    );
+    compact.safety.read_only = false;
+    compact.recompute_response_byte_count();
+    compact
 }
 
 fn error_result(
@@ -871,6 +1200,105 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 None,
             ))
         }
+        "project.todo.scan" => {
+            let subpath = args_json
+                .get("path")
+                .and_then(|value| value.as_str())
+                .unwrap_or(".");
+            let full = match resolve_project_path(subpath) {
+                Ok(full) => full,
+                Err(kind) => {
+                    let dur = start.elapsed().as_millis() as u64;
+                    return Ok(error_result(
+                        tool_id,
+                        "denied",
+                        "Request denied: path is not readable",
+                        dur,
+                        &kind,
+                    ));
+                }
+            };
+            let markers: Vec<String> = args_json
+                .get("markers")
+                .and_then(|value| value.as_array())
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(|value| value.as_str())
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|values| !values.is_empty())
+                .unwrap_or_else(default_todo_markers);
+            let lowered_markers: Vec<String> = markers.iter().map(|value| value.to_lowercase()).collect();
+            let mut hits = Vec::new();
+            let mut preview_lines = Vec::new();
+            let mut match_count = 0u64;
+            let mut scanned_files = 0u64;
+            let mut scanned_bytes = 0u64;
+
+            for path in scan_target_files(&full) {
+                let Ok(content) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                scanned_files += 1;
+                scanned_bytes += content.len() as u64;
+                for (line_index, line) in content.lines().enumerate() {
+                    let lowered = line.to_lowercase();
+                    if !lowered_markers.iter().any(|marker| lowered.contains(marker)) {
+                        continue;
+                    }
+                    match_count += 1;
+                    if hits.len() >= SEARCH_HIT_LIMIT {
+                        continue;
+                    }
+                    let (redacted_line, _) = redact_secret_like_text(line);
+                    let snippet = cap_text(&redacted_line, SEARCH_SNIPPET_CHARS);
+                    let relative = project_root()
+                        .and_then(|root| path.strip_prefix(root).ok().map(|value| value.to_path_buf()))
+                        .unwrap_or(path.clone())
+                        .to_string_lossy()
+                        .to_string();
+                    preview_lines.push(format!("{}:{}: {}", relative, line_index + 1, snippet));
+                    hits.push(json!({
+                        "path": relative,
+                        "line": line_index + 1,
+                        "snippet": snippet,
+                    }));
+                }
+            }
+
+            let omitted_count = match_count.saturating_sub(hits.len() as u64);
+            let compact = build_compact_result(
+                tool_id,
+                "ok",
+                ToolResultKind::SearchHits,
+                format!(
+                    "Found {} backlog markers across {} scanned files{}",
+                    match_count,
+                    scanned_files,
+                    if omitted_count > 0 { " (capped)" } else { "" }
+                ),
+                preview_lines.clone(),
+                Some(preview_lines.join("\n")),
+                match_count,
+                omitted_count,
+                scanned_bytes,
+                omitted_count > 0,
+                Some("processing:todo-scan".into()),
+                Some("cortex://project/todo-scan".into()),
+                json!({
+                    "markers": markers,
+                    "hits": hits,
+                    "scanned_files": scanned_files,
+                }),
+            );
+            Ok(result_from_compact(
+                compact,
+                start.elapsed().as_millis() as u64,
+                None,
+            ))
+        }
         "project.git.status" => {
             let (output, command_truncated) =
                 run_cmd("git", &["status", "--short"], COMMAND_PREVIEW_CHARS);
@@ -1010,6 +1438,98 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 None,
             ))
         }
+        "project.files.write_plan" => {
+            let path = args_json
+                .get("path")
+                .and_then(|value| value.as_str())
+                .unwrap_or("README.md");
+            let kind = match parse_write_plan_kind(args_json) {
+                Ok(kind) => kind,
+                Err(message) => {
+                    let dur = start.elapsed().as_millis() as u64;
+                    return Ok(error_result(tool_id, "error", &message, dur, "invalid_write_kind"));
+                }
+            };
+            let summary = args_json
+                .get("summary")
+                .and_then(|value| value.as_str())
+                .unwrap_or("dynamic write-plan preview");
+            let proposed_text = args_json
+                .get("proposed_text")
+                .and_then(|value| value.as_str())
+                .map(str::to_string);
+            let max_preview_lines = args_json
+                .get("max_preview_lines")
+                .and_then(|value| value.as_u64())
+                .map(|value| value.clamp(1, 128) as usize)
+                .unwrap_or(DEFAULT_DIFF_PREVIEW_MAX_LINES);
+
+            let plan = build_dry_run_write_plan(
+                &project_root().unwrap_or_default(),
+                WritePlanRequest {
+                    requested_by: "dynamic_tools.project.files.write_plan".to_string(),
+                    operation_kind: kind,
+                    target_path_display: path.to_string(),
+                    summary: summary.to_string(),
+                    proposed_text,
+                    max_preview_lines,
+                    dirty_tree_policy_status: WritePlanDirtyTreePolicyStatus::Unknown,
+                },
+            );
+            let compact = compact_from_write_plan(tool_id, path, &plan);
+            Ok(result_from_compact(
+                compact,
+                start.elapsed().as_millis() as u64,
+                None,
+            ))
+        }
+        "project.files.fixture_apply" => {
+            let plan = match parse_write_plan(args_json) {
+                Ok(plan) => plan,
+                Err(message) => {
+                    let dur = start.elapsed().as_millis() as u64;
+                    return Ok(error_result(tool_id, "error", &message, dur, "missing_plan"));
+                }
+            };
+            let fixture_root = match ensure_fixture_root(
+                args_json.get("fixture_root").and_then(|value| value.as_str()),
+            ) {
+                Ok(path) => path,
+                Err(message) => {
+                    let dur = start.elapsed().as_millis() as u64;
+                    return Ok(error_result(tool_id, "error", &message, dur, "fixture_root_error"));
+                }
+            };
+            let execution = execute_write_plan_in_fixture(&plan, &fixture_root);
+            let compact = compact_from_fixture_execution(tool_id, &execution, false);
+            Ok(result_from_compact(
+                compact,
+                start.elapsed().as_millis() as u64,
+                None,
+            ))
+        }
+        "project.files.fixture_rollback" => {
+            let execution = match parse_write_execution(args_json) {
+                Ok(execution) => execution,
+                Err(message) => {
+                    let dur = start.elapsed().as_millis() as u64;
+                    return Ok(error_result(
+                        tool_id,
+                        "error",
+                        &message,
+                        dur,
+                        "missing_execution",
+                    ));
+                }
+            };
+            let rollback = rollback_write_execution_in_fixture(&execution);
+            let compact = compact_from_fixture_execution(tool_id, &rollback, true);
+            Ok(result_from_compact(
+                compact,
+                start.elapsed().as_millis() as u64,
+                None,
+            ))
+        }
         _ => Ok(error_result(
             tool_id,
             "error",
@@ -1021,7 +1541,7 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
 }
 
 pub fn provider_native_schema(provider: &str, model: &str) -> Value {
-    let tools = enabled_tools();
+    let tools = provider_native_enabled_tools();
     match provider {
         "ollama" | "ollama_local" => {
             let tool_defs: Vec<Value> = tools
@@ -1108,6 +1628,7 @@ pub fn supported_tool_ids() -> Vec<String> {
 mod tests {
     use std::{
         ffi::OsString,
+        path::Path,
         sync::{Mutex, OnceLock},
     };
 
@@ -1203,6 +1724,79 @@ mod tests {
             assert!(hits.len() <= SEARCH_HIT_LIMIT);
             assert!(result.compact.omitted_count > 0);
             assert!(result.compact.truncated);
+        });
+    }
+
+    #[test]
+    fn dynamic_tools_todo_scan_returns_processing_hits() {
+        with_temp_cwd(|| {
+            std::fs::write(
+                "notes.md",
+                "TODO: tighten backlog\nplain text\nFIXME: cover fixture drill\n",
+            )
+            .unwrap();
+
+            let result = execute_tool("project.todo.scan", &json!({})).unwrap();
+            let hits = result.compact.machine_data["hits"].as_array().unwrap();
+
+            assert_eq!(result.status, "ok");
+            assert_eq!(result.safety_level, "readonly");
+            assert_eq!(result.compact.kind, ToolResultKind::SearchHits);
+            assert_eq!(hits.len(), 2);
+            assert!(result.compact.summary.contains("backlog markers"));
+        });
+    }
+
+    #[test]
+    fn dynamic_tools_write_preview_and_fixture_flow_stay_outside_repo() {
+        with_temp_cwd(|| {
+            let plan_result = execute_tool(
+                "project.files.write_plan",
+                &json!({
+                    "path": "partner-write-preview.txt",
+                    "kind": "create",
+                    "summary": "test write preview",
+                    "proposed_text": "preview body\n",
+                    "max_preview_lines": 12,
+                }),
+            )
+            .unwrap();
+
+            let plan = plan_result.compact.machine_data["plan"].clone();
+            assert_eq!(plan_result.status, "ok");
+            assert_eq!(plan_result.safety_level, "write_preview");
+            assert!(plan_result.compact.safety.read_only);
+            assert!(plan.is_object());
+
+            let apply_result = execute_tool(
+                "project.files.fixture_apply",
+                &json!({ "plan": plan }),
+            )
+            .unwrap();
+            let execution = apply_result.compact.machine_data["execution"].clone();
+            let fixture_root = apply_result.compact.machine_data["fixture_root"]
+                .as_str()
+                .unwrap();
+            let fixture_file = Path::new(fixture_root).join("partner-write-preview.txt");
+
+            assert_eq!(apply_result.status, "ok");
+            assert_eq!(apply_result.safety_level, "fixture_write");
+            assert!(!apply_result.compact.safety.read_only);
+            assert!(execution.is_object());
+            assert!(fixture_file.exists());
+            assert_eq!(apply_result.compact.machine_data["production_mutated"], json!(false));
+
+            let rollback_result = execute_tool(
+                "project.files.fixture_rollback",
+                &json!({ "execution": execution }),
+            )
+            .unwrap();
+
+            assert_eq!(rollback_result.status, "ok");
+            assert_eq!(rollback_result.safety_level, "fixture_write");
+            assert!(!rollback_result.compact.safety.read_only);
+            assert!(!fixture_file.exists());
+            assert_eq!(rollback_result.compact.machine_data["production_mutated"], json!(false));
         });
     }
 
@@ -1349,5 +1943,29 @@ mod tests {
                 tool["function"]["name"] == json!(native_tool_name("project.search_text"))
             }));
         });
+    }
+
+    #[test]
+    fn provider_native_schema_excludes_write_preview_and_fixture_tools() {
+        let all_enabled = supported_tool_ids();
+        let native_enabled = provider_native_supported_tool_ids();
+        let schema = provider_native_schema("ollama", "qwen3.5:4b");
+        let native_tools = schema["tools"].as_array().unwrap();
+
+        assert!(all_enabled.iter().any(|tool_id| tool_id == "project.files.write_plan"));
+        assert!(all_enabled
+            .iter()
+            .any(|tool_id| tool_id == "project.files.fixture_apply"));
+        assert!(!native_enabled
+            .iter()
+            .any(|tool_id| tool_id == "project.files.write_plan"));
+        assert!(!native_enabled
+            .iter()
+            .any(|tool_id| tool_id == "project.files.fixture_apply"));
+        assert!(!native_tools.iter().any(|tool| {
+            tool["function"]["name"] == json!(native_tool_name("project.files.write_plan"))
+                || tool["function"]["name"]
+                    == json!(native_tool_name("project.files.fixture_apply"))
+        }));
     }
 }
