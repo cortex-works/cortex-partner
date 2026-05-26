@@ -3,21 +3,9 @@ export const PROVIDER_HELP: Record<string, { helpText: string; docsHint: string 
     helpText: "Cloud routing hub. Free tier available. Set OPENROUTER_API_KEY.",
     docsHint: "Get key at: openrouter.ai/keys",
   },
-  openrouter: {
-    helpText: "Cloud routing hub. Free tier available. Set OPENROUTER_API_KEY.",
-    docsHint: "Get key at: openrouter.ai/keys",
-  },
   groq: {
     helpText: "Fast inference. Generous free tier. Set GROQ_API_KEY.",
     docsHint: "Get key at: console.groq.com",
-  },
-  groq: {
-    helpText: "Fast inference. Generous free tier. Set GROQ_API_KEY.",
-    docsHint: "Get key at: console.groq.com",
-  },
-  cerebras: {
-    helpText: "High-throughput inference. Set CEREBRAS_API_KEY.",
-    docsHint: "Get key at: cloud.cerebras.ai",
   },
   cerebras: {
     helpText: "High-throughput inference. Set CEREBRAS_API_KEY.",

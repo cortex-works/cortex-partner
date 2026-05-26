@@ -24,14 +24,18 @@
 - `docs/mcp-server-setup.md`, `docs/install.md`, `README.md`, and `config/mcp-server.example.json`: added a real-world MCP server setup path (stdio launch config + acceptance scripts) so production-style MCP client wiring is documented and reproducible.
 - `docs/` historical cleanup: removed obsolete alpha-release/archive/research snapshots that were no longer part of active operations and updated downstream references (`RELEASE_NOTES.md`, `docs/publish-decision-packet.md`, `docs/release-candidate-readiness.md`, `docs/final-verification-matrix.md`, and `scripts/release-preflight-check.sh`) to `docs/release-notes-template.md`.
 - `scripts/*.sh` and `scripts/run-cortex-mcp.sh`: cargo fallbacks now resolve through repo-root manifest paths instead of caller cwd-sensitive defaults, and the remaining string-form parity scripts now use array-based command invocations so quoted manifest arguments stay valid.
+- `scripts/proof-bootstrap.sh`, the MCP proof suite, and `scripts/mcp-tool-matrix-proof.sh`: MCP proof bootstrap now resolves CLI and MCP launch paths through one shared helper, the live matrix still passes end-to-end with real providers, and hidden-surface boundary proofs now request `include_hidden=true` instead of assuming advanced metadata tools appear in curated default discovery.
+- `apps/web/package-lock.json`, `apps/desktop/package-lock.json`, and `apps/desktop/src/onboarding_helpers.ts`: semver-safe npm updates were applied and validated with `npm run check` in both apps, and duplicate desktop provider-help keys that stricter TypeScript now rejects were removed.
 
 ## New Batch
 
-- `scripts/*.sh`: MCP proof scripts still duplicate launcher freshness checks and CLI/MCP bootstrap helpers across many files; extract shared shell helpers to avoid drift in stale-binary policy and proof setup behavior.
+- `apps/web` and `apps/desktop`: major frontend toolchain upgrades remain unscheduled work. Current manifests are still behind latest majors (`TypeScript 6`, `Vite 8`, `Vitest 4`, `jsdom 29` for web), so production-grade dependency refresh needs a dedicated compatibility batch instead of blind range bumps.
+- Rust workspace dependencies: run a dedicated Rust dependency audit/update batch with explicit tooling and full verification instead of blind `Cargo.lock` churn, then document the supported upgrade policy.
 
 ## Review Notes
 
 - No `todo!()` or `unimplemented!()` calls were found in the Rust application sources inspected in this pass.
 - Mock adapters and mock-safe execution paths are intentional product behavior in this repo and were not treated as leftover stubs to delete.
 - Bad practice fixed: docs lifecycle was relying on version-specific release-draft files, which created stale references during cleanup; release-draft references now point to the stable `docs/release-notes-template.md` anchor.
-- Bad practice found: MCP proof scripts still duplicate launcher freshness checks and CLI/MCP bootstrap helpers across many files, which keeps stale-binary policy and proof setup logic spread across too many copies.
+- Bad practice fixed: hidden-surface MCP proofs were drifting against curated default discovery by asserting advanced tool names from plain `tools/list`; those proofs now request `include_hidden=true`, which matches the current contract and avoids false failures.
+- Bad practice found: the frontend apps are still on older major toolchain lines, so “update everything to latest” now requires a deliberate compatibility or migration batch rather than semver-safe patch updates alone.

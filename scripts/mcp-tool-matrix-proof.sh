@@ -10,6 +10,7 @@ fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 cd "$ROOT"
+source "$ROOT/scripts/proof-bootstrap.sh"
 
 if [[ -f "$ROOT/.env" ]]; then
   set -a
@@ -32,21 +33,7 @@ export CORTEX_ALLOW_MOCK_FALLBACK=false
 export CORTEX_PROVIDER_MODE="${CORTEX_PROVIDER_MODE:-auto}"
 export CORTEX_MCP_PROVIDER_MODE="${CORTEX_MCP_PROVIDER_MODE:-auto}"
 
-if [[ -n "${CORTEX_BIN:-}" ]]; then
-  if [[ "$CORTEX_BIN" = /* ]]; then
-    CORTEX_BIN_RESOLVED="$CORTEX_BIN"
-  else
-    CORTEX_BIN_RESOLVED="$ROOT/$CORTEX_BIN"
-  fi
-fi
-
-if [[ -n "${CORTEX_BIN_RESOLVED:-}" && -x "${CORTEX_BIN_RESOLVED}" ]]; then
-  BIN=("${CORTEX_BIN_RESOLVED}")
-  BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN_RESOLVED}"
-else
-  BIN=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex --)
-  BIN_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex --"
-fi
+resolve_cortex_bin "$ROOT"
 
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT

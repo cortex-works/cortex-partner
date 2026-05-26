@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 cd "$ROOT"
+source "$ROOT/scripts/proof-bootstrap.sh"
 
 PASS=0
 FAIL=0
@@ -55,26 +56,8 @@ record_output() {
   ALL_OUTPUTS+=$'\n'
 }
 
-mcp_companion_is_fresh() {
-  local candidate="$1"
-  [[ -x "$candidate" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-mcp/src/main.rs" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-mcp/src/handlers.rs" ]]
-}
-
-if [[ -n "${CORTEX_BIN:-}" && -x "${CORTEX_BIN}" ]]; then
-  CORTEX_BIN_DIR=$(cd -- "$(dirname -- "${CORTEX_BIN}")" && pwd)
-  if mcp_companion_is_fresh "$CORTEX_BIN_DIR/cortex-mcp"; then
-    MCP_CMD=("$CORTEX_BIN_DIR/cortex-mcp")
-    MCP_MODE="CORTEX_BIN companion mode: $CORTEX_BIN_DIR/cortex-mcp"
-  else
-    MCP_CMD=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex-mcp --)
-    MCP_MODE="cargo-run fallback mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex-mcp --"
-  fi
-else
-  MCP_CMD=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex-mcp --)
-  MCP_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex-mcp --"
-fi
+resolve_cortex_bin "$ROOT"
+resolve_cortex_mcp_cmd "$ROOT"
 
 run_mcp() {
   printf '%s\n' "$1" | "${MCP_CMD[@]}" 2>/dev/null

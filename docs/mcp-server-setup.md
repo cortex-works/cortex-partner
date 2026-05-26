@@ -96,8 +96,11 @@ Expected outcomes:
 - `resources/list` and `resources/read` succeed
 - safe tool calls return result payloads
 - live `cortex.run`, `cortex.submit`, and `cortex.batch` complete against configured providers when real gates are enabled
+- the matrix exercises every default advertised tool directly, then runs the hidden proof family for the remaining advanced metadata tools
 - unknown tools return JSON-RPC errors
 - secret-like markers do not leak in responses
+
+If you maintain standalone proof harnesses for hidden metadata tools, call `tools/list` with `{"include_hidden": true}` before asserting hidden tool names. Default discovery intentionally stays curated for editor UX.
 
 ## Troubleshooting
 

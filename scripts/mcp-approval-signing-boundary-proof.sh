@@ -7,47 +7,10 @@ WARN=0
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 cd "$ROOT"
+source "$ROOT/scripts/proof-bootstrap.sh"
 
-if [[ -n "${CORTEX_BIN:-}" ]]; then
-  if [[ "$CORTEX_BIN" = /* ]]; then
-    CORTEX_BIN_RESOLVED="$CORTEX_BIN"
-  else
-    CORTEX_BIN_RESOLVED="$ROOT/$CORTEX_BIN"
-  fi
-fi
-
-if [[ -n "${CORTEX_BIN_RESOLVED:-}" && -x "${CORTEX_BIN_RESOLVED}" ]]; then
-  BIN=("${CORTEX_BIN_RESOLVED}")
-  BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN_RESOLVED}"
-else
-  BIN=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex --)
-  BIN_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex --"
-fi
-
-mcp_companion_is_fresh() {
-  local candidate="$1"
-  [[ -x "$candidate" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-mcp/src/main.rs" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-mcp/src/handlers.rs" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-core/src/contracts.rs" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-core/src/write_approval_issuer.rs" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-core/src/write_signing_policy.rs" ]] || return 1
-  [[ "$candidate" -nt "$ROOT/cortex-core/src/write_approval_validation.rs" ]]
-}
-
-if [[ -n "${CORTEX_BIN_RESOLVED:-}" && -x "${CORTEX_BIN_RESOLVED}" ]]; then
-  CORTEX_BIN_DIR=$(cd -- "$(dirname -- "${CORTEX_BIN_RESOLVED}")" && pwd)
-  if mcp_companion_is_fresh "$CORTEX_BIN_DIR/cortex-mcp"; then
-    MCP_CMD=("$CORTEX_BIN_DIR/cortex-mcp")
-    MCP_MODE="CORTEX_BIN companion mode: $CORTEX_BIN_DIR/cortex-mcp"
-  else
-    MCP_CMD=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex-mcp --)
-    MCP_MODE="cargo-run fallback mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex-mcp --"
-  fi
-else
-  MCP_CMD=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex-mcp --)
-  MCP_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex-mcp --"
-fi
+resolve_cortex_bin "$ROOT"
+resolve_cortex_mcp_cmd "$ROOT" "cortex-core/src/contracts.rs" "cortex-core/src/write_approval_issuer.rs" "cortex-core/src/write_signing_policy.rs" "cortex-core/src/write_approval_validation.rs"
 
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
