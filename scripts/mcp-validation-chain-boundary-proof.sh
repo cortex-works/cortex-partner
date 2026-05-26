@@ -108,7 +108,7 @@ else
   fail "initialize returns valid JSON-RPC"
 fi
 
-TOOLS_OUT="$(run_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')"
+TOOLS_OUT="$(run_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"include_hidden":true}}')"
 if printf '%s\n' "$TOOLS_OUT" | valid_json; then
   pass "tools/list JSON parses"
 else

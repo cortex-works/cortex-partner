@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `cortex-adapters/src/registry.rs`, `scripts/run-cortex-mcp.sh`, `scripts/real-provider-smoke.sh`, and `scripts/mcp-tool-matrix-proof.sh`: real/provider-backed MCP execution now survives blocked adapters, the launcher avoids stale compiled binaries, and the repo has one end-to-end MCP matrix proof for the curated default surface plus the hidden advanced surface.
+- `README.md`, `docs/install.md`, and `docs/mcp-server-setup.md`: MCP docs now describe the 14-tool default discovery surface, the `include_hidden=true` escape hatch for the full 39-tool surface, and the full live/provider-backed matrix proof command.
 - `cortex-cli/src/main.rs`: partner/provider/matchmaker helper-only support code moved into `partner_support.rs`, `provider_support.rs`, and `matchmaker_support.rs`, leaving the entrypoint as orchestration-only wiring.
 - `cortex-mcp/src/handlers.rs`: the remaining write-safety/status handler family now lives in `cortex_handlers/write_tools.rs`, so MCP review no longer depends on one oversized inline handler slice.
 - `README.md`, `docs/install.md`, and `docs/alpha-user-guide.md`: usage docs were refreshed against the current CLI help surface, provider ids, alpha boundaries, and first-run commands.
@@ -24,10 +26,12 @@
 
 ## New Batch
 
-- No open items currently.
+- `scripts/*.sh`: proof-script `cargo run` fallbacks still rely on the caller cwd too often; standardize them on resolved binaries or `--manifest-path` so temp-repo and out-of-tree checks do not break when a script changes directories intentionally.
+- `scripts/*.sh`: MCP proof scripts still duplicate launcher freshness checks and CLI/MCP bootstrap helpers across many files; extract shared shell helpers to avoid drift in stale-binary policy and proof setup behavior.
 
 ## Review Notes
 
 - No `todo!()` or `unimplemented!()` calls were found in the Rust application sources inspected in this pass.
 - Mock adapters and mock-safe execution paths are intentional product behavior in this repo and were not treated as leftover stubs to delete.
 - Bad practice fixed: docs lifecycle was relying on version-specific release-draft files, which created stale references during cleanup; release-draft references now point to the stable `docs/release-notes-template.md` anchor.
+- Bad practice found: several proof scripts still bake repo-root-sensitive `cargo run` fallbacks and duplicated MCP bootstrap helpers into each script, which makes temp-repo execution brittle and spreads stale launch logic across many copies.

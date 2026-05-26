@@ -7,13 +7,14 @@ cortex-partner is a Rust-first MCP sidecar for coding assistants. It combines pr
 - Workspace package version is `0.1.0-alpha.1`.
 - Normal day-to-day work is local-first: validate config, inspect providers, run partner workflows, and use the dashboard API without live provider calls.
 - Real provider execution exists, but it is explicitly env-gated through `CORTEX_ENABLE_REAL_PROVIDERS=true` and `CORTEX_ENABLE_REAL_EXECUTION=true`.
+- MCP `tools/list` is intentionally curated to 14 default tools; advanced write-safety metadata tools stay callable but are hidden from default discovery unless the client requests `include_hidden=true`.
 - `cortex alpha ...` remains the mock-safe demo surface. It does not perform real provider execution.
 - Repository write tooling remains planning or status only for repo paths. Fixture-only proofs exist, but repo-root writes and write enablement stay disabled.
 
 ## Key Docs
 
 - [docs/install.md](docs/install.md) for first-time setup and provider wiring.
-- [docs/mcp-server-setup.md](docs/mcp-server-setup.md) for real MCP stdio setup in editor clients.
+- [docs/mcp-server-setup.md](docs/mcp-server-setup.md) for real MCP stdio setup in editor clients, curated tool discovery, and the full MCP matrix proof.
 - [docs/alpha-user-guide.md](docs/alpha-user-guide.md) for the mock-safe alpha/demo flow.
 - [docs/write-tool-safety-model.md](docs/write-tool-safety-model.md) for the current write boundary.
 - [docs/beta-readiness-roadmap.md](docs/beta-readiness-roadmap.md) for tracked follow-up work.
@@ -353,6 +354,7 @@ Dynamic tools now return compact result envelopes for normal partner workflows a
 - `cortex tools dynamic-run <tool_id> --json-args '{}' --compact --json` prints the compact envelope.
 - `cortex partner workflow --use-case repo_summary --mock-tools --compact --json` passes compact envelopes into the workflow planner instead of raw file/search output.
 - MCP dynamic `tools/call` responses return concise summary text first, then a `resource_link` content item only when the referenced URI has a safe `resources/read` backing, then the machine-readable compact envelope.
+- MCP `tools/list` now keeps the default editor-facing discovery surface small at 14 tools. Advanced metadata/status tools remain available through direct `tools/call`, and proof harnesses can request the full 39-tool surface with `include_hidden=true`.
 - Large-context workflows should use compact tools; small tasks may skip tools in hybrid mode when extra context would cost more than it saves.
 - File reads, search hits, git status/diff summaries, and provider health reports are capped and secret-scanned by default. Safe compact URIs can be read back through MCP `resources/read`; `.env`, traversal, and out-of-project paths remain denied. Write tools remain disabled.
 

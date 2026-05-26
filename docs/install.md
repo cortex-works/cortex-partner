@@ -51,12 +51,26 @@ cargo build --release --bin cortex-mcp
 # protocol acceptance proof
 ./scripts/real-workflow-mcp.sh
 ./scripts/v0.1-mcp-acceptance.sh
+./scripts/mcp-smoke.sh
 ```
 
 Then configure your MCP client to launch the stdio server command:
 
 ```bash
-./target/release/cortex-mcp
+./scripts/run-cortex-mcp.sh
+```
+
+The launcher is the recommended entrypoint because it loads `.env`, keeps provider routing dynamic, rejects stale compiled MCP binaries, and falls back to `cargo run` when needed.
+
+Default discovery stays intentionally small: `tools/list` advertises 14 tools by default for editor UX. Deep write-safety metadata tools are still callable directly and can be rediscovered by clients that request `include_hidden=true`.
+
+For a full live/provider-backed MCP matrix after setup:
+
+```bash
+CORTEX_ENABLE_REAL_PROVIDERS=true \
+CORTEX_ENABLE_REAL_EXECUTION=true \
+./scripts/safe-run.sh --label mcp-tool-matrix --timeout 600 --log /tmp/mcp-tool-matrix.log -- \
+	bash ./scripts/mcp-tool-matrix-proof.sh
 ```
 
 For full config examples and troubleshooting, see [docs/mcp-server-setup.md](mcp-server-setup.md).

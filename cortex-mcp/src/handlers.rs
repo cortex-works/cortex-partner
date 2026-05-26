@@ -16,7 +16,7 @@ pub mod cortex_handlers {
 
     use cortex_core::{
         architecture_next::build_architecture_next_plan,
-        contracts::mcp_tools,
+        contracts::{advertised_mcp_tools, mcp_tools},
         execution::ProviderExecutionPolicy,
         registry::ProviderRegistry,
         secret_scan::{SecretScanMode, scan_text},
@@ -367,8 +367,19 @@ pub mod cortex_handlers {
         }
 
         fn handle_tools_list(&self, request: &McpRequest) -> McpResponse {
-            let mut tools: Vec<serde_json::Value> =
-                mcp_tools().iter().map(|t| t.to_mcp_tool()).collect();
+            let include_hidden = request
+                .params
+                .get("include_hidden")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let mut tools: Vec<serde_json::Value> = if include_hidden {
+                mcp_tools().iter().map(|t| t.to_mcp_tool()).collect()
+            } else {
+                advertised_mcp_tools()
+                    .iter()
+                    .map(|t| t.to_mcp_tool())
+                    .collect()
+            };
             tools.extend(dynamic_mcp_tools());
             McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
         }
@@ -5949,7 +5960,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(521),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -5982,7 +5993,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(621),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6014,7 +6025,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(681),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6041,7 +6052,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(682),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6069,7 +6080,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(683),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6097,7 +6108,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(6831),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6125,7 +6136,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(6832),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6151,7 +6162,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(6833),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6177,7 +6188,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(6834),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6205,7 +6216,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(684),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6233,7 +6244,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(685),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6259,7 +6270,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(686),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]
@@ -6287,7 +6298,7 @@ pub mod cortex_handlers {
                 jsonrpc: "2.0".to_string(),
                 id: serde_json::json!(701),
                 method: "tools/list".to_string(),
-                params: serde_json::json!({}),
+                params: serde_json::json!({"include_hidden": true}),
             });
 
             let tools = response.result.unwrap()["tools"]

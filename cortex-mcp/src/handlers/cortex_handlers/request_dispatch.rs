@@ -49,8 +49,19 @@ impl CortexHandlers {
     }
 
     fn handle_tools_list(&self, request: &McpRequest) -> McpResponse {
-        let mut tools: Vec<serde_json::Value> =
-            mcp_tools().iter().map(|tool| tool.to_mcp_tool()).collect();
+        let include_hidden = request
+            .params
+            .get("include_hidden")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        let mut tools: Vec<serde_json::Value> = if include_hidden {
+            mcp_tools().iter().map(|tool| tool.to_mcp_tool()).collect()
+        } else {
+            advertised_mcp_tools()
+                .iter()
+                .map(|tool| tool.to_mcp_tool())
+                .collect()
+        };
         tools.extend(dynamic_mcp_tools());
         McpResponse::success(request.id.clone(), serde_json::json!({ "tools": tools }))
     }

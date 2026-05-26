@@ -8,6 +8,15 @@ redact_output() {
         -e 's/\b(OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY)=([^[:space:]]+)/\1=[redacted]/g'
 }
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ -f "$ROOT/.env" ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "$ROOT/.env"
+    set +a
+fi
+
 if [[ "${CORTEX_ENABLE_REAL_PROVIDERS:-false}" != "true" && "${CORTEX_ENABLE_OLLAMA:-false}" != "true" ]]; then
     echo "SKIP: real provider smoke disabled"
     exit 0
@@ -17,7 +26,7 @@ echo "=== Real Provider Smoke Test ==="
 
 cargo build --release --bin cortex >/dev/null
 
-BIN="$(pwd)/target/release/cortex"
+BIN="$ROOT/target/release/cortex"
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 export CORTEX_DATA_DIR="$TMPDIR"

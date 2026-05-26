@@ -7,6 +7,33 @@ LOG_FILE="${CORTEX_MCP_STDERR_LOG:-$LOG_DIR/cortex-mcp.stderr.log}"
 
 mkdir -p "$LOG_DIR"
 
+binary_is_fresh() {
+  local candidate="$1"
+
+  [[ -x "$candidate" ]] || return 1
+
+  local source
+  while IFS= read -r source; do
+    [[ "$candidate" -nt "$source" ]] || return 1
+  done < <(
+    find \
+      "$ROOT/cortex-mcp/src" \
+      "$ROOT/cortex-core/src" \
+      "$ROOT/cortex-storage/src" \
+      "$ROOT/cortex-adapters/src" \
+      "$ROOT/cortex-cli/src" \
+      -type f -name '*.rs' -print
+    printf '%s\n' \
+      "$ROOT/Cargo.toml" \
+      "$ROOT/Cargo.lock" \
+      "$ROOT/cortex-mcp/Cargo.toml" \
+      "$ROOT/cortex-core/Cargo.toml" \
+      "$ROOT/cortex-storage/Cargo.toml" \
+      "$ROOT/cortex-adapters/Cargo.toml" \
+      "$ROOT/cortex-cli/Cargo.toml"
+  )
+}
+
 # Load project .env when present so MCP server can read provider keys and gates.
 if [[ -f "$ROOT/.env" ]]; then
   set -a
@@ -19,11 +46,11 @@ fi
 export CORTEX_PROVIDER_MODE="${CORTEX_PROVIDER_MODE:-auto}"
 export CORTEX_MCP_PROVIDER_MODE="${CORTEX_MCP_PROVIDER_MODE:-auto}"
 
-if [[ -x "$ROOT/target/release/cortex-mcp" ]]; then
+if binary_is_fresh "$ROOT/target/release/cortex-mcp"; then
   exec "$ROOT/target/release/cortex-mcp" 2>>"$LOG_FILE"
 fi
 
-if [[ -x "$ROOT/target/debug/cortex-mcp" ]]; then
+if binary_is_fresh "$ROOT/target/debug/cortex-mcp"; then
   exec "$ROOT/target/debug/cortex-mcp" 2>>"$LOG_FILE"
 fi
 

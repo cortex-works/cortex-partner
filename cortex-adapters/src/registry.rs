@@ -38,18 +38,25 @@ impl AdapterRegistry {
         policy: &ProviderExecutionPolicy,
     ) -> Result<Self, AdapterFactoryError> {
         let mut registry = Self::new();
+        let mut last_error = None;
 
         for provider in provider_registry.enabled_providers() {
             for model in &provider.models {
-                if let Some(adapter) =
-                    AdapterFactory::from_provider_config(provider, model, policy)?
-                {
-                    registry.register_arc(adapter);
+                match AdapterFactory::from_provider_config(provider, model, policy) {
+                    Ok(Some(adapter)) => registry.register_arc(adapter),
+                    Ok(None) => {}
+                    Err(error) => last_error = Some(error),
                 }
             }
         }
 
         registry.register_enabled_cli_engines();
+
+        if registry.adapters.is_empty() {
+            if let Some(error) = last_error {
+                return Err(error);
+            }
+        }
 
         Ok(registry)
     }
@@ -322,5 +329,90 @@ mod tests {
                 .contains(&("cli:custom_cli".to_string(), "cli-default".to_string()))
         );
         let _ = fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn test_real_mode_skips_blocked_local_provider_when_cloud_adapter_is_available() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let _guard = EnvGuard::set(&[
+            ("TEST_REAL_API_KEY", Some("test-key")),
+            ("CORTEX_ENABLE_CLI_ENGINES", Some("false")),
+            ("CORTEX_CLI_ENGINE_CONFIG_PATH", None),
+        ]);
+
+        let mut providers = ProviderRegistry::new();
+        providers.load_configs(vec![
+            ProviderConfig {
+                provider_id: ProviderId::new("cloud"),
+                kind: ProviderKind::OpenAiCompatible,
+                class: ProviderClass::FreeCloud,
+                display_name: "cloud".to_string(),
+                base_url: Some("https://example.invalid/v1".to_string()),
+                api_key_env: Some("TEST_REAL_API_KEY".to_string()),
+                models: vec![ModelConfig {
+                    model_id: ModelId::new("cloud-model"),
+                    kind: ProviderKind::OpenAiCompatible,
+                    class: ProviderClass::FreeCloud,
+                    supports_tools: false,
+                    tags: vec![],
+                    limits: LimitConfig::default(),
+                    metadata: HashMap::new(),
+                }],
+                limits: LimitConfig::default(),
+                privacy_tags: vec![],
+                enabled: true,
+                user_configurable: true,
+                free_first: true,
+                requires_api_key: true,
+                safe_for_alpha_probe: true,
+                probe_model: Some("cloud-model".to_string()),
+                metadata: HashMap::new(),
+            },
+            ProviderConfig {
+                provider_id: ProviderId::new("ollama"),
+                kind: ProviderKind::LocalOllama,
+                class: ProviderClass::Local,
+                display_name: "ollama".to_string(),
+                base_url: Some("http://127.0.0.1:11434".to_string()),
+                api_key_env: None,
+                models: vec![ModelConfig {
+                    model_id: ModelId::new("qwen3.5:4b"),
+                    kind: ProviderKind::LocalOllama,
+                    class: ProviderClass::Local,
+                    supports_tools: false,
+                    tags: vec![],
+                    limits: LimitConfig::default(),
+                    metadata: HashMap::new(),
+                }],
+                limits: LimitConfig::default(),
+                privacy_tags: vec![],
+                enabled: true,
+                user_configurable: true,
+                free_first: false,
+                requires_api_key: false,
+                safe_for_alpha_probe: false,
+                probe_model: Some("qwen3.5:4b".to_string()),
+                metadata: HashMap::new(),
+            },
+        ]);
+
+        let policy = ProviderExecutionPolicy {
+            mode: ProviderExecutionMode::RealOnly,
+            enable_real_cloud: true,
+            enable_local: false,
+            allow_mock_fallback: false,
+        };
+
+        let registry = AdapterRegistry::from_provider_registry(&providers, &policy).unwrap();
+        assert!(
+            registry
+                .list()
+                .contains(&("cloud".to_string(), "cloud-model".to_string()))
+        );
+        assert!(
+            !registry
+                .list()
+                .contains(&("ollama".to_string(), "qwen3.5:4b".to_string()))
+        );
     }
 }

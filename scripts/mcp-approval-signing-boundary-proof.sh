@@ -20,8 +20,8 @@ if [[ -n "${CORTEX_BIN_RESOLVED:-}" && -x "${CORTEX_BIN_RESOLVED}" ]]; then
   BIN=("${CORTEX_BIN_RESOLVED}")
   BIN_MODE="CORTEX_BIN mode: ${CORTEX_BIN_RESOLVED}"
 else
-  BIN=(cargo run --quiet --bin cortex --)
-  BIN_MODE="cargo-run mode: cargo run --quiet --bin cortex --"
+  BIN=(cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --bin cortex --)
+  BIN_MODE="cargo-run mode: cargo run --quiet --manifest-path $ROOT/Cargo.toml --bin cortex --"
 fi
 
 mcp_companion_is_fresh() {
@@ -103,7 +103,7 @@ else
   fail "initialize returns valid JSON-RPC"
 fi
 
-TOOLS_OUT="$(run_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')"
+TOOLS_OUT="$(run_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"include_hidden":true}}')"
 if printf '%s\n' "$TOOLS_OUT" | valid_json; then
   pass "tools/list JSON parses"
 else

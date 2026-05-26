@@ -914,6 +914,24 @@ pub fn mcp_tools() -> Vec<ToolContract> {
     ]
 }
 
+pub fn advertised_mcp_tools() -> Vec<ToolContract> {
+    const ADVERTISED_TOOL_IDS: [&str; 8] = [
+        "cortex.submit",
+        "cortex.status",
+        "cortex.result",
+        "cortex.run",
+        "cortex.batch",
+        "cortex.resume_context",
+        "cortex.write_plan_dry_run",
+        "cortex.write_executor_decision_dry_run",
+    ];
+
+    mcp_tools()
+        .into_iter()
+        .filter(|tool| ADVERTISED_TOOL_IDS.contains(&tool.tool_id.0.as_str()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1016,6 +1034,27 @@ mod tests {
                 tool.tool_id.0
             );
         }
+    }
+
+    #[test]
+    fn test_advertised_mcp_tools_count_and_names() {
+        let tools = advertised_mcp_tools();
+        let names: Vec<&str> = tools.iter().map(|t| t.tool_id.0.as_str()).collect();
+
+        assert_eq!(tools.len(), 8);
+        assert_eq!(
+            names,
+            vec![
+                "cortex.submit",
+                "cortex.status",
+                "cortex.result",
+                "cortex.run",
+                "cortex.batch",
+                "cortex.resume_context",
+                "cortex.write_plan_dry_run",
+                "cortex.write_executor_decision_dry_run",
+            ]
+        );
     }
 
     #[test]
