@@ -599,12 +599,24 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 Ok(content) => content,
                 Err(error) => {
                     let dur = start.elapsed().as_millis() as u64;
+                    let (message, error_kind) = if error.kind() == std::io::ErrorKind::IsADirectory
+                    {
+                        (
+                            format!(
+                                "Read failed: {} is a directory. List it first, then read a file inside it.",
+                                path
+                            ),
+                            "path_is_directory",
+                        )
+                    } else {
+                        (format!("Read failed: {}", error), "read_error")
+                    };
                     return Ok(error_result(
                         tool_id,
                         "error",
-                        &format!("Read failed: {}", error),
+                        &message,
                         dur,
-                        "read_error",
+                        error_kind,
                     ));
                 }
             };
@@ -1028,6 +1040,19 @@ mod tests {
             assert_eq!(result.status, "denied");
             assert_eq!(result.compact.kind, ToolResultKind::Error);
             assert!(!result.compact.safety.raw_output_stored);
+        });
+    }
+
+    #[test]
+    fn dynamic_tools_directory_read_returns_recovery_hint() {
+        with_temp_cwd(|| {
+            std::fs::create_dir("reports").unwrap();
+
+            let result = execute_tool("project.files.read", &json!({"path": "reports"})).unwrap();
+
+            assert_eq!(result.status, "error");
+            assert_eq!(result.error_kind.as_deref(), Some("path_is_directory"));
+            assert!(result.compact.summary.contains("List it first"));
         });
     }
 

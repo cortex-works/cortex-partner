@@ -23,7 +23,7 @@ fn cap_text(text: &str, max: usize) -> String {
     }
 }
 
-const MAX_NATIVE_TOOL_TURNS: usize = 4;
+const MAX_NATIVE_TOOL_TURNS: usize = 8;
 
 #[derive(Debug, Clone)]
 struct PartnerToolCall {
@@ -257,7 +257,7 @@ fn complete_with_adapter(
 
 fn partner_prompt(text: &str) -> String {
     format!(
-        "Use the available read-only tools when they reduce uncertainty. After tool results, answer the task directly. Task: {}",
+        "Use the available read-only tools when they reduce uncertainty. If a path may be a directory, list it before reading files. Prefer README, requirements, and generated report files before large raw datasets when they can answer the task faster. Once you have enough evidence, stop calling tools and answer directly. Task: {}",
         text
     )
 }

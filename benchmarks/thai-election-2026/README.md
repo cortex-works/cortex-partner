@@ -42,6 +42,9 @@ From the repository root:
 
 ```bash
 node benchmarks/thai-election-2026/src/report-markdown.mjs --write
+scripts/thai-election-live-assessment.sh
 ```
 
 To preview the browser dashboard, serve the folder with a local static file server and open app/index.html through http.
+
+`scripts/thai-election-live-assessment.sh` generates a live local assessment in `docs/thai-election-cortex-partner-live-assessment.md` using the current Ollama-ready environment plus safe-run logs under `proof-matrix-results/thai-election-live-assessment/`.
