@@ -37,6 +37,7 @@
 - Rust workspace dependencies: run a dedicated Rust dependency audit/update batch with explicit tooling and full verification instead of blind `Cargo.lock` churn, then document the supported upgrade policy.
 - Provider env bootstrap: unify `.env` loading for manual live commands and proof scripts so ad-hoc shell checks and scripted health/proof runs report the same provider readiness without hidden sourcing differences.
 - OpenRouter named-model curation: replace the unsupported free named tool-use route with a live-validated named OpenRouter model before advertising a named-model recommendation again.
+- Editor MCP config hygiene: remove inline secrets from local MCP client config, prefer prompt/env-managed secret injection, and run per-server self-checks or proof commands for non-`cortex-partner` MCP servers before treating the whole editor tool stack as fully verified.
 
 ## Review Notes
 
@@ -52,3 +53,4 @@
 - Bad practice fixed: live provider proofs were classifying `partner run` output from brittle plain-text heuristics even though the CLI already emitted structured `--json`; the proofs now read the structured result so empty final answers, tool calls, and latencies are classified correctly.
 - Bad practice fixed: `proof-health-summary.sh` advertised a `--run-live` flag it did not implement and still parsed an outdated live-checklist payload shape, so explicit live verification falsely reported failure until the CLI contract and policy handling were aligned.
 - Bad practice found: OpenRouter's current named free route still does not provide native-tool endpoints, so any future named-model recommendation has to be backed by fresh live validation rather than stale metadata.
+- Bad practice found: editor-level MCP client config can drift outside repo verification, and storing secrets inline in local MCP config makes that drift harder to audit safely; treat local MCP config hygiene and per-server validation as separate operational work.
