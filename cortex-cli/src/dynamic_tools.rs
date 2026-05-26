@@ -1629,23 +1629,13 @@ mod tests {
     use std::{
         ffi::OsString,
         path::Path,
-        sync::{Mutex, OnceLock},
     };
 
+    use crate::test_support::{cwd_lock, env_lock};
     use cortex_storage::db::Database;
     use tempfile::tempdir;
 
     use super::*;
-
-    fn cwd_lock() -> &'static Mutex<()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
-    }
-
-    fn env_lock() -> &'static Mutex<()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
-    }
 
     fn with_temp_cwd<T>(f: impl FnOnce() -> T) -> T {
         let _guard = cwd_lock().lock().unwrap();

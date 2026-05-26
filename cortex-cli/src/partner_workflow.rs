@@ -2947,8 +2947,7 @@ pub fn run_hybrid_plan(use_case: &str, json: bool) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, OnceLock};
-
+    use crate::test_support::cwd_lock;
     use super::{
         ExecutedPartnerToolCall, PartnerModelReport, PartnerToolCall,
         accumulate_model_usage, context_budget_value, model_recommendation,
@@ -2961,11 +2960,6 @@ mod tests {
     use tempfile::tempdir;
 
     const SECRET_LITERAL: &str = "SECRET_SHOULD_NOT_APPEAR";
-
-    fn cwd_lock() -> &'static Mutex<()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
-    }
 
     fn with_temp_cwd<T>(f: impl FnOnce() -> T) -> T {
         let _guard = cwd_lock().lock().unwrap();

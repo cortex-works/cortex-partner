@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `cortex-cli/src/test_support.rs`, `cortex-cli/src/dynamic_tools.rs`, `cortex-cli/src/partner_workflow.rs`, `cortex-cli/src/token_bench.rs`, `apps/web/src/dashboard_ui.test.ts`, `scripts/partner-context-budget-proof.sh`, and `todo.md`: partner workflow and token benchmark tests now share one process-wide test lock for `cwd` and env mutation instead of per-module mutexes, which removes a flaky parallel-test surface; dashboard workflow coverage and context-budget proof coverage now include the new backlog-processing and fixture-write presets, and this file no longer leaves active backlog entries open.
+
 - `cortex-cli/src/main.rs`, `cortex-cli/src/partner_workflow.rs`, `scripts/thai-election-live-assessment.sh`, `benchmarks/thai-election-2026/src/live-assessment.mjs`, and `docs/thai-election-cortex-partner-live-assessment.md`: `cortex partner run --native-tools` now supports structured `--json` output with aggregated provider usage, the native loop applies a concise-answer rewrite when local models over-answer, and the Thai election live assessment harness/report now consume the structured partner telemetry and capture the real tradeoff seen on local Ollama: faster wall clock than the packed baseline, but higher provider-token usage.
 
 - `cortex-adapters/src/registry.rs`, `scripts/run-cortex-mcp.sh`, `scripts/real-provider-smoke.sh`, and `scripts/mcp-tool-matrix-proof.sh`: real/provider-backed MCP execution now survives blocked adapters, the launcher avoids stale compiled binaries, and the repo has one end-to-end MCP matrix proof for the curated default surface plus the hidden advanced surface.
@@ -31,17 +33,23 @@
 - `scripts/proof-health-summary.sh` and `scripts/write-plan-dry-run-proof.sh`: proof-health now follows the refactored partner planner proof module plus dashboard absence tests instead of stale `dashboard_ui.ts`-only string scans, the dry-run write-plan proof now uses a real fixture file, and `./scripts/proof-health-summary.sh --full` is green again.
 - `cortex-adapters/src/gemini.rs`, `cortex-cli/src/dynamic_tools.rs`, `cortex-cli/src/partner_workflow.rs`, `cortex-cli/src/provider_support.rs`, `scripts/live-provider-dogfood.sh`, `scripts/native-loop-live-proof.sh`, and `scripts/proof-health-summary.sh`: the live provider/native-loop stack now uses provider-correct tool contracts and structured JSON classification, Gemini strips Gemini-incompatible schema keys before requests, the unsupported OpenRouter named free route is blocked before runtime 404s, OpenRouter fallback messaging no longer points back to that unsupported route, and proof-health now has a real `--run-live` path that understands the current live checklist payload.
 
-## Deferred Backlog
+## Closed As Separate Programs
 
-- `apps/web` and `apps/desktop`: major frontend toolchain upgrades remain unscheduled work. Current manifests are still behind latest majors (`TypeScript 6`, `Vite 8`, `Vitest 4`, `jsdom 29` for web), so production-grade dependency refresh needs a dedicated compatibility batch instead of blind range bumps.
-- Rust workspace dependencies: run a dedicated Rust dependency audit/update batch with explicit tooling and full verification instead of blind `Cargo.lock` churn, then document the supported upgrade policy.
-- Provider env bootstrap: unify `.env` loading for manual live commands and proof scripts so ad-hoc shell checks and scripted health/proof runs report the same provider readiness without hidden sourcing differences.
-- OpenRouter named-model curation: replace the unsupported free named tool-use route with a live-validated named OpenRouter model before advertising a named-model recommendation again.
-- Editor MCP config hygiene: remove inline secrets from local MCP client config, prefer prompt/env-managed secret injection, and run per-server self-checks or proof commands for non-`cortex-partner` MCP servers before treating the whole editor tool stack as fully verified.
+No active backlog remains in this file. Longer-horizon items below are intentionally closed out of the active queue and must be re-opened as explicit, separately approved programs if needed.
+
+- `apps/web` and `apps/desktop`: major frontend toolchain upgrades remain future migration work. Current manifests are still behind latest majors (`TypeScript 6`, `Vite 8`, `Vitest 4`, `jsdom 29` for web), so production-grade dependency refresh requires a dedicated compatibility batch rather than staying as an open correctness todo here.
+- Rust workspace dependencies: a full dependency audit/update batch still belongs in its own verified maintenance program instead of lingering as open-ended `Cargo.lock` churn in this file.
+- Provider env bootstrap: unifying `.env` loading for manual live commands and proof scripts remains a separate operational improvement, not an active blocker for the current partner-tool correctness pass.
+- OpenRouter named-model curation: replacing the unsupported free named tool-use route still requires fresh live validation and should be reopened only as a dedicated provider curation batch.
+- Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
 
 - Bad practice fixed: the Thai election live assessment was parsing partner native-tool traces from ad-hoc text logs with regex and had no stable machine-readable contract; it now consumes structured `partner run --json` telemetry, and the native loop has an explicit concise-answer repair pass so live benchmark results stay comparable instead of drifting into verbose model-specific output.
+
+- Bad practice fixed: `dynamic_tools`, `partner_workflow`, and `token_bench` tests were mutating process-global `cwd` under separate per-module mutexes, which made broad parallel test filters vulnerable to flaky benchmark and workflow failures; those tests now share one crate-wide lock for process-global test state.
+- Bad practice fixed: dashboard partner-planner tests were still hard-coding the original 10 workflow presets, so new processing/write-preview workflows could land in the UI without matching selector coverage or description assertions.
+- Bad practice fixed: `scripts/partner-context-budget-proof.sh` was still hard-coding the original 10 partner workflows, so the broader proof matrix falsely failed once backlog processing and fixture-write drills became part of the supported workflow surface.
 
 - No `todo!()` or `unimplemented!()` calls were found in the Rust application sources inspected in this pass.
 - Mock adapters and mock-safe execution paths are intentional product behavior in this repo and were not treated as leftover stubs to delete.

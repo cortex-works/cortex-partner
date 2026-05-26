@@ -2188,7 +2188,7 @@ describe("Real Execution Status panel (rendered via app)", () => {
 });
 
 describe("partner planner readiness panel", () => {
-  it("renders the panel, selector, workflow description, and read-only safety labels", async () => {
+  it("renders the panel, selector, workflow description, and mixed-safety labels", async () => {
     const root = document.createElement("div");
     await mountDashboard(root, mockApi());
     await new Promise((r) => setTimeout(r, 50));
@@ -2196,6 +2196,7 @@ describe("partner planner readiness panel", () => {
     const section = root.querySelector("#partner-planner-readiness");
     const options = root.querySelectorAll("[data-testid='partner-planner-workflow'] option");
     const description = root.querySelector("[data-testid='partner-planner-workflow-description']");
+    const optionValues = Array.from(options).map((option) => (option as HTMLOptionElement).value);
 
     expect(section?.textContent).toContain("Partner Planner Readiness");
     expect(section?.textContent).toContain("Planner Proof Status");
@@ -2259,7 +2260,12 @@ describe("partner planner readiness panel", () => {
     expect(section?.textContent).toContain("dashboard real execution disabled");
     expect(section?.textContent).toContain("selected_provider");
     expect(section?.textContent).toContain("Omitted items");
-    expect(options.length).toBe(10);
+    expect(options.length).toBe(13);
+    expect(optionValues).toEqual(expect.arrayContaining([
+      "backlog_todo_scan",
+      "single_file_write_preview",
+      "fixture_write_drill",
+    ]));
     expect(root.textContent).toContain("executor status: disabled");
     expect(root.textContent).not.toContain("Write Now");
   });
@@ -2488,6 +2494,42 @@ describe("partner planner readiness panel", () => {
     expect(getPartnerBudget).toHaveBeenLastCalledWith("diff_triage", undefined);
     expect(getPartnerRoute).toHaveBeenLastCalledWith("diff_triage", undefined);
     expect(description?.textContent).toContain("Current diff summary and risk notes.");
+  });
+
+  it("supports the new processing and fixture-write workflow presets", async () => {
+    const root = document.createElement("div");
+    const getPartnerPlan = vi.fn(async (workflow: string) => ({ ok: true, plan: await partnerPlanFixture(workflow as WorkflowId) }));
+    const getPartnerBudget = vi.fn(async (workflow: string) => ({ ok: true, budget: await partnerBudgetFixture(workflow as WorkflowId) }));
+    const getPartnerRoute = vi.fn(async (workflow: string) => ({ ok: true, route: await partnerRouteFixture(workflow as WorkflowId) }));
+    const api = mockApi({ getPartnerPlan, getPartnerBudget, getPartnerRoute });
+
+    await mountDashboard(root, api);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const select = root.querySelector("[data-testid='partner-planner-workflow']") as HTMLSelectElement | null;
+    const description = root.querySelector("[data-testid='partner-planner-workflow-description']");
+
+    if (select) {
+      select.value = "backlog_todo_scan";
+      select.dispatchEvent(new Event("change"));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("backlog_todo_scan", undefined);
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("backlog_todo_scan", undefined);
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("backlog_todo_scan", undefined);
+    expect(description?.textContent).toContain("Process TODO/FIXME hotspots into a bounded backlog summary.");
+
+    if (select) {
+      select.value = "fixture_write_drill";
+      select.dispatchEvent(new Event("change"));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    expect(getPartnerPlan).toHaveBeenLastCalledWith("fixture_write_drill", undefined);
+    expect(getPartnerBudget).toHaveBeenLastCalledWith("fixture_write_drill", undefined);
+    expect(getPartnerRoute).toHaveBeenLastCalledWith("fixture_write_drill", undefined);
+    expect(description?.textContent).toContain("Run a temp-fixture-only apply and rollback drill outside the repository root.");
   });
 
   it("refresh button reloads readiness data", async () => {

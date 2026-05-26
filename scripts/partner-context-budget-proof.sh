@@ -47,7 +47,11 @@ WORKFLOWS=(
   docs_consistency_check
   dependency_surface_review
   mcp_tool_audit
+  backlog_todo_scan
+  single_file_write_preview
+  fixture_write_drill
 )
+EXPECTED_WORKFLOWS_JSON=$(printf '%s\n' "${WORKFLOWS[@]}" | python3 -c 'import json,sys; print(json.dumps([line.strip() for line in sys.stdin if line.strip()]))')
 
 COMPACT_WORKFLOW_STATUS=FAIL
 CONTEXT_BUDGET_STATUS=FAIL
@@ -110,8 +114,8 @@ if WORKFLOW_OUT=$("${BIN[@]}" partner workflow --all --mock-tools --json 2>&1); 
   else
     fail "workflow --all JSON parses"
   fi
-  if json_assert "$WORKFLOW_OUT" "assert len(payload) == 10; assert all(item.get('compact_context_pack') for item in payload); assert all(item.get('budget_decision') for item in payload); assert all(item.get('workflow_ready_for_model') is True for item in payload)"; then
-    pass "workflow --all has 10 budgeted compact packs"
+  if json_assert "$WORKFLOW_OUT" "expected = $EXPECTED_WORKFLOWS_JSON; assert len(payload) == len(expected); assert [item.get('use_case') for item in payload] == expected; assert all(item.get('compact_context_pack') for item in payload); assert all(item.get('budget_decision') for item in payload); assert all(item.get('workflow_ready_for_model') is True for item in payload); assert any(item.get('use_case') == 'fixture_write_drill' and item.get('safety_status') == 'fixture_mutation_only' for item in payload); assert any(item.get('use_case') == 'single_file_write_preview' and item.get('safety_status') == 'safe_readonly' for item in payload); assert any(item.get('use_case') == 'backlog_todo_scan' and item.get('compact_tools_used') is True for item in payload)"; then
+    pass "workflow --all has expected budgeted compact packs"
     COMPACT_WORKFLOW_STATUS=PASS
   else
     fail "workflow --all budgeted compact packs"

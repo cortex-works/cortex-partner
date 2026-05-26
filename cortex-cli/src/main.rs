@@ -53,6 +53,8 @@ mod dynamic_tools;
 mod exec;
 mod partner_workflow;
 mod reliability;
+#[cfg(test)]
+mod test_support;
 mod token_bench;
 mod write_approval;
 mod write_approval_issuer;

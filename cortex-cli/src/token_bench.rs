@@ -675,15 +675,10 @@ pub(crate) fn dashboard_token_report() -> anyhow::Result<Value> {
 mod tests {
     use std::{
         path::PathBuf,
-        sync::{Mutex, OnceLock},
     };
 
+    use crate::test_support::cwd_lock;
     use super::*;
-
-    fn cwd_lock() -> &'static Mutex<()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
-    }
 
     fn workspace_root() -> PathBuf {
         let mut dir = std::env::current_dir().unwrap();
