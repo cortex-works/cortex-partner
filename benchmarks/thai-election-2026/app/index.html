@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Synthetic Thai Election Reporting System</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="hero">
+        <p class="eyebrow">Synthetic benchmark workspace</p>
+        <h1>Thailand 02/2026 Election Reporting System</h1>
+        <p class="lede">
+          A standalone reporting surface for a simulated parliamentary result. This dashboard is built
+          for context-efficiency benchmarking, not for real election publication.
+        </p>
+        <div class="hero-meta">
+          <span>Scenario: synthetic_thai_election_2026</span>
+          <span>House seats: 500</span>
+          <span>Majority threshold: 251</span>
+        </div>
+        <button id="download-report" class="download-button" type="button">
+          Download markdown briefing
+        </button>
+      </header>
+
+      <main id="dashboard" class="dashboard">
+        <section class="panel loading-panel">
+          <p>Loading the synthetic election dataset...</p>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

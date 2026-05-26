@@ -1,0 +1,393 @@
+{
+  "metadata": {
+    "scenario_id": "synthetic_thai_election_2026",
+    "title": "Thailand General Election - February 2026 (Synthetic)",
+    "synthetic_label": "Synthetic benchmark data only",
+    "disclaimer": "All parties, vote totals, turnout figures, and coalition notes in this dataset are simulated for benchmark use. They are not real election results.",
+    "output_report_path": "reports/feb-2026-election-report.md",
+    "generated_for": "cortex-partner benchmark fixture"
+  },
+  "election": {
+    "country": "Thailand",
+    "election_date": "2026-02-22",
+    "office": "House of Representatives",
+    "seat_system": {
+      "total_seats": 500,
+      "constituency_seats": 400,
+      "party_list_seats": 100,
+      "majority_threshold": 251
+    }
+  },
+  "national": {
+    "registered_voters": 56400000,
+    "ballots_cast": 42980000,
+    "valid_ballots": 42130000,
+    "invalid_ballots": 850000,
+    "parties": [
+      {
+        "id": "renewal_movement",
+        "name": "Renewal Movement",
+        "short_name": "RM",
+        "color": "#ea580c",
+        "popular_vote": 15050000,
+        "constituency_seats": 178,
+        "party_list_seats": 41,
+        "total_seats": 219
+      },
+      {
+        "id": "people_first_party",
+        "name": "People First Party",
+        "short_name": "PFP",
+        "color": "#0f766e",
+        "popular_vote": 11920000,
+        "constituency_seats": 102,
+        "party_list_seats": 24,
+        "total_seats": 126
+      },
+      {
+        "id": "thai_civic_alliance",
+        "name": "Thai Civic Alliance",
+        "short_name": "TCA",
+        "color": "#1d4ed8",
+        "popular_vote": 8640000,
+        "constituency_seats": 69,
+        "party_list_seats": 19,
+        "total_seats": 88
+      },
+      {
+        "id": "united_provincial_bloc",
+        "name": "United Provincial Bloc",
+        "short_name": "UPB",
+        "color": "#7c3aed",
+        "popular_vote": 4590000,
+        "constituency_seats": 40,
+        "party_list_seats": 5,
+        "total_seats": 45
+      },
+      {
+        "id": "future_green_network",
+        "name": "Future Green Network",
+        "short_name": "FGN",
+        "color": "#15803d",
+        "popular_vote": 1600000,
+        "constituency_seats": 8,
+        "party_list_seats": 7,
+        "total_seats": 15
+      },
+      {
+        "id": "citizen_solidarity_party",
+        "name": "Citizen Solidarity Party",
+        "short_name": "CSP",
+        "color": "#475569",
+        "popular_vote": 330000,
+        "constituency_seats": 3,
+        "party_list_seats": 4,
+        "total_seats": 7
+      }
+    ]
+  },
+  "coalition_watch": [
+    {
+      "name": "Renewal Movement + Thai Civic Alliance",
+      "party_ids": [
+        "renewal_movement",
+        "thai_civic_alliance"
+      ],
+      "seat_total": 307,
+      "crosses_threshold": true,
+      "rationale": "Cleanest two-party reform coalition in the synthetic scenario."
+    },
+    {
+      "name": "People First Party + Thai Civic Alliance + United Provincial Bloc",
+      "party_ids": [
+        "people_first_party",
+        "thai_civic_alliance",
+        "united_provincial_bloc"
+      ],
+      "seat_total": 259,
+      "crosses_threshold": true,
+      "rationale": "Three-party fallback coalition with a narrow but workable majority."
+    },
+    {
+      "name": "Renewal Movement + Future Green Network + Citizen Solidarity Party",
+      "party_ids": [
+        "renewal_movement",
+        "future_green_network",
+        "citizen_solidarity_party"
+      ],
+      "seat_total": 241,
+      "crosses_threshold": false,
+      "rationale": "Short of a majority without a larger centrist partner."
+    }
+  ],
+  "province_samples": [
+    {
+      "province": "Bangkok",
+      "region": "Bangkok Metropolitan",
+      "registered_voters": 5620000,
+      "ballots_cast": 4410000,
+      "valid_ballots": 4315000,
+      "invalid_ballots": 95000,
+      "turnout_percent": 78.47,
+      "party_votes": {
+        "renewal_movement": 1980000,
+        "people_first_party": 1120000,
+        "thai_civic_alliance": 705000,
+        "united_provincial_bloc": 280000,
+        "future_green_network": 180000,
+        "citizen_solidarity_party": 50000
+      },
+      "constituency_seats": {
+        "renewal_movement": 23,
+        "people_first_party": 6,
+        "thai_civic_alliance": 4
+      }
+    },
+    {
+      "province": "Chiang Mai",
+      "region": "North",
+      "registered_voters": 1420000,
+      "ballots_cast": 1157000,
+      "valid_ballots": 1139000,
+      "invalid_ballots": 18000,
+      "turnout_percent": 81.48,
+      "party_votes": {
+        "renewal_movement": 418000,
+        "people_first_party": 289000,
+        "thai_civic_alliance": 251000,
+        "united_provincial_bloc": 110000,
+        "future_green_network": 52000,
+        "citizen_solidarity_party": 19000
+      },
+      "constituency_seats": {
+        "renewal_movement": 5,
+        "people_first_party": 2,
+        "thai_civic_alliance": 3
+      }
+    },
+    {
+      "province": "Khon Kaen",
+      "region": "Northeast",
+      "registered_voters": 1510000,
+      "ballots_cast": 1146000,
+      "valid_ballots": 1126000,
+      "invalid_ballots": 20000,
+      "turnout_percent": 75.89,
+      "party_votes": {
+        "renewal_movement": 339000,
+        "people_first_party": 304000,
+        "thai_civic_alliance": 259000,
+        "united_provincial_bloc": 151000,
+        "future_green_network": 54000,
+        "citizen_solidarity_party": 19000
+      },
+      "constituency_seats": {
+        "renewal_movement": 3,
+        "people_first_party": 3,
+        "thai_civic_alliance": 2
+      }
+    },
+    {
+      "province": "Nakhon Ratchasima",
+      "region": "Northeast",
+      "registered_voters": 2100000,
+      "ballots_cast": 1546000,
+      "valid_ballots": 1516000,
+      "invalid_ballots": 30000,
+      "turnout_percent": 73.62,
+      "party_votes": {
+        "renewal_movement": 418000,
+        "people_first_party": 452000,
+        "thai_civic_alliance": 314000,
+        "united_provincial_bloc": 216000,
+        "future_green_network": 86000,
+        "citizen_solidarity_party": 30000
+      },
+      "constituency_seats": {
+        "renewal_movement": 4,
+        "people_first_party": 5,
+        "thai_civic_alliance": 2,
+        "united_provincial_bloc": 1
+      }
+    },
+    {
+      "province": "Chonburi",
+      "region": "East",
+      "registered_voters": 1340000,
+      "ballots_cast": 1023000,
+      "valid_ballots": 1002000,
+      "invalid_ballots": 21000,
+      "turnout_percent": 76.34,
+      "party_votes": {
+        "renewal_movement": 269000,
+        "people_first_party": 312000,
+        "thai_civic_alliance": 198000,
+        "united_provincial_bloc": 143000,
+        "future_green_network": 58000,
+        "citizen_solidarity_party": 22000
+      },
+      "constituency_seats": {
+        "renewal_movement": 3,
+        "people_first_party": 4,
+        "thai_civic_alliance": 1,
+        "united_provincial_bloc": 1
+      }
+    },
+    {
+      "province": "Phuket",
+      "region": "South",
+      "registered_voters": 320000,
+      "ballots_cast": 248000,
+      "valid_ballots": 243000,
+      "invalid_ballots": 5000,
+      "turnout_percent": 77.5,
+      "party_votes": {
+        "renewal_movement": 47000,
+        "people_first_party": 71000,
+        "thai_civic_alliance": 88000,
+        "united_provincial_bloc": 21000,
+        "future_green_network": 12000,
+        "citizen_solidarity_party": 4000
+      },
+      "constituency_seats": {
+        "people_first_party": 1,
+        "thai_civic_alliance": 2
+      }
+    },
+    {
+      "province": "Songkhla",
+      "region": "South",
+      "registered_voters": 1120000,
+      "ballots_cast": 818000,
+      "valid_ballots": 800000,
+      "invalid_ballots": 18000,
+      "turnout_percent": 73.04,
+      "party_votes": {
+        "renewal_movement": 96000,
+        "people_first_party": 220000,
+        "thai_civic_alliance": 148000,
+        "united_provincial_bloc": 274000,
+        "future_green_network": 44000,
+        "citizen_solidarity_party": 18000
+      },
+      "constituency_seats": {
+        "renewal_movement": 1,
+        "people_first_party": 2,
+        "thai_civic_alliance": 1,
+        "united_provincial_bloc": 4
+      }
+    },
+    {
+      "province": "Ubon Ratchathani",
+      "region": "Northeast",
+      "registered_voters": 1450000,
+      "ballots_cast": 1097000,
+      "valid_ballots": 1076000,
+      "invalid_ballots": 21000,
+      "turnout_percent": 75.66,
+      "party_votes": {
+        "renewal_movement": 271000,
+        "people_first_party": 235000,
+        "thai_civic_alliance": 336000,
+        "united_provincial_bloc": 149000,
+        "future_green_network": 61000,
+        "citizen_solidarity_party": 24000
+      },
+      "constituency_seats": {
+        "renewal_movement": 2,
+        "people_first_party": 1,
+        "thai_civic_alliance": 4,
+        "united_provincial_bloc": 1
+      }
+    },
+    {
+      "province": "Ayutthaya",
+      "region": "Central",
+      "registered_voters": 620000,
+      "ballots_cast": 468000,
+      "valid_ballots": 458000,
+      "invalid_ballots": 10000,
+      "turnout_percent": 75.48,
+      "party_votes": {
+        "renewal_movement": 146000,
+        "people_first_party": 132000,
+        "thai_civic_alliance": 89000,
+        "united_provincial_bloc": 56000,
+        "future_green_network": 24000,
+        "citizen_solidarity_party": 11000
+      },
+      "constituency_seats": {
+        "renewal_movement": 3,
+        "people_first_party": 2,
+        "thai_civic_alliance": 1
+      }
+    },
+    {
+      "province": "Chiang Rai",
+      "region": "North",
+      "registered_voters": 990000,
+      "ballots_cast": 770000,
+      "valid_ballots": 756000,
+      "invalid_ballots": 14000,
+      "turnout_percent": 77.78,
+      "party_votes": {
+        "renewal_movement": 271000,
+        "people_first_party": 154000,
+        "thai_civic_alliance": 176000,
+        "united_provincial_bloc": 91000,
+        "future_green_network": 46000,
+        "citizen_solidarity_party": 18000
+      },
+      "constituency_seats": {
+        "renewal_movement": 4,
+        "people_first_party": 1,
+        "thai_civic_alliance": 2
+      }
+    },
+    {
+      "province": "Pathum Thani",
+      "region": "Central",
+      "registered_voters": 810000,
+      "ballots_cast": 619000,
+      "valid_ballots": 606000,
+      "invalid_ballots": 13000,
+      "turnout_percent": 76.42,
+      "party_votes": {
+        "renewal_movement": 206000,
+        "people_first_party": 181000,
+        "thai_civic_alliance": 111000,
+        "united_provincial_bloc": 67000,
+        "future_green_network": 27000,
+        "citizen_solidarity_party": 14000
+      },
+      "constituency_seats": {
+        "renewal_movement": 3,
+        "people_first_party": 2,
+        "thai_civic_alliance": 1
+      }
+    },
+    {
+      "province": "Surat Thani",
+      "region": "South",
+      "registered_voters": 1010000,
+      "ballots_cast": 760000,
+      "valid_ballots": 744000,
+      "invalid_ballots": 16000,
+      "turnout_percent": 75.25,
+      "party_votes": {
+        "renewal_movement": 92000,
+        "people_first_party": 241000,
+        "thai_civic_alliance": 121000,
+        "united_provincial_bloc": 216000,
+        "future_green_network": 49000,
+        "citizen_solidarity_party": 25000
+      },
+      "constituency_seats": {
+        "renewal_movement": 1,
+        "people_first_party": 3,
+        "thai_civic_alliance": 1,
+        "united_provincial_bloc": 3
+      }
+    }
+  ]
+}

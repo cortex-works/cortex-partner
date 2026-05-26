@@ -307,6 +307,7 @@ fn run_git(args: &[&str]) -> String {
 fn normalized_large_scenario(scenario: &str) -> &str {
     match scenario {
         "issue_triage_large" => "diff_triage_large",
+        "thai_election_2026_large" => "thai_election_reporting_2026_large",
         other => other,
     }
 }
@@ -317,6 +318,9 @@ fn scenario_task(scenario: &str) -> &'static str {
         "diff_triage_large" => "Triage the current git diff using compact status and diff context.",
         "provider_health_report" => "Report provider health using compact provider metadata.",
         "acceptance_summary_large" => "Summarize acceptance evidence using compact proof context.",
+        "thai_election_reporting_2026_large" => {
+            "Review the synthetic Thai February 2026 election reporting workspace, validate the main reporting claims, and prepare a compact briefing."
+        }
         _ => "Run a compact partner workflow benchmark.",
     }
 }
@@ -349,6 +353,15 @@ fn scenario_baseline_context(scenario: &str) -> anyhow::Result<String> {
             read_text("scripts/partner-workflow-proof.sh"),
             read_text("scripts/token-optimization-proof.sh"),
         )),
+        "thai_election_reporting_2026_large" => Ok(format!(
+            "benchmark README\n{}\n\nrequirements\n{}\n\napp\n{}\n\nanalysis\n{}\n\ndataset\n{}\n\ngenerated report\n{}",
+            read_text("benchmarks/thai-election-2026/README.md"),
+            read_text("benchmarks/thai-election-2026/research/requirements.md"),
+            read_text("benchmarks/thai-election-2026/app/app.js"),
+            read_text("benchmarks/thai-election-2026/src/election-analysis.mjs"),
+            read_text("benchmarks/thai-election-2026/data/feb-2026-simulated-results.json"),
+            read_text("benchmarks/thai-election-2026/reports/feb-2026-election-report.md"),
+        )),
         _ => anyhow::bail!("Unknown large scenario: {}", scenario),
     }
 }
@@ -374,6 +387,28 @@ fn scenario_tool_plan(scenario: &str) -> anyhow::Result<Vec<(&'static str, Value
             ("project.search_text", json!({"query": "PASS"})),
             ("project.git.status", json!({})),
         ]),
+        "thai_election_reporting_2026_large" => Ok(vec![
+            (
+                "project.files.list",
+                json!({"path": "benchmarks/thai-election-2026"}),
+            ),
+            (
+                "project.files.read",
+                json!({"path": "benchmarks/thai-election-2026/README.md"}),
+            ),
+            (
+                "project.files.read",
+                json!({"path": "benchmarks/thai-election-2026/research/requirements.md"}),
+            ),
+            (
+                "project.files.read",
+                json!({"path": "benchmarks/thai-election-2026/reports/feb-2026-election-report.md"}),
+            ),
+            (
+                "project.search_text",
+                json!({"query": "synthetic_thai_election_2026"}),
+            ),
+        ]),
         _ => anyhow::bail!("Unknown large scenario: {}", scenario),
     }
 }
@@ -384,6 +419,7 @@ fn output_estimate_for_scenario(scenario: &str) -> u64 {
         "diff_triage_large" => 150,
         "provider_health_report" => 140,
         "acceptance_summary_large" => 160,
+        "thai_election_reporting_2026_large" => 220,
         _ => 150,
     }
 }
@@ -717,5 +753,21 @@ mod tests {
         assert!(value["compact_workflow_input_tokens"].as_u64().unwrap() > 0);
         assert!(value["compact_partner_workflow_proof"].is_string());
         assert_eq!(value["provider_reported_tokens_available"], json!(false));
+    }
+
+    #[test]
+    fn token_bench_thai_election_fixture_uses_compact_report_path() {
+        let report = with_workspace_root(|| {
+            build_compact_partner_workflow_benchmark("thai_election_reporting_2026_large")
+                .unwrap()
+        });
+
+        assert_eq!(report.scenario, "thai_election_reporting_2026_large");
+        assert!(report.compact_tool_results_used >= 4);
+        assert!(report.baseline_input_tokens > report.compact_workflow_input_tokens);
+        assert!(report
+            .compact_tool_results
+            .iter()
+            .any(|result| result["tool_id"] == json!("project.files.read")));
     }
 }
