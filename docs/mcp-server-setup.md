@@ -14,21 +14,28 @@ This guide configures Cortex Partner as a real MCP stdio server for editor clien
 cargo build --release --bin cortex-mcp
 ```
 
-Server command:
+Launcher command (recommended):
 
 ```bash
-./target/release/cortex-mcp
+./scripts/run-cortex-mcp.sh
 ```
 
 The server speaks JSON-RPC over stdio. Keep stdout reserved for protocol traffic.
 
+Why launcher mode:
+
+- loads project `.env` automatically when present
+- defaults provider routing to `auto`
+- avoids hardcoding fixed MCP env values in client config
+- keeps runtime behavior dynamic so browser setup can adjust effective config
+
 ## Recommended Env
 
-For safe local-first operation:
+Use `.env` for provider keys and gates (do not hardcode these in `mcp.json`):
 
 ```bash
-export CORTEX_PROVIDER_MODE=mock
-export CORTEX_MCP_PROVIDER_MODE=mock
+cp .env.example .env
+# edit .env
 ```
 
 Optional local data dir override:
@@ -45,13 +52,9 @@ Use this shape in your MCP client config (adjust path for your machine):
 {
   "mcpServers": {
     "cortex-partner": {
-      "command": "/absolute/path/to/cortex-partner/target/release/cortex-mcp",
-      "args": [],
-      "env": {
-        "CORTEX_PROVIDER_MODE": "mock",
-        "CORTEX_MCP_PROVIDER_MODE": "mock",
-        "CORTEX_DATA_DIR": "/absolute/path/to/.cortex"
-      }
+      "type": "stdio",
+      "command": "/absolute/path/to/cortex-partner/scripts/run-cortex-mcp.sh",
+      "args": []
     }
   }
 }
@@ -80,7 +83,7 @@ Expected outcomes:
 
 ## Troubleshooting
 
-- If your client cannot connect, run `./target/release/cortex-mcp` directly and confirm it starts.
+- If your client cannot connect, run `./scripts/run-cortex-mcp.sh` directly and confirm it starts.
 - If protocol looks broken, ensure no wrapper script prints to stdout before JSON-RPC frames.
 - If resources look empty, run a quick job through `cortex.submit` then read resources again.
 - If real providers are desired, configure provider env keys and remove mock mode env overrides intentionally.
