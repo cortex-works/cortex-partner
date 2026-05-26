@@ -26,6 +26,7 @@
 - `scripts/*.sh` and `scripts/run-cortex-mcp.sh`: cargo fallbacks now resolve through repo-root manifest paths instead of caller cwd-sensitive defaults, and the remaining string-form parity scripts now use array-based command invocations so quoted manifest arguments stay valid.
 - `scripts/proof-bootstrap.sh`, the MCP proof suite, and `scripts/mcp-tool-matrix-proof.sh`: MCP proof bootstrap now resolves CLI and MCP launch paths through one shared helper, the live matrix still passes end-to-end with real providers, and hidden-surface boundary proofs now request `include_hidden=true` instead of assuming advanced metadata tools appear in curated default discovery.
 - `apps/web/package-lock.json`, `apps/desktop/package-lock.json`, and `apps/desktop/src/onboarding_helpers.ts`: semver-safe npm updates were applied and validated with `npm run check` in both apps, and duplicate desktop provider-help keys that stricter TypeScript now rejects were removed.
+- `scripts/proof-health-summary.sh` and `scripts/write-plan-dry-run-proof.sh`: proof-health now follows the refactored partner planner proof module plus dashboard absence tests instead of stale `dashboard_ui.ts`-only string scans, the dry-run write-plan proof now uses a real fixture file, and `./scripts/proof-health-summary.sh --full` is green again.
 
 ## New Batch
 
@@ -38,4 +39,5 @@
 - Mock adapters and mock-safe execution paths are intentional product behavior in this repo and were not treated as leftover stubs to delete.
 - Bad practice fixed: docs lifecycle was relying on version-specific release-draft files, which created stale references during cleanup; release-draft references now point to the stable `docs/release-notes-template.md` anchor.
 - Bad practice fixed: hidden-surface MCP proofs were drifting against curated default discovery by asserting advanced tool names from plain `tools/list`; those proofs now request `include_hidden=true`, which matches the current contract and avoids false failures.
+- Bad practice fixed: proof-health dashboard auditing was scanning only `apps/web/src/dashboard_ui.ts` and using broad write-control regexes, which drifted after proof rendering moved into `apps/web/src/partner_planner_proof.ts` and falsely treated `Apply Guardrails` as a dangerous write action; the audit now reads the split proof module and dashboard absence tests instead.
 - Bad practice found: the frontend apps are still on older major toolchain lines, so “update everything to latest” now requires a deliberate compatibility or migration batch rather than semver-safe patch updates alone.

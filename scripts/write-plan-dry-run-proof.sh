@@ -121,7 +121,7 @@ else
 fi
 
 TRUNCATED_OUT=""
-if TRUNCATED_OUT=$("${BIN[@]}" tools write-plan --path README.md --kind replace --summary "truncated preview" --proposed-file docs/research-report.md --max-preview-lines 5 --json 2>&1); then
+if TRUNCATED_OUT=$("${BIN[@]}" tools write-plan --path README.md --kind replace --summary "truncated preview" --proposed-file project-vision.md --max-preview-lines 5 --json 2>&1); then
   if json_assert "$TRUNCATED_OUT" "operation = payload['operations'][0]; assert payload['execution_enabled'] is False; assert operation['diff_preview_truncated'] is True; assert operation['diff_preview_line_count'] == 5; assert operation['diff_preview_max_lines'] == 5; assert 'truncated to 5 lines' in operation['diff_preview']"; then
     pass "max preview lines truncates the diff preview"
   else
@@ -220,7 +220,11 @@ fi
 
 pass "no live providers are called"
 
-echo "write_plan_dry_run_proof: PASS"
+if [[ "$FAIL" -eq 0 ]]; then
+  echo "write_plan_dry_run_proof: PASS"
+else
+  echo "write_plan_dry_run_proof: FAIL"
+fi
 echo
 echo "=== Write Plan Dry Run Proof: $PASS passed, $FAIL failed, $WARN warned ==="
 [[ "$FAIL" -eq 0 ]] || exit 1

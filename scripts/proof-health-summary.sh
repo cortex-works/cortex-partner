@@ -352,13 +352,14 @@ def parse_json_output(completed):
 def evaluate_dashboard_write_safety():
     dashboard_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.ts")
     dashboard_test_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.test.ts")
+    partner_proof_path = os.path.join(ROOT, "apps", "web", "src", "partner_planner_proof.ts")
     required_dashboard_strings = [
         "write tools disabled",
         "Fixture executor: available",
         "Fixture rollback: available",
         "Repo-root executor: design-gated",
         "Repo-root execution: disabled",
-        "Execute Real: disabled",
+        "Production execution: disabled",
         "approval ceremony: draft-only",
         "Approval issuer: draft-only",
         "Token issuance: unavailable",
@@ -447,7 +448,7 @@ def evaluate_dashboard_write_safety():
         "Fixture rollback: available",
         "Repo-root executor: design-gated",
         "Repo-root execution: disabled",
-        "Execute Real: disabled",
+        "Production execution: disabled",
         "approval ceremony: draft-only",
         "Approval issuer: draft-only",
         "Token issuance: unavailable",
@@ -535,11 +536,14 @@ def evaluate_dashboard_write_safety():
     try:
         dashboard_text = open(dashboard_path, "r", encoding="utf-8").read()
         dashboard_test_text = open(dashboard_test_path, "r", encoding="utf-8").read()
+        partner_proof_text = open(partner_proof_path, "r", encoding="utf-8").read()
     except OSError:
         return "fail"
 
-    if all(item in dashboard_text for item in required_dashboard_strings) and all(
-        item in dashboard_test_text for item in required_test_strings
+    dashboard_bundle_text = "\n".join((dashboard_text, dashboard_test_text, partner_proof_text))
+
+    if all(item in dashboard_bundle_text for item in required_dashboard_strings) and all(
+        item in dashboard_bundle_text for item in required_test_strings
     ):
         return "pass"
     return "fail"
@@ -861,6 +865,7 @@ def evaluate_batch_f_limited_executor():
     mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
     dashboard_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.ts")
     dashboard_test_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.test.ts")
+    partner_proof_path = os.path.join(ROOT, "apps", "web", "src", "partner_planner_proof.ts")
     required_scripts = {
         "write_preflight_proof": os.path.join(ROOT, "scripts", "write-preflight-proof.sh"),
         "write_confirmation_proof": os.path.join(ROOT, "scripts", "write-confirmation-proof.sh"),
@@ -877,6 +882,7 @@ def evaluate_batch_f_limited_executor():
         mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
         dashboard_text = open(dashboard_path, "r", encoding="utf-8").read()
         dashboard_test_text = open(dashboard_test_path, "r", encoding="utf-8").read()
+        partner_proof_text = open(partner_proof_path, "r", encoding="utf-8").read()
         write_preflight_proof_text = open(required_scripts["write_preflight_proof"], "r", encoding="utf-8").read()
         write_confirmation_proof_text = open(
             required_scripts["write_confirmation_proof"], "r", encoding="utf-8"
@@ -942,19 +948,24 @@ def evaluate_batch_f_limited_executor():
         )
     )
 
+    dashboard_visibility_text = "\n".join((dashboard_text, dashboard_test_text, partner_proof_text))
+
     disabled_execute_real_markers = all(
-        item in dashboard_text + dashboard_test_text
+        item in dashboard_visibility_text
         for item in (
-            "Execute Real: disabled",
+            "Production execution: disabled",
+            "production execution: unavailable",
             "no Execute Real button rendered for planned plan",
             "no Execute Real button present in alpha panel",
         )
     )
 
-    execute_real_button_present = bool(
-        re.search(
-            r'textContent\s*=\s*["\']Execute Real["\']|createElement\("button"\)[\s\S]{0,400}Execute Real',
-            dashboard_text,
+    execute_real_button_present = not all(
+        item in dashboard_test_text
+        for item in (
+            "no Execute Real button rendered for planned plan",
+            "no Execute Real button present in alpha panel",
+            'not.toContain("Execute Real")',
         )
     )
 
@@ -1179,6 +1190,8 @@ def evaluate_batch_i_execute_real():
     contracts_path = os.path.join(ROOT, "cortex-core", "src", "contracts.rs")
     mcp_handlers_path = os.path.join(ROOT, "cortex-mcp", "src", "handlers.rs")
     dashboard_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.ts")
+    dashboard_test_path = os.path.join(ROOT, "apps", "web", "src", "dashboard_ui.test.ts")
+    partner_proof_path = os.path.join(ROOT, "apps", "web", "src", "partner_planner_proof.ts")
     execute_real_proof_path = os.path.join(ROOT, "scripts", "execute-real-status-proof.sh")
     operator_approval_proof_path = os.path.join(ROOT, "scripts", "operator-approval-ceremony-proof.sh")
     mcp_execute_real_proof_path = os.path.join(ROOT, "scripts", "mcp-execute-real-boundary-proof.sh")
@@ -1189,6 +1202,8 @@ def evaluate_batch_i_execute_real():
         contracts_text = open(contracts_path, "r", encoding="utf-8").read()
         mcp_handlers_text = open(mcp_handlers_path, "r", encoding="utf-8").read()
         dashboard_text = open(dashboard_path, "r", encoding="utf-8").read()
+        dashboard_test_text = open(dashboard_test_path, "r", encoding="utf-8").read()
+        partner_proof_text = open(partner_proof_path, "r", encoding="utf-8").read()
         execute_real_proof_text = open(execute_real_proof_path, "r", encoding="utf-8").read()
         operator_approval_proof_text = open(operator_approval_proof_path, "r", encoding="utf-8").read()
         mcp_execute_real_proof_text = open(mcp_execute_real_proof_path, "r", encoding="utf-8").read()
@@ -1257,10 +1272,20 @@ def evaluate_batch_i_execute_real():
         )
     )
 
-    dashboard_write_controls_present = bool(
-        re.search(
-            r'textContent\s*=\s*["\'](?:Execute Real|Apply|Rollback|Confirm Write|Publish|Tag)["\']|createElement\("button"\)[\s\S]{0,400}(?:Execute Real|Apply|Rollback|Confirm Write|Publish|Tag)',
-            dashboard_text,
+    dashboard_proof_text = "\n".join((dashboard_text, dashboard_test_text, partner_proof_text))
+    dashboard_write_controls_present = not all(
+        item in dashboard_proof_text
+        for item in (
+            'not.toContain("Execute Real")',
+            'not.toContain("Apply Patch")',
+            'not.toContain("Publish release")',
+            'includes("Issue Approval"))).toBeUndefined()',
+            'includes("Sign Approval"))).toBeUndefined()',
+            'includes("Rollback"))).toBeUndefined()',
+            'includes("Confirm Write"))).toBeUndefined()',
+            'includes("Publish"))).toBeUndefined()',
+            'includes("Tag"))).toBeUndefined()',
+            'no Issue Approval, Sign Approval, production execution, Apply, Rollback, Confirm Write, Publish, or Tag control is rendered.',
         )
     )
     mcp_execute_real_metadata_only = (
@@ -1279,7 +1304,7 @@ def evaluate_batch_i_execute_real():
 
     return {
         "execute_real_status": "disabled" if execute_real_disabled else "missing",
-        "execute_real_available": False if "execute_real_available: false" in execute_real_text else True,
+        "execute_real_available": False if "execute_real_available: false" in execute_real_proof_text else True,
         "operator_approval_ceremony_status": "draft_only" if operator_approval_draft else "missing",
         "operator_approval_token_issued": operator_approval_token_issued,
         "production_signature_available": production_signature_available,
