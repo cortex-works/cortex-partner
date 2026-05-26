@@ -1872,7 +1872,7 @@ fn model_note(provider_id: &str, model: &ModelConfig) -> String {
         ("gemini", "gemini-2.5-pro") => "current free tier, long-context".into(),
         ("gemini", "gemini-2.0-flash-lite") => "no function calling".into(),
         ("openrouter", "meta-llama/llama-3.2-3b-instruct:free") => {
-            "named free model with text output".into()
+            "named free model currently lacks tool-use endpoints".into()
         }
         ("openrouter", "openrouter/free") => "unstable, often empty".into(),
         _ => {
@@ -2017,7 +2017,7 @@ fn model_recommendation(
         return "usable locally, but native tool loop did not trigger".into();
     }
     if quality == "empty_output" {
-        return "use a named model instead".into();
+        return "tool call worked, but final answer was empty; keep as fallback only".into();
     }
     if !key_present && provider_id != "ollama" {
         return "set provider API key".into();
@@ -2028,7 +2028,7 @@ fn model_recommendation(
             "groq" => "fast cloud (healthy)".into(),
             "cerebras" => "large free fallback (healthy)".into(),
             "gemini" => "long-context free tier (healthy)".into(),
-            "openrouter" => "named-model fallback (healthy)".into(),
+            "openrouter" => "shared-route fallback (healthy)".into(),
             _ => "healthy".into(),
         };
     }
@@ -2037,7 +2037,7 @@ fn model_recommendation(
         "groq" => "fast cloud".into(),
         "cerebras" => "large free fallback".into(),
         "gemini" => "long-context free tier".into(),
-        "openrouter" => "use named model".into(),
+        "openrouter" => "shared-route fallback only".into(),
         _ => "usable".into(),
     }
 }
@@ -2873,7 +2873,7 @@ mod tests {
     fn empty_output_recommendation_beats_missing_key_prompt() {
         assert_eq!(
             model_recommendation("openrouter", false, None, "empty_output", None),
-            "use a named model instead"
+            "tool call worked, but final answer was empty; keep as fallback only"
         );
     }
 

@@ -26,6 +26,7 @@ def parse_args(argv):
     compact_mode = False
     full_mode = False
     self_test = False
+    run_live = False
     index = 0
     while index < len(argv):
         arg = argv[index]
@@ -37,10 +38,12 @@ def parse_args(argv):
             full_mode = True
         elif arg == "--self-test":
             self_test = True
+        elif arg == "--run-live":
+            run_live = True
         else:
             raise ArgError(f"unknown option: {arg}")
         index += 1
-    return json_output, compact_mode, full_mode, self_test
+    return json_output, compact_mode, full_mode, self_test, run_live
 
 
 def run_command(args, cwd=ROOT, env=None):
@@ -65,12 +68,13 @@ def fake_result(full_mode):
         "status": "pass",
         "fast_checks_passed": True,
         "full_checks_passed": True if full_mode else None,
+        "live_run_requested": False,
         "dashboard_write_safety_status": "pass",
         "release_mode_status": "blocked",
         "release_mode_blocked": True,
         "release_mode_blocked_by_default": True,
         "live_provider_status": "skipped",
-        "live_provider_reason": "env gates disabled; --run-live required",
+        "live_provider_reason": "env gates disabled or live provider run not requested",
         "live_providers_callable": False,
         "live_providers_called": False,
         "write_tools_enabled": False,
@@ -343,9 +347,19 @@ def fake_result(full_mode):
 def parse_json_output(completed):
     if completed.returncode != 0:
         return None
+    text = (completed.stdout or "").strip()
+    if not text:
+        return None
     try:
-        return json.loads(completed.stdout)
+        return json.loads(text)
     except json.JSONDecodeError:
+        starts = [match.start() for match in re.finditer(r"^\{", text, re.MULTILINE)]
+        for start in reversed(starts):
+            candidate = text[start:].strip()
+            try:
+                return json.loads(candidate)
+            except json.JSONDecodeError:
+                continue
         return None
 
 
@@ -2243,7 +2257,7 @@ def evaluate_architecture_next_status():
     }
 
 
-def run_fast_checks():
+def run_fast_checks(run_live=False):
     results = {}
     live_providers_called = False
     live_providers_callable = False
@@ -2264,24 +2278,47 @@ def run_fast_checks():
     completed = run_command(["./scripts/normal-proof-meta-audit.sh", "--self-test"])
     results["normal_proof_meta_audit_self_test"] = "pass" if completed.returncode == 0 else "fail"
 
-    completed = run_command(["./scripts/live-provider-rc-checklist.sh", "--json"])
+    live_provider_args = ["./scripts/live-provider-rc-checklist.sh", "--json"]
+    if run_live:
+        live_provider_args.append("--run-live")
+    completed = run_command(live_provider_args)
     live_payload = parse_json_output(completed)
-    live_ok = bool(live_payload) and live_payload.get("providers_not_called") is True
+    live_ok = False
     results["live_provider_rc_checklist"] = "pass" if live_ok else "fail"
     if live_payload:
         live_provider_status = str(live_payload.get("status", "unknown"))
-        live_provider_reason = normalize_reason(live_payload.get("reason", ""), "live-provider checklist returned no reason")
+        live_provider_reason = normalize_reason(
+            live_payload.get("reason", ""),
+            "live-provider checklist passed"
+            if live_provider_status == "pass"
+            else "live-provider checklist returned no reason",
+        )
         live_providers_called = not bool(live_payload.get("providers_not_called"))
+        environment_gates = live_payload.get("environment_gates", {})
         gates_enabled = all(
-            str(live_payload.get(name, "false")).lower() == "true"
+            bool(environment_gates.get(name))
             for name in (
-                "gate_cortex_enable_real_providers",
-                "gate_cortex_enable_real_execution",
-                "gate_cortex_enable_live_provider_dogfood",
+                "cortex_enable_real_providers",
+                "cortex_enable_real_execution",
+                "cortex_enable_live_provider_dogfood",
             )
         )
-        requires_run_live = bool(live_payload.get("requires_run_live_flag"))
-        live_providers_callable = gates_enabled and not requires_run_live and not live_providers_called
+        requires_run_live = bool(
+            (live_payload.get("test_config") or {}).get("requires_run_live_flag")
+        )
+        if run_live:
+            live_ok = (
+                live_provider_status == "pass"
+                and bool(live_payload.get("providers_tested"))
+                and live_providers_called
+            )
+            live_providers_callable = gates_enabled and live_ok
+        else:
+            live_ok = bool(live_payload) and live_payload.get("providers_not_called") is True
+            live_providers_callable = (
+                gates_enabled and not requires_run_live and not live_providers_called
+            )
+        results["live_provider_rc_checklist"] = "pass" if live_ok else "fail"
 
     dashboard_write_safety_status = evaluate_dashboard_write_safety()
     results["dashboard_write_safety_status"] = dashboard_write_safety_status
@@ -3143,15 +3180,16 @@ def run_full_checks():
     return True, results
 
 
-def build_result(full_mode):
+def build_result(full_mode, run_live=False):
     if os.environ.get("CORTEX_PROOF_HEALTH_SUMMARY_SELF_TEST_MODE") == "true":
         return fake_result(full_mode)
 
-    fast = run_fast_checks()
+    fast = run_fast_checks(run_live=run_live)
     result = {
         "status": "pass",
         "fast_checks_passed": fast["fast_checks_passed"],
         "full_checks_passed": None,
+        "live_run_requested": run_live,
         "dashboard_write_safety_status": fast["dashboard_write_safety_status"],
         "release_mode_status": fast["release_mode_status"],
         "release_mode_blocked": fast["release_mode_blocked"],
@@ -3310,7 +3348,11 @@ def build_result(full_mode):
         "recommended_next_action": "run ./scripts/proof-health-summary.sh --full for the heavier normal-mode proof set",
     }
 
-    if not fast["fast_checks_passed"] or not fast["release_mode_blocked_by_default"] or fast["live_providers_called"]:
+    if (
+        not fast["fast_checks_passed"]
+        or not fast["release_mode_blocked_by_default"]
+        or (fast["live_providers_called"] and not run_live)
+    ):
         result["status"] = "fail"
         result["recommended_next_action"] = "fix failing fast checks before broader verification"
 
@@ -3364,7 +3406,14 @@ def build_overview_sections(result):
     else:
         fail_items.append("release mode is not blocked by default")
 
-    if result["live_providers_called"]:
+    if result.get("live_run_requested"):
+        if result["live_providers_called"] and result["live_provider_status"] == "pass":
+            pass_items.append("live providers were exercised in explicit live mode")
+        elif result["live_providers_called"]:
+            fail_items.append("live providers were called but the live checklist did not pass")
+        else:
+            fail_items.append("explicit live mode was requested but no live providers were called")
+    elif result["live_providers_called"]:
         fail_items.append("live providers were called")
     else:
         pass_items.append("no live providers were called")
@@ -3868,7 +3917,14 @@ def build_overview_sections(result):
     else:
         fail_items.append("dashboard write safety status is missing")
 
-    if result["live_providers_callable"]:
+    if result.get("live_run_requested"):
+        if result["live_provider_status"] == "pass":
+            pass_items.append("live provider checklist passed in explicit live mode")
+        elif result["live_providers_callable"]:
+            warn_items.append("live providers are callable in the current environment")
+        else:
+            warn_items.append(f"live providers are not callable now ({result['live_provider_reason']})")
+    elif result["live_providers_callable"]:
         warn_items.append("live providers are callable in the current environment")
     else:
         warn_items.append(f"live providers are not callable now ({result['live_provider_reason']})")
@@ -4419,7 +4475,7 @@ def run_self_test():
 
 def main():
     try:
-        json_output, compact_mode, full_mode, self_test = parse_args(sys.argv[1:])
+        json_output, compact_mode, full_mode, self_test, run_live = parse_args(sys.argv[1:])
     except ArgError as exc:
         if "--json" in sys.argv[1:]:
             print(json.dumps({"status": "error", "reason": str(exc)}, indent=2))
@@ -4430,7 +4486,7 @@ def main():
     if self_test:
         return run_self_test()
 
-    result = build_result(full_mode)
+    result = build_result(full_mode, run_live=run_live)
     if json_output:
         print(json.dumps(result, indent=2))
     elif compact_mode:

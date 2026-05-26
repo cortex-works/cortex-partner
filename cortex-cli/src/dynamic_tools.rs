@@ -915,6 +915,14 @@ pub fn provider_native_schema(provider: &str, model: &str) -> Value {
             json!({ "provider": provider, "tools": tool_defs })
         }
         "groq" | "cerebras" | "openrouter" => {
+            if provider == "openrouter" && model == "meta-llama/llama-3.2-3b-instruct:free" {
+                return json!({
+                    "provider": provider,
+                    "model": model,
+                    "function_calling_supported": false,
+                    "note": "OpenRouter named free Llama 3.2 route does not currently support native tool use. Use openrouter/free or another named model.",
+                });
+            }
             let tool_defs: Vec<Value> = tools
                 .iter()
                 .filter(|t| t.safety_level == "readonly")
@@ -1112,6 +1120,16 @@ mod tests {
                 cortex_core::types::CompactResourceMode::Live
             );
         });
+    }
+
+    #[test]
+    fn openrouter_named_free_native_schema_is_marked_unsupported() {
+        let schema = provider_native_schema("openrouter", "meta-llama/llama-3.2-3b-instruct:free");
+
+        assert_eq!(schema["function_calling_supported"], json!(false));
+        assert!(schema["note"]
+            .as_str()
+            .is_some_and(|text| text.contains("does not currently support native tool use")));
     }
 
     #[test]

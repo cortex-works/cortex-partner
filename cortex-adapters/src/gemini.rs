@@ -79,6 +79,24 @@ impl GeminiAdapter {
         })]
     }
 
+    fn sanitize_schema_value(value: &Value) -> Value {
+        match value {
+            Value::Array(items) => Value::Array(
+                items
+                    .iter()
+                    .map(Self::sanitize_schema_value)
+                    .collect::<Vec<_>>(),
+            ),
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .filter(|(key, _)| key.as_str() != "additionalProperties")
+                    .map(|(key, value)| (key.clone(), Self::sanitize_schema_value(value)))
+                    .collect(),
+            ),
+            _ => value.clone(),
+        }
+    }
+
     fn build_request_body(&self, request: &ModelRequest) -> Value {
         let mut generation_config = serde_json::json!({});
         if let Some(temp) = request.temperature {
@@ -107,8 +125,12 @@ impl GeminiAdapter {
             .and_then(|schema| schema.get("functionDeclarations"))
             .and_then(|functions| functions.as_array())
         {
+            let sanitized_functions: Vec<Value> = functions
+                .iter()
+                .map(Self::sanitize_schema_value)
+                .collect();
             body["tools"] = serde_json::json!([{
-                "functionDeclarations": functions,
+                "functionDeclarations": sanitized_functions,
             }]);
             body["toolConfig"] = serde_json::json!({
                 "functionCallingConfig": {
@@ -430,6 +452,39 @@ mod tests {
             "project_git_status"
         );
         assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "AUTO");
+    }
+
+    #[test]
+    fn test_request_body_strips_additional_properties_from_function_declarations() {
+        let adapter = test_adapter();
+        let body = adapter.build_request_body(&ModelRequest {
+            user: "hello".into(),
+            tool_schemas: Some(serde_json::json!({
+                "functionDeclarations": [{
+                    "name": "project_files_read",
+                    "description": "Read project file",
+                    "parameters": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "path": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["path"]
+                    }
+                }]
+            })),
+            ..Default::default()
+        });
+
+        assert!(body["tools"][0]["functionDeclarations"][0]["parameters"]
+            .get("additionalProperties")
+            .is_none());
+        assert_eq!(
+            body["tools"][0]["functionDeclarations"][0]["parameters"]["required"][0],
+            "path"
+        );
     }
 
     #[test]

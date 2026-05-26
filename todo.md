@@ -29,11 +29,14 @@
 - `scripts/proof-bootstrap.sh`, the MCP proof suite, and `scripts/mcp-tool-matrix-proof.sh`: MCP proof bootstrap now resolves CLI and MCP launch paths through one shared helper, the live matrix still passes end-to-end with real providers, and hidden-surface boundary proofs now request `include_hidden=true` instead of assuming advanced metadata tools appear in curated default discovery.
 - `apps/web/package-lock.json`, `apps/desktop/package-lock.json`, and `apps/desktop/src/onboarding_helpers.ts`: semver-safe npm updates were applied and validated with `npm run check` in both apps, and duplicate desktop provider-help keys that stricter TypeScript now rejects were removed.
 - `scripts/proof-health-summary.sh` and `scripts/write-plan-dry-run-proof.sh`: proof-health now follows the refactored partner planner proof module plus dashboard absence tests instead of stale `dashboard_ui.ts`-only string scans, the dry-run write-plan proof now uses a real fixture file, and `./scripts/proof-health-summary.sh --full` is green again.
+- `cortex-adapters/src/gemini.rs`, `cortex-cli/src/dynamic_tools.rs`, `cortex-cli/src/partner_workflow.rs`, `cortex-cli/src/provider_support.rs`, `scripts/live-provider-dogfood.sh`, `scripts/native-loop-live-proof.sh`, and `scripts/proof-health-summary.sh`: the live provider/native-loop stack now uses provider-correct tool contracts and structured JSON classification, Gemini strips Gemini-incompatible schema keys before requests, the unsupported OpenRouter named free route is blocked before runtime 404s, OpenRouter fallback messaging no longer points back to that unsupported route, and proof-health now has a real `--run-live` path that understands the current live checklist payload.
 
-## New Batch
+## Deferred Backlog
 
 - `apps/web` and `apps/desktop`: major frontend toolchain upgrades remain unscheduled work. Current manifests are still behind latest majors (`TypeScript 6`, `Vite 8`, `Vitest 4`, `jsdom 29` for web), so production-grade dependency refresh needs a dedicated compatibility batch instead of blind range bumps.
 - Rust workspace dependencies: run a dedicated Rust dependency audit/update batch with explicit tooling and full verification instead of blind `Cargo.lock` churn, then document the supported upgrade policy.
+- Provider env bootstrap: unify `.env` loading for manual live commands and proof scripts so ad-hoc shell checks and scripted health/proof runs report the same provider readiness without hidden sourcing differences.
+- OpenRouter named-model curation: replace the unsupported free named tool-use route with a live-validated named OpenRouter model before advertising a named-model recommendation again.
 
 ## Review Notes
 
@@ -45,3 +48,7 @@
 - Bad practice fixed: hidden-surface MCP proofs were drifting against curated default discovery by asserting advanced tool names from plain `tools/list`; those proofs now request `include_hidden=true`, which matches the current contract and avoids false failures.
 - Bad practice fixed: proof-health dashboard auditing was scanning only `apps/web/src/dashboard_ui.ts` and using broad write-control regexes, which drifted after proof rendering moved into `apps/web/src/partner_planner_proof.ts` and falsely treated `Apply Guardrails` as a dangerous write action; the audit now reads the split proof module and dashboard absence tests instead.
 - Bad practice found: the frontend apps are still on older major toolchain lines, so “update everything to latest” now requires a deliberate compatibility or migration batch rather than semver-safe patch updates alone.
+- Bad practice fixed: Gemini native-tool requests were reusing OpenAI-style JSON Schema verbatim, so Gemini function declarations leaked unsupported `additionalProperties` fields and failed live tool loops even though the model itself supported tool use.
+- Bad practice fixed: live provider proofs were classifying `partner run` output from brittle plain-text heuristics even though the CLI already emitted structured `--json`; the proofs now read the structured result so empty final answers, tool calls, and latencies are classified correctly.
+- Bad practice fixed: `proof-health-summary.sh` advertised a `--run-live` flag it did not implement and still parsed an outdated live-checklist payload shape, so explicit live verification falsely reported failure until the CLI contract and policy handling were aligned.
+- Bad practice found: OpenRouter's current named free route still does not provide native-tool endpoints, so any future named-model recommendation has to be backed by fresh live validation rather than stale metadata.

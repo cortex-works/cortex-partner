@@ -112,6 +112,8 @@ def classify_live_status(output: str, has_tool_call: bool) -> str:
   lowered = output.lower()
   if "does not support function calling" in lowered or "unsupported_tools" in lowered:
     return "unsupported_tools"
+  if "does not currently support native tool use" in lowered or "no endpoints found that support tool use" in lowered:
+    return "unsupported_tools"
   if "rate limited" in lowered or "rate limit" in lowered or "too many requests" in lowered or "429" in lowered:
     return "rate_limited"
   if (
@@ -141,6 +143,31 @@ def classify_live_status(output: str, has_tool_call: bool) -> str:
   if "final_answer:" in lowered:
     return "success" if has_tool_call else "no_tool_call"
   return "provider_error"
+
+
+def parse_partner_run_payload(stdout: str) -> dict | None:
+  try:
+    payload = json.loads(stdout)
+  except json.JSONDecodeError:
+    return None
+  return payload if isinstance(payload, dict) else None
+
+
+def classify_partner_run(output: str, payload: dict | None) -> tuple[str, bool]:
+  if payload:
+    tool_calls = payload.get("tool_calls") or []
+    has_tool_call = bool(tool_calls)
+    final_answer = (payload.get("final_answer") or "").strip()
+    if payload.get("status") == "success":
+      if has_tool_call and final_answer:
+        return "success", has_tool_call
+      if has_tool_call:
+        return "empty_output", has_tool_call
+      if final_answer:
+        return "no_tool_call", has_tool_call
+      return "empty_output", has_tool_call
+  has_tool_call = "tool_call:" in output
+  return classify_live_status(output, has_tool_call), has_tool_call
 
 
 def parse_latency_ms(output: str) -> int | None:
@@ -269,15 +296,19 @@ def run_live_summary() -> tuple[dict, int]:
         provider,
         "--model",
         model,
+        "--json",
       ]
     )
     output = (completed.stdout or "") + (completed.stderr or "")
     check_secret(output, f"live provider output {provider}/{model}")
     combined_outputs.append(output)
-    has_tool_call = "tool_call:" in output
-    entry["latency_ms"] = parse_latency_ms(output)
-    entry["status"] = classify_live_status(output, has_tool_call)
-    entry["preview"] = cap_preview(output, 180)
+    payload = parse_partner_run_payload(completed.stdout or "")
+    entry["latency_ms"] = (
+      payload.get("total_duration_ms") if payload else parse_latency_ms(output)
+    )
+    entry["status"], has_tool_call = classify_partner_run(output, payload)
+    preview = payload.get("final_answer_preview") if payload else output
+    entry["preview"] = cap_preview(preview or output, 180)
     if entry["status"] not in ALLOWED_LIVE_STATUSES:
       all_classified = False
       entry["status"] = "provider_error"
