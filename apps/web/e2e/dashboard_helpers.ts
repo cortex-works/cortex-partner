@@ -14,7 +14,13 @@ export async function openDashboardWorkspace(page: Page, workspace: DashboardWor
   const panel = page.locator(`[data-dashboard-view='${workspace}']`);
   const isVisible = await panel.isVisible().catch(() => false);
   if (!isVisible) {
-    await page.locator(`[data-dashboard-view-trigger='${workspace}']`).click();
+    const trigger = page.locator(`[data-dashboard-view-trigger='${workspace}']`);
+    const triggerVisible = await trigger.isVisible().catch(() => false);
+    if (triggerVisible) {
+      await trigger.click();
+    } else {
+      await page.locator("[data-testid='dashboard-view-select']").selectOption(workspace);
+    }
   }
   await panel.waitFor({ state: "visible", timeout: 15000 });
 }

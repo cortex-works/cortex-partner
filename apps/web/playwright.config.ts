@@ -1,4 +1,4 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +26,16 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: /.*mobile-dashboard\.spec\.ts/,
       use: { browserName: "chromium" },
+    },
+    {
+      name: "mobile-chromium",
+      testMatch: /.*mobile-dashboard\.spec\.ts/,
+      use: {
+        browserName: "chromium",
+        ...devices["Pixel 7"],
+      },
     },
   ],
 });

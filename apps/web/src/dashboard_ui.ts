@@ -729,6 +729,13 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
               <h2>${DASHBOARD_VIEWS[2].title}</h2>
               <p>${DASHBOARD_VIEWS[2].description}</p>
             </div>
+            <div class="view-shortcuts" data-testid="settings-shortcuts">
+              <a href="#config" class="chip chip-accent">Settings Hub</a>
+              <a href="#providers" class="chip chip-neutral">Providers</a>
+              <a href="#provider-models" class="chip chip-neutral">Models</a>
+              <a href="#dynamic-tools-panel" class="chip chip-neutral">Dynamic Tools</a>
+              <a href="#local-data" class="chip chip-neutral">Local Data</a>
+            </div>
             <div class="dashboard-grid dashboard-grid-settings-lead">
               <section id="config" class="card card-spotlight"></section>
               <section id="setup" class="card"></section>

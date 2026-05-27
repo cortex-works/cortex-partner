@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `apps/web/e2e/mobile-dashboard.spec.ts`, `apps/web/e2e/dashboard_helpers.ts`, `apps/web/playwright.config.ts`, `apps/web/src/dashboard_ui.ts`, `apps/web/src/styles.css`, `docs/install.md`, and `todo.md`: the dashboard now has real mobile Playwright coverage for workspace switching and Settings validation, the shared browser helper falls back to the mobile workspace selector when the sidebar is hidden, and the mobile Settings view now exposes quick-jump chips so the long config surface reads like a control workspace instead of a blind scroll.
+
 - `apps/web/e2e/dashboard_helpers.ts`, `apps/web/e2e/v01-alpha-dashboard.spec.ts`, `apps/web/e2e/v01-browser-controls.spec.ts`, `apps/web/e2e/planner-readiness.spec.ts`, `apps/web/e2e/screenshot-overview.ts`, `apps/web/src/styles.css`, and `docs/install.md`: Playwright browser proofs now understand the menu-driven dashboard shell, cover real Settings Hub validation in the browser, generate workspace-aware screenshots, and the dashboard grid no longer stretches cards into tall empty blocks during real UI capture.
 
 - `apps/web/src/dashboard_ui.ts`, `apps/web/src/styles.css`, and `apps/web/src/dashboard_ui.test.ts`: the dashboard shell no longer dumps every section into one anchor-only long-scroll page; it now uses a menu-driven multi-workspace layout with dedicated `Overview`, `Partner Lab`, `Settings`, and `Ops` views, and the existing config surface is promoted into a coherent `Settings Hub` web UI.
@@ -48,6 +50,9 @@ No active backlog remains in this file. Longer-horizon items below are intention
 - Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
+
+- Bad practice fixed: browser helpers were assuming sidebar navigation stayed clickable on every viewport, so mobile verification had a false sense of coverage until the helper learned to switch workspaces through the mobile selector.
+- Bad practice fixed: the mobile Settings workspace still behaved like one long stack of unrelated cards after the shell redesign; quick-jump chips now give the dense config surface a clearer, more professional top-level navigation cue.
 
 - Bad practice fixed: Playwright browser proofs were still assuming every dashboard panel stayed visible on one long-scroll page, so the redesign silently broke real control interactions until tests explicitly switched workspaces first.
 - Bad practice fixed: the workspace grid was allowing cards to stretch to the tallest row height, which made real screenshots and visual review surfaces look padded and less professional even though the data was correct.

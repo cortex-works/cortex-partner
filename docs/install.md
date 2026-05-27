@@ -100,6 +100,7 @@ cd apps/web
 npx playwright install chromium
 npm run e2e:v01 -- e2e/v01-alpha-dashboard.spec.ts
 npm run e2e:v01 -- e2e/v01-browser-controls.spec.ts
+npm run e2e:v01 -- e2e/mobile-dashboard.spec.ts --project=mobile-chromium
 ```
 
 ## Provider Setup

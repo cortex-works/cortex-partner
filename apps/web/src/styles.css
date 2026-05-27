@@ -238,6 +238,17 @@ textarea {
   padding: 0.2rem 0.2rem 0;
 }
 
+.view-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.view-shortcuts a {
+  text-decoration: none;
+}
+
 .view-header p:last-child {
   margin-bottom: 0;
   max-width: 58rem;
