@@ -13,60 +13,96 @@ import type {
   ConfigSummary,
   ControlRoomSnapshot,
   ControlRoomView,
+  EngineValidation,
   McpClient,
   ProviderRecord,
 } from "./types";
 
-const VIEWS: Array<{ id: ControlRoomView; label: string; eyebrow: string; title: string; description: string }> = [
+type SurfaceTone = "success" | "warning" | "danger" | "neutral" | "accent";
+
+const VIEWS: Array<{
+  id: ControlRoomView;
+  group: "environment" | "access";
+  icon: string;
+  label: string;
+  navNote: string;
+  eyebrow: string;
+  title: string;
+  description: string;
+}> = [
   {
     id: "overview",
+    group: "environment",
+    icon: "O",
     label: "Overview",
+    navNote: "Machine status and next actions",
     eyebrow: "Mission",
-    title: "Control room for provider and CLI onboarding",
-    description: "A React-first desktop shell for reviewing config health, provider readiness, CLI engine validation, and MCP setup without digging through a frozen prototype wizard.",
+    title: "Workspace overview and operator posture",
+    description: "See the current machine state, action queue, runtime posture, and validation evidence without digging through stacked prototype panels.",
   },
   {
     id: "providers",
+    group: "environment",
+    icon: "P",
     label: "Providers",
+    navNote: "Keys, models, docs, and readiness",
     eyebrow: "Config",
-    title: "Provider readiness, API env posture, and docs hints",
-    description: "See which providers are enabled, which keys are present, and where the next fix should happen without exposing secrets.",
+    title: "Provider readiness, API env posture, and setup hints",
+    description: "Browse providers as a clean directory, then inspect warnings, model coverage, and docs from the side panel.",
   },
   {
     id: "engines",
+    group: "environment",
+    icon: "C",
     label: "CLI Engines",
+    navNote: "Executables, probes, and validation",
     eyebrow: "Execution",
     title: "Executable availability, validation signals, and guard posture",
-    description: "Track CLI engine readiness with the latest probe and validation state instead of reading raw JSON dumps.",
+    description: "Compare CLI engines from a dedicated list, then inspect probe commands, prompt checks, and mutation guard posture in context.",
   },
   {
     id: "mcp",
+    group: "access",
+    icon: "M",
     label: "MCP",
+    navNote: "Snippets, launcher path, resources",
     eyebrow: "Desktop handoff",
-    title: "Launcher snippet and resource surface",
-    description: "Generate MCP client snippets, inspect launcher commands, and keep the stdio setup path visible from the same control surface.",
+    title: "MCP launcher snippet and resource surface",
+    description: "Keep client JSON, launcher path, and resource inventory visible from a dedicated onboarding workspace instead of a loose status card.",
   },
   {
     id: "diagnostics",
+    group: "access",
+    icon: "D",
     label: "Diagnostics",
+    navNote: "Paths, warnings, and exported payloads",
     eyebrow: "Evidence",
     title: "Paths, warnings, and exported diagnostic payloads",
-    description: "Keep the full setup evidence nearby for review, copy-paste, and release prep without sacrificing the cleaner operator UI.",
+    description: "Use a dedicated evidence panel for system paths, warning counts, and exportable JSON instead of burying them below the setup UI.",
   },
+];
+
+const VIEW_GROUPS: Array<{ id: "environment" | "access"; label: string }> = [
+  { id: "environment", label: "Environment" },
+  { id: "access", label: "Access & Evidence" },
 ];
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat().format(value);
 }
 
-function statusTone(valid: boolean, warnings: number): "success" | "warning" | "danger" {
+function formatStatusText(value: string): string {
+  return value.replace(/_/g, " ");
+}
+
+function statusTone(valid: boolean, warnings: number): SurfaceTone {
   if (!valid) {
     return "danger";
   }
   return warnings > 0 ? "warning" : "success";
 }
 
-function engineTone(engine: CliEngineRecord): "success" | "warning" | "danger" {
+function engineTone(engine: CliEngineRecord): SurfaceTone {
   if (!engine.enabled) {
     return "warning";
   }
@@ -79,7 +115,7 @@ function engineTone(engine: CliEngineRecord): "success" | "warning" | "danger" {
   return "success";
 }
 
-function providerTone(provider: ProviderRecord): "success" | "warning" | "danger" {
+function providerTone(provider: ProviderRecord): SurfaceTone {
   if (!provider.enabled) {
     return "warning";
   }
@@ -87,6 +123,25 @@ function providerTone(provider: ProviderRecord): "success" | "warning" | "danger
     return "danger";
   }
   return (provider.warnings?.length ?? 0) > 0 ? "warning" : "success";
+}
+
+function validationTone(validation: EngineValidation): SurfaceTone {
+  if (!validation.executableAvailable) {
+    return "danger";
+  }
+
+  const probe = validation.probeStatus.toLowerCase();
+  const prompt = validation.promptStatus.toLowerCase();
+
+  if (probe.includes("fail") || probe.includes("error") || prompt.includes("fail") || prompt.includes("error")) {
+    return "danger";
+  }
+
+  if (probe.includes("pass") && prompt.includes("pass")) {
+    return "success";
+  }
+
+  return "warning";
 }
 
 function summarizeConfig(config: ConfigSummary): string {
@@ -106,10 +161,42 @@ function copyText(text: string): Promise<void> {
   return navigator.clipboard.writeText(text);
 }
 
+function formatUptime(seconds?: number): string {
+  if (seconds == null) {
+    return "Not reported";
+  }
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (hours > 0) {
+    return `${hours}h ${remainingMinutes}m`;
+  }
+
+  return `${minutes}m`;
+}
+
+function collectActionQueue(snapshot: ControlRoomSnapshot): string[] {
+  const queue = [
+    ...snapshot.config.warnings,
+    ...snapshot.config.cliEngineWarnings,
+    ...snapshot.providers.flatMap((provider) => provider.warnings.map((warning) => `${provider.displayName}: ${warning}`)),
+    ...snapshot.cliEngines.flatMap((engine) => engine.warnings.map((warning) => `${engine.displayName}: ${warning}`)),
+  ];
+
+  return [...new Set(queue)].slice(0, 6);
+}
+
 function App() {
   const [snapshot, setSnapshot] = useState<ControlRoomSnapshot | null>(null);
   const [activeView, setActiveView] = useState<ControlRoomView>("overview");
   const [mcpClient, setMcpClient] = useState<McpClient>("claude_desktop");
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
+  const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
   const [providerQuery, setProviderQuery] = useState("");
   const [engineQuery, setEngineQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -292,343 +379,947 @@ function App() {
     return [engine.displayName, engine.engineId, engine.kind, engine.executable].join(" ").toLowerCase().includes(deferredEngineQuery);
   });
 
+  useEffect(() => {
+    if (!visibleProviders.length) {
+      if (selectedProviderId !== null) {
+        setSelectedProviderId(null);
+      }
+      return;
+    }
+
+    if (!visibleProviders.some((provider) => provider.providerId === selectedProviderId)) {
+      setSelectedProviderId(visibleProviders[0].providerId);
+    }
+  }, [selectedProviderId, visibleProviders]);
+
+  useEffect(() => {
+    if (!visibleEngines.length) {
+      if (selectedEngineId !== null) {
+        setSelectedEngineId(null);
+      }
+      return;
+    }
+
+    if (!visibleEngines.some((engine) => engine.engineId === selectedEngineId)) {
+      setSelectedEngineId(visibleEngines[0].engineId);
+    }
+  }, [selectedEngineId, visibleEngines]);
+
   const runtimeMode = snapshot?.runtimeMode ?? "tauri";
   const config = snapshot?.config;
+  const summaryTone = config ? statusTone(config.providerConfigValid && config.cliEngineConfigValid, config.warnings.length + config.cliEngineWarnings.length) : "warning";
+  const selectedProvider = visibleProviders.find((provider) => provider.providerId === selectedProviderId) ?? null;
+  const selectedEngine = visibleEngines.find((engine) => engine.engineId === selectedEngineId) ?? null;
+  const enabledProviderCount = providerRecords.filter((provider) => provider.enabled).length;
+  const enabledEngineCount = engineRecords.filter((engine) => engine.enabled).length;
+  const providerWarningCount = providerRecords.reduce((total, provider) => total + provider.warnings.length, 0);
+  const engineWarningCount = engineRecords.reduce((total, engine) => total + engine.warnings.length, 0);
+  const missingProviderKeyCount = providerRecords.filter((provider) => provider.enabled && !!provider.apiKeyEnv && !provider.apiKeyPresent).length;
+  const missingExecutableCount = engineRecords.filter((engine) => engine.enabled && engine.validation?.executableAvailable === false).length;
+  const latestValidations = snapshot?.validations.slice(0, 4) ?? [];
+  const featureFlagEntries = snapshot?.system.featureFlags ? Object.entries(snapshot.system.featureFlags) : [];
+  const actionQueue = snapshot ? collectActionQueue(snapshot) : [];
+  const platformLabel = snapshot ? [snapshot.system.os, snapshot.system.arch].filter(Boolean).join(" / ") : "";
   const diagnosticsText = diagnostics ? JSON.stringify(diagnostics, null, 2) : "No diagnostics exported yet.";
+
+  const renderOverviewMain = () => {
+    if (!snapshot || !config) {
+      return null;
+    }
+
+    return (
+      <>
+        <section className={`panel-card feature-hero tone-${summaryTone}`} data-testid="overview-spotlight">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Local workspace</p>
+              <h3>Operator-ready shell</h3>
+            </div>
+            <span className={`tone-pill tone-${summaryTone}`}>{config.actionsRequired === 0 ? "clean posture" : `${formatNumber(config.actionsRequired)} pending`}</span>
+          </div>
+          <div className="feature-hero-grid">
+            <div>
+              <p className="hero-copy">{summarizeConfig(config)}</p>
+              <div className="pill-row">
+                <span className={`tone-pill tone-${config.providerConfigValid ? "success" : "danger"}`}>provider config {config.providerConfigValid ? "valid" : "repair"}</span>
+                <span className={`tone-pill tone-${config.cliEngineConfigValid ? "success" : "danger"}`}>CLI config {config.cliEngineConfigValid ? "valid" : "repair"}</span>
+                <span className={`tone-pill tone-${missingProviderKeyCount > 0 ? "warning" : "success"}`}>{missingProviderKeyCount > 0 ? `${missingProviderKeyCount} key gaps` : "keys present"}</span>
+                <span className={`tone-pill tone-${missingExecutableCount > 0 ? "warning" : "success"}`}>{missingExecutableCount > 0 ? `${missingExecutableCount} missing executables` : "CLI probes ready"}</span>
+              </div>
+            </div>
+            <div className="feature-summary-grid">
+              <article className="mini-stat-card">
+                <span>Runtime</span>
+                <strong>{runtimeLabel(runtimeMode)}</strong>
+                <small>{platformLabel || "Local runtime"}</small>
+              </article>
+              <article className="mini-stat-card">
+                <span>Session</span>
+                <strong>{formatUptime(snapshot.system.uptimeSeconds)}</strong>
+                <small>{snapshot.system.version ?? "desktop-mode"}</small>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <div className="workspace-columns">
+          <section className="panel-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">Action queue</p>
+                <h3>What needs attention next</h3>
+              </div>
+              <span className={`tone-pill tone-${actionQueue.length > 0 ? "warning" : "success"}`}>{actionQueue.length > 0 ? `${actionQueue.length} queued` : "clear"}</span>
+            </div>
+            {actionQueue.length > 0 ? (
+              <ul className="action-list">
+                {actionQueue.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted-copy">No immediate configuration or validation warnings are blocking this workspace.</p>
+            )}
+          </section>
+
+          <section className="panel-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">Validation activity</p>
+                <h3>Latest engine checks</h3>
+              </div>
+              <span className="tone-pill tone-accent">{formatNumber(snapshot.validations.length)} total</span>
+            </div>
+            {latestValidations.length > 0 ? (
+              <div className="stack-list">
+                {latestValidations.map((validation) => (
+                  <div key={validation.validationId} className="stack-item">
+                    <div>
+                      <strong>{validation.engineId}</strong>
+                      <p className="muted-copy">
+                        {validation.validationLevel} · probe {formatStatusText(validation.probeStatus)} · prompt {formatStatusText(validation.promptStatus)}
+                      </p>
+                    </div>
+                    <span className={`tone-pill tone-${validationTone(validation)}`}>
+                      {validation.executableAvailable ? `${validation.latencyMs} ms` : "missing executable"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted-copy">No validation history is loaded yet. Use Refresh Validations to populate this board.</p>
+            )}
+          </section>
+        </div>
+
+        <div className="workspace-columns">
+          <section className="panel-card" data-testid="overview-config-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">Configuration</p>
+                <h3>Config health</h3>
+              </div>
+            </div>
+            <dl className="definition-grid">
+              <div>
+                <dt>Provider config</dt>
+                <dd>{config.providerConfigValid ? "valid" : "needs attention"}</dd>
+              </div>
+              <div>
+                <dt>CLI config</dt>
+                <dd>{config.cliEngineConfigValid ? "valid" : "needs attention"}</dd>
+              </div>
+              <div>
+                <dt>Provider count</dt>
+                <dd>{formatNumber(config.providerCount)}</dd>
+              </div>
+              <div>
+                <dt>CLI engine count</dt>
+                <dd>{formatNumber(config.cliEngineCount)}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="panel-card" data-testid="overview-system-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">System</p>
+                <h3>Environment</h3>
+              </div>
+            </div>
+            <dl className="definition-grid">
+              <div>
+                <dt>App</dt>
+                <dd>{snapshot.system.appName}</dd>
+              </div>
+              <div>
+                <dt>Version</dt>
+                <dd>{snapshot.system.version ?? "desktop-mode"}</dd>
+              </div>
+              <div>
+                <dt>DB path</dt>
+                <dd>{snapshot.system.dbPath ?? "unavailable"}</dd>
+              </div>
+              <div>
+                <dt>Data dir</dt>
+                <dd>{snapshot.system.dataDir ?? "preview through dashboard API"}</dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+
+        <section className="panel-card" data-testid="overview-flags-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Runtime policy</p>
+              <h3>Feature switches and safety boundary</h3>
+            </div>
+          </div>
+          <div className="stack-list">
+            <div className="inspector-note">
+              <strong>Read-first boundary</strong>
+              <p className="muted-copy">Real providers remain env-gated and repository write execution stays disabled. This shell is for setup review, validation, and handoff.</p>
+            </div>
+            {featureFlagEntries.length > 0 ? (
+              <div className="pill-row">
+                {featureFlagEntries.map(([flag, enabled]) => (
+                  <span key={flag} className={`tone-pill tone-${enabled ? "success" : "neutral"}`}>{flag.replace(/_/g, " ")}</span>
+                ))}
+              </div>
+            ) : (
+              <p className="muted-copy">Desktop mode relies on local Tauri commands instead of dashboard HTTP feature flag snapshots.</p>
+            )}
+          </div>
+        </section>
+      </>
+    );
+  };
+
+  const renderProvidersMain = () => (
+    <>
+      <section className="toolbar-card">
+        <div>
+          <p className="panel-eyebrow">Provider directory</p>
+          <h3>Search and compare providers</h3>
+          <p className="muted-copy">Pick a provider from the list to inspect setup hints, env posture, and docs in the right panel.</p>
+        </div>
+        <input
+          type="search"
+          value={providerQuery}
+          onChange={(event) => setProviderQuery(event.target.value)}
+          placeholder="Search provider, env var, or kind"
+          data-testid="providers-search"
+        />
+      </section>
+
+      <section className="panel-card">
+        <div className="pill-row">
+          <span className="tone-pill tone-accent">{formatNumber(visibleProviders.length)} shown</span>
+          <span className={`tone-pill tone-${missingProviderKeyCount > 0 ? "warning" : "success"}`}>{missingProviderKeyCount > 0 ? `${missingProviderKeyCount} missing keys` : "keys ready"}</span>
+          <span className={`tone-pill tone-${providerWarningCount > 0 ? "warning" : "success"}`}>{providerWarningCount > 0 ? `${providerWarningCount} warnings` : "no warnings"}</span>
+        </div>
+        <div className="record-list" data-testid="providers-grid">
+          {visibleProviders.length > 0 ? (
+            visibleProviders.map((provider) => (
+              <button
+                key={provider.providerId}
+                type="button"
+                className={`record-tile tone-${providerTone(provider)}${selectedProvider?.providerId === provider.providerId ? " is-selected" : ""}`}
+                data-testid={`provider-card-${provider.providerId}`}
+                onClick={() => setSelectedProviderId(provider.providerId)}
+              >
+                <div className="record-tile-top">
+                  <div className="record-tile-head">
+                    <span className="record-icon">{provider.displayName.slice(0, 1).toUpperCase()}</span>
+                    <div>
+                      <strong>{provider.displayName}</strong>
+                      <small>{provider.className}</small>
+                    </div>
+                  </div>
+                  <span className={`tone-pill tone-${providerTone(provider)}`}>{formatStatusText(provider.status)}</span>
+                </div>
+                <p className="record-summary">{provider.setupHint ?? "No provider-specific setup hint reported."}</p>
+                <div className="record-meta">
+                  <span className="meta-chip">{formatNumber(provider.modelCount)} models</span>
+                  <span className="meta-chip">{provider.apiKeyEnv ?? "no env key"}</span>
+                  <span className="meta-chip">{provider.apiKeyPresent ? "key present" : "key missing"}</span>
+                  <span className="meta-chip">{provider.warnings.length > 0 ? `${provider.warnings.length} warning(s)` : "clean"}</span>
+                </div>
+              </button>
+            ))
+          ) : (
+            <div className="empty-state">No providers match this filter.</div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+
+  const renderEnginesMain = () => (
+    <>
+      <section className="toolbar-card">
+        <div>
+          <p className="panel-eyebrow">CLI directory</p>
+          <h3>Search and compare engines</h3>
+          <p className="muted-copy">Use the list for fast scanning, then review probe and validation details in the side inspector.</p>
+        </div>
+        <input
+          type="search"
+          value={engineQuery}
+          onChange={(event) => setEngineQuery(event.target.value)}
+          placeholder="Search engine, executable, or kind"
+          data-testid="engines-search"
+        />
+      </section>
+
+      <section className="panel-card">
+        <div className="pill-row">
+          <span className="tone-pill tone-accent">{formatNumber(visibleEngines.length)} shown</span>
+          <span className={`tone-pill tone-${missingExecutableCount > 0 ? "warning" : "success"}`}>{missingExecutableCount > 0 ? `${missingExecutableCount} executable gaps` : "executables visible"}</span>
+          <span className={`tone-pill tone-${engineWarningCount > 0 ? "warning" : "success"}`}>{engineWarningCount > 0 ? `${engineWarningCount} warnings` : "no warnings"}</span>
+        </div>
+        <div className="record-list" data-testid="engines-grid">
+          {visibleEngines.length > 0 ? (
+            visibleEngines.map((engine) => (
+              <button
+                key={engine.engineId}
+                type="button"
+                className={`record-tile tone-${engineTone(engine)}${selectedEngine?.engineId === engine.engineId ? " is-selected" : ""}`}
+                data-testid={`engine-card-${engine.engineId}`}
+                onClick={() => setSelectedEngineId(engine.engineId)}
+              >
+                <div className="record-tile-top">
+                  <div className="record-tile-head">
+                    <span className="record-icon">{engine.displayName.slice(0, 1).toUpperCase()}</span>
+                    <div>
+                      <strong>{engine.displayName}</strong>
+                      <small>{engine.executable}</small>
+                    </div>
+                  </div>
+                  <span className={`tone-pill tone-${engineTone(engine)}`}>{formatStatusText(engine.status)}</span>
+                </div>
+                <p className="record-summary">{engine.setupHint ?? "No engine-specific setup hint reported."}</p>
+                <div className="record-meta">
+                  <span className="meta-chip">{engine.kind}</span>
+                  <span className="meta-chip">{engine.enabled ? "enabled" : "disabled"}</span>
+                  <span className="meta-chip">guard {engine.mutationGuard ? "on" : "off"}</span>
+                  <span className="meta-chip">{engine.validation?.probeStatus ? `probe ${formatStatusText(engine.validation.probeStatus)}` : "probe not run"}</span>
+                </div>
+              </button>
+            ))
+          ) : (
+            <div className="empty-state">No CLI engines match this filter.</div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+
+  const renderMcpMain = () => {
+    if (!snapshot) {
+      return null;
+    }
+
+    return (
+      <>
+        <div className="workspace-columns">
+          <section className="panel-card" data-testid="mcp-snippet-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">Client config</p>
+                <h3>MCP snippet</h3>
+              </div>
+              <select value={mcpClient} onChange={(event) => setMcpClient(event.target.value as McpClient)} data-testid="mcp-client-select">
+                <option value="claude_desktop">Claude Desktop</option>
+                <option value="generic_stdio">Generic stdio</option>
+              </select>
+            </div>
+            {snapshot.mcpSnippet?.note ? <p className="muted-copy">{snapshot.mcpSnippet.note}</p> : null}
+            <div className="button-row">
+              <button type="button" onClick={handleSnippetRefresh} disabled={loading}>Refresh snippet</button>
+              <button type="button" className="button-secondary" onClick={handleCopySnippet} disabled={!snapshot.mcpSnippet}>Copy snippet</button>
+            </div>
+            <pre className="json-block" data-testid="mcp-snippet">{snapshot.mcpSnippet?.snippetJson ?? "No snippet available."}</pre>
+          </section>
+
+          <section className="panel-card" data-testid="mcp-resources-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">Resource inventory</p>
+                <h3>MCP surface</h3>
+              </div>
+              <span className="tone-pill tone-accent">{formatNumber(snapshot.mcpResources.length)} items</span>
+            </div>
+            {snapshot.mcpResources.length > 0 ? (
+              <div className="stack-list">
+                {snapshot.mcpResources.map((resource) => (
+                  <div key={resource} className="stack-item">
+                    <div>
+                      <strong>{resource}</strong>
+                      <p className="muted-copy">Read-only resource surface exposed through the local MCP launcher.</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted-copy">Browser preview does not enumerate MCP resources. Open the Tauri shell to inspect the local resource list.</p>
+            )}
+          </section>
+        </div>
+
+        <section className="panel-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Launch surface</p>
+              <h3>Desktop handoff details</h3>
+            </div>
+          </div>
+          <dl className="definition-grid">
+            <div>
+              <dt>Client</dt>
+              <dd>{mcpClient === "claude_desktop" ? "Claude Desktop" : "Generic stdio"}</dd>
+            </div>
+            <div>
+              <dt>Runtime</dt>
+              <dd>{runtimeLabel(runtimeMode)}</dd>
+            </div>
+            <div>
+              <dt>Command path</dt>
+              <dd>{snapshot.mcpSnippet?.commandPath ?? "./scripts/run-cortex-mcp.sh"}</dd>
+            </div>
+            <div>
+              <dt>MCP binary</dt>
+              <dd>{snapshot.system.cortexMcpBinaryPath ?? "resolved by launcher"}</dd>
+            </div>
+          </dl>
+        </section>
+      </>
+    );
+  };
+
+  const renderDiagnosticsMain = () => {
+    if (!snapshot || !config) {
+      return null;
+    }
+
+    return (
+      <>
+        <div className="workspace-columns">
+          <section className="panel-card" data-testid="diagnostics-paths-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">Paths and binaries</p>
+                <h3>System evidence</h3>
+              </div>
+            </div>
+            <dl className="definition-stack">
+              <div><dt>DB path</dt><dd>{snapshot.system.dbPath ?? "unavailable"}</dd></div>
+              <div><dt>Provider config</dt><dd>{snapshot.system.providerConfigPath ?? "preview via dashboard API"}</dd></div>
+              <div><dt>CLI config</dt><dd>{snapshot.system.cliEngineConfigPath ?? "preview via dashboard API"}</dd></div>
+              <div><dt>Cortex binary</dt><dd>{snapshot.system.cortexBinaryPath ?? "resolved by runtime"}</dd></div>
+              <div><dt>MCP launcher</dt><dd>{snapshot.system.cortexMcpBinaryPath ?? snapshot.mcpSnippet?.commandPath ?? "./scripts/run-cortex-mcp.sh"}</dd></div>
+            </dl>
+          </section>
+
+          <section className="panel-card">
+            <div className="panel-header">
+              <div>
+                <p className="panel-eyebrow">Warning ledger</p>
+                <h3>Current risk snapshot</h3>
+              </div>
+            </div>
+            <div className="stack-list">
+              <div className="stack-item">
+                <div>
+                  <strong>Config warnings</strong>
+                  <p className="muted-copy">Provider and CLI config issues reported by the current snapshot.</p>
+                </div>
+                <span className={`tone-pill tone-${config.warnings.length + config.cliEngineWarnings.length > 0 ? "warning" : "success"}`}>{formatNumber(config.warnings.length + config.cliEngineWarnings.length)}</span>
+              </div>
+              <div className="stack-item">
+                <div>
+                  <strong>Provider key gaps</strong>
+                  <p className="muted-copy">Enabled providers with configured env names but no present key.</p>
+                </div>
+                <span className={`tone-pill tone-${missingProviderKeyCount > 0 ? "warning" : "success"}`}>{formatNumber(missingProviderKeyCount)}</span>
+              </div>
+              <div className="stack-item">
+                <div>
+                  <strong>Executable gaps</strong>
+                  <p className="muted-copy">Enabled engines missing an executable in the latest validation report.</p>
+                </div>
+                <span className={`tone-pill tone-${missingExecutableCount > 0 ? "warning" : "success"}`}>{formatNumber(missingExecutableCount)}</span>
+              </div>
+              <div className="stack-item">
+                <div>
+                  <strong>Diagnostics payload</strong>
+                  <p className="muted-copy">Current export view size comes from the latest load, validate, or export action.</p>
+                </div>
+                <span className="tone-pill tone-accent">{formatNumber(diagnosticsText.length)} chars</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section className="panel-card" data-testid="diagnostics-json-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Diagnostic payload</p>
+              <h3>Export view</h3>
+            </div>
+            <button type="button" className="button-secondary" onClick={handleCopyDiagnostics}>Copy JSON</button>
+          </div>
+          <pre className="json-block" data-testid="diagnostics-json">{diagnosticsText}</pre>
+        </section>
+      </>
+    );
+  };
+
+  const renderMainContent = () => {
+    if (!snapshot || !config) {
+      return (
+        <section className="panel-card empty-surface">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Booting workspace</p>
+              <h3>Loading local control room</h3>
+            </div>
+          </div>
+          <p className="muted-copy">{message}</p>
+        </section>
+      );
+    }
+
+    switch (activeView) {
+      case "overview":
+        return renderOverviewMain();
+      case "providers":
+        return renderProvidersMain();
+      case "engines":
+        return renderEnginesMain();
+      case "mcp":
+        return renderMcpMain();
+      case "diagnostics":
+        return renderDiagnosticsMain();
+      default:
+        return null;
+    }
+  };
+
+  const renderOverviewInspector = () => {
+    if (!snapshot || !config) {
+      return null;
+    }
+
+    return (
+      <>
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Session</p>
+              <h3>Machine snapshot</h3>
+            </div>
+          </div>
+          <dl className="definition-stack">
+            <div><dt>Runtime</dt><dd>{runtimeLabel(runtimeMode)}</dd></div>
+            <div><dt>Platform</dt><dd>{platformLabel || "Local runtime"}</dd></div>
+            <div><dt>App version</dt><dd>{snapshot.system.version ?? "desktop-mode"}</dd></div>
+            <div><dt>Uptime</dt><dd>{formatUptime(snapshot.system.uptimeSeconds)}</dd></div>
+          </dl>
+        </article>
+
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Safety boundary</p>
+              <h3>Read-first posture</h3>
+            </div>
+          </div>
+          <div className="pill-row">
+            <span className="tone-pill tone-success">desktop review</span>
+            <span className="tone-pill tone-accent">diagnostics export</span>
+            <span className="tone-pill tone-warning">real providers gated</span>
+            <span className="tone-pill tone-danger">repo writes disabled</span>
+          </div>
+        </article>
+
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Recommended flow</p>
+              <h3>Operator path</h3>
+            </div>
+          </div>
+          <ol className="step-list">
+            <li>Refresh the workspace to confirm current provider and CLI state.</li>
+            <li>Run Validate Config before reviewing provider or engine details.</li>
+            <li>Open MCP when you are ready to hand the launcher JSON into a client.</li>
+          </ol>
+        </article>
+      </>
+    );
+  };
+
+  const renderProviderInspector = () => {
+    if (!selectedProvider) {
+      return (
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Provider focus</p>
+              <h3>Select a provider</h3>
+            </div>
+          </div>
+          <p className="muted-copy">Choose a provider from the directory to inspect setup hints, docs, and warning context.</p>
+        </article>
+      );
+    }
+
+    return (
+      <>
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">{selectedProvider.kind}</p>
+              <h3>{selectedProvider.displayName}</h3>
+            </div>
+            <span className={`tone-pill tone-${providerTone(selectedProvider)}`}>{formatStatusText(selectedProvider.status)}</span>
+          </div>
+          <div className="pill-row">
+            <span className={`tone-pill tone-${selectedProvider.enabled ? "success" : "neutral"}`}>{selectedProvider.enabled ? "enabled" : "disabled"}</span>
+            <span className={`tone-pill tone-${selectedProvider.apiKeyPresent ? "success" : "warning"}`}>{selectedProvider.apiKeyPresent ? "key present" : "key missing"}</span>
+          </div>
+          <dl className="definition-stack">
+            <div><dt>Provider ID</dt><dd>{selectedProvider.providerId}</dd></div>
+            <div><dt>Class</dt><dd>{selectedProvider.className}</dd></div>
+            <div><dt>API env</dt><dd>{selectedProvider.apiKeyEnv ?? "none"}</dd></div>
+            <div><dt>Models</dt><dd>{formatNumber(selectedProvider.modelCount)}</dd></div>
+          </dl>
+        </article>
+
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Setup notes</p>
+              <h3>Next step</h3>
+            </div>
+          </div>
+          <p className="muted-copy">{selectedProvider.setupHint ?? "No provider-specific setup hint reported."}</p>
+          {selectedProvider.docsUrl ? <a className="text-link" href={selectedProvider.docsUrl} target="_blank" rel="noreferrer">Open provider documentation</a> : null}
+          {selectedProvider.warnings.length > 0 ? (
+            <ul className="warning-list">
+              {selectedProvider.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+          ) : (
+            <p className="muted-copy">No provider warnings are currently reported.</p>
+          )}
+        </article>
+      </>
+    );
+  };
+
+  const renderEngineInspector = () => {
+    if (!selectedEngine) {
+      return (
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">CLI focus</p>
+              <h3>Select an engine</h3>
+            </div>
+          </div>
+          <p className="muted-copy">Choose a CLI engine from the directory to inspect its executable, probe status, and validation commands.</p>
+        </article>
+      );
+    }
+
+    return (
+      <>
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">{selectedEngine.kind}</p>
+              <h3>{selectedEngine.displayName}</h3>
+            </div>
+            <span className={`tone-pill tone-${engineTone(selectedEngine)}`}>{formatStatusText(selectedEngine.status)}</span>
+          </div>
+          <div className="pill-row">
+            <span className={`tone-pill tone-${selectedEngine.enabled ? "success" : "neutral"}`}>{selectedEngine.enabled ? "enabled" : "disabled"}</span>
+            <span className={`tone-pill tone-${selectedEngine.mutationGuard ? "success" : "warning"}`}>guard {selectedEngine.mutationGuard ? "on" : "off"}</span>
+            <span className={`tone-pill tone-${selectedEngine.validation?.executableAvailable === false ? "danger" : "success"}`}>{selectedEngine.validation?.executableAvailable === false ? "missing executable" : "executable visible"}</span>
+          </div>
+          <dl className="definition-stack">
+            <div><dt>Executable</dt><dd>{selectedEngine.executable}</dd></div>
+            <div><dt>Validation level</dt><dd>{selectedEngine.validation?.validationLevel ?? "not run"}</dd></div>
+            <div><dt>Probe status</dt><dd>{selectedEngine.validation?.probeStatus ?? "not run"}</dd></div>
+            <div><dt>Prompt status</dt><dd>{selectedEngine.validation?.promptStatus ?? "not run"}</dd></div>
+          </dl>
+        </article>
+
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Commands</p>
+              <h3>Validation hooks</h3>
+            </div>
+          </div>
+          {selectedEngine.probeCommand ? <code className="inline-command">{selectedEngine.probeCommand}</code> : <p className="muted-copy">No probe command is reported for this engine.</p>}
+          {selectedEngine.validationCommand ? <code className="inline-command">{selectedEngine.validationCommand}</code> : null}
+          {selectedEngine.promptValidationCommand ? <code className="inline-command">{selectedEngine.promptValidationCommand}</code> : null}
+          {selectedEngine.warnings.length > 0 ? (
+            <ul className="warning-list">
+              {selectedEngine.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+          ) : (
+            <p className="muted-copy">No engine warnings are currently reported.</p>
+          )}
+        </article>
+      </>
+    );
+  };
+
+  const renderMcpInspector = () => {
+    if (!snapshot) {
+      return null;
+    }
+
+    return (
+      <>
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Quick setup</p>
+              <h3>Client handoff</h3>
+            </div>
+          </div>
+          <ol className="step-list">
+            <li>Select the client format you want to generate.</li>
+            <li>Refresh and copy the snippet into your editor client config.</li>
+            <li>Use the launcher path shown here to keep the local stdio handoff consistent.</li>
+          </ol>
+        </article>
+
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Current handoff</p>
+              <h3>Launcher details</h3>
+            </div>
+          </div>
+          <dl className="definition-stack">
+            <div><dt>Selected client</dt><dd>{mcpClient === "claude_desktop" ? "Claude Desktop" : "Generic stdio"}</dd></div>
+            <div><dt>Launcher path</dt><dd>{snapshot.mcpSnippet?.commandPath ?? "./scripts/run-cortex-mcp.sh"}</dd></div>
+            <div><dt>Resources</dt><dd>{formatNumber(snapshot.mcpResources.length)}</dd></div>
+            <div><dt>Runtime</dt><dd>{runtimeLabel(runtimeMode)}</dd></div>
+          </dl>
+          {snapshot.mcpSnippet?.note ? <p className="muted-copy">{snapshot.mcpSnippet.note}</p> : null}
+        </article>
+      </>
+    );
+  };
+
+  const renderDiagnosticsInspector = () => (
+    <>
+      <article className="panel-card inspector-card">
+        <div className="panel-header">
+          <div>
+            <p className="panel-eyebrow">Export actions</p>
+            <h3>Evidence workflow</h3>
+          </div>
+        </div>
+        <div className="button-row inspector-actions">
+          <button type="button" className="button-secondary" onClick={handleCopyDiagnostics}>Copy JSON</button>
+          <button type="button" onClick={handleExportDiagnostics} disabled={loading}>Refresh export</button>
+        </div>
+        <p className="muted-copy">Use this panel when you need copy-paste diagnostics, path evidence, or a review-ready JSON payload.</p>
+      </article>
+
+      <article className="panel-card inspector-card">
+        <div className="panel-header">
+          <div>
+            <p className="panel-eyebrow">Active warnings</p>
+            <h3>Review queue</h3>
+          </div>
+        </div>
+        {actionQueue.length > 0 ? (
+          <ul className="warning-list">
+            {actionQueue.slice(0, 5).map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        ) : (
+          <p className="muted-copy">No active warning queue is blocking the current control-room snapshot.</p>
+        )}
+      </article>
+    </>
+  );
+
+  const renderInspector = () => {
+    if (!snapshot || !config) {
+      return (
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Workspace status</p>
+              <h3>Waiting for snapshot</h3>
+            </div>
+          </div>
+          <p className="muted-copy">The right inspector fills in as soon as the control-room snapshot is loaded.</p>
+        </article>
+      );
+    }
+
+    switch (activeView) {
+      case "overview":
+        return renderOverviewInspector();
+      case "providers":
+        return renderProviderInspector();
+      case "engines":
+        return renderEngineInspector();
+      case "mcp":
+        return renderMcpInspector();
+      case "diagnostics":
+        return renderDiagnosticsInspector();
+      default:
+        return null;
+    }
+  };
 
   return (
     <main className="control-room-shell" data-testid="control-room-root">
       <aside className="control-room-sidebar">
-        <div className="sidebar-brand">
-          <p className="sidebar-eyebrow">Cortex Partner</p>
-          <h1>Control Room</h1>
-          <p>
-            A React-first Tauri shell for setup, config review, CLI readiness, and MCP onboarding.
-          </p>
+        <div className="sidebar-top">
+          <div className="brand-panel">
+            <div className="brand-mark">CP</div>
+            <div className="sidebar-brand">
+              <p className="sidebar-eyebrow">Cortex Partner</p>
+              <h1>Control Room</h1>
+              <p>A desktop operator shell for provider readiness, CLI posture, and MCP handoff.</p>
+            </div>
+          </div>
+
+          <div className="workspace-switch">
+            <span className="workspace-switch-icon">L</span>
+            <div>
+              <strong>Local Workspace</strong>
+              <small>This machine</small>
+            </div>
+          </div>
         </div>
 
         <nav className="sidebar-nav" data-testid="desktop-view-nav">
-          {VIEWS.map((view) => (
-            <button
-              key={view.id}
-              type="button"
-              className={`sidebar-nav-button${view.id === activeView ? " is-active" : ""}`}
-              data-testid={`view-${view.id}`}
-              onClick={() => {
-                startTransition(() => {
-                  setActiveView(view.id);
-                });
-              }}
-            >
-              <span>{view.label}</span>
-              <small>{view.title}</small>
-            </button>
+          {VIEW_GROUPS.map((group) => (
+            <section key={group.id} className="nav-group">
+              <p className="nav-group-label">{group.label}</p>
+              <div className="nav-group-items">
+                {VIEWS.filter((view) => view.group === group.id).map((view) => (
+                  <button
+                    key={view.id}
+                    type="button"
+                    className={`sidebar-nav-button${view.id === activeView ? " is-active" : ""}`}
+                    data-testid={`view-${view.id}`}
+                    onClick={() => {
+                      startTransition(() => {
+                        setActiveView(view.id);
+                      });
+                    }}
+                  >
+                    <span className="nav-icon">{view.icon}</span>
+                    <span className="nav-copy">
+                      <strong>{view.label}</strong>
+                      <small>{view.navNote}</small>
+                    </span>
+                    <span className="nav-chevron">&gt;</span>
+                  </button>
+                ))}
+              </div>
+            </section>
           ))}
         </nav>
 
-        <div className="sidebar-note">
-          <span className={`mode-badge mode-${runtimeMode}`} data-testid="runtime-mode-badge">{runtimeLabel(runtimeMode)}</span>
-          <p>
-            {runtimeMode === "tauri"
-              ? "Live desktop mode through Tauri commands."
-              : "Browser preview connected to the live dashboard API for Playwright and design review."}
-          </p>
+        <div className="sidebar-footer">
+          <div className="sidebar-note">
+            <div className="sidebar-note-top">
+              <span className={`mode-badge mode-${runtimeMode}`} data-testid="runtime-mode-badge">{runtimeLabel(runtimeMode)}</span>
+              {config ? <span className={`tone-pill tone-${summaryTone}`}>{config.actionsRequired === 0 ? "ready to review" : `${config.actionsRequired} pending`}</span> : null}
+            </div>
+            <p>
+              {runtimeMode === "tauri"
+                ? "Native shell connected to local commands and filesystem-aware diagnostics."
+                : "Browser preview proxied through the dashboard API for review, Playwright, and design iteration."}
+            </p>
+          </div>
+
+          <div className="sidebar-stat-grid">
+            <article>
+              <span>Providers</span>
+              <strong>{snapshot ? formatNumber(enabledProviderCount) : "--"}</strong>
+              <small>enabled</small>
+            </article>
+            <article>
+              <span>CLI engines</span>
+              <strong>{snapshot ? formatNumber(enabledEngineCount) : "--"}</strong>
+              <small>enabled</small>
+            </article>
+          </div>
         </div>
       </aside>
 
-      <section className="control-room-stage">
-        <header className="hero-panel">
-          <div>
+      <section className="workspace-shell">
+        <header className="workspace-topbar">
+          <div className="workspace-title-block">
             <p className="hero-eyebrow">{currentView.eyebrow}</p>
             <h2>{currentView.title}</h2>
             <p className="hero-copy">{currentView.description}</p>
           </div>
-          <div className="hero-actions">
-            <button type="button" data-testid="action-refresh" onClick={handleRefresh} disabled={loading}>Refresh</button>
-            <button type="button" data-testid="action-validate" onClick={handleValidate} disabled={loading}>Validate Config</button>
-            <button type="button" data-testid="action-refresh-validations" onClick={handleRefreshValidations} disabled={loading}>Refresh Validations</button>
-            <button type="button" className="button-secondary" data-testid="action-export-diagnostics" onClick={handleExportDiagnostics} disabled={loading}>Diagnostics</button>
+          <div className="workspace-topbar-controls">
+            <div className="pill-row">
+              <span className={`tone-pill tone-${summaryTone}`}>{config ? summarizeConfig(config) : "Loading local posture..."}</span>
+              {platformLabel ? <span className="tone-pill tone-neutral">{platformLabel}</span> : null}
+            </div>
+            <div className="button-row">
+              <button type="button" data-testid="action-refresh" onClick={handleRefresh} disabled={loading}>Refresh</button>
+              <button type="button" data-testid="action-validate" onClick={handleValidate} disabled={loading}>Validate Config</button>
+              <button type="button" data-testid="action-refresh-validations" onClick={handleRefreshValidations} disabled={loading}>Refresh Validations</button>
+              <button type="button" className="button-secondary" data-testid="action-export-diagnostics" onClick={handleExportDiagnostics} disabled={loading}>Diagnostics</button>
+            </div>
           </div>
         </header>
 
         <section className={`status-banner${error ? " is-error" : ""}`} data-testid="action-status">
-          <span>{message}</span>
-          {error ? <strong>{error}</strong> : null}
+          <div>
+            <span className="status-label">{loading ? "Working" : "Status"}</span>
+            <strong>{message}</strong>
+          </div>
+          {error ? <p className="muted-copy">{error}</p> : <p className="muted-copy">{snapshot ? `${formatNumber(snapshot.validations.length)} validation entries loaded.` : "Booting local snapshot."}</p>}
         </section>
 
-        <section className="metric-strip">
-          <article className={`metric-card tone-${config ? statusTone(config.providerConfigValid && config.cliEngineConfigValid, config.warnings.length + config.cliEngineWarnings.length) : "warning"}`}>
-            <span>Config posture</span>
-            <strong>{config ? summarizeConfig(config) : "Loading config posture..."}</strong>
-          </article>
-          <article className="metric-card tone-success">
-            <span>Providers</span>
-            <strong>{snapshot ? formatNumber(snapshot.providers.length) : "--"}</strong>
-          </article>
-          <article className="metric-card tone-success">
-            <span>CLI engines</span>
-            <strong>{snapshot ? formatNumber(snapshot.cliEngines.length) : "--"}</strong>
-          </article>
-          <article className={`metric-card tone-${config && config.actionsRequired > 0 ? "warning" : "success"}`}>
-            <span>Actions required</span>
-            <strong>{config ? formatNumber(config.actionsRequired) : "--"}</strong>
-          </article>
+        <section className="workspace-grid">
+          <div className="workspace-main">
+            <section className="metric-strip">
+              <article className={`metric-card tone-${summaryTone}`}>
+                <span>Config posture</span>
+                <strong>{config ? summarizeConfig(config) : "Loading config posture..."}</strong>
+              </article>
+              <article className="metric-card tone-success">
+                <span>Providers</span>
+                <strong>{snapshot ? formatNumber(snapshot.providers.length) : "--"}</strong>
+              </article>
+              <article className="metric-card tone-success">
+                <span>CLI engines</span>
+                <strong>{snapshot ? formatNumber(snapshot.cliEngines.length) : "--"}</strong>
+              </article>
+              <article className={`metric-card tone-${config && config.actionsRequired > 0 ? "warning" : "success"}`}>
+                <span>Actions required</span>
+                <strong>{config ? formatNumber(config.actionsRequired) : "--"}</strong>
+              </article>
+            </section>
+
+            {renderMainContent()}
+          </div>
+
+          <aside className="workspace-inspector">
+            {renderInspector()}
+          </aside>
         </section>
-
-        {activeView === "overview" && snapshot ? (
-          <div className="content-grid two-up">
-            <section className="panel-card spotlight-card" data-testid="overview-spotlight">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">Setup posture</p>
-                  <h3>Control room status</h3>
-                </div>
-                <span className={`tone-pill tone-${statusTone(config?.providerConfigValid ?? false, (config?.warnings.length ?? 0) + (config?.cliEngineWarnings.length ?? 0))}`}>{runtimeLabel(runtimeMode)}</span>
-              </div>
-              <p>{summarizeConfig(snapshot.config)}</p>
-              <div className="pill-row">
-                <span className="tone-pill tone-success">React shell</span>
-                <span className="tone-pill tone-accent">Tauri ready</span>
-                <span className="tone-pill tone-neutral">playwright previewable</span>
-              </div>
-            </section>
-
-            <section className="panel-card" data-testid="overview-config-card">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">Configuration</p>
-                  <h3>Config health</h3>
-                </div>
-              </div>
-              <dl className="definition-grid">
-                <div>
-                  <dt>Provider config</dt>
-                  <dd>{snapshot.config.providerConfigValid ? "valid" : "needs attention"}</dd>
-                </div>
-                <div>
-                  <dt>CLI config</dt>
-                  <dd>{snapshot.config.cliEngineConfigValid ? "valid" : "needs attention"}</dd>
-                </div>
-                <div>
-                  <dt>Provider count</dt>
-                  <dd>{formatNumber(snapshot.config.providerCount)}</dd>
-                </div>
-                <div>
-                  <dt>CLI engine count</dt>
-                  <dd>{formatNumber(snapshot.config.cliEngineCount)}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="panel-card" data-testid="overview-system-card">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">System</p>
-                  <h3>Environment</h3>
-                </div>
-              </div>
-              <dl className="definition-grid">
-                <div>
-                  <dt>App</dt>
-                  <dd>{snapshot.system.appName}</dd>
-                </div>
-                <div>
-                  <dt>Version</dt>
-                  <dd>{snapshot.system.version ?? "desktop-mode"}</dd>
-                </div>
-                <div>
-                  <dt>DB path</dt>
-                  <dd>{snapshot.system.dbPath ?? "unavailable"}</dd>
-                </div>
-                <div>
-                  <dt>Data dir</dt>
-                  <dd>{snapshot.system.dataDir ?? "preview through dashboard API"}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="panel-card" data-testid="overview-flags-card">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">Feature flags</p>
-                  <h3>Runtime policy</h3>
-                </div>
-              </div>
-              {snapshot.system.featureFlags ? (
-                <div className="pill-row">
-                  {Object.entries(snapshot.system.featureFlags).map(([flag, enabled]) => (
-                    <span key={flag} className={`tone-pill tone-${enabled ? "success" : "neutral"}`}>{flag.replace(/_/g, " ")}</span>
-                  ))}
-                </div>
-              ) : (
-                <p className="muted-copy">Desktop mode relies on the local Tauri command surface instead of dashboard HTTP feature flags.</p>
-              )}
-            </section>
-          </div>
-        ) : null}
-
-        {activeView === "providers" && snapshot ? (
-          <div className="content-grid">
-            <section className="toolbar-card">
-              <div>
-                <p className="panel-eyebrow">Filter</p>
-                <h3>Provider readiness</h3>
-              </div>
-              <input
-                type="search"
-                value={providerQuery}
-                onChange={(event) => setProviderQuery(event.target.value)}
-                placeholder="Search provider, env var, or kind"
-                data-testid="providers-search"
-              />
-            </section>
-
-            <div className="card-grid" data-testid="providers-grid">
-              {visibleProviders.map((provider) => (
-                <article key={provider.providerId} className={`panel-card provider-card tone-${providerTone(provider)}`} data-testid={`provider-card-${provider.providerId}`}>
-                  <div className="panel-header">
-                    <div>
-                      <p className="panel-eyebrow">{provider.kind}</p>
-                      <h3>{provider.displayName}</h3>
-                    </div>
-                    <span className={`tone-pill tone-${providerTone(provider)}`}>{provider.status.replace(/_/g, " ")}</span>
-                  </div>
-                  <dl className="definition-stack">
-                    <div><dt>ID</dt><dd>{provider.providerId}</dd></div>
-                    <div><dt>Class</dt><dd>{provider.className}</dd></div>
-                    <div><dt>Models</dt><dd>{formatNumber(provider.modelCount)}</dd></div>
-                    <div><dt>API env</dt><dd>{provider.apiKeyEnv ?? "none"}</dd></div>
-                    <div><dt>Key present</dt><dd>{provider.apiKeyPresent ? "yes" : "no"}</dd></div>
-                  </dl>
-                  {provider.setupHint ? <p className="muted-copy">{provider.setupHint}</p> : null}
-                  {provider.docsUrl ? <a className="text-link" href={provider.docsUrl} target="_blank" rel="noreferrer">Provider docs</a> : null}
-                  {provider.warnings.length > 0 ? (
-                    <ul className="warning-list">
-                      {provider.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-                    </ul>
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {activeView === "engines" && snapshot ? (
-          <div className="content-grid">
-            <section className="toolbar-card">
-              <div>
-                <p className="panel-eyebrow">Filter</p>
-                <h3>CLI engine posture</h3>
-              </div>
-              <input
-                type="search"
-                value={engineQuery}
-                onChange={(event) => setEngineQuery(event.target.value)}
-                placeholder="Search engine, executable, or kind"
-                data-testid="engines-search"
-              />
-            </section>
-
-            <div className="card-grid" data-testid="engines-grid">
-              {visibleEngines.map((engine) => (
-                <article key={engine.engineId} className={`panel-card engine-card tone-${engineTone(engine)}`} data-testid={`engine-card-${engine.engineId}`}>
-                  <div className="panel-header">
-                    <div>
-                      <p className="panel-eyebrow">{engine.kind}</p>
-                      <h3>{engine.displayName}</h3>
-                    </div>
-                    <span className={`tone-pill tone-${engineTone(engine)}`}>{engine.status.replace(/_/g, " ")}</span>
-                  </div>
-                  <dl className="definition-stack">
-                    <div><dt>Executable</dt><dd>{engine.executable}</dd></div>
-                    <div><dt>Enabled</dt><dd>{engine.enabled ? "yes" : "no"}</dd></div>
-                    <div><dt>Mutation guard</dt><dd>{engine.mutationGuard ? "on" : "off"}</dd></div>
-                    <div><dt>Validation level</dt><dd>{engine.validation?.validationLevel ?? "not run"}</dd></div>
-                    <div><dt>Probe status</dt><dd>{engine.validation?.probeStatus ?? "not run"}</dd></div>
-                    <div><dt>Prompt check</dt><dd>{engine.validation?.promptStatus ?? "not run"}</dd></div>
-                  </dl>
-                  {engine.setupHint ? <p className="muted-copy">{engine.setupHint}</p> : null}
-                  {engine.probeCommand ? <code className="inline-command">{engine.probeCommand}</code> : null}
-                  {engine.warnings.length > 0 ? (
-                    <ul className="warning-list">
-                      {engine.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-                    </ul>
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {activeView === "mcp" && snapshot ? (
-          <div className="content-grid two-up">
-            <section className="panel-card" data-testid="mcp-snippet-card">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">Client config</p>
-                  <h3>MCP snippet</h3>
-                </div>
-                <select value={mcpClient} onChange={(event) => setMcpClient(event.target.value as McpClient)} data-testid="mcp-client-select">
-                  <option value="claude_desktop">Claude Desktop</option>
-                  <option value="generic_stdio">Generic stdio</option>
-                </select>
-              </div>
-              <div className="button-row">
-                <button type="button" onClick={handleSnippetRefresh} disabled={loading}>Refresh snippet</button>
-                <button type="button" className="button-secondary" onClick={handleCopySnippet} disabled={!snapshot.mcpSnippet}>Copy snippet</button>
-              </div>
-              {snapshot.mcpSnippet?.note ? <p className="muted-copy">{snapshot.mcpSnippet.note}</p> : null}
-              <pre className="json-block" data-testid="mcp-snippet">{snapshot.mcpSnippet?.snippetJson ?? "No snippet available."}</pre>
-            </section>
-
-            <section className="panel-card" data-testid="mcp-resources-card">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">Resources</p>
-                  <h3>MCP surface</h3>
-                </div>
-              </div>
-              {snapshot.mcpResources.length > 0 ? (
-                <ul className="warning-list">
-                  {snapshot.mcpResources.map((resource) => <li key={resource}>{resource}</li>)}
-                </ul>
-              ) : (
-                <p className="muted-copy">Browser preview does not enumerate MCP resources. Open the Tauri desktop shell for the local resource list.</p>
-              )}
-            </section>
-          </div>
-        ) : null}
-
-        {activeView === "diagnostics" && snapshot ? (
-          <div className="content-grid two-up">
-            <section className="panel-card" data-testid="diagnostics-paths-card">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">Paths and binaries</p>
-                  <h3>System evidence</h3>
-                </div>
-              </div>
-              <dl className="definition-stack">
-                <div><dt>DB path</dt><dd>{snapshot.system.dbPath ?? "unavailable"}</dd></div>
-                <div><dt>Provider config</dt><dd>{snapshot.system.providerConfigPath ?? "preview via dashboard API"}</dd></div>
-                <div><dt>CLI config</dt><dd>{snapshot.system.cliEngineConfigPath ?? "preview via dashboard API"}</dd></div>
-                <div><dt>Cortex binary</dt><dd>{snapshot.system.cortexBinaryPath ?? "resolved by runtime"}</dd></div>
-                <div><dt>MCP launcher</dt><dd>{snapshot.system.cortexMcpBinaryPath ?? snapshot.mcpSnippet?.commandPath ?? "./scripts/run-cortex-mcp.sh"}</dd></div>
-              </dl>
-            </section>
-
-            <section className="panel-card" data-testid="diagnostics-json-card">
-              <div className="panel-header">
-                <div>
-                  <p className="panel-eyebrow">Diagnostic payload</p>
-                  <h3>Export view</h3>
-                </div>
-                <button type="button" className="button-secondary" onClick={handleCopyDiagnostics}>Copy JSON</button>
-              </div>
-              <pre className="json-block" data-testid="diagnostics-json">{diagnosticsText}</pre>
-            </section>
-          </div>
-        ) : null}
       </section>
     </main>
   );
