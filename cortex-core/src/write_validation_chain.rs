@@ -81,7 +81,8 @@ pub fn build_validation_chain_state() -> ValidationChainState {
         no_write_performed: true,
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-p-validation-chain-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/mcp-server-setup.md".to_string(),
         ],
         next_human_action: "keep validation blocked by design until clean-worktree enforcement, path and tracked-file policy enforcement, secret and binary safety checks, approval token issuance, signing policy configuration, recovery snapshot availability, production audit ledger availability, and dry-run patch binding are all architecture-complete".to_string(),
     }

@@ -164,15 +164,10 @@ pub fn build_write_readiness_decision(proof_health: &Value) -> WriteReadinessDec
         next_required_human_decision:
             WriteReadinessHumanDecision::ApproveNextArchitectureBatchOrStop,
         docs_references: vec![
+            "docs/write-readiness-decision-packet.md".to_string(),
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-h-repo-executor-gate-closure.md".to_string(),
-            "docs/beta-batch-j-approval-signing-closure.md".to_string(),
-            "docs/beta-batch-o-signing-policy-closure.md".to_string(),
-            "docs/beta-batch-p-validation-chain-closure.md".to_string(),
-            "docs/beta-batch-q-explicit-enablement-closure.md".to_string(),
-            "docs/beta-batch-k-recovery-model-closure.md".to_string(),
-            "docs/beta-batch-l-production-audit-closure.md".to_string(),
-            "docs/beta-batch-m-patch-application-closure.md".to_string(),
+            "docs/install.md".to_string(),
+            "docs/configuration.md".to_string(),
         ],
     }
 }

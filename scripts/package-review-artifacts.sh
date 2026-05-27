@@ -25,10 +25,10 @@ ZIPNAME="cortex-partner-${PHASE_NAME}-review-artifacts.zip"
 CURRENT_SHA="$(git -C "$DIR" rev-parse HEAD)"
 
 case "$PHASE_NAME" in
-    phase1.67) PHASE_DOC="docs/phase1.67-artifact-correction.md" ;;
-    phase1.68) PHASE_DOC="docs/phase1.68-live-workflow-dogfood.md" ;;
-    phase1.69) PHASE_DOC="docs/phase1.69-live-provider-rc.md" ;;
-    phase1.70) PHASE_DOC="docs/phase1.70-live-provider-bugfix-closure.md" ;;
+    phase1.67) PHASE_DOC="README.md" ;;
+    phase1.68) PHASE_DOC="docs/install.md" ;;
+    phase1.69) PHASE_DOC="docs/free-provider-setup.md" ;;
+    phase1.70) PHASE_DOC="docs/write-readiness-decision-packet.md" ;;
     *) PHASE_DOC="" ;;
 esac
 
@@ -48,15 +48,13 @@ case "$PHASE_NAME" in
 esac
 
 ARTIFACT_DOCS=(
-    docs/model-parity.md
-    docs/provider-model-selection.md
-    docs/auto-hybrid-modes.md
-        docs/provider-live-parity.md
-        docs/native-tool-loop-parity.md
-    docs/release-candidate-report.md
-    docs/release-readiness-report.md
-    docs/manual-dogfood-guide.md
-    docs/partner-token-optimization.md
+    docs/install.md
+    docs/configuration.md
+    docs/free-provider-setup.md
+    docs/mcp-server-setup.md
+    docs/troubleshooting.md
+    docs/write-readiness-decision-packet.md
+    docs/write-tool-safety-model.md
 )
 
 if [ -n "$PHASE_DOC" ]; then

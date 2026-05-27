@@ -71,7 +71,8 @@ pub fn build_recovery_restore_validation(
         ],
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-k-recovery-model-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/troubleshooting.md".to_string(),
         ],
         next_human_action: "keep repo-root restore validation blocked until snapshot capture, restore execution, recovery evidence, and explicit write enablement approval are all implemented and approved".to_string(),
     }

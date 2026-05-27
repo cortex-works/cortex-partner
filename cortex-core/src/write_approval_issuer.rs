@@ -45,7 +45,8 @@ pub fn build_approval_issuer_state() -> ApprovalIssuerState {
         no_write_performed: true,
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-j-approval-signing-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/mcp-server-setup.md".to_string(),
         ],
         next_human_action: "keep production approval issuance draft-only until issuer enablement, production signing keys, and explicit enablement approval are all available".to_string(),
     }

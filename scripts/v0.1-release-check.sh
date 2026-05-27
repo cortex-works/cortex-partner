@@ -87,7 +87,7 @@ rm -f "$ARCHIVE"
 
 # 9. Docs files
 echo "--- docs ---"
-for doc in README.md CHANGELOG.md RELEASE_NOTES.md docs/install.md docs/configuration.md docs/local-alpha-scope.md docs/troubleshooting.md; do
+for doc in README.md CHANGELOG.md RELEASE_NOTES.md docs/install.md docs/configuration.md docs/alpha-user-guide.md docs/troubleshooting.md; do
   if [ -f "$doc" ]; then
     pass "exists: $doc"
   else

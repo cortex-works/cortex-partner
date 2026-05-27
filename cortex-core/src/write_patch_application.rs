@@ -80,7 +80,8 @@ pub fn build_patch_application_state() -> PatchApplicationState {
         repo_mutation_detected: false,
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-m-patch-application-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/install.md".to_string(),
         ],
         next_human_action: "keep patch application design-only until format review, approval validation, recovery snapshot support, production audit ledger support, and explicit enablement approval are all complete".to_string(),
     }

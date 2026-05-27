@@ -36,8 +36,8 @@ This root file is the canonical published release-notes entry point while the re
 - Live provider workflows remain explicit and env-gated
 - Token usage remains heuristic when provider telemetry is unavailable
 
-## Next Planning Docs
+## Current User Guides
 
-- `docs/beta-readiness-roadmap.md` tracks the beta blockers and next batches
-- `docs/alpha-known-limitations.md` tracks the active post-release limitation set
-- `docs/release-notes-template.md` is the template for the next release notes cycle
+- `docs/install.md` covers first-run setup and launch paths
+- `docs/alpha-user-guide.md` covers safe alpha workflows
+- `docs/troubleshooting.md` covers common recovery steps

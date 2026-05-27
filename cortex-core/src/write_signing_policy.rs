@@ -66,7 +66,8 @@ pub fn build_signing_policy_state() -> SigningPolicyState {
         no_write_performed: true,
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-j-approval-signing-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/configuration.md".to_string(),
         ],
         next_human_action: "keep production signing unavailable until key management, signature verification rules, and explicit enablement approval are all available".to_string(),
     }

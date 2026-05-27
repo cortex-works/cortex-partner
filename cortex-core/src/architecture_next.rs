@@ -182,9 +182,8 @@ pub fn build_architecture_next_plan_from_freeze(
             },
         ],
         docs_references: vec![
-            "docs/beta-readiness-roadmap.md".to_string(),
-            "docs/beta-planning-packet.md".to_string(),
-            "docs/beta-batch-t-write-readiness-freeze-closure.md".to_string(),
+            "docs/install.md".to_string(),
+            "docs/configuration.md".to_string(),
             "docs/write-readiness-decision-packet.md".to_string(),
             "docs/write-tool-safety-model.md".to_string(),
         ],

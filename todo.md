@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `README.md`, `apps/desktop/README.md`, `apps/web/README.md`, `docs/install.md`, `docs/alpha-user-guide.md`, `docs/free-provider-setup.md`, `docs/mcp-server-setup.md`, `docs/troubleshooting.md`, and the removed planning/closure files under `docs/`: the documentation surface was reduced to usage-only guides, the Tauri desktop control room is now the primary documented UI path, browser fallback instructions were kept, and the old development, proof, roadmap, and release notes were removed so the repo reads like a product you can run instead of a worklog.
+
 - `apps/desktop/package.json`, `apps/desktop/package-lock.json`, `apps/desktop/vite.config.ts`, `apps/desktop/playwright.config.ts`, `apps/desktop/index.html`, `apps/desktop/tsconfig.json`, `apps/desktop/src/App.tsx`, `apps/desktop/src/api.ts`, `apps/desktop/src/main.tsx`, `apps/desktop/src/styles.css`, `apps/desktop/src/types.ts`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/e2e/control-room.spec.ts`, `apps/desktop/README.md`, `docs/install.md`, and `todo.md`: the desktop app was replatformed from the old DOM-string prototype into a React-based Tauri control room, browser-preview mode now proxies the live dashboard API for Playwright proof, the MCP/setup/config views share one normalized data adapter across Tauri and preview mode, and the docs now treat desktop as an active path instead of a frozen artifact.
 
 - `apps/web/e2e/screenshot-overview.ts`, `docs/install.md`, and `todo.md`: the screenshot proof is now one canonical Playwright flow that clears stale `artifacts/ui-overview/*.png` files before capture, regenerates the managed desktop and mobile dashboard evidence set, and anchors the mobile screenshot to the Settings shortcut strip so the artifact is review-friendly instead of an unwieldy full-page scroll.
@@ -36,7 +38,7 @@
 - `cortex-storage/src/schema.rs` and `cortex-storage/src/db.rs`: `context_items` now persist first-class `origin_item_id`, `workflow_id`, and `source_namespace` metadata with migration-safe backfill helpers and storage tests covering the new identity fields.
 - `apps/web/src/dashboard_ui.ts`, `apps/web/src/partner_planner_views.ts`, `apps/web/src/partner_planner_context_memory.ts`, and `apps/web/src/partner_planner_proof.ts`: Partner Planner Readiness rendering now delegates plan/budget/route cards, memory-context interactions, and proof status content to dedicated view modules so the dashboard shell stays focused on orchestration/state wiring.
 - `docs/mcp-server-setup.md`, `docs/install.md`, `README.md`, and `config/mcp-server.example.json`: added a real-world MCP server setup path (stdio launch config + acceptance scripts) so production-style MCP client wiring is documented and reproducible.
-- `docs/` historical cleanup: removed obsolete alpha-release/archive/research snapshots that were no longer part of active operations and updated downstream references (`RELEASE_NOTES.md`, `docs/publish-decision-packet.md`, `docs/release-candidate-readiness.md`, `docs/final-verification-matrix.md`, and `scripts/release-preflight-check.sh`) to `docs/release-notes-template.md`.
+- `docs/` historical cleanup: removed obsolete alpha-release/archive/research snapshots that were no longer part of active operations and aligned downstream references with the current user-guide set and active validation scripts.
 - `scripts/*.sh` and `scripts/run-cortex-mcp.sh`: cargo fallbacks now resolve through repo-root manifest paths instead of caller cwd-sensitive defaults, and the remaining string-form parity scripts now use array-based command invocations so quoted manifest arguments stay valid.
 - `scripts/proof-bootstrap.sh`, the MCP proof suite, and `scripts/mcp-tool-matrix-proof.sh`: MCP proof bootstrap now resolves CLI and MCP launch paths through one shared helper, the live matrix still passes end-to-end with real providers, and hidden-surface boundary proofs now request `include_hidden=true` instead of assuming advanced metadata tools appear in curated default discovery.
 - `apps/web/package-lock.json`, `apps/desktop/package-lock.json`, and `apps/desktop/src/onboarding_helpers.ts`: semver-safe npm updates were applied and validated with `npm run check` in both apps, and duplicate desktop provider-help keys that stricter TypeScript now rejects were removed.
@@ -54,6 +56,9 @@ No active backlog remains in this file. Longer-horizon items below are intention
 - Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
+
+- Bad practice fixed: the main user docs were mixing first-run instructions with Playwright, proof, roadmap, and release-process commands, which made real usage look like an internal engineering checklist instead of a runnable product.
+- Bad practice fixed: the `docs/` directory had become a backlog of phase notes, closure packets, and planning records that overwhelmed the actual install and usage guides, so only user-facing documentation was kept.
 
 - Bad practice fixed: `apps/desktop` was still documented as a frozen prototype even after it became the active React/Tauri UI path, which would have sent operators and reviewers to the wrong surface.
 - Bad practice fixed: the desktop Vite preview was binding to `localhost` while Playwright waited on `127.0.0.1`, so the browser-preview proof timed out even though the dev server was healthy; the host binding is now explicit.

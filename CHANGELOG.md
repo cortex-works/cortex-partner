@@ -9,9 +9,9 @@ Published the GitHub pre-release for the current local alpha milestone.
 - Published assets are `cortex-partner-v0.1.0-alpha.3-source.zip`, `cortex-partner-phase1.70-review-artifacts.zip`, and `cortex-partner-code-review-04362ba.zip`
 - `./scripts/verify-published-release.sh --json` returns `status=pass`
 
-### Follow-up
+### Current Guides
 - Repository returned to normal development mode after publish
-- Beta follow-up work is tracked in `docs/beta-readiness-roadmap.md`
+- Current user setup and operating guidance now lives in `docs/install.md`, `docs/configuration.md`, and `docs/troubleshooting.md`
 
 ## v0.1.0-alpha.2 (packaging refresh)
 

@@ -1070,8 +1070,8 @@ fn args_for_compact_tool(
     match tool_id {
         "project.files.read" => {
             let path = match workflow.as_str() {
-                "release_readiness_check" => "docs/manual-dogfood-guide.md",
-                "docs_consistency_check" => "docs/agent-kickoff.md",
+                "release_readiness_check" => "docs/install.md",
+                "docs_consistency_check" => "docs/configuration.md",
                 "dependency_surface_review" => "Cargo.toml",
                 "mcp_tool_audit" => "cortex-mcp/src/handlers.rs",
                 "bug_investigation_readonly" | "code_search_and_explain" => {

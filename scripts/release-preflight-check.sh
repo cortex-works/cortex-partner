@@ -143,11 +143,13 @@ fi
 
 REQUIRED_DOCS=(
   "README.md"
-  "docs/release-candidate-readiness.md"
-  "docs/alpha-known-limitations.md"
-  "docs/release-notes-template.md"
-  "docs/agent-kickoff.md"
-  "project-vision.md"
+  "docs/install.md"
+  "docs/configuration.md"
+  "docs/alpha-user-guide.md"
+  "docs/mcp-server-setup.md"
+  "docs/troubleshooting.md"
+  "docs/write-readiness-decision-packet.md"
+  "docs/write-tool-safety-model.md"
 )
 
 for doc in "${REQUIRED_DOCS[@]}"; do

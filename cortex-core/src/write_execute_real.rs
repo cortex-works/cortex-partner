@@ -107,7 +107,8 @@ pub fn build_write_execute_real_state() -> WriteExecuteRealState {
         ],
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-h-repo-executor-gate-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/install.md".to_string(),
         ],
         next_human_action: "keep Execute Real disabled until product-approved UX, production approval signing, repo-root recovery, production audit ledger, reviewed patch application, and explicit enablement approval are all available".to_string(),
         no_action_control: true,

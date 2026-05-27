@@ -54,7 +54,7 @@ fi
 # D5-D8: Required files present
 echo "--- required files ---"
 for f in README.md RELEASE_NOTES.md CHANGELOG.md .env.example \
-  docs/install.md docs/configuration.md docs/local-alpha-scope.md docs/troubleshooting.md \
+  docs/install.md docs/configuration.md docs/alpha-user-guide.md docs/troubleshooting.md \
   scripts/v0.1-release-check.sh scripts/local-alpha-smoke.sh scripts/local-alpha-doctor.sh; do
   if echo "$FILES" | grep -q "$f"; then
     pass "exists: $f"

@@ -97,7 +97,8 @@ pub fn build_approval_validation_chain(
         ],
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-j-approval-signing-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/mcp-server-setup.md".to_string(),
         ],
         next_human_action: "keep approval validation blocked until production approval issuance, signing policy configuration, recovery enablement, and explicit write enablement approval are all available".to_string(),
     }

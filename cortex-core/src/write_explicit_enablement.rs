@@ -121,7 +121,8 @@ pub fn build_explicit_enablement_state() -> ExplicitEnablementState {
         ],
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-q-explicit-enablement-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/configuration.md".to_string(),
         ],
         next_human_action: "keep explicit enablement missing until Execute Real is promoted beyond disabled, repo-root execution is deliberately authorized, approval issuance is production-ready, signing is configured, validation can pass, recovery snapshot support is enabled, production audit readiness is enabled, patch application is enabled, and a human enablement approval is recorded".to_string(),
     }

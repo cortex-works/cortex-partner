@@ -69,7 +69,8 @@ pub fn build_recovery_snapshot_state() -> RecoverySnapshotState {
         no_restore_performed: true,
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-k-recovery-model-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/install.md".to_string(),
         ],
         next_human_action: "keep repo-root snapshot capture and restore unavailable until snapshot design, restore validation, audit checkpoint policy, and explicit enablement approval are all complete".to_string(),
     }

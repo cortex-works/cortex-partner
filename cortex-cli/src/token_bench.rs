@@ -328,11 +328,11 @@ fn scenario_task(scenario: &str) -> &'static str {
 fn scenario_baseline_context(scenario: &str) -> anyhow::Result<String> {
     match normalized_large_scenario(scenario) {
         "repo_summary_large" => Ok(format!(
-            "README.md\n{}\n\nproject-vision.md\n{}\n\ndocs/partner-token-optimization.md\n{}\n\ndocs/agent-kickoff.md\n{}",
+            "README.md\n{}\n\nproject-vision.md\n{}\n\ndocs/install.md\n{}\n\ndocs/configuration.md\n{}",
             read_text("README.md"),
             read_text("project-vision.md"),
-            read_text("docs/partner-token-optimization.md"),
-            read_text("docs/agent-kickoff.md"),
+            read_text("docs/install.md"),
+            read_text("docs/configuration.md"),
         )),
         "diff_triage_large" => Ok(format!(
             "git diff\n{}\n\ngit status\n{}\n\npartner workflow source\n{}",
@@ -341,15 +341,15 @@ fn scenario_baseline_context(scenario: &str) -> anyhow::Result<String> {
             read_text("cortex-cli/src/partner_workflow.rs"),
         )),
         "provider_health_report" => Ok(format!(
-            "provider config\n{}\n\nREADME provider docs\n{}\n\ntoken optimization docs\n{}",
+            "provider config\n{}\n\nREADME provider docs\n{}\n\nconfiguration docs\n{}",
             read_text("config/default-providers.json"),
             read_text("README.md"),
-            read_text("docs/partner-token-optimization.md"),
+            read_text("docs/configuration.md"),
         )),
         "acceptance_summary_large" => Ok(format!(
-            "agent kickoff\n{}\n\nmanual guide\n{}\n\nworkflow proof\n{}\n\ntoken proof\n{}",
-            read_text("docs/agent-kickoff.md"),
-            read_text("docs/manual-dogfood-guide.md"),
+            "install guide\n{}\n\nalpha guide\n{}\n\nworkflow script\n{}\n\ntoken script\n{}",
+            read_text("docs/install.md"),
+            read_text("docs/alpha-user-guide.md"),
             read_text("scripts/partner-workflow-proof.sh"),
             read_text("scripts/token-optimization-proof.sh"),
         )),
@@ -382,7 +382,7 @@ fn scenario_tool_plan(scenario: &str) -> anyhow::Result<Vec<(&'static str, Value
         "acceptance_summary_large" => Ok(vec![
             (
                 "project.files.read",
-                json!({"path": "docs/agent-kickoff.md"}),
+                json!({"path": "docs/install.md"}),
             ),
             ("project.search_text", json!({"query": "PASS"})),
             ("project.git.status", json!({})),

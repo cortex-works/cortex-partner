@@ -1,78 +1,114 @@
 # Troubleshooting
 
-## Dashboard shows "Loading..."
+## The Tauri desktop window does not start
 
-The web bundle might not be built. Run:
+Install the desktop dependencies and try again:
+
 ```bash
-cd apps/web && npm install && npm run build
+cd apps/desktop
+npm install
+npm run tauri:dev
 ```
 
-A fallback HTML page is served if the bundle is missing. API still works.
+On macOS, confirm Xcode Command Line Tools are installed:
+
+```bash
+xcode-select --install
+```
+
+## Browser preview or browser dashboard shows no data
+
+Make sure the dashboard API is running first:
+
+```bash
+target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
+```
+
+For desktop browser-preview mode, start the React frontend after the API:
+
+```bash
+cd apps/desktop
+CORTEX_DASHBOARD_PROXY_TARGET=http://127.0.0.1:8787 npm run dev
+```
+
+## Browser dashboard page is blank
+
+If the standalone browser bundle has not been built yet:
+
+```bash
+cd apps/web
+npm install
+npm run build
+cd ../..
+```
+
+Then restart `target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787`.
 
 ## Provider shows "Missing key"
 
-Set the environment variable for that provider. Run:
+Reload your environment and re-check provider readiness:
+
 ```bash
 source .env
-cortex provider free-doctor
+target/debug/cortex provider free-doctor
 ```
 
-## Ollama not responding
+## Ollama is not responding
 
-Start Ollama:
+Start Ollama and pull the default model:
+
 ```bash
 ollama serve
-```
-
-Pull a model:
-```bash
 ollama pull qwen3.5:4b
 ```
 
-## Port 8787 already in use
+## Port 8787 is already in use
 
 Use a different port:
+
 ```bash
-cortex dashboard serve --port 8788
+target/debug/cortex dashboard serve --port 8788
 ```
 
-Or kill the existing process:
+Or stop the existing server:
+
 ```bash
 pkill -f "dashboard serve"
 ```
 
-## "CORTEX_ENABLE_REAL_PROVIDERS must be set to true"
+## Real provider calls are blocked
 
-Real provider calls require explicit opt-in:
+Enable the required gates:
+
 ```bash
 export CORTEX_ENABLE_REAL_PROVIDERS=true
 export CORTEX_ENABLE_REAL_EXECUTION=true
 ```
 
-## "Provider not found" in probe
+## Database errors or corrupted local state
 
-Run `cortex config validate` to check config. Check that the provider exists in `config/default-providers.json`.
+Check the current data directory first:
 
-## Database errors
-
-The data directory may be corrupted or permissions may be wrong:
 ```bash
-# Reset data
-rm -rf ~/.cortex/
+target/debug/cortex data status
 ```
 
-Or use a different directory:
+If you want a clean local test directory:
+
 ```bash
 export CORTEX_DATA_DIR=/tmp/cortex-test
 ```
 
-## Rate limited / quota exhausted
+If you intentionally want to reset local state:
 
-Free provider tiers have quotas. Use `cortex provider health` to check latest probe status. Try a different provider or wait.
+```bash
+rm -rf ~/.cortex/
+```
 
-## Getting help
+## Getting Help
 
-- Run `cortex alpha guide` for the alpha user guide
-- Run `cortex exec policy` for safety policy status
-- Run `cortex provider health` for provider status
-- Check `docs/` for more documentation
+- [docs/install.md](install.md)
+- [docs/configuration.md](configuration.md)
+- [docs/free-provider-setup.md](free-provider-setup.md)
+- [docs/mcp-server-setup.md](mcp-server-setup.md)
+- [docs/alpha-user-guide.md](alpha-user-guide.md)

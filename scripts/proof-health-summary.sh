@@ -1943,9 +1943,9 @@ def evaluate_batch_n_write_readiness():
             "WriteReadinessBlocker::ProductionAuditLedgerNotEnabled",
             "WriteReadinessBlocker::PatchApplicationDesignOnly",
             "WriteReadinessBlocker::ExplicitEnablementMissing",
-            '"docs/beta-batch-o-signing-policy-closure.md".to_string()',
-            '"docs/beta-batch-p-validation-chain-closure.md".to_string()',
-            '"docs/beta-batch-q-explicit-enablement-closure.md".to_string()',
+            '"docs/write-readiness-decision-packet.md".to_string()',
+            '"docs/write-tool-safety-model.md".to_string()',
+            '"docs/configuration.md".to_string()',
         )
     )
 

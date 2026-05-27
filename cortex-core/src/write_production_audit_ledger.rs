@@ -77,7 +77,8 @@ pub fn build_production_audit_ledger_state() -> ProductionAuditLedgerState {
         repo_mutation_detected: false,
         docs_references: vec![
             "docs/write-tool-safety-model.md".to_string(),
-            "docs/beta-batch-l-production-audit-closure.md".to_string(),
+            "docs/write-readiness-decision-packet.md".to_string(),
+            "docs/configuration.md".to_string(),
         ],
         next_human_action: "keep the production audit ledger modeled-only until append-only storage, tamper-evident chaining, external export policy, and explicit enablement approval are all complete".to_string(),
     }
