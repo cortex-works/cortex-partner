@@ -63,6 +63,7 @@ export interface ProviderRecord {
   modelCount: number;
   apiKeyEnv?: string | null;
   apiKeyPresent: boolean;
+  apiKeySource?: string;
   status: string;
   setupHint?: string;
   docsUrl?: string | null;
@@ -73,6 +74,12 @@ export interface ProviderRecord {
   recommendedModel?: string | null;
   recommendationReason?: string | null;
   warnings: string[];
+}
+
+export interface McpResourceSetting {
+  resourceUri: string;
+  label: string;
+  enabled: boolean;
 }
 
 export interface CliEngineRecord {
@@ -108,6 +115,7 @@ export interface ControlRoomSnapshot {
   cliEngines: CliEngineRecord[];
   validations: EngineValidation[];
   mcpResources: string[];
+  mcpResourceSettings: McpResourceSetting[];
   mcpSnippet: McpSnippet | null;
   diagnostics: unknown;
 }

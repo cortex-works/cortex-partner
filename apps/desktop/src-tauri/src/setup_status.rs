@@ -4,12 +4,18 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use aes_gcm_siv::{
+    aead::{Aead, KeyInit},
+    Aes256GcmSiv, Nonce,
+};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::{
     cli_engine_registry::CliEngineRegistry,
     types::ProviderConfig,
 };
 use cortex_storage::{db::CliEngineValidationStore, db::Database};
+use rand::RngCore;
 use serde::Serialize;
 
 use crate::{
@@ -25,6 +31,7 @@ use crate::{
 
 const DEFAULT_PROVIDER_CONFIG: &str = "config/default-providers.json";
 const DEFAULT_CLI_ENGINE_CONFIG: &str = "config/default-cli-engines.json";
+const MASTER_KEY_FILE: &str = "desktop-secrets-master.key";
 
 #[derive(Debug, Serialize)]
 pub struct SystemStatus {
@@ -60,6 +67,7 @@ pub struct ProviderSummary {
     pub model_count: usize,
     pub api_key_env: Option<String>,
     pub api_key_present: bool,
+    pub api_key_source: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -115,11 +123,31 @@ pub struct SetupProviderRecord {
     pub model_count: usize,
     pub api_key_env: Option<String>,
     pub api_key_present: bool,
+    pub api_key_source: String,
     pub status: String,
     pub setup_hint: String,
     pub export_command_template: Option<String>,
     pub docs_url: Option<String>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProviderSecretMutation {
+    pub provider_id: String,
+    pub stored: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct McpResourceSetting {
+    pub resource_uri: String,
+    pub label: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct McpResourceMutation {
+    pub resource_uri: String,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -401,7 +429,87 @@ fn load_cli_registry(path: &Path) -> Result<CliEngineRegistry, String> {
     CliEngineRegistry::load_from_path(path).map_err(|e| e.to_string())
 }
 
-fn provider_api_key_present(provider: &ProviderConfig) -> bool {
+fn provider_secret_setting_key(provider_id: &str) -> String {
+    format!("secret.provider.{provider_id}.api_key")
+}
+
+fn mcp_resource_setting_key(resource_uri: &str) -> String {
+    let normalized = resource_uri
+        .chars()
+        .map(|char| {
+            if char.is_ascii_alphanumeric() {
+                char
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    format!("mcp.resource.{normalized}.enabled")
+}
+
+fn master_key_path() -> PathBuf {
+    data_dir().join(MASTER_KEY_FILE)
+}
+
+fn master_key_bytes() -> Result<[u8; 32], String> {
+    let path = master_key_path();
+    if path.exists() {
+        let encoded = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let decoded = BASE64.decode(encoded.trim()).map_err(|e| e.to_string())?;
+        if decoded.len() != 32 {
+            return Err("invalid master key length".to_string());
+        }
+        let mut key = [0_u8; 32];
+        key.copy_from_slice(&decoded);
+        return Ok(key);
+    }
+
+    let mut key = [0_u8; 32];
+    rand::thread_rng().fill_bytes(&mut key);
+    let encoded = BASE64.encode(key);
+    fs::write(&path, encoded).map_err(|e| e.to_string())?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    }
+
+    Ok(key)
+}
+
+fn encrypt_secret_value(plaintext: &str) -> Result<String, String> {
+    let key = master_key_bytes()?;
+    let cipher = Aes256GcmSiv::new((&key).into());
+    let mut nonce_bytes = [0_u8; 12];
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let ciphertext = cipher
+        .encrypt(nonce, plaintext.as_bytes())
+        .map_err(|_| "failed to encrypt secret".to_string())?;
+
+    let mut payload = nonce_bytes.to_vec();
+    payload.extend_from_slice(&ciphertext);
+    Ok(BASE64.encode(payload))
+}
+
+fn decrypt_secret_value(payload: &str) -> Result<String, String> {
+    let raw = BASE64.decode(payload).map_err(|e| e.to_string())?;
+    if raw.len() <= 12 {
+        return Err("invalid encrypted payload".to_string());
+    }
+
+    let key = master_key_bytes()?;
+    let cipher = Aes256GcmSiv::new((&key).into());
+    let (nonce_bytes, ciphertext) = raw.split_at(12);
+    let nonce = Nonce::from_slice(nonce_bytes);
+    let plaintext = cipher
+        .decrypt(nonce, ciphertext)
+        .map_err(|_| "failed to decrypt secret".to_string())?;
+    String::from_utf8(plaintext).map_err(|e| e.to_string())
+}
+
+fn env_api_key_present(provider: &ProviderConfig) -> bool {
     provider
         .api_key_env
         .as_deref()
@@ -414,9 +522,73 @@ fn provider_api_key_present(provider: &ProviderConfig) -> bool {
         .unwrap_or(false)
 }
 
+fn provider_secret_present(db: &Database, provider_id: &str) -> Result<bool, String> {
+    let key = provider_secret_setting_key(provider_id);
+    let value = browser_setting_value(db, &key)?;
+    Ok(value
+        .as_deref()
+        .and_then(|encrypted| decrypt_secret_value(encrypted).ok())
+        .map(|plaintext| !plaintext.trim().is_empty())
+        .unwrap_or(false))
+}
+
+fn provider_secret_value(db: &Database, provider_id: &str) -> Result<Option<String>, String> {
+    let key = provider_secret_setting_key(provider_id);
+    match browser_setting_value(db, &key)? {
+        Some(encrypted) => decrypt_secret_value(&encrypted).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn provider_api_key_state(
+    provider: &ProviderConfig,
+    db: Option<&Database>,
+) -> Result<(bool, String), String> {
+    if provider.api_key_env.is_none() {
+        return Ok((false, "not_required".to_string()));
+    }
+
+    if env_api_key_present(provider) {
+        return Ok((true, "env".to_string()));
+    }
+
+    if let Some(database) = db {
+        if provider_secret_present(database, &provider.provider_id.to_string())? {
+            return Ok((true, "vault".to_string()));
+        }
+    }
+
+    Ok((false, "missing".to_string()))
+}
+
+fn hydrate_provider_env_from_vault(provider: &ProviderConfig, db: &Database) -> Result<(), String> {
+    let Some(env_name) = provider.api_key_env.as_deref() else {
+        return Ok(());
+    };
+
+    if std::env::var(env_name)
+        .ok()
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+
+    if let Some(secret) = provider_secret_value(db, &provider.provider_id.to_string())? {
+        if !secret.trim().is_empty() {
+            // Keep provider integrations env-compatible while storing key material in the local vault.
+            unsafe {
+                std::env::set_var(env_name, secret);
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn provider_status(
     kind: &cortex_core::types::ProviderKind,
-    api_key_env: Option<&str>,
+    api_key_present: bool,
     enabled: bool,
 ) -> &'static str {
     if !enabled {
@@ -429,11 +601,13 @@ fn provider_status(
         | cortex_core::types::ProviderKind::LocalLmStudio
         | cortex_core::types::ProviderKind::LocalLlamaCpp
         | cortex_core::types::ProviderKind::LocalVllm => "local_only",
-        _ => match api_key_env {
-            Some(env) if std::env::var(env).is_ok() => "ready",
-            Some(_) => "missing_api_key",
-            None => "unknown",
-        },
+        _ => {
+            if api_key_present {
+                "ready"
+            } else {
+                "missing_api_key"
+            }
+        }
     }
 }
 
@@ -568,9 +742,11 @@ pub fn config_status_impl() -> Result<ConfigStatus, String> {
 
 pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
     let configs = load_provider_configs(&provider_config_path())?;
+    let db = open_db()?;
     let mut rows = Vec::new();
     for provider in configs {
-        let api_key_present = provider_api_key_present(&provider);
+        hydrate_provider_env_from_vault(&provider, &db)?;
+        let (api_key_present, api_key_source) = provider_api_key_state(&provider, Some(&db))?;
 
         rows.push(ProviderSummary {
             provider_id: provider.provider_id.to_string(),
@@ -581,6 +757,7 @@ pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
             model_count: provider.models.len(),
             api_key_env: provider.api_key_env,
             api_key_present,
+            api_key_source,
         });
     }
     Ok(rows)
@@ -588,14 +765,16 @@ pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
 
 pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
     let configs = load_provider_configs(&provider_config_path())?;
+    let db = open_db()?;
     let mut providers_ready = 0;
     let mut providers_missing = 0;
     let mut rows = Vec::new();
 
     for provider in configs {
-        let api_key_present = provider_api_key_present(&provider);
+        hydrate_provider_env_from_vault(&provider, &db)?;
+        let (api_key_present, api_key_source) = provider_api_key_state(&provider, Some(&db))?;
         let api_key_env = provider.api_key_env.clone();
-        let status = provider_status(&provider.kind, api_key_env.as_deref(), provider.enabled).to_string();
+        let status = provider_status(&provider.kind, api_key_present, provider.enabled).to_string();
         if status == "ready" || status == "local_only" {
             providers_ready += 1;
         } else if status == "missing_api_key" {
@@ -610,6 +789,7 @@ pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
             model_count: provider.models.len(),
             api_key_env: api_key_env.clone(),
             api_key_present,
+            api_key_source,
             status: status.clone(),
             setup_hint: provider_setup_hint(&status, api_key_env.as_deref()),
             export_command_template: provider_export_template(api_key_env.as_deref()),
@@ -763,8 +943,9 @@ pub fn list_provider_models_impl() -> Result<ProviderModelsSnapshot, String> {
     let mut providers = Vec::new();
 
     for provider in configs {
+        hydrate_provider_env_from_vault(&provider, &db)?;
         let provider_id = provider.provider_id.to_string();
-        let key_present = provider_api_key_present(&provider);
+        let (key_present, _) = provider_api_key_state(&provider, Some(&db))?;
         let selected_model = browser_setting_value(&db, &format!("model.{}.selected", provider_id))?;
         let auto_model_enabled = browser_setting_value(&db, &format!("model.{}.auto", provider_id))?
             .map(|value| value.parse::<bool>().unwrap_or(true))
@@ -899,28 +1080,152 @@ pub fn probe_cli_engines_impl() -> Result<Vec<CliEngineProbeSummary>, String> {
         .collect())
 }
 
-pub fn mcp_resources_impl() -> Result<Vec<String>, String> {
-    let mut resources = vec![
-        "cortex://capabilities/local-readonly-tools".to_string(),
-        "cortex://tools/capabilities".to_string(),
-        "cortex://tools/audit/recent".to_string(),
-        "cortex://cli-engines/configured".to_string(),
-        "cortex://cli-engines/audit/recent".to_string(),
-        "cortex://cli-engines/validation/recent".to_string(),
-    ];
+pub fn set_provider_api_key_impl(
+    provider_id: String,
+    api_key: String,
+) -> Result<ProviderSecretMutation, String> {
+    let configs = load_provider_configs(&provider_config_path())?;
+    let provider = configs
+        .iter()
+        .find(|provider| provider.provider_id.to_string() == provider_id)
+        .ok_or_else(|| format!("unknown provider_id: {provider_id}"))?;
 
-    let registry = load_cli_registry(&cli_engine_config_path())?;
-    for engine in registry.list() {
-        resources.push(format!("cortex://cli-engines/audit/{}", engine.engine_id));
-        resources.push(format!(
-            "cortex://cli-engines/validation/{}",
-            engine.engine_id
-        ));
+    if provider.api_key_env.is_none() {
+        return Err(format!("provider {provider_id} does not require an API key"));
     }
 
-    resources.sort();
-    resources.dedup();
+    let normalized = api_key.trim();
+    if normalized.is_empty() {
+        return Err("api_key cannot be empty".to_string());
+    }
+
+    let encrypted = encrypt_secret_value(normalized)?;
+    let db = open_db()?;
+    browser_setting(
+        &db,
+        &provider_secret_setting_key(&provider_id),
+        Some(&encrypted),
+    )?;
+    hydrate_provider_env_from_vault(provider, &db)?;
+
+    Ok(ProviderSecretMutation {
+        provider_id,
+        stored: true,
+    })
+}
+
+pub fn delete_provider_api_key_impl(provider_id: String) -> Result<ProviderSecretMutation, String> {
+    let configs = load_provider_configs(&provider_config_path())?;
+    if !configs
+        .iter()
+        .any(|provider| provider.provider_id.to_string() == provider_id)
+    {
+        return Err(format!("unknown provider_id: {provider_id}"));
+    }
+
+    let db = open_db()?;
+    browser_setting(&db, &provider_secret_setting_key(&provider_id), None)?;
+
+    Ok(ProviderSecretMutation {
+        provider_id,
+        stored: false,
+    })
+}
+
+fn default_mcp_resource_entries(registry: &CliEngineRegistry) -> Vec<McpResourceSetting> {
+    let mut resources = vec![
+        McpResourceSetting {
+            resource_uri: "cortex://capabilities/local-readonly-tools".to_string(),
+            label: "Local readonly tools".to_string(),
+            enabled: true,
+        },
+        McpResourceSetting {
+            resource_uri: "cortex://tools/capabilities".to_string(),
+            label: "Tool capabilities".to_string(),
+            enabled: true,
+        },
+        McpResourceSetting {
+            resource_uri: "cortex://tools/audit/recent".to_string(),
+            label: "Tool audit recent".to_string(),
+            enabled: true,
+        },
+        McpResourceSetting {
+            resource_uri: "cortex://cli-engines/configured".to_string(),
+            label: "Configured CLI engines".to_string(),
+            enabled: true,
+        },
+        McpResourceSetting {
+            resource_uri: "cortex://cli-engines/audit/recent".to_string(),
+            label: "CLI engine audit recent".to_string(),
+            enabled: true,
+        },
+        McpResourceSetting {
+            resource_uri: "cortex://cli-engines/validation/recent".to_string(),
+            label: "CLI engine validation recent".to_string(),
+            enabled: true,
+        },
+    ];
+
+    for engine in registry.list() {
+        resources.push(McpResourceSetting {
+            resource_uri: format!("cortex://cli-engines/audit/{}", engine.engine_id),
+            label: format!("Audit {}", engine.display_name),
+            enabled: true,
+        });
+        resources.push(McpResourceSetting {
+            resource_uri: format!("cortex://cli-engines/validation/{}", engine.engine_id),
+            label: format!("Validation {}", engine.display_name),
+            enabled: true,
+        });
+    }
+
+    resources.sort_by(|left, right| left.resource_uri.cmp(&right.resource_uri));
+    resources.dedup_by(|left, right| left.resource_uri == right.resource_uri);
+    resources
+}
+
+pub fn list_mcp_resource_settings_impl() -> Result<Vec<McpResourceSetting>, String> {
+    let db = open_db()?;
+    let registry = load_cli_registry(&cli_engine_config_path())?;
+    let mut resources = default_mcp_resource_entries(&registry);
+    for resource in &mut resources {
+        let key = mcp_resource_setting_key(&resource.resource_uri);
+        let override_value = browser_setting_value(&db, &key)?;
+        if let Some(raw) = override_value {
+            resource.enabled = raw.parse::<bool>().unwrap_or(true);
+        }
+    }
     Ok(resources)
+}
+
+pub fn set_mcp_resource_enabled_impl(
+    resource_uri: String,
+    enabled: bool,
+) -> Result<McpResourceMutation, String> {
+    let resources = list_mcp_resource_settings_impl()?;
+    if !resources.iter().any(|resource| resource.resource_uri == resource_uri) {
+        return Err(format!("unknown MCP resource: {resource_uri}"));
+    }
+
+    let db = open_db()?;
+    browser_setting(
+        &db,
+        &mcp_resource_setting_key(&resource_uri),
+        Some(&enabled.to_string()),
+    )?;
+
+    Ok(McpResourceMutation {
+        resource_uri,
+        enabled,
+    })
+}
+
+pub fn mcp_resources_impl() -> Result<Vec<String>, String> {
+    Ok(list_mcp_resource_settings_impl()?
+        .into_iter()
+        .filter(|resource| resource.enabled)
+        .map(|resource| resource.resource_uri)
+        .collect())
 }
 
 pub fn export_setup_diagnostics_impl(limit: usize) -> Result<serde_json::Value, String> {

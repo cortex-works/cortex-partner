@@ -5,6 +5,7 @@ import type {
   ConfigSummary,
   ControlRoomSnapshot,
   EngineValidation,
+  McpResourceSetting,
   McpClient,
   McpSnippet,
   ProviderRecord,
@@ -43,6 +44,7 @@ type TauriProviderSummary = {
   model_count: number;
   api_key_env?: string | null;
   api_key_present: boolean;
+  api_key_source?: string;
 };
 
 type TauriSetupProvidersResponse = {
@@ -54,6 +56,7 @@ type TauriSetupProvidersResponse = {
     model_count: number;
     api_key_env?: string | null;
     api_key_present: boolean;
+    api_key_source?: string;
     status: string;
     setup_hint: string;
     export_command_template?: string | null;
@@ -132,6 +135,12 @@ type TauriMcpSnippet = {
   client: McpClient;
   snippet_json: string;
   command_path: string;
+};
+
+type TauriMcpResourceSetting = {
+  resource_uri: string;
+  label: string;
+  enabled: boolean;
 };
 
 type BrowserStatusResponse = {
@@ -425,6 +434,14 @@ function normalizeBrowserModel(model: BrowserProviderModelsResponse["providers"]
   };
 }
 
+function normalizeMcpResourceSetting(setting: TauriMcpResourceSetting): McpResourceSetting {
+  return {
+    resourceUri: setting.resource_uri,
+    label: setting.label,
+    enabled: setting.enabled,
+  };
+}
+
 function identityKey(value: string | null | undefined): string {
   return (value ?? "")
     .toLowerCase()
@@ -443,6 +460,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
     providerModels,
     validations,
     mcpResources,
+    mcpResourceSettings,
     mcpSnippet,
     diagnostics,
   ] = await Promise.all([
@@ -455,6 +473,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
     invoke<TauriProviderModelsResponse>("list_provider_models"),
     invoke<TauriCliEngineValidation[]>("get_cli_engine_validations", { limit: 25 }),
     invoke<string[]>("list_mcp_resources"),
+    invoke<TauriMcpResourceSetting[]>("list_mcp_resource_settings"),
     invoke<TauriMcpSnippet>("generate_mcp_config_snippet", { client }),
     invoke<unknown>("export_setup_diagnostics", { limit: 25 }),
   ]);
@@ -491,6 +510,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
         modelCount: modelState?.models.length ?? setup?.model_count ?? base?.model_count ?? 0,
         apiKeyEnv: setup?.api_key_env ?? base?.api_key_env ?? null,
         apiKeyPresent: setup?.api_key_present ?? base?.api_key_present ?? modelState?.key_present ?? false,
+        apiKeySource: setup?.api_key_source ?? base?.api_key_source ?? "missing",
         status: setup?.status ?? (base?.enabled ? (base.api_key_present || !base.api_key_env ? "ready" : "missing_api_key") : "disabled"),
         setupHint: setup?.setup_hint,
         docsUrl: setup?.docs_url ?? null,
@@ -527,6 +547,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
     }),
     validations: normalizedValidations,
     mcpResources,
+    mcpResourceSettings: mcpResourceSettings.map(normalizeMcpResourceSetting),
     mcpSnippet: {
       client: mcpSnippet.client,
       snippetJson: mcpSnippet.snippet_json,
@@ -585,6 +606,7 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
         modelCount: modelState?.models.length ?? setup?.model_count ?? base?.model_count ?? 0,
         apiKeyEnv: setup?.api_key_env ?? base?.api_key_env ?? null,
         apiKeyPresent: setup?.api_key_present ?? base?.api_key_present ?? modelState?.key_present ?? false,
+        apiKeySource: "env",
         status: setup?.status ?? "unknown",
         setupHint: setup?.setup_hint,
         docsUrl: setup?.docs_url ?? null,
@@ -622,6 +644,7 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
     }),
     validations: normalizedValidations,
     mcpResources: [],
+    mcpResourceSettings: [],
     mcpSnippet: deriveBrowserSnippet(client),
     diagnostics: {
       runtime_mode: "browser-preview",
@@ -705,6 +728,33 @@ export async function setProviderAutoModel(providerId: string, enabled: boolean)
     method: "POST",
     body: JSON.stringify({ enabled }),
   });
+}
+
+export async function setProviderApiKey(providerId: string, apiKey: string): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke("set_provider_api_key", { provider_id: providerId, api_key: apiKey });
+    return;
+  }
+
+  throw new Error("Provider key vault is available in Tauri desktop mode only.");
+}
+
+export async function deleteProviderApiKey(providerId: string): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke("delete_provider_api_key", { provider_id: providerId });
+    return;
+  }
+
+  throw new Error("Provider key vault is available in Tauri desktop mode only.");
+}
+
+export async function setMcpResourceEnabled(resourceUri: string, enabled: boolean): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke("set_mcp_resource_enabled", { resource_uri: resourceUri, enabled });
+    return;
+  }
+
+  throw new Error("MCP resource management is available in Tauri desktop mode only.");
 }
 
 export function runtimeLabel(runtimeMode: RuntimeMode): string {

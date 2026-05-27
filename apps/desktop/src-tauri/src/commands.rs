@@ -7,9 +7,13 @@ use crate::{
         list_providers_impl,
         list_setup_cli_engines_impl,
         list_setup_providers_impl,
+        list_mcp_resource_settings_impl,
         mcp_resources_impl,
         probe_cli_engines_impl,
+        set_mcp_resource_enabled_impl,
+        set_provider_api_key_impl,
         set_provider_auto_model_impl,
+        delete_provider_api_key_impl,
         set_provider_selected_model_impl,
         system_status_impl,
         export_setup_diagnostics_impl,
@@ -19,7 +23,10 @@ use crate::{
         ConfigStatus,
         ProviderModelMutation,
         ProviderModelsSnapshot,
+        ProviderSecretMutation,
         ProviderSummary,
+        McpResourceMutation,
+        McpResourceSetting,
         SetupCliEnginesSnapshot,
         SetupProvidersSnapshot,
         SystemStatus,
@@ -86,6 +93,26 @@ pub fn get_cli_engine_validations(limit: Option<usize>) -> Result<Vec<CliEngineV
 #[tauri::command]
 pub fn list_mcp_resources() -> Result<Vec<String>, String> {
     mcp_resources_impl()
+}
+
+#[tauri::command]
+pub fn list_mcp_resource_settings() -> Result<Vec<McpResourceSetting>, String> {
+    list_mcp_resource_settings_impl()
+}
+
+#[tauri::command]
+pub fn set_mcp_resource_enabled(resource_uri: String, enabled: bool) -> Result<McpResourceMutation, String> {
+    set_mcp_resource_enabled_impl(resource_uri, enabled)
+}
+
+#[tauri::command]
+pub fn set_provider_api_key(provider_id: String, api_key: String) -> Result<ProviderSecretMutation, String> {
+    set_provider_api_key_impl(provider_id, api_key)
+}
+
+#[tauri::command]
+pub fn delete_provider_api_key(provider_id: String) -> Result<ProviderSecretMutation, String> {
+    delete_provider_api_key_impl(provider_id)
 }
 
 #[tauri::command]

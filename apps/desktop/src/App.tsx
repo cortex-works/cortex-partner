@@ -1,11 +1,14 @@
 import { startTransition, useDeferredValue, useEffect, useState } from "react";
 
 import {
+  deleteProviderApiKey,
   exportDiagnostics,
   generateSnippet,
   loadControlRoom,
   refreshValidationSnapshot,
   runtimeLabel,
+  setMcpResourceEnabled,
+  setProviderApiKey,
   setProviderAutoModel,
   setProviderSelectedModel,
   validateControlRoom,
@@ -278,6 +281,7 @@ function App() {
   const [mcpClient, setMcpClient] = useState<McpClient>("claude_desktop");
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
+  const [providerApiKeyInput, setProviderApiKeyInput] = useState("");
   const [providerQuery, setProviderQuery] = useState("");
   const [engineQuery, setEngineQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -483,6 +487,70 @@ function App() {
     }
   };
 
+  const handleProviderApiKeySave = async (providerId: string) => {
+    if (!providerApiKeyInput.trim()) {
+      setMessage("Enter an API key value before saving.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      await setProviderApiKey(providerId, providerApiKeyInput.trim());
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setProviderApiKeyInput("");
+      setMessage(`Stored encrypted API key for ${providerId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider key save failed");
+      setMessage("Provider key save failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleProviderApiKeyDelete = async (providerId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await deleteProviderApiKey(providerId);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setProviderApiKeyInput("");
+      setMessage(`Deleted stored API key for ${providerId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider key delete failed");
+      setMessage("Provider key delete failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMcpResourceToggle = async (resourceUri: string, enabled: boolean) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await setMcpResourceEnabled(resourceUri, enabled);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setMessage(`MCP resource ${enabled ? "enabled" : "disabled"}: ${resourceUri}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "MCP resource update failed");
+      setMessage("MCP resource update failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const providerRecords = snapshot?.providers ?? [];
   const engineRecords = snapshot?.cliEngines ?? [];
   const visibleProviders = providerRecords.filter((provider) => {
@@ -523,6 +591,10 @@ function App() {
       setSelectedEngineId(visibleEngines[0].engineId);
     }
   }, [selectedEngineId, visibleEngines]);
+
+  useEffect(() => {
+    setProviderApiKeyInput("");
+  }, [selectedProviderId]);
 
   const runtimeMode = snapshot?.runtimeMode ?? "tauri";
   const config = snapshot?.config;
@@ -772,6 +844,7 @@ function App() {
                   {provider.selectedModel ? <span className="meta-chip">manual {provider.selectedModel}</span> : provider.recommendedModel ? <span className="meta-chip">auto {provider.recommendedModel}</span> : null}
                   <span className="meta-chip">{provider.apiKeyEnv ?? "no env key"}</span>
                   <span className="meta-chip">{provider.apiKeyEnv ? provider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
+                  <span className="meta-chip">source {provider.apiKeySource ?? "missing"}</span>
                   <span className="meta-chip">{providerIssueCount(provider) > 0 ? `${providerIssueCount(provider)} setup gap${providerIssueCount(provider) === 1 ? "" : "s"}` : formatStatusText(provider.status)}</span>
                 </div>
               </button>
@@ -875,11 +948,29 @@ function App() {
             <div className="panel-header">
               <div>
                 <p className="panel-eyebrow">Resource inventory</p>
-                <h3>MCP surface</h3>
+                <h3>MCP surface and toggles</h3>
               </div>
-              <span className="tone-pill tone-accent">{formatNumber(snapshot.mcpResources.length)} items</span>
+              <span className="tone-pill tone-accent">{formatNumber(snapshot.mcpResourceSettings.length || snapshot.mcpResources.length)} items</span>
             </div>
-            {snapshot.mcpResources.length > 0 ? (
+            {snapshot.mcpResourceSettings.length > 0 ? (
+              <div className="stack-list">
+                {snapshot.mcpResourceSettings.map((resource) => (
+                  <label key={resource.resourceUri} className="toggle-card">
+                    <div>
+                      <strong>{resource.label}</strong>
+                      <p className="muted-copy">{resource.resourceUri}</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={resource.enabled}
+                      onChange={(event) => void handleMcpResourceToggle(resource.resourceUri, event.target.checked)}
+                      disabled={loading}
+                      data-testid={`mcp-resource-toggle-${resource.resourceUri}`}
+                    />
+                  </label>
+                ))}
+              </div>
+            ) : snapshot.mcpResources.length > 0 ? (
               <div className="stack-list">
                 {snapshot.mcpResources.map((resource) => (
                   <div key={resource} className="stack-item">
@@ -1117,14 +1208,54 @@ function App() {
           <div className="pill-row">
             <span className={`tone-pill tone-${selectedProvider.enabled ? "success" : "neutral"}`}>{selectedProvider.enabled ? "enabled" : "disabled"}</span>
             <span className={`tone-pill tone-${selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "success" : "warning" : "neutral"}`}>{selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
+            {selectedProvider.apiKeyEnv ? <span className="tone-pill tone-accent">source {selectedProvider.apiKeySource ?? "missing"}</span> : null}
           </div>
           <dl className="definition-stack">
             <div><dt>Provider ID</dt><dd>{selectedProvider.providerId}</dd></div>
             <div><dt>Class</dt><dd>{formatEntityText(selectedProvider.className)}</dd></div>
             <div><dt>API env</dt><dd>{selectedProvider.apiKeyEnv ?? "none"}</dd></div>
+            <div><dt>Key source</dt><dd>{selectedProvider.apiKeySource ?? "missing"}</dd></div>
             <div><dt>Models</dt><dd>{formatNumber(selectedProvider.modelCount)}</dd></div>
             <div><dt>Selected model</dt><dd>{selectedProvider.selectedModel ?? "auto / none"}</dd></div>
           </dl>
+        </article>
+
+        <article className="panel-card inspector-card" data-testid="provider-key-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Secret vault</p>
+              <h3>Provider API key</h3>
+            </div>
+            <span className={`tone-pill tone-${selectedProvider.apiKeyPresent ? "success" : "warning"}`}>
+              {selectedProvider.apiKeyPresent ? "configured" : "missing"}
+            </span>
+          </div>
+          {selectedProvider.apiKeyEnv ? (
+            <div className="inspector-form">
+              <label className="control-field">
+                <span className="field-label">Encrypted value for {selectedProvider.apiKeyEnv}</span>
+                <input
+                  type="password"
+                  value={providerApiKeyInput}
+                  onChange={(event) => setProviderApiKeyInput(event.target.value)}
+                  placeholder="Paste provider API key"
+                  autoComplete="off"
+                  data-testid="provider-api-key-input"
+                />
+              </label>
+              <div className="button-row">
+                <button type="button" onClick={() => void handleProviderApiKeySave(selectedProvider.providerId)} disabled={loading || !providerApiKeyInput.trim()} data-testid="provider-api-key-save">
+                  Save encrypted key
+                </button>
+                <button type="button" className="button-secondary" onClick={() => void handleProviderApiKeyDelete(selectedProvider.providerId)} disabled={loading} data-testid="provider-api-key-delete">
+                  Delete stored key
+                </button>
+              </div>
+              <p className="muted-copy">Key material is encrypted before it is stored in the local database. Existing env variables still take precedence when present.</p>
+            </div>
+          ) : (
+            <p className="muted-copy">This provider does not require an API key, so vault input is disabled.</p>
+          )}
         </article>
 
         <article className="panel-card inspector-card" data-testid="provider-model-card">
@@ -1302,7 +1433,7 @@ function App() {
           <dl className="definition-stack">
             <div><dt>Selected client</dt><dd>{mcpClient === "claude_desktop" ? "Claude Desktop" : "Generic stdio"}</dd></div>
             <div><dt>Launcher path</dt><dd>{snapshot.mcpSnippet?.commandPath ?? "./scripts/run-cortex-mcp.sh"}</dd></div>
-            <div><dt>Resources</dt><dd>{formatNumber(snapshot.mcpResources.length)}</dd></div>
+            <div><dt>Resources</dt><dd>{formatNumber(snapshot.mcpResourceSettings.length || snapshot.mcpResources.length)}</dd></div>
             <div><dt>Runtime</dt><dd>{runtimeLabel(runtimeMode)}</dd></div>
           </dl>
           {snapshot.mcpSnippet?.note ? <p className="muted-copy">{snapshot.mcpSnippet.note}</p> : null}
