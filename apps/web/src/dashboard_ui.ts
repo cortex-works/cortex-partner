@@ -43,7 +43,6 @@ import {
 import { escapeHtml, formatStatus } from "./safety";
 import {
   capText,
-  appendText,
   clearAndAppend,
   createText,
   redactSecretLikeText,
@@ -129,7 +128,78 @@ interface DashboardElements {
   partnerRouting: HTMLElement;
   tokenReduction: HTMLElement;
   providerParity: HTMLElement;
+  navigateToSection: (sectionId: string) => void;
 }
+
+type DashboardViewId = "overview" | "partner" | "settings" | "operations";
+
+const DASHBOARD_VIEWS: Array<{
+  id: DashboardViewId;
+  label: string;
+  eyebrow: string;
+  title: string;
+  description: string;
+}> = [
+  {
+    id: "overview",
+    label: "Overview",
+    eyebrow: "Mission control",
+    title: "Local startup and review state",
+    description: "See the current alpha posture, quick actions, readiness, and the local timeline without hunting through one endless page.",
+  },
+  {
+    id: "partner",
+    label: "Partner Lab",
+    eyebrow: "Co-agent workflows",
+    title: "Planner, routing, benchmark, and workflow proofs",
+    description: "Work on partner behavior as a real co-agent: plan, route, inspect compact context, and review fixture-safe write drills from one focused workspace.",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    eyebrow: "Web config workspace",
+    title: "Provider, model, tool, cache, and local data controls",
+    description: "This is the web UI config surface for cortex-partner: validate config, inspect providers and CLI engines, tune model selection, review dynamic tools, and manage local browser-safe state.",
+  },
+  {
+    id: "operations",
+    label: "Ops",
+    eyebrow: "Boundaries and proofs",
+    title: "Safety rails, execution state, and protocol status",
+    description: "Keep operational boundaries legible: what is disabled, what is proof-only, and which execution surfaces remain CLI-only or metadata-only.",
+  },
+];
+
+const DASHBOARD_SECTION_TO_VIEW: Record<string, DashboardViewId> = {
+  "home-summary": "overview",
+  "quick-actions": "overview",
+  readiness: "overview",
+  "getting-started": "overview",
+  overview: "overview",
+  timeline: "overview",
+  "cli-commands": "overview",
+  "not-implemented": "overview",
+  benchmark: "partner",
+  matchmaker: "partner",
+  "mixed-mode-plans": "partner",
+  "partner-planner-readiness": "partner",
+  "partner-routing": "partner",
+  "token-reduction": "partner",
+  "provider-parity": "partner",
+  "alpha-demo": "partner",
+  config: "settings",
+  setup: "settings",
+  providers: "settings",
+  "cli-engines": "settings",
+  tools: "settings",
+  cache: "settings",
+  "provider-models": "settings",
+  "dynamic-tools-panel": "settings",
+  "local-data": "settings",
+  safety: "operations",
+  "exec-status": "operations",
+  "proto-status": "operations",
+};
 
 interface FlowState {
   previewGenerated: boolean;
@@ -493,46 +563,249 @@ export function mountDashboard(root: HTMLElement, api: DashboardApi): Promise<vo
   return refreshDashboard(elements, api);
 }
 
+function activateDashboardView(root: HTMLElement, viewId: DashboardViewId): void {
+  for (const panel of root.querySelectorAll<HTMLElement>("[data-dashboard-view]")) {
+    const active = panel.dataset.dashboardView === viewId;
+    panel.hidden = !active;
+    panel.classList.toggle("is-active", active);
+  }
+
+  for (const trigger of root.querySelectorAll<HTMLElement>("[data-dashboard-view-trigger]")) {
+    const active = trigger.dataset.dashboardViewTrigger === viewId;
+    trigger.classList.toggle("is-active", active);
+    trigger.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  const mobileSelect = root.querySelector<HTMLSelectElement>("[data-testid='dashboard-view-select']");
+  if (mobileSelect && mobileSelect.value !== viewId) {
+    mobileSelect.value = viewId;
+  }
+}
+
+function viewForDashboardSection(sectionId: string): DashboardViewId {
+  return DASHBOARD_SECTION_TO_VIEW[sectionId] ?? "overview";
+}
+
+function navigateToDashboardSection(root: HTMLElement, sectionId: string): void {
+  const target = root.querySelector<HTMLElement>(`#${sectionId}`);
+  if (!target) {
+    return;
+  }
+
+  activateDashboardView(root, viewForDashboardSection(sectionId));
+
+  if (typeof window !== "undefined" && window.history?.replaceState) {
+    window.history.replaceState(null, "", `#${sectionId}`);
+  }
+
+  if (typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
 function renderStaticShell(root: HTMLElement): DashboardElements {
+  const navMarkup = DASHBOARD_VIEWS.map((view, index) => `
+      <button
+        type="button"
+        class="nav-button${index === 0 ? " is-active" : ""}"
+        data-dashboard-view-trigger="${view.id}"
+        data-testid="dashboard-nav-${view.id}"
+        aria-pressed="${index === 0 ? "true" : "false"}"
+      >
+        <span class="nav-label">${view.label}</span>
+        <span class="nav-copy">${view.title}</span>
+      </button>
+    `).join("");
+  const mobileOptionsMarkup = DASHBOARD_VIEWS.map((view) => `
+      <option value="${view.id}">${view.label}</option>
+    `).join("");
+
   // Static-only template: no user/API values are interpolated here.
   root.innerHTML = `
-    <main class="shell">
-      <header class="hero">
-        <h1>Cortex Partner v0.1 Local Alpha</h1>
-        <p class="subtitle">Local-first LLM routing sidecar</p>
-        <p class="hint">Runs on your machine. API keys stay in env. No cloud account required. All alpha flows remain mock-only.</p>
-      </header>
-      <section id="global-status" class="notice">Loading dashboard data...</section>
-      <section id="home-summary" class="card"></section>
-      <section id="quick-actions" class="card"></section>
-      <section id="readiness" class="card"></section>
-      <section id="not-implemented" class="card"></section>
-      <section id="cli-commands" class="card"></section>
-      <section id="getting-started" class="card"></section>
-      <section id="timeline" class="card"></section>
-      <section id="proto-status" class="card"></section>
-      <section id="overview" class="card"></section>
-      <section id="config" class="card"></section>
-      <section id="providers" class="card"></section>
-      <section id="cli-engines" class="card"></section>
-      <section id="tools" class="card"></section>
-      <section id="cache" class="card"></section>
-      <section id="setup" class="card"></section>
-      <section id="benchmark" class="card"></section>
-      <section id="matchmaker" class="card"></section>
-      <section id="mixed-mode-plans" class="card"></section>
-      <section id="safety" class="card"></section>
-      <section id="exec-status" class="card"></section>
-      <section id="provider-models" class="card"></section>
-      <section id="dynamic-tools-panel" class="card"></section>
-      <section id="partner-planner-readiness" class="card"></section>
-      <section id="partner-routing" class="card"></section>
-      <section id="token-reduction" class="card"></section>
-      <section id="provider-parity" class="card"></section>
-      <section id="local-data" class="card"></section>
-      <section id="alpha-demo" class="card"></section>
+    <main class="shell dashboard-shell">
+      <aside class="dashboard-sidebar">
+        <div class="sidebar-brand">
+          <p class="sidebar-eyebrow">Cortex Partner</p>
+          <h1>Co-Agent Control Room</h1>
+          <p class="sidebar-copy">The dashboard is no longer one endless stack. Switch between overview, partner workflows, settings, and ops from a dedicated workspace menu.</p>
+        </div>
+        <nav class="dashboard-nav" data-testid="dashboard-nav">
+          ${navMarkup}
+        </nav>
+        <div class="sidebar-note">
+          <p class="sidebar-note-label">Web Settings</p>
+          <p>Config validation, providers, CLI engines, model selection, dynamic tools, cache, and local data now live in a dedicated Settings workspace.</p>
+        </div>
+      </aside>
+      <section class="dashboard-stage">
+        <header class="hero hero-panel">
+          <div class="hero-copy">
+            <p class="hero-eyebrow">Local operator cockpit</p>
+            <h1>Cortex Partner UI</h1>
+            <p class="subtitle">A clearer control surface for partner workflows, proofs, and browser-safe configuration.</p>
+            <p class="hint">Runs on your machine. API keys stay in env. Partner planning, settings, and safety boundaries are separated into focused workspaces instead of one long scroll.</p>
+          </div>
+          <div class="hero-aside">
+            <div class="badge-row">
+              <span class="badge badge-accent">menu-driven workspace</span>
+              <span class="badge badge-success">web settings available</span>
+              <span class="badge badge-warning">browser-safe write boundaries</span>
+              <span class="badge badge-neutral">local-first data</span>
+            </div>
+            <div class="hero-stat-grid">
+              <article class="hero-stat">
+                <span>Mode</span>
+                <strong>Local-first</strong>
+              </article>
+              <article class="hero-stat">
+                <span>Config</span>
+                <strong>Web + CLI</strong>
+              </article>
+              <article class="hero-stat">
+                <span>Partner</span>
+                <strong>Workflow lab</strong>
+              </article>
+              <article class="hero-stat">
+                <span>Safety</span>
+                <strong>Proof visible</strong>
+              </article>
+            </div>
+          </div>
+        </header>
+
+        <section id="global-status" class="notice">Loading dashboard data...</section>
+
+        <div class="dashboard-mobile-nav">
+          <label class="control-field compact-field">
+            <span class="info-label">Workspace</span>
+            <select data-testid="dashboard-view-select">
+              ${mobileOptionsMarkup}
+            </select>
+          </label>
+        </div>
+
+        <div class="dashboard-views">
+          <section class="dashboard-view is-active" data-dashboard-view="overview">
+            <div class="view-header">
+              <p class="view-eyebrow">${DASHBOARD_VIEWS[0].eyebrow}</p>
+              <h2>${DASHBOARD_VIEWS[0].title}</h2>
+              <p>${DASHBOARD_VIEWS[0].description}</p>
+            </div>
+            <div class="dashboard-grid dashboard-grid-overview-lead">
+              <section id="home-summary" class="card card-spotlight"></section>
+              <section id="quick-actions" class="card"></section>
+              <section id="readiness" class="card"></section>
+            </div>
+            <div class="dashboard-grid dashboard-grid-overview-body">
+              <section id="getting-started" class="card card-wide"></section>
+              <section id="overview" class="card"></section>
+              <section id="timeline" class="card card-wide"></section>
+              <section id="cli-commands" class="card"></section>
+              <section id="not-implemented" class="card"></section>
+            </div>
+          </section>
+
+          <section class="dashboard-view" data-dashboard-view="partner" hidden>
+            <div class="view-header">
+              <p class="view-eyebrow">${DASHBOARD_VIEWS[1].eyebrow}</p>
+              <h2>${DASHBOARD_VIEWS[1].title}</h2>
+              <p>${DASHBOARD_VIEWS[1].description}</p>
+            </div>
+            <div class="dashboard-grid dashboard-grid-partner">
+              <section id="partner-planner-readiness" class="card card-spotlight"></section>
+              <section id="partner-routing" class="card"></section>
+              <section id="benchmark" class="card"></section>
+              <section id="token-reduction" class="card"></section>
+              <section id="provider-parity" class="card"></section>
+              <section id="matchmaker" class="card"></section>
+              <section id="mixed-mode-plans" class="card"></section>
+              <section id="alpha-demo" class="card card-wide"></section>
+            </div>
+          </section>
+
+          <section class="dashboard-view" data-dashboard-view="settings" hidden>
+            <div class="view-header">
+              <p class="view-eyebrow">${DASHBOARD_VIEWS[2].eyebrow}</p>
+              <h2>${DASHBOARD_VIEWS[2].title}</h2>
+              <p>${DASHBOARD_VIEWS[2].description}</p>
+            </div>
+            <div class="dashboard-grid dashboard-grid-settings-lead">
+              <section id="config" class="card card-spotlight"></section>
+              <section id="setup" class="card"></section>
+              <section id="cache" class="card"></section>
+            </div>
+            <div class="dashboard-grid dashboard-grid-settings-core">
+              <section id="providers" class="card"></section>
+              <section id="cli-engines" class="card"></section>
+              <section id="tools" class="card"></section>
+            </div>
+            <div class="dashboard-grid dashboard-grid-settings-wide">
+              <section id="provider-models" class="card card-wide"></section>
+              <section id="dynamic-tools-panel" class="card card-wide"></section>
+            </div>
+            <div class="dashboard-grid dashboard-grid-settings-tail">
+              <section id="local-data" class="card"></section>
+            </div>
+          </section>
+
+          <section class="dashboard-view" data-dashboard-view="operations" hidden>
+            <div class="view-header">
+              <p class="view-eyebrow">${DASHBOARD_VIEWS[3].eyebrow}</p>
+              <h2>${DASHBOARD_VIEWS[3].title}</h2>
+              <p>${DASHBOARD_VIEWS[3].description}</p>
+            </div>
+            <div class="dashboard-grid dashboard-grid-operations">
+              <section id="safety" class="card card-spotlight"></section>
+              <section id="exec-status" class="card"></section>
+              <section id="proto-status" class="card"></section>
+            </div>
+          </section>
+        </div>
+      </section>
     </main>
   `;
+
+  for (const trigger of root.querySelectorAll<HTMLElement>("[data-dashboard-view-trigger]")) {
+    trigger.addEventListener("click", () => {
+      const viewId = trigger.dataset.dashboardViewTrigger as DashboardViewId | undefined;
+      if (viewId) {
+        activateDashboardView(root, viewId);
+      }
+    });
+  }
+
+  const mobileSelect = root.querySelector<HTMLSelectElement>("[data-testid='dashboard-view-select']");
+  mobileSelect?.addEventListener("change", () => {
+    activateDashboardView(root, mobileSelect.value as DashboardViewId);
+  });
+
+  root.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest<HTMLAnchorElement>("a[href^='#']");
+    if (!anchor) {
+      return;
+    }
+
+    const sectionId = anchor.getAttribute("href")?.slice(1);
+    if (!sectionId) {
+      return;
+    }
+
+    const section = root.querySelector<HTMLElement>(`#${sectionId}`);
+    if (!section) {
+      return;
+    }
+
+    event.preventDefault();
+    navigateToDashboardSection(root, sectionId);
+  });
+
+  const initialHash = typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") : "";
+  if (initialHash && root.querySelector<HTMLElement>(`#${initialHash}`)) {
+    navigateToDashboardSection(root, initialHash);
+  } else {
+    activateDashboardView(root, "overview");
+  }
 
   const get = (id: string): HTMLElement => {
     const el = root.querySelector<HTMLElement>(`#${id}`);
@@ -572,6 +845,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     tokenReduction: get("token-reduction"),
     providerParity: get("provider-parity"),
     alphaDemoPanel: get("alpha-demo"),
+    navigateToSection: (sectionId: string) => navigateToDashboardSection(root, sectionId),
   };
 }
 
@@ -2687,26 +2961,90 @@ function renderConfig(
   config: Awaited<ReturnType<DashboardApi["getConfigStatus"]>>,
   onValidate: (resultEl: HTMLElement, button: HTMLButtonElement) => Promise<void>,
 ): void {
-  const container = document.createElement("div");
-  container.appendChild(renderKeyValue("Provider config loaded", formatStatus(config.provider_config.loaded)));
-  container.appendChild(renderKeyValue("CLI config loaded", formatStatus(config.cli_engine_config.loaded)));
-  container.appendChild(renderKeyValue("Provider count", config.provider_config.provider_count));
-  container.appendChild(renderKeyValue("CLI engine count", config.cli_engine_config.engine_count));
+  const statusCards = document.createElement("div");
+  statusCards.className = "metric-grid";
+  statusCards.appendChild(
+    createMetricCard(
+      "Provider config",
+      formatStatus(config.provider_config.loaded),
+      `${config.provider_config.provider_count} configured providers`,
+      toneFromBoolean(config.provider_config.loaded),
+    ),
+  );
+  statusCards.appendChild(
+    createMetricCard(
+      "CLI engines",
+      formatStatus(config.cli_engine_config.loaded),
+      `${config.cli_engine_config.engine_count} configured engines`,
+      toneFromBoolean(config.cli_engine_config.loaded),
+    ),
+  );
+  statusCards.appendChild(
+    createMetricCard(
+      "Warnings",
+      String(config.warnings.length),
+      config.warnings.length > 0 ? "review before real provider work" : "clean browser-visible config state",
+      config.warnings.length > 0 ? "warning" : "success",
+    ),
+  );
+  statusCards.appendChild(createMetricCard("UI mode", "web settings", "this page is the browser config workspace", "accent"));
 
-  appendText(container, "p", "Warnings:");
-  container.appendChild(renderList(config.warnings, { emptyText: "None" }));
+  const details = document.createElement("div");
+  details.className = "info-grid";
+  details.appendChild(createInfoPair("Provider config loaded", formatStatus(config.provider_config.loaded)));
+  details.appendChild(createInfoPair("CLI config loaded", formatStatus(config.cli_engine_config.loaded)));
+  details.appendChild(createInfoPair("Provider count", String(config.provider_config.provider_count)));
+  details.appendChild(createInfoPair("CLI engine count", String(config.cli_engine_config.engine_count)));
+
+  const workspaceMap = renderCard(
+    "Settings Workspace",
+    [
+      createText("p", "Use this web UI to validate config health, inspect providers and CLI engines, select models, review dynamic tools, refresh cache, and manage local browser-safe state."),
+      renderList([
+        "Provider config and warnings",
+        "CLI engine readiness",
+        "Provider model selection",
+        "Dynamic tool exposure and toggles",
+        "Cache refresh and local data controls",
+      ]),
+    ],
+    "callout",
+  );
+
+  const warningsList = renderCard(
+    "Warnings",
+    [renderList(config.warnings, { emptyText: "No config warnings." })],
+  );
 
   const button = document.createElement("button");
   button.type = "button";
   safeSetText(button, "Validate Config");
-  const result = document.createElement("div");
-  result.className = "muted";
+  const result = createStatusLine();
+
+  const actions = document.createElement("div");
+  actions.className = "button-row";
+  actions.appendChild(button);
 
   button.addEventListener("click", () => {
     void onValidate(result, button);
   });
 
-  clearAndAppend(target, createText("h2", "Config"), container, button, result);
+  clearAndAppend(
+    target,
+    createSectionHeader("Settings Hub", "The browser-side configuration workspace for cortex-partner."),
+    createBadgeRow([
+      { label: "web config UI", tone: "accent" },
+      { label: "provider aware", tone: "success" },
+      { label: "local browser state", tone: "neutral" },
+      { label: "no secret values shown", tone: "warning" },
+    ]),
+    statusCards,
+    details,
+    workspaceMap,
+    warningsList,
+    actions,
+    result,
+  );
 }
 
 function renderProviders(
@@ -3658,7 +3996,7 @@ async function refreshDashboard(
     const tryRunSafeDemo = () => {
       const button = elements.quickActions.querySelector<HTMLButtonElement>("[data-testid='quick-run-safe-demo']");
       const alphaRun = elements.alphaDemoPanel.querySelector<HTMLButtonElement>("[data-testid='run-safe-demo']");
-      elements.alphaDemoPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+      elements.navigateToSection("alpha-demo");
       if (button) button.disabled = true;
       if (alphaRun) alphaRun.click();
       if (button) {
@@ -3671,8 +4009,8 @@ async function refreshDashboard(
     renderQuickActions(
       elements.quickActions,
       tryRunSafeDemo,
-      () => elements.benchmark.scrollIntoView({ behavior: "smooth", block: "start" }),
-      () => elements.matchmaker.scrollIntoView({ behavior: "smooth", block: "start" }),
+      () => elements.navigateToSection("benchmark"),
+      () => elements.navigateToSection("matchmaker"),
     );
 
     renderProtoStatus(elements.protoStatus);

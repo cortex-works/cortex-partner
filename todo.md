@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `apps/web/src/dashboard_ui.ts`, `apps/web/src/styles.css`, and `apps/web/src/dashboard_ui.test.ts`: the dashboard shell no longer dumps every section into one anchor-only long-scroll page; it now uses a menu-driven multi-workspace layout with dedicated `Overview`, `Partner Lab`, `Settings`, and `Ops` views, and the existing config surface is promoted into a coherent `Settings Hub` web UI.
+
 - `cortex-cli/src/test_support.rs`, `cortex-cli/src/dynamic_tools.rs`, `cortex-cli/src/partner_workflow.rs`, `cortex-cli/src/token_bench.rs`, `apps/web/src/dashboard_ui.test.ts`, `scripts/partner-context-budget-proof.sh`, and `todo.md`: partner workflow and token benchmark tests now share one process-wide test lock for `cwd` and env mutation instead of per-module mutexes, which removes a flaky parallel-test surface; dashboard workflow coverage and context-budget proof coverage now include the new backlog-processing and fixture-write presets, and this file no longer leaves active backlog entries open.
 
 - `cortex-cli/src/main.rs`, `cortex-cli/src/partner_workflow.rs`, `scripts/thai-election-live-assessment.sh`, `benchmarks/thai-election-2026/src/live-assessment.mjs`, and `docs/thai-election-cortex-partner-live-assessment.md`: `cortex partner run --native-tools` now supports structured `--json` output with aggregated provider usage, the native loop applies a concise-answer rewrite when local models over-answer, and the Thai election live assessment harness/report now consume the structured partner telemetry and capture the real tradeoff seen on local Ollama: faster wall clock than the packed baseline, but higher provider-token usage.
@@ -44,6 +46,8 @@ No active backlog remains in this file. Longer-horizon items below are intention
 - Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
+
+- Bad practice fixed: the web dashboard was still treating navigation as a single anchor-scroll stack, which buried settings/config behind unrelated cards and made the browser UI feel like a dump of sections instead of an operator workspace; the shell now uses explicit workspaces and a dedicated settings hub.
 
 - Bad practice fixed: the Thai election live assessment was parsing partner native-tool traces from ad-hoc text logs with regex and had no stable machine-readable contract; it now consumes structured `partner run --json` telemetry, and the native loop has an explicit concise-answer repair pass so live benchmark results stay comparable instead of drifting into verbose model-specific output.
 

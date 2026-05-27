@@ -856,6 +856,45 @@ function deferred<T>() {
 }
 
 describe("dashboard render safety", () => {
+  it("renders workspace navigation and exposes the settings hub", async () => {
+    const root = document.createElement("div");
+
+    await mountDashboard(root, mockApi());
+
+    const nav = root.querySelector("[data-testid='dashboard-nav']");
+    const mobileSelect = root.querySelector("[data-testid='dashboard-view-select']") as HTMLSelectElement | null;
+    const config = root.querySelector("#config");
+
+    expect(nav?.textContent).toContain("Overview");
+    expect(nav?.textContent).toContain("Partner Lab");
+    expect(nav?.textContent).toContain("Settings");
+    expect(nav?.textContent).toContain("Ops");
+    expect(mobileSelect?.value).toBe("overview");
+    expect(config?.textContent).toContain("Settings Hub");
+    expect(root.textContent).toContain("Web Settings");
+  });
+
+  it("switches to the settings workspace from the menu", async () => {
+    const root = document.createElement("div");
+
+    await mountDashboard(root, mockApi());
+
+    const overviewPanel = root.querySelector("[data-dashboard-view='overview']") as HTMLElement | null;
+    const settingsPanel = root.querySelector("[data-dashboard-view='settings']") as HTMLElement | null;
+    const settingsTrigger = root.querySelector("[data-dashboard-view-trigger='settings']") as HTMLButtonElement | null;
+    const mobileSelect = root.querySelector("[data-testid='dashboard-view-select']") as HTMLSelectElement | null;
+
+    expect(overviewPanel?.hidden).toBe(false);
+    expect(settingsPanel?.hidden).toBe(true);
+
+    settingsTrigger?.click();
+
+    expect(overviewPanel?.hidden).toBe(true);
+    expect(settingsPanel?.hidden).toBe(false);
+    expect(mobileSelect?.value).toBe("settings");
+    expect(settingsPanel?.textContent).toContain("Provider, model, tool, cache, and local data controls");
+  });
+
   it("provider card with malicious display_name does not create script/img nodes", async () => {
     const root = document.createElement("div");
     const api = mockApi({
