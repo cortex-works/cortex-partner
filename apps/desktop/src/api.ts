@@ -4,6 +4,7 @@ import type {
   CliEngineRecord,
   ConfigSummary,
   ControlRoomSnapshot,
+  DynamicToolRecord,
   EngineValidation,
   McpResourceSetting,
   McpClient,
@@ -143,6 +144,17 @@ type TauriMcpResourceSetting = {
   enabled: boolean;
 };
 
+type TauriDynamicToolRecord = {
+  tool_id: string;
+  display_name: string;
+  description: string;
+  category: string;
+  safety_level: string;
+  enabled_by_default: boolean;
+  enabled: boolean;
+  mcp_exposed: boolean;
+};
+
 type TauriProviderEnabledMutation = {
   provider_id: string;
   enabled: boolean;
@@ -150,6 +162,11 @@ type TauriProviderEnabledMutation = {
 
 type TauriCliEngineEnabledMutation = {
   engine_id: string;
+  enabled: boolean;
+};
+
+type TauriDynamicToolMutation = {
+  tool_id: string;
   enabled: boolean;
 };
 
@@ -193,6 +210,18 @@ type BrowserCliEnginesResponse = {
     enabled: boolean;
     executable: string;
     probe_required: boolean;
+  }>;
+};
+
+type BrowserDynamicToolsResponse = {
+  ok: boolean;
+  tools: Array<{
+    tool_id: string;
+    display_name: string;
+    safety_level: string;
+    enabled: boolean;
+    mcp_exposed: boolean;
+    provider_native_compatible: boolean;
   }>;
 };
 
@@ -452,6 +481,19 @@ function normalizeMcpResourceSetting(setting: TauriMcpResourceSetting): McpResou
   };
 }
 
+function normalizeDynamicTool(record: TauriDynamicToolRecord | BrowserDynamicToolsResponse["tools"][number]): DynamicToolRecord {
+  return {
+    toolId: record.tool_id,
+    displayName: record.display_name,
+    description: "description" in record ? record.description : (record.provider_native_compatible ? "Available for provider native compatibility" : "Dynamic tool"),
+    category: "category" in record ? record.category : (record.provider_native_compatible ? "readonly" : "compatibility"),
+    safetyLevel: record.safety_level,
+    enabledByDefault: "enabled_by_default" in record ? record.enabled_by_default : record.enabled,
+    enabled: record.enabled,
+    mcpExposed: record.mcp_exposed,
+  };
+}
+
 function identityKey(value: string | null | undefined): string {
   return (value ?? "")
     .toLowerCase()
@@ -469,6 +511,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
     setupCliEngines,
     providerModels,
     validations,
+    dynamicTools,
     mcpResources,
     mcpResourceSettings,
     mcpSnippet,
@@ -482,6 +525,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
     invoke<TauriSetupCliEnginesResponse>("list_setup_cli_engines"),
     invoke<TauriProviderModelsResponse>("list_provider_models"),
     invoke<TauriCliEngineValidation[]>("get_cli_engine_validations", { limit: 25 }),
+    invoke<TauriDynamicToolRecord[]>("list_dynamic_tools"),
     invoke<string[]>("list_mcp_resources"),
     invoke<TauriMcpResourceSetting[]>("list_mcp_resource_settings"),
     invoke<TauriMcpSnippet>("generate_mcp_config_snippet", { client }),
@@ -555,6 +599,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
         validation: validationMap.get(engineId) ?? null,
       };
     }),
+    dynamicTools: dynamicTools.map(normalizeDynamicTool),
     validations: normalizedValidations,
     mcpResources,
     mcpResourceSettings: mcpResourceSettings.map(normalizeMcpResourceSetting),
@@ -568,7 +613,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
 }
 
 async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapshot> {
-  const [status, configStatus, providers, cliEngines, validations, setupProviders, setupCliEngines, providerModels] = await Promise.all([
+  const [status, configStatus, providers, cliEngines, validations, setupProviders, setupCliEngines, providerModels, dynamicTools] = await Promise.all([
     requestJson<BrowserStatusResponse>("/api/status"),
     requestJson<BrowserConfigStatusResponse>("/api/config/status"),
     requestJson<BrowserProvidersResponse>("/api/providers"),
@@ -577,6 +622,7 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
     requestJson<BrowserSetupProvidersResponse>("/api/setup/providers"),
     requestJson<BrowserSetupCliEnginesResponse>("/api/setup/cli-engines"),
     requestJson<BrowserProviderModelsResponse>("/api/models").catch(() => ({ providers: [] })),
+    requestJson<BrowserDynamicToolsResponse>("/api/tools/dynamic").catch(() => ({ ok: true, tools: [] })),
   ]);
 
   const normalizedValidations = validations.validations.map(normalizeValidation);
@@ -652,6 +698,7 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
         validation,
       };
     }),
+    dynamicTools: dynamicTools.tools.map(normalizeDynamicTool),
     validations: normalizedValidations,
     mcpResources: [],
     mcpResourceSettings: [],
@@ -756,6 +803,18 @@ export async function setCliEngineEnabled(engineId: string, enabled: boolean): P
   }
 
   throw new Error("CLI engine enablement management is available in Tauri desktop mode only.");
+}
+
+export async function setDynamicToolEnabled(toolId: string, enabled: boolean): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke<TauriDynamicToolMutation>("set_dynamic_tool_enabled", { tool_id: toolId, enabled });
+    return;
+  }
+
+  await requestJson(`/api/tools/dynamic/${encodeURIComponent(toolId)}/enabled`, {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export async function setProviderApiKey(providerId: string, apiKey: string): Promise<void> {

@@ -151,6 +151,24 @@ pub struct McpResourceMutation {
 }
 
 #[derive(Debug, Serialize)]
+pub struct DynamicToolRecord {
+    pub tool_id: String,
+    pub display_name: String,
+    pub description: String,
+    pub category: String,
+    pub safety_level: String,
+    pub enabled_by_default: bool,
+    pub enabled: bool,
+    pub mcp_exposed: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DynamicToolMutation {
+    pub tool_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
 pub struct SetupProvidersSnapshot {
     pub providers: Vec<SetupProviderRecord>,
     pub summary: SetupProvidersSummary,
@@ -453,6 +471,10 @@ fn cli_engine_enabled_setting_key(engine_id: &str) -> String {
     format!("cli_engine.{engine_id}.enabled")
 }
 
+fn dynamic_tool_enabled_setting_key(tool_id: &str) -> String {
+    format!("dynamic_tool.{tool_id}.enabled")
+}
+
 fn mcp_resource_setting_key(resource_uri: &str) -> String {
     let normalized = resource_uri
         .chars()
@@ -465,6 +487,111 @@ fn mcp_resource_setting_key(resource_uri: &str) -> String {
         })
         .collect::<String>();
     format!("mcp.resource.{normalized}.enabled")
+}
+
+fn default_dynamic_tool_catalog() -> Vec<DynamicToolRecord> {
+    vec![
+        DynamicToolRecord {
+            tool_id: "project.files.list".to_string(),
+            display_name: "List Project Files".to_string(),
+            description: "List capped directory entries under the project root".to_string(),
+            category: "project_readonly".to_string(),
+            safety_level: "readonly".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+        },
+        DynamicToolRecord {
+            tool_id: "project.files.read".to_string(),
+            display_name: "Read Project File".to_string(),
+            description: "Return a capped preview for a project file; denies .env and key material".to_string(),
+            category: "project_readonly".to_string(),
+            safety_level: "readonly".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+        },
+        DynamicToolRecord {
+            tool_id: "project.search_text".to_string(),
+            display_name: "Search Project Text".to_string(),
+            description: "Return capped text search hits under the project root".to_string(),
+            category: "project_readonly".to_string(),
+            safety_level: "readonly".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+        },
+        DynamicToolRecord {
+            tool_id: "project.todo.scan".to_string(),
+            display_name: "Scan TODO Markers".to_string(),
+            description: "Scan capped TODO, FIXME, XXX, and HACK markers under the project root".to_string(),
+            category: "project_processing".to_string(),
+            safety_level: "readonly".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+        },
+        DynamicToolRecord {
+            tool_id: "project.git.status".to_string(),
+            display_name: "Git Status".to_string(),
+            description: "Return a concise git status summary".to_string(),
+            category: "git_readonly".to_string(),
+            safety_level: "readonly".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+        },
+        DynamicToolRecord {
+            tool_id: "project.git.diff_summary".to_string(),
+            display_name: "Git Diff Summary".to_string(),
+            description: "Return a concise git diffstat summary".to_string(),
+            category: "git_readonly".to_string(),
+            safety_level: "readonly".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+        },
+        DynamicToolRecord {
+            tool_id: "cortex.provider.health".to_string(),
+            display_name: "Provider Health".to_string(),
+            description: "Return configured provider health metadata without secrets".to_string(),
+            category: "cortex_status".to_string(),
+            safety_level: "readonly".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+        },
+        DynamicToolRecord {
+            tool_id: "project.files.write_plan".to_string(),
+            display_name: "Write Plan Preview".to_string(),
+            description: "Build a dry-run single-file write plan preview with diff preview and safety findings".to_string(),
+            category: "project_write_preview".to_string(),
+            safety_level: "write_preview".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: false,
+        },
+        DynamicToolRecord {
+            tool_id: "project.files.fixture_apply".to_string(),
+            display_name: "Fixture Apply".to_string(),
+            description: "Apply a dry-run write plan only inside an explicit or auto-created temp fixture root".to_string(),
+            category: "project_fixture_write".to_string(),
+            safety_level: "fixture_write".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: false,
+        },
+        DynamicToolRecord {
+            tool_id: "project.files.fixture_rollback".to_string(),
+            display_name: "Fixture Rollback".to_string(),
+            description: "Rollback a prior fixture-only write execution inside the recorded temp fixture root".to_string(),
+            category: "project_fixture_write".to_string(),
+            safety_level: "fixture_write".to_string(),
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: false,
+        },
+    ]
 }
 
 fn master_key_path() -> PathBuf {
@@ -562,6 +689,14 @@ fn provider_enabled_state(provider: &ProviderConfig, db: &Database) -> Result<bo
 
 fn cli_engine_enabled_state(engine_id: &str, default_enabled: bool, db: &Database) -> Result<bool, String> {
     let key = cli_engine_enabled_setting_key(engine_id);
+    match browser_setting_value(db, &key)? {
+        Some(value) => Ok(value.parse::<bool>().unwrap_or(default_enabled)),
+        None => Ok(default_enabled),
+    }
+}
+
+fn dynamic_tool_enabled_from_db(db: &Database, tool_id: &str, default_enabled: bool) -> Result<bool, String> {
+    let key = dynamic_tool_enabled_setting_key(tool_id);
     match browser_setting_value(db, &key)? {
         Some(value) => Ok(value.parse::<bool>().unwrap_or(default_enabled)),
         None => Ok(default_enabled),
@@ -1214,6 +1349,49 @@ pub fn set_cli_engine_enabled_impl(
     )?;
 
     Ok(CliEngineEnabledMutation { engine_id, enabled })
+}
+
+pub fn list_dynamic_tools_impl() -> Result<Vec<DynamicToolRecord>, String> {
+    let db = open_db()?;
+    let tools = default_dynamic_tool_catalog()
+        .into_iter()
+        .map(|tool| {
+            let enabled = dynamic_tool_enabled_from_db(&db, &tool.tool_id, tool.enabled_by_default)?;
+            let mcp_exposed = enabled && tool.safety_level == "readonly";
+            Ok(DynamicToolRecord {
+                tool_id: tool.tool_id,
+                display_name: tool.display_name,
+                description: tool.description,
+                category: tool.category,
+                safety_level: tool.safety_level,
+                enabled_by_default: tool.enabled_by_default,
+                enabled,
+                mcp_exposed,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(tools)
+}
+
+pub fn set_dynamic_tool_enabled_impl(
+    tool_id: String,
+    enabled: bool,
+) -> Result<DynamicToolMutation, String> {
+    let exists = default_dynamic_tool_catalog()
+        .iter()
+        .any(|tool| tool.tool_id == tool_id);
+    if !exists {
+        return Err(format!("unknown tool_id: {tool_id}"));
+    }
+
+    let db = open_db()?;
+    browser_setting(
+        &db,
+        &dynamic_tool_enabled_setting_key(&tool_id),
+        Some(&enabled.to_string()),
+    )?;
+
+    Ok(DynamicToolMutation { tool_id, enabled })
 }
 
 fn default_mcp_resource_entries(registry: &CliEngineRegistry) -> Vec<McpResourceSetting> {

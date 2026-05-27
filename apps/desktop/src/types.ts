@@ -1,6 +1,6 @@
 export type RuntimeMode = "tauri" | "browser-preview";
 
-export type ControlRoomView = "overview" | "providers" | "engines" | "mcp" | "diagnostics";
+export type ControlRoomView = "overview" | "providers" | "engines" | "tools" | "mcp" | "diagnostics";
 
 export type McpClient = "claude_desktop" | "generic_stdio";
 
@@ -82,6 +82,17 @@ export interface McpResourceSetting {
   enabled: boolean;
 }
 
+export interface DynamicToolRecord {
+  toolId: string;
+  displayName: string;
+  description: string;
+  category: string;
+  safetyLevel: string;
+  enabledByDefault: boolean;
+  enabled: boolean;
+  mcpExposed: boolean;
+}
+
 export interface CliEngineRecord {
   engineId: string;
   displayName: string;
@@ -113,6 +124,7 @@ export interface ControlRoomSnapshot {
   config: ConfigSummary;
   providers: ProviderRecord[];
   cliEngines: CliEngineRecord[];
+  dynamicTools: DynamicToolRecord[];
   validations: EngineValidation[];
   mcpResources: string[];
   mcpResourceSettings: McpResourceSetting[];

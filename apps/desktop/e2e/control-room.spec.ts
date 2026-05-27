@@ -65,4 +65,16 @@ test.describe("Desktop control room browser preview", () => {
     await expect(page.locator("[data-testid='diagnostics-json']")).toContainText("browser-preview");
     await expect(page.locator("[data-testid='diagnostics-json']")).toContainText("provider_actions_required");
   });
+
+  test("uses the tools workspace as a live dynamic tool control surface", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("[data-testid='view-tools']").click();
+
+    await expect(page.locator("[data-testid='tools-grid']")).toBeVisible();
+    await expect(page.locator("[data-testid='tool-detail-card']")).toContainText("project.files.list");
+
+    await page.locator("[data-testid='tool-card-project.files.read']").click();
+    await expect(page.locator("[data-testid='tool-detail-card']")).toContainText("project.files.read");
+    await expect(page.locator("[data-testid='tool-enabled-toggle']")).toBeVisible();
+  });
 });

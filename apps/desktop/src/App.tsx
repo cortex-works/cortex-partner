@@ -9,6 +9,7 @@ import {
   runtimeLabel,
   setMcpResourceEnabled,
   setCliEngineEnabled,
+  setDynamicToolEnabled,
   setProviderEnabled,
   setProviderApiKey,
   setProviderAutoModel,
@@ -20,6 +21,7 @@ import type {
   ConfigSummary,
   ControlRoomSnapshot,
   ControlRoomView,
+  DynamicToolRecord,
   EngineValidation,
   McpClient,
   ProviderRecord,
@@ -66,6 +68,16 @@ const VIEWS: Array<{
     eyebrow: "Execution",
     title: "Executable availability, validation signals, and guard posture",
     description: "Compare CLI engines from a dedicated list, then inspect probe commands, prompt checks, and mutation guard posture in context.",
+  },
+  {
+    id: "tools",
+    group: "environment",
+    icon: "T",
+    label: "Tools",
+    navNote: "Dynamic tool exposure and safety",
+    eyebrow: "Automation",
+    title: "Dynamic tool exposure, safety classes, and MCP visibility",
+    description: "Manage which dynamic tools are enabled and exposed to MCP from a page built for operational control instead of buried toggles.",
   },
   {
     id: "mcp",
@@ -175,6 +187,20 @@ function providerTone(provider: ProviderRecord): SurfaceTone {
     return "danger";
   }
   return (provider.warnings?.length ?? 0) > 0 ? "warning" : "success";
+}
+
+function toolTone(tool: DynamicToolRecord): SurfaceTone {
+  if (!tool.enabled) {
+    return "warning";
+  }
+  if (tool.safetyLevel !== "readonly") {
+    return "accent";
+  }
+  return tool.mcpExposed ? "success" : "neutral";
+}
+
+function toolIssueCount(tool: DynamicToolRecord): number {
+  return tool.enabled ? 0 : 1;
 }
 
 function validationTone(validation: EngineValidation): SurfaceTone {
@@ -289,6 +315,7 @@ function App() {
   const [mcpClient, setMcpClient] = useState<McpClient>("claude_desktop");
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
+  const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const [providerApiKeyInput, setProviderApiKeyInput] = useState("");
   const [providerQuery, setProviderQuery] = useState("");
   const [engineQuery, setEngineQuery] = useState("");
@@ -614,8 +641,28 @@ function App() {
     }
   };
 
+  const handleDynamicToolEnabled = async (toolId: string, enabled: boolean) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await setDynamicToolEnabled(toolId, enabled);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setMessage(`Dynamic tool ${enabled ? "enabled" : "disabled"}: ${toolId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Dynamic tool update failed");
+      setMessage("Dynamic tool update failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const providerRecords = snapshot?.providers ?? [];
   const engineRecords = snapshot?.cliEngines ?? [];
+  const toolRecords = snapshot?.dynamicTools ?? [];
   const visibleProviders = providerRecords.filter((provider) => {
     if (!deferredProviderQuery) {
       return true;
@@ -656,6 +703,19 @@ function App() {
   }, [selectedEngineId, visibleEngines]);
 
   useEffect(() => {
+    if (!toolRecords.length) {
+      if (selectedToolId !== null) {
+        setSelectedToolId(null);
+      }
+      return;
+    }
+
+    if (!toolRecords.some((tool) => tool.toolId === selectedToolId)) {
+      setSelectedToolId(toolRecords[0].toolId);
+    }
+  }, [selectedToolId, toolRecords]);
+
+  useEffect(() => {
     setProviderApiKeyInput("");
   }, [selectedProviderId]);
 
@@ -664,8 +724,10 @@ function App() {
   const summaryTone = config ? statusTone(config.providerConfigValid && config.cliEngineConfigValid, config.warnings.length + config.cliEngineWarnings.length) : "warning";
   const selectedProvider = visibleProviders.find((provider) => provider.providerId === selectedProviderId) ?? null;
   const selectedEngine = visibleEngines.find((engine) => engine.engineId === selectedEngineId) ?? null;
+  const selectedTool = toolRecords.find((tool) => tool.toolId === selectedToolId) ?? null;
   const enabledProviderCount = providerRecords.filter((provider) => provider.enabled).length;
   const enabledEngineCount = engineRecords.filter((engine) => engine.enabled).length;
+  const enabledToolCount = toolRecords.filter((tool) => tool.enabled).length;
   const providerWarningCount = providerRecords.reduce((total, provider) => total + provider.warnings.length, 0);
   const engineWarningCount = engineRecords.reduce((total, engine) => total + engine.warnings.length, 0);
   const missingProviderKeyCount = providerRecords.filter((provider) => provider.enabled && !!provider.apiKeyEnv && !provider.apiKeyPresent).length;
@@ -980,6 +1042,60 @@ function App() {
     </>
   );
 
+  const renderToolsMain = () => (
+    <>
+      <section className="toolbar-card">
+        <div>
+          <p className="panel-eyebrow">Dynamic tools</p>
+          <h3>Search and compare tools</h3>
+          <p className="muted-copy">Control which dynamic tools are enabled and whether they stay MCP-exposed or remain local-only.</p>
+        </div>
+      </section>
+
+      <section className="panel-card">
+        <div className="pill-row">
+          <span className="tone-pill tone-accent">{formatNumber(toolRecords.length)} shown</span>
+          <span className="tone-pill tone-success">{formatNumber(enabledToolCount)} active</span>
+          <span className={`tone-pill tone-${toolRecords.some((tool) => !tool.enabled) ? "warning" : "success"}`}>{toolRecords.some((tool) => !tool.enabled) ? `${formatNumber(toolRecords.filter((tool) => !tool.enabled).length)} disabled` : "all enabled"}</span>
+          <span className={`tone-pill tone-${toolRecords.some((tool) => tool.safetyLevel !== "readonly") ? "warning" : "success"}`}>{toolRecords.some((tool) => tool.safetyLevel !== "readonly") ? "write-capable tools included" : "readonly only"}</span>
+        </div>
+        <div className="record-list" data-testid="tools-grid">
+          {toolRecords.length > 0 ? (
+            toolRecords.map((tool) => (
+              <button
+                key={tool.toolId}
+                type="button"
+                className={`record-tile tone-${toolTone(tool)}${selectedTool?.toolId === tool.toolId ? " is-selected" : ""}`}
+                data-testid={`tool-card-${tool.toolId}`}
+                onClick={() => setSelectedToolId(tool.toolId)}
+              >
+                <div className="record-tile-top">
+                  <div className="record-tile-head">
+                    <span className="record-icon">{tool.displayName.slice(0, 1).toUpperCase()}</span>
+                    <div>
+                      <strong>{tool.displayName}</strong>
+                      <small>{formatEntityText(tool.category)}</small>
+                    </div>
+                  </div>
+                  <span className={`tone-pill tone-${toolTone(tool)}`}>{tool.enabled ? "enabled" : "disabled"}</span>
+                </div>
+                <p className="record-summary">{tool.description}</p>
+                <div className="record-meta">
+                  <span className="meta-chip">{tool.toolId}</span>
+                  <span className="meta-chip">{tool.safetyLevel}</span>
+                  <span className="meta-chip">{tool.mcpExposed ? "mcp exposed" : "local only"}</span>
+                  <span className="meta-chip">{toolIssueCount(tool) > 0 ? "disabled" : "active"}</span>
+                </div>
+              </button>
+            ))
+          ) : (
+            <div className="empty-state">No dynamic tools were returned by the backend.</div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+
   const renderMcpMain = () => {
     if (!snapshot) {
       return null;
@@ -1158,6 +1274,70 @@ function App() {
     );
   };
 
+  const renderToolsInspector = () => {
+    if (!selectedTool) {
+      return (
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Tools focus</p>
+              <h3>Select a tool</h3>
+            </div>
+          </div>
+          <p className="muted-copy">Choose a dynamic tool from the list to inspect safety level, MCP exposure, and enablement controls.</p>
+        </article>
+      );
+    }
+
+    return (
+      <>
+        <article className="panel-card inspector-card" data-testid="tool-detail-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">{formatEntityText(selectedTool.category)}</p>
+              <h3>{selectedTool.displayName}</h3>
+            </div>
+            <span className={`tone-pill tone-${toolTone(selectedTool)}`}>{selectedTool.enabled ? "enabled" : "disabled"}</span>
+          </div>
+          <label className="toggle-card">
+            <div>
+              <strong>Tool enabled</strong>
+              <p className="muted-copy">Disable this tool to remove it from local use without deleting the catalog entry.</p>
+            </div>
+            <input
+              type="checkbox"
+              checked={selectedTool.enabled}
+              onChange={(event) => void handleDynamicToolEnabled(selectedTool.toolId, event.target.checked)}
+              disabled={loading}
+              data-testid="tool-enabled-toggle"
+            />
+          </label>
+          <dl className="definition-stack">
+            <div><dt>Tool ID</dt><dd>{selectedTool.toolId}</dd></div>
+            <div><dt>Safety level</dt><dd>{selectedTool.safetyLevel}</dd></div>
+            <div><dt>MCP exposure</dt><dd>{selectedTool.mcpExposed ? "exposed" : "local only"}</dd></div>
+            <div><dt>Enabled by default</dt><dd>{selectedTool.enabledByDefault ? "yes" : "no"}</dd></div>
+          </dl>
+        </article>
+
+        <article className="panel-card inspector-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Tool summary</p>
+              <h3>Operator notes</h3>
+            </div>
+          </div>
+          <p className="muted-copy">{selectedTool.description}</p>
+          <div className="pill-row">
+            <span className="tone-pill tone-accent">{selectedTool.category}</span>
+            <span className={`tone-pill tone-${selectedTool.mcpExposed ? "success" : "neutral"}`}>{selectedTool.mcpExposed ? "mcp exposed" : "local only"}</span>
+            <span className={`tone-pill tone-${selectedTool.enabled ? "success" : "warning"}`}>{selectedTool.enabled ? "active" : "disabled"}</span>
+          </div>
+        </article>
+      </>
+    );
+  };
+
   const renderMainContent = () => {
     if (!snapshot || !config) {
       return (
@@ -1180,6 +1360,8 @@ function App() {
         return renderProvidersMain();
       case "engines":
         return renderEnginesMain();
+      case "tools":
+        return renderToolsMain();
       case "mcp":
         return renderMcpMain();
       case "diagnostics":
@@ -1587,6 +1769,8 @@ function App() {
         return renderProviderInspector();
       case "engines":
         return renderEngineInspector();
+      case "tools":
+        return renderToolsInspector();
       case "mcp":
         return renderMcpInspector();
       case "diagnostics":

@@ -25,6 +25,8 @@ fn main() {
             commands::delete_provider_api_key,
             commands::set_provider_enabled,
             commands::set_cli_engine_enabled,
+            commands::list_dynamic_tools,
+            commands::set_dynamic_tool_enabled,
             commands::generate_mcp_config_snippet,
             commands::validate_config,
             commands::probe_cli_engines,

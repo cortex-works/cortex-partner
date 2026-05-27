@@ -19,6 +19,8 @@ use crate::{
         set_provider_selected_model_impl,
         system_status_impl,
         export_setup_diagnostics_impl,
+            list_dynamic_tools_impl,
+            set_dynamic_tool_enabled_impl,
         CliEngineProbeSummary,
         CliEngineSummary,
         CliEngineValidationSummary,
@@ -33,6 +35,8 @@ use crate::{
         SetupCliEnginesSnapshot,
         SetupProvidersSnapshot,
         SystemStatus,
+            DynamicToolMutation,
+            DynamicToolRecord,
         CliEngineEnabledMutation,
     },
     snippets::{mcp_snippet_impl, McpConfigSnippet},
@@ -127,6 +131,16 @@ pub fn set_provider_enabled(provider_id: String, enabled: bool) -> Result<Provid
 #[tauri::command]
 pub fn set_cli_engine_enabled(engine_id: String, enabled: bool) -> Result<CliEngineEnabledMutation, String> {
     set_cli_engine_enabled_impl(engine_id, enabled)
+}
+
+#[tauri::command]
+pub fn list_dynamic_tools() -> Result<Vec<DynamicToolRecord>, String> {
+    list_dynamic_tools_impl()
+}
+
+#[tauri::command]
+pub fn set_dynamic_tool_enabled(tool_id: String, enabled: bool) -> Result<DynamicToolMutation, String> {
+    set_dynamic_tool_enabled_impl(tool_id, enabled)
 }
 
 #[tauri::command]
