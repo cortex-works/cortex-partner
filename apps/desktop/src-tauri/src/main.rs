@@ -29,6 +29,8 @@ fn main() {
             commands::set_cli_engine_enabled,
             commands::list_dynamic_tools,
             commands::set_dynamic_tool_enabled,
+            commands::upsert_dynamic_tool_definition,
+            commands::delete_dynamic_tool_definition,
             commands::generate_mcp_config_snippet,
             commands::validate_config,
             commands::probe_cli_engines,

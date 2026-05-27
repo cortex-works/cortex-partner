@@ -48,6 +48,24 @@ test.describe("Desktop control room browser preview", () => {
     await expect(page.locator("body")).not.toContainText(/sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9_]{20,}/);
   });
 
+  test("stores and deletes a provider key through the browser preview", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("[data-testid='view-providers']").click();
+    await page.locator("[data-testid='providers-search']").fill("groq");
+    await page.locator("[data-testid='provider-card-groq']").click();
+
+    const keyInput = page.locator("[data-testid='provider-api-key-input']");
+    await keyInput.fill("gsk-browser-preview-test-key");
+    await page.locator("[data-testid='provider-api-key-save']").click();
+
+    await expect(page.locator("[data-testid='action-status']")).toContainText("Stored encrypted API key for groq.");
+    await expect(page.locator("[data-testid='provider-key-card']")).toContainText("configured");
+
+    await page.locator("[data-testid='provider-api-key-delete']").click();
+    await expect(page.locator("[data-testid='action-status']")).toContainText("Deleted stored API key for groq.");
+    await expect(page.locator("[data-testid='provider-key-card']")).toContainText("missing");
+  });
+
   test("uses engine, MCP, and diagnostics workspaces with live data", async ({ page }) => {
     await page.goto("/");
     await page.locator("[data-testid='view-engines']").click();
@@ -76,5 +94,36 @@ test.describe("Desktop control room browser preview", () => {
     await page.locator("[data-testid='tool-card-project.files.read']").click();
     await expect(page.locator("[data-testid='tool-detail-card']")).toContainText("project.files.read");
     await expect(page.locator("[data-testid='tool-enabled-toggle']")).toBeVisible();
+  });
+
+  test("creates updates and deletes a custom dynamic tool through the browser preview", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("[data-testid='view-tools']").click();
+
+    await page.locator("[data-testid='tool-definition-id']").fill("custom.read.alias");
+    await page.locator("[data-testid='tool-definition-name']").fill("Custom Read Alias");
+    await page.locator("[data-testid='tool-definition-category']").fill("custom_readonly");
+    await page.locator("[data-testid='tool-definition-description']").fill("Alias around the built-in read tool");
+    await page.locator("[data-testid='tool-definition-delegate']").selectOption("project.files.read");
+    await page.locator("[data-testid='tool-definition-save']").click();
+
+    await expect(page.locator("[data-testid='action-status']")).toContainText("Saved dynamic tool definition for custom.read.alias.");
+    await expect(page.locator("[data-testid='tool-card-custom.read.alias']")).toBeVisible();
+    await page.locator("[data-testid='tool-card-custom.read.alias']").click();
+    await expect(page.locator("[data-testid='tool-detail-card']")).toContainText("custom_db");
+    await expect(page.locator("[data-testid='tool-detail-card']")).toContainText("project.files.read");
+
+    await page.locator("[data-testid='tool-definition-name']").fill("Custom Search Alias");
+    await page.locator("[data-testid='tool-definition-category']").fill("custom_search");
+    await page.locator("[data-testid='tool-definition-description']").fill("Alias around the built-in search tool");
+    await page.locator("[data-testid='tool-definition-delegate']").selectOption("project.search_text");
+    await page.locator("[data-testid='tool-definition-save']").click();
+
+    await expect(page.locator("[data-testid='action-status']")).toContainText("Saved dynamic tool definition for custom.read.alias.");
+    await expect(page.locator("[data-testid='tool-card-custom.read.alias']")).toContainText("Custom Search Alias");
+
+    await page.locator("[data-testid='tool-definition-delete']").click();
+    await expect(page.locator("[data-testid='action-status']")).toContainText("Deleted dynamic tool definition for custom.read.alias.");
+    await expect(page.locator("[data-testid='tool-card-custom.read.alias']")).toHaveCount(0);
   });
 });

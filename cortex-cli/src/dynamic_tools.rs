@@ -17,7 +17,13 @@ use cortex_core::{
     types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
     valve::hash_input,
 };
-use cortex_storage::db::Database;
+use cortex_storage::{
+    config_store::{
+        BUILTIN_PROVIDER_ORIGIN, CUSTOM_PROVIDER_ORIGIN, ManagedDynamicToolDefinition,
+        load_custom_dynamic_tool_definitions,
+    },
+    db::Database,
+};
 use serde_json::{Value, json};
 
 const FILE_PREVIEW_LINES: usize = 32;
@@ -29,6 +35,28 @@ const SEARCH_SNIPPET_CHARS: usize = 160;
 const COMMAND_PREVIEW_CHARS: usize = 2_000;
 const TOOL_ENABLED_KEY_PREFIX: &str = "dynamic_tool.";
 const TOOL_ENABLED_KEY_SUFFIX: &str = ".enabled";
+
+fn builtin_tool(
+    tool_id: &str,
+    display_name: &str,
+    description: &str,
+    category: &str,
+    safety_level: &str,
+    enabled_by_default: bool,
+    requires_project_root: bool,
+) -> ToolDef {
+    ToolDef {
+        tool_id: tool_id.to_string(),
+        display_name: display_name.to_string(),
+        description: description.to_string(),
+        category: category.to_string(),
+        safety_level: safety_level.to_string(),
+        enabled_by_default,
+        requires_project_root,
+        management_origin: BUILTIN_PROVIDER_ORIGIN.to_string(),
+        delegate_tool_id: tool_id.to_string(),
+    }
+}
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ToolResult {
@@ -47,104 +75,96 @@ pub struct ToolResult {
 
 fn default_tool_catalog() -> Vec<ToolDef> {
     vec![
-        ToolDef {
-            tool_id: "project.files.list".into(),
-            display_name: "List Project Files".into(),
-            description: "List capped directory entries under the project root".into(),
-            category: "project_readonly".into(),
-            safety_level: "readonly".into(),
-            enabled_by_default: true,
-            requires_project_root: true,
-        },
-        ToolDef {
-            tool_id: "project.files.read".into(),
-            display_name: "Read Project File".into(),
-            description: "Return a capped preview for a project file; denies .env and key material"
-                .into(),
-            category: "project_readonly".into(),
-            safety_level: "readonly".into(),
-            enabled_by_default: true,
-            requires_project_root: true,
-        },
-        ToolDef {
-            tool_id: "project.search_text".into(),
-            display_name: "Search Project Text".into(),
-            description: "Return capped text search hits under the project root".into(),
-            category: "project_readonly".into(),
-            safety_level: "readonly".into(),
-            enabled_by_default: true,
-            requires_project_root: true,
-        },
-        ToolDef {
-            tool_id: "project.todo.scan".into(),
-            display_name: "Scan TODO Markers".into(),
-            description: "Scan capped TODO, FIXME, XXX, and HACK markers under the project root"
-                .into(),
-            category: "project_processing".into(),
-            safety_level: "readonly".into(),
-            enabled_by_default: true,
-            requires_project_root: true,
-        },
-        ToolDef {
-            tool_id: "project.git.status".into(),
-            display_name: "Git Status".into(),
-            description: "Return a concise git status summary".into(),
-            category: "git_readonly".into(),
-            safety_level: "readonly".into(),
-            enabled_by_default: true,
-            requires_project_root: true,
-        },
-        ToolDef {
-            tool_id: "project.git.diff_summary".into(),
-            display_name: "Git Diff Summary".into(),
-            description: "Return a concise git diffstat summary".into(),
-            category: "git_readonly".into(),
-            safety_level: "readonly".into(),
-            enabled_by_default: true,
-            requires_project_root: true,
-        },
-        ToolDef {
-            tool_id: "cortex.provider.health".into(),
-            display_name: "Provider Health".into(),
-            description: "Return configured provider health metadata without secrets".into(),
-            category: "cortex_status".into(),
-            safety_level: "readonly".into(),
-            enabled_by_default: true,
-            requires_project_root: false,
-        },
-        ToolDef {
-            tool_id: "project.files.write_plan".into(),
-            display_name: "Write Plan Preview".into(),
-            description:
-                "Build a dry-run single-file write plan preview with diff preview and safety findings"
-                    .into(),
-            category: "project_write_preview".into(),
-            safety_level: "write_preview".into(),
-            enabled_by_default: true,
-            requires_project_root: true,
-        },
-        ToolDef {
-            tool_id: "project.files.fixture_apply".into(),
-            display_name: "Fixture Apply".into(),
-            description:
-                "Apply a dry-run write plan only inside an explicit or auto-created temp fixture root"
-                    .into(),
-            category: "project_fixture_write".into(),
-            safety_level: "fixture_write".into(),
-            enabled_by_default: true,
-            requires_project_root: false,
-        },
-        ToolDef {
-            tool_id: "project.files.fixture_rollback".into(),
-            display_name: "Fixture Rollback".into(),
-            description:
-                "Rollback a prior fixture-only write execution inside the recorded temp fixture root"
-                    .into(),
-            category: "project_fixture_write".into(),
-            safety_level: "fixture_write".into(),
-            enabled_by_default: true,
-            requires_project_root: false,
-        },
+        builtin_tool(
+            "project.files.list",
+            "List Project Files",
+            "List capped directory entries under the project root",
+            "project_readonly",
+            "readonly",
+            true,
+            true,
+        ),
+        builtin_tool(
+            "project.files.read",
+            "Read Project File",
+            "Return a capped preview for a project file; denies .env and key material",
+            "project_readonly",
+            "readonly",
+            true,
+            true,
+        ),
+        builtin_tool(
+            "project.search_text",
+            "Search Project Text",
+            "Return capped text search hits under the project root",
+            "project_readonly",
+            "readonly",
+            true,
+            true,
+        ),
+        builtin_tool(
+            "project.todo.scan",
+            "Scan TODO Markers",
+            "Scan capped TODO, FIXME, XXX, and HACK markers under the project root",
+            "project_processing",
+            "readonly",
+            true,
+            true,
+        ),
+        builtin_tool(
+            "project.git.status",
+            "Git Status",
+            "Return a concise git status summary",
+            "git_readonly",
+            "readonly",
+            true,
+            true,
+        ),
+        builtin_tool(
+            "project.git.diff_summary",
+            "Git Diff Summary",
+            "Return a concise git diffstat summary",
+            "git_readonly",
+            "readonly",
+            true,
+            true,
+        ),
+        builtin_tool(
+            "cortex.provider.health",
+            "Provider Health",
+            "Return configured provider health metadata without secrets",
+            "cortex_status",
+            "readonly",
+            true,
+            false,
+        ),
+        builtin_tool(
+            "project.files.write_plan",
+            "Write Plan Preview",
+            "Build a dry-run single-file write plan preview with diff preview and safety findings",
+            "project_write_preview",
+            "write_preview",
+            true,
+            true,
+        ),
+        builtin_tool(
+            "project.files.fixture_apply",
+            "Fixture Apply",
+            "Apply a dry-run write plan only inside an explicit or auto-created temp fixture root",
+            "project_fixture_write",
+            "fixture_write",
+            true,
+            false,
+        ),
+        builtin_tool(
+            "project.files.fixture_rollback",
+            "Fixture Rollback",
+            "Rollback a prior fixture-only write execution inside the recorded temp fixture root",
+            "project_fixture_write",
+            "fixture_write",
+            true,
+            false,
+        ),
     ]
 }
 
@@ -157,10 +177,23 @@ pub struct ToolDef {
     pub safety_level: String,
     pub enabled_by_default: bool,
     pub requires_project_root: bool,
+    pub management_origin: String,
+    pub delegate_tool_id: String,
+}
+
+pub fn builtin_tools() -> Vec<ToolDef> {
+    default_tool_catalog()
+}
+
+pub fn list_tools_with_db(db: &Database) -> Vec<ToolDef> {
+    tool_catalog_with_db(db)
 }
 
 pub fn list_tools() -> Vec<ToolDef> {
-    default_tool_catalog()
+    match browser_settings_db() {
+        Some(db) => tool_catalog_with_db(&db),
+        None => default_tool_catalog(),
+    }
 }
 
 pub fn tool_enabled_setting_key(tool_id: &str) -> String {
@@ -173,8 +206,49 @@ fn tool_id_from_setting_key(key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+fn tool_catalog_with_db(db: &Database) -> Vec<ToolDef> {
+    let builtin = default_tool_catalog();
+    let custom = load_custom_dynamic_tool_definitions(db)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|definition| tool_from_custom_definition(&builtin, definition))
+        .collect::<Vec<_>>();
+
+    let mut catalog = builtin;
+    catalog.extend(custom);
+    catalog
+}
+
+fn tool_from_custom_definition(
+    builtin_catalog: &[ToolDef],
+    definition: ManagedDynamicToolDefinition,
+) -> Option<ToolDef> {
+    if builtin_catalog
+        .iter()
+        .any(|tool| tool.tool_id == definition.tool_id)
+    {
+        return None;
+    }
+
+    let delegate = builtin_catalog
+        .iter()
+        .find(|tool| tool.tool_id == definition.delegate_tool_id)?;
+
+    Some(ToolDef {
+        tool_id: definition.tool_id,
+        display_name: definition.display_name,
+        description: definition.description,
+        category: definition.category,
+        safety_level: delegate.safety_level.clone(),
+        enabled_by_default: definition.enabled_by_default,
+        requires_project_root: delegate.requires_project_root,
+        management_origin: CUSTOM_PROVIDER_ORIGIN.to_string(),
+        delegate_tool_id: delegate.tool_id.clone(),
+    })
+}
+
 fn find_tool(tool_id: &str) -> Option<ToolDef> {
-    default_tool_catalog()
+    list_tools()
         .into_iter()
         .find(|tool| tool.tool_id == tool_id)
 }
@@ -226,7 +300,10 @@ fn browser_settings_db() -> Option<Database> {
 }
 
 pub fn tool_enabled_with_db(db: &Database, tool_id: &str) -> bool {
-    let Some(tool) = find_tool(tool_id) else {
+    let Some(tool) = tool_catalog_with_db(db)
+        .into_iter()
+        .find(|tool| tool.tool_id == tool_id)
+    else {
         return false;
     };
     let overrides = tool_enabled_overrides_from_db(db);
@@ -244,7 +321,7 @@ pub fn tool_enabled(tool_id: &str) -> bool {
 
 pub fn enabled_tools_with_db(db: &Database) -> Vec<ToolDef> {
     let overrides = tool_enabled_overrides_from_db(db);
-    default_tool_catalog()
+    tool_catalog_with_db(db)
         .into_iter()
         .filter(|tool| tool_enabled_from_overrides(tool, &overrides))
         .collect()
@@ -279,14 +356,18 @@ pub fn native_tool_name(tool_id: &str) -> String {
 }
 
 pub fn canonical_tool_id_from_native(name: &str) -> Option<String> {
-    default_tool_catalog()
+    list_tools()
         .iter()
         .find(|tool| native_tool_name(&tool.tool_id) == name)
         .map(|tool| tool.tool_id.clone())
 }
 
 fn tool_parameters_schema(tool_id: &str) -> Value {
-    match tool_id {
+    let delegate_tool_id = find_tool(tool_id)
+        .map(|tool| tool.delegate_tool_id)
+        .unwrap_or_else(|| tool_id.to_string());
+
+    match delegate_tool_id.as_str() {
         "project.files.list" => json!({
             "type": "object",
             "additionalProperties": false,
@@ -996,7 +1077,9 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
         ));
     }
 
-    match tool_id {
+    let handler_tool_id = tool_def.delegate_tool_id.clone();
+
+    match handler_tool_id.as_str() {
         "project.files.list" => {
             let subpath = args_json
                 .get("path")

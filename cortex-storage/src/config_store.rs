@@ -20,6 +20,7 @@ use crate::db::Database;
 
 pub const MASTER_KEY_FILE: &str = "desktop-secrets-master.key";
 pub const CUSTOM_PROVIDER_DEFINITIONS_KEY: &str = "providers.custom.v1";
+pub const CUSTOM_DYNAMIC_TOOL_DEFINITIONS_KEY: &str = "dynamic_tools.custom.v1";
 pub const CUSTOM_PROVIDER_ORIGIN: &str = "custom_db";
 pub const BUILTIN_PROVIDER_ORIGIN: &str = "builtin";
 
@@ -36,6 +37,17 @@ pub struct ManagedProviderDefinition {
     pub class: ProviderClass,
     #[serde(default)]
     pub supports_tools: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ManagedDynamicToolDefinition {
+    pub tool_id: String,
+    pub display_name: String,
+    pub description: String,
+    pub category: String,
+    pub delegate_tool_id: String,
+    #[serde(default)]
+    pub enabled_by_default: bool,
 }
 
 pub fn browser_setting(db: &Database, key: &str, value: Option<&str>) -> Result<(), String> {
@@ -214,6 +226,57 @@ pub fn clear_provider_management_settings(db: &Database, provider_id: &str) -> R
     Ok(())
 }
 
+pub fn load_custom_dynamic_tool_definitions(
+    db: &Database,
+) -> Result<Vec<ManagedDynamicToolDefinition>, String> {
+    match browser_setting_value(db, CUSTOM_DYNAMIC_TOOL_DEFINITIONS_KEY)? {
+        Some(raw) => serde_json::from_str::<Vec<ManagedDynamicToolDefinition>>(&raw)
+            .map_err(|error| error.to_string()),
+        None => Ok(Vec::new()),
+    }
+}
+
+pub fn upsert_custom_dynamic_tool_definition(
+    db: &Database,
+    definition: ManagedDynamicToolDefinition,
+) -> Result<ManagedDynamicToolDefinition, String> {
+    let normalized = normalize_managed_dynamic_tool_definition(definition)?;
+
+    let mut definitions = load_custom_dynamic_tool_definitions(db)?;
+    if let Some(existing) = definitions
+        .iter_mut()
+        .find(|tool| tool.tool_id == normalized.tool_id)
+    {
+        *existing = normalized.clone();
+    } else {
+        definitions.push(normalized.clone());
+        definitions.sort_by(|left, right| left.tool_id.cmp(&right.tool_id));
+    }
+
+    store_custom_dynamic_tool_definitions(db, &definitions)?;
+    Ok(normalized)
+}
+
+pub fn delete_custom_dynamic_tool_definition(
+    db: &Database,
+    tool_id: &str,
+) -> Result<Option<ManagedDynamicToolDefinition>, String> {
+    let mut definitions = load_custom_dynamic_tool_definitions(db)?;
+    let Some(index) = definitions.iter().position(|tool| tool.tool_id == tool_id) else {
+        return Ok(None);
+    };
+
+    let removed = definitions.remove(index);
+    store_custom_dynamic_tool_definitions(db, &definitions)?;
+    clear_dynamic_tool_management_settings(db, tool_id)?;
+    Ok(Some(removed))
+}
+
+pub fn clear_dynamic_tool_management_settings(db: &Database, tool_id: &str) -> Result<(), String> {
+    browser_setting(db, &dynamic_tool_enabled_setting_key(tool_id), None)?;
+    Ok(())
+}
+
 fn store_custom_provider_definitions(
     db: &Database,
     definitions: &[ManagedProviderDefinition],
@@ -224,6 +287,18 @@ fn store_custom_provider_definitions(
 
     let payload = serde_json::to_string(definitions).map_err(|error| error.to_string())?;
     browser_setting(db, CUSTOM_PROVIDER_DEFINITIONS_KEY, Some(&payload))
+}
+
+fn store_custom_dynamic_tool_definitions(
+    db: &Database,
+    definitions: &[ManagedDynamicToolDefinition],
+) -> Result<(), String> {
+    if definitions.is_empty() {
+        return browser_setting(db, CUSTOM_DYNAMIC_TOOL_DEFINITIONS_KEY, None);
+    }
+
+    let payload = serde_json::to_string(definitions).map_err(|error| error.to_string())?;
+    browser_setting(db, CUSTOM_DYNAMIC_TOOL_DEFINITIONS_KEY, Some(&payload))
 }
 
 fn normalize_managed_provider_definition(
@@ -277,6 +352,55 @@ fn normalize_managed_provider_definition(
         class: definition.class,
         supports_tools: definition.supports_tools,
     })
+}
+
+fn normalize_managed_dynamic_tool_definition(
+    definition: ManagedDynamicToolDefinition,
+) -> Result<ManagedDynamicToolDefinition, String> {
+    let tool_id = normalize_managed_tool_id(&definition.tool_id, "tool_id")?;
+    let delegate_tool_id =
+        normalize_managed_tool_id(&definition.delegate_tool_id, "delegate_tool_id")?;
+
+    let display_name = definition.display_name.trim().to_string();
+    if display_name.is_empty() {
+        return Err("display_name cannot be empty".to_string());
+    }
+
+    let description = definition.description.trim().to_string();
+    if description.is_empty() {
+        return Err("description cannot be empty".to_string());
+    }
+
+    let category = definition.category.trim().to_string();
+    if category.is_empty() {
+        return Err("category cannot be empty".to_string());
+    }
+
+    Ok(ManagedDynamicToolDefinition {
+        tool_id,
+        display_name,
+        description,
+        category,
+        delegate_tool_id,
+        enabled_by_default: definition.enabled_by_default,
+    })
+}
+
+fn normalize_managed_tool_id(raw: &str, field_name: &str) -> Result<String, String> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return Err(format!("{field_name} cannot be empty"));
+    }
+    if !normalized.chars().all(|character| {
+        character.is_ascii_lowercase()
+            || character.is_ascii_digit()
+            || matches!(character, '.' | '-' | '_')
+    }) {
+        return Err(format!(
+            "{field_name} must use lowercase letters, numbers, '.', '-' or '_'"
+        ));
+    }
+    Ok(normalized)
 }
 
 fn managed_provider_definition_to_config(definition: &ManagedProviderDefinition) -> ProviderConfig {
@@ -730,6 +854,66 @@ mod tests {
         );
         assert!(
             browser_setting_value(&db, &provider_enabled_setting_key("custom_provider"))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn test_custom_dynamic_tool_definitions_round_trip() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        let saved = upsert_custom_dynamic_tool_definition(
+            &db,
+            ManagedDynamicToolDefinition {
+                tool_id: "custom.read.alias".to_string(),
+                display_name: "Custom Read Alias".to_string(),
+                description: "Alias around the built-in read tool".to_string(),
+                category: "custom_readonly".to_string(),
+                delegate_tool_id: "project.files.read".to_string(),
+                enabled_by_default: true,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(saved.tool_id, "custom.read.alias");
+        assert_eq!(saved.delegate_tool_id, "project.files.read");
+
+        let loaded = load_custom_dynamic_tool_definitions(&db).unwrap();
+        assert_eq!(loaded, vec![saved]);
+    }
+
+    #[test]
+    fn test_delete_custom_dynamic_tool_definition_clears_tool_state() {
+        let db = Database::open_in_memory().unwrap();
+        db.migrate().unwrap();
+
+        upsert_custom_dynamic_tool_definition(
+            &db,
+            ManagedDynamicToolDefinition {
+                tool_id: "custom.read.alias".to_string(),
+                display_name: "Custom Read Alias".to_string(),
+                description: "Alias around the built-in read tool".to_string(),
+                category: "custom_readonly".to_string(),
+                delegate_tool_id: "project.files.read".to_string(),
+                enabled_by_default: false,
+            },
+        )
+        .unwrap();
+        browser_setting(
+            &db,
+            &dynamic_tool_enabled_setting_key("custom.read.alias"),
+            Some("true"),
+        )
+        .unwrap();
+
+        let removed = delete_custom_dynamic_tool_definition(&db, "custom.read.alias")
+            .unwrap()
+            .expect("removed tool");
+        assert_eq!(removed.tool_id, "custom.read.alias");
+        assert!(
+            browser_setting_value(&db, &dynamic_tool_enabled_setting_key("custom.read.alias"))
                 .unwrap()
                 .is_none()
         );

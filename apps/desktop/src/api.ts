@@ -4,6 +4,7 @@ import type {
   CliEngineRecord,
   ConfigSummary,
   ControlRoomSnapshot,
+  DynamicToolDefinitionDraft,
   DynamicToolRecord,
   EngineValidation,
   McpResourceSetting,
@@ -160,6 +161,8 @@ type TauriDynamicToolRecord = {
   enabled_by_default: boolean;
   enabled: boolean;
   mcp_exposed: boolean;
+  management_origin: string;
+  delegate_tool_id: string;
 };
 
 type TauriProviderEnabledMutation = {
@@ -175,6 +178,11 @@ type TauriCliEngineEnabledMutation = {
 type TauriDynamicToolMutation = {
   tool_id: string;
   enabled: boolean;
+};
+
+type TauriDynamicToolDefinitionMutation = {
+  tool_id: string;
+  deleted: boolean;
 };
 
 type BrowserStatusResponse = {
@@ -230,10 +238,15 @@ type BrowserDynamicToolsResponse = {
   tools: Array<{
     tool_id: string;
     display_name: string;
+    description: string;
+    category: string;
     safety_level: string;
+    enabled_by_default: boolean;
     enabled: boolean;
     mcp_exposed: boolean;
     provider_native_compatible: boolean;
+    management_origin: string;
+    delegate_tool_id: string;
   }>;
 };
 
@@ -511,12 +524,14 @@ function normalizeDynamicTool(record: TauriDynamicToolRecord | BrowserDynamicToo
   return {
     toolId: record.tool_id,
     displayName: record.display_name,
-    description: "description" in record ? record.description : (record.provider_native_compatible ? "Available for provider native compatibility" : "Dynamic tool"),
-    category: "category" in record ? record.category : (record.provider_native_compatible ? "readonly" : "compatibility"),
+    description: record.description,
+    category: record.category,
     safetyLevel: record.safety_level,
-    enabledByDefault: "enabled_by_default" in record ? record.enabled_by_default : record.enabled,
+    enabledByDefault: record.enabled_by_default,
     enabled: record.enabled,
     mcpExposed: record.mcp_exposed,
+    managementOrigin: record.management_origin,
+    delegateToolId: record.delegate_tool_id,
   };
 }
 
@@ -855,6 +870,38 @@ export async function setDynamicToolEnabled(toolId: string, enabled: boolean): P
   await requestJson(`/api/tools/dynamic/${encodeURIComponent(toolId)}/enabled`, {
     method: "POST",
     body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function upsertDynamicToolDefinition(definition: DynamicToolDefinitionDraft): Promise<void> {
+  const payload = {
+    tool_id: definition.toolId,
+    display_name: definition.displayName,
+    description: definition.description,
+    category: definition.category,
+    delegate_tool_id: definition.delegateToolId,
+    enabled_by_default: definition.enabledByDefault,
+  };
+
+  if (detectRuntimeMode() === "tauri") {
+    await invoke<TauriDynamicToolDefinitionMutation>("upsert_dynamic_tool_definition", { definition: payload });
+    return;
+  }
+
+  await requestJson("/api/tools/dynamic", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteDynamicToolDefinition(toolId: string): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke<TauriDynamicToolDefinitionMutation>("delete_dynamic_tool_definition", { tool_id: toolId });
+    return;
+  }
+
+  await requestJson(`/api/tools/dynamic/${encodeURIComponent(toolId)}`, {
+    method: "DELETE",
   });
 }
 

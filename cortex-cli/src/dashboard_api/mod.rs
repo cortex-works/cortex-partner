@@ -18,21 +18,22 @@ pub use security::validate_bind_host;
 pub use state::DashboardState;
 
 use handlers::{
-    delete_models_selected, delete_provider_definition, delete_provider_secret,
-    get_alpha_demo_data_status, get_alpha_report, get_alpha_status, get_arena_runs,
-    get_benchmark_compare, get_benchmark_partners, get_cache_status, get_cli_engine_validations,
-    get_cli_engines, get_config_status, get_context_query, get_council_plans, get_dashboard_asset,
-    get_dashboard_root, get_dynamic_tools, get_executions_attempts, get_executions_budget,
-    get_executions_dashboard_policy, get_executions_detail, get_executions_policy,
-    get_executions_recent, get_executions_report, get_matchmaker_plan, get_matchmaker_plans,
-    get_mcp_resources, get_models, get_partner_auto_select, get_partner_budget,
-    get_partner_hybrid_plan, get_partner_parity, get_partner_plan, get_partner_route,
-    get_partner_token_report, get_partners, get_providers, get_setup_cli_engines,
-    get_setup_providers, get_snapshot_read, get_snapshot_recent, get_snapshot_status, get_status,
-    get_tools, not_found, post_alpha_clear_demo_data, post_alpha_demo_flow_create_plan,
-    post_alpha_demo_flow_execute_mock, post_alpha_demo_flow_preview, post_alpha_seed_demo_data,
-    post_benchmark_recommend, post_cache_refresh, post_cli_engine_enabled, post_cli_engine_probe,
-    post_config_validate, post_context_ingest, post_dynamic_tools_enabled,
+    delete_dynamic_tool_definition, delete_models_selected, delete_provider_definition,
+    delete_provider_secret, get_alpha_demo_data_status, get_alpha_report, get_alpha_status,
+    get_arena_runs, get_benchmark_compare, get_benchmark_partners, get_cache_status,
+    get_cli_engine_validations, get_cli_engines, get_config_status, get_context_query,
+    get_council_plans, get_dashboard_asset, get_dashboard_root, get_dynamic_tools,
+    get_executions_attempts, get_executions_budget, get_executions_dashboard_policy,
+    get_executions_detail, get_executions_policy, get_executions_recent, get_executions_report,
+    get_matchmaker_plan, get_matchmaker_plans, get_mcp_resources, get_models,
+    get_partner_auto_select, get_partner_budget, get_partner_hybrid_plan, get_partner_parity,
+    get_partner_plan, get_partner_route, get_partner_token_report, get_partners, get_providers,
+    get_setup_cli_engines, get_setup_providers, get_snapshot_read, get_snapshot_recent,
+    get_snapshot_status, get_status, get_tools, not_found, post_alpha_clear_demo_data,
+    post_alpha_demo_flow_create_plan, post_alpha_demo_flow_execute_mock,
+    post_alpha_demo_flow_preview, post_alpha_seed_demo_data, post_benchmark_recommend,
+    post_cache_refresh, post_cli_engine_enabled, post_cli_engine_probe, post_config_validate,
+    post_context_ingest, post_dynamic_tool_definition, post_dynamic_tools_enabled,
     post_executions_dashboard_dry_run, post_executions_dashboard_real, post_matchmaker_create_plan,
     post_matchmaker_plan, post_matchmaker_plan_cancel, post_matchmaker_plan_execute,
     post_mcp_resource_enabled, post_models_auto, post_models_refresh, post_models_selected,
@@ -203,6 +204,11 @@ pub fn build_router(state: DashboardState) -> Router {
         )
         .route("/api/models/{provider_id}/auto", post(post_models_auto))
         .route("/api/tools/dynamic", get(get_dynamic_tools))
+        .route("/api/tools/dynamic", post(post_dynamic_tool_definition))
+        .route(
+            "/api/tools/dynamic/{tool_id}",
+            delete(delete_dynamic_tool_definition),
+        )
         .route(
             "/api/tools/dynamic/{tool_id}/enabled",
             post(post_dynamic_tools_enabled),
@@ -1158,6 +1164,126 @@ mod tests {
         );
 
         // Safety: test-only environment cleanup under global lock.
+        unsafe {
+            std::env::remove_var("CORTEX_DATA_DIR");
+        }
+    }
+
+    #[test]
+    fn test_dynamic_tool_definition_endpoints_add_update_and_delete_custom_tool() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("cortex.db");
+        let db = Database::open(&db_path).unwrap();
+        db.migrate().unwrap();
+
+        unsafe {
+            std::env::set_var("CORTEX_DATA_DIR", tmp.path());
+        }
+
+        let app = build_router(DashboardState::new(db_path, false));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let tool_id = "custom.read.alias";
+        let (status, created) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/tools/dynamic",
+            Some(json!({
+                "tool_id": tool_id,
+                "display_name": "Custom Read Alias",
+                "description": "Alias around the read tool",
+                "category": "custom_readonly",
+                "delegate_tool_id": "project.files.read",
+                "enabled_by_default": false
+            })),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{created}");
+        assert_eq!(created["tool_id"], json!(tool_id));
+        assert_eq!(created["management_origin"], json!("custom_db"));
+
+        let (status, tools_after_create) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/dynamic",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let created_tool = tools_after_create["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["tool_id"] == json!(tool_id))
+            .unwrap();
+        assert_eq!(created_tool["management_origin"], json!("custom_db"));
+        assert_eq!(
+            created_tool["delegate_tool_id"],
+            json!("project.files.read")
+        );
+        assert_eq!(created_tool["enabled"], json!(false));
+
+        let (status, updated) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/tools/dynamic",
+            Some(json!({
+                "tool_id": tool_id,
+                "display_name": "Custom Search Alias",
+                "description": "Alias around the search tool",
+                "category": "custom_search",
+                "delegate_tool_id": "project.search_text",
+                "enabled_by_default": true
+            })),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{updated}");
+
+        let (status, tools_after_update) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/dynamic",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let updated_tool = tools_after_update["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["tool_id"] == json!(tool_id))
+            .unwrap();
+        assert_eq!(updated_tool["display_name"], json!("Custom Search Alias"));
+        assert_eq!(
+            updated_tool["delegate_tool_id"],
+            json!("project.search_text")
+        );
+        assert_eq!(updated_tool["enabled"], json!(true));
+
+        let (status, deleted) = runtime.block_on(read_json_response(
+            &app,
+            Method::DELETE,
+            &format!("/api/tools/dynamic/{tool_id}"),
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{deleted}");
+        assert_eq!(deleted["deleted"], json!(true));
+
+        let (status, tools_after_delete) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/tools/dynamic",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert!(
+            tools_after_delete["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|tool| tool["tool_id"] != json!(tool_id))
+        );
+
         unsafe {
             std::env::remove_var("CORTEX_DATA_DIR");
         }

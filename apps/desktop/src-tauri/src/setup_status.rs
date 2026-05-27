@@ -11,13 +11,19 @@ use cortex_core::{
 };
 use cortex_storage::{
     config_store::{
+        BUILTIN_PROVIDER_ORIGIN,
         clear_hydrated_provider_env,
+        delete_custom_dynamic_tool_definition as shared_delete_custom_dynamic_tool_definition,
         delete_custom_provider_definition as shared_delete_custom_provider_definition,
+        load_custom_dynamic_tool_definitions,
         load_managed_provider_configs,
         provider_api_key_state as shared_provider_api_key_state,
         provider_management_origin,
+        CUSTOM_PROVIDER_ORIGIN,
         hydrate_provider_env_from_vault as shared_hydrate_provider_env_from_vault,
         encrypt_secret_value as shared_encrypt_secret_value,
+        upsert_custom_dynamic_tool_definition as shared_upsert_custom_dynamic_tool_definition,
+        ManagedDynamicToolDefinition,
         upsert_custom_provider_definition as shared_upsert_custom_provider_definition,
         ManagedProviderDefinition,
     },
@@ -177,12 +183,20 @@ pub struct DynamicToolRecord {
     pub enabled_by_default: bool,
     pub enabled: bool,
     pub mcp_exposed: bool,
+    pub management_origin: String,
+    pub delegate_tool_id: String,
 }
 
 #[derive(Debug, Serialize)]
 pub struct DynamicToolMutation {
     pub tool_id: String,
     pub enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DynamicToolDefinitionMutation {
+    pub tool_id: String,
+    pub deleted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -489,6 +503,28 @@ fn dynamic_tool_enabled_setting_key(tool_id: &str) -> String {
     format!("dynamic_tool.{tool_id}.enabled")
 }
 
+fn builtin_dynamic_tool(
+    tool_id: &str,
+    display_name: &str,
+    description: &str,
+    category: &str,
+    safety_level: &str,
+    enabled_by_default: bool,
+) -> DynamicToolRecord {
+    DynamicToolRecord {
+        tool_id: tool_id.to_string(),
+        display_name: display_name.to_string(),
+        description: description.to_string(),
+        category: category.to_string(),
+        safety_level: safety_level.to_string(),
+        enabled_by_default,
+        enabled: enabled_by_default,
+        mcp_exposed: enabled_by_default && safety_level == "readonly",
+        management_origin: BUILTIN_PROVIDER_ORIGIN.to_string(),
+        delegate_tool_id: tool_id.to_string(),
+    }
+}
+
 fn mcp_resource_setting_key(resource_uri: &str) -> String {
     let normalized = resource_uri
         .chars()
@@ -505,107 +541,127 @@ fn mcp_resource_setting_key(resource_uri: &str) -> String {
 
 fn default_dynamic_tool_catalog() -> Vec<DynamicToolRecord> {
     vec![
-        DynamicToolRecord {
-            tool_id: "project.files.list".to_string(),
-            display_name: "List Project Files".to_string(),
-            description: "List capped directory entries under the project root".to_string(),
-            category: "project_readonly".to_string(),
-            safety_level: "readonly".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: true,
-        },
-        DynamicToolRecord {
-            tool_id: "project.files.read".to_string(),
-            display_name: "Read Project File".to_string(),
-            description: "Return a capped preview for a project file; denies .env and key material".to_string(),
-            category: "project_readonly".to_string(),
-            safety_level: "readonly".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: true,
-        },
-        DynamicToolRecord {
-            tool_id: "project.search_text".to_string(),
-            display_name: "Search Project Text".to_string(),
-            description: "Return capped text search hits under the project root".to_string(),
-            category: "project_readonly".to_string(),
-            safety_level: "readonly".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: true,
-        },
-        DynamicToolRecord {
-            tool_id: "project.todo.scan".to_string(),
-            display_name: "Scan TODO Markers".to_string(),
-            description: "Scan capped TODO, FIXME, XXX, and HACK markers under the project root".to_string(),
-            category: "project_processing".to_string(),
-            safety_level: "readonly".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: true,
-        },
-        DynamicToolRecord {
-            tool_id: "project.git.status".to_string(),
-            display_name: "Git Status".to_string(),
-            description: "Return a concise git status summary".to_string(),
-            category: "git_readonly".to_string(),
-            safety_level: "readonly".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: true,
-        },
-        DynamicToolRecord {
-            tool_id: "project.git.diff_summary".to_string(),
-            display_name: "Git Diff Summary".to_string(),
-            description: "Return a concise git diffstat summary".to_string(),
-            category: "git_readonly".to_string(),
-            safety_level: "readonly".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: true,
-        },
-        DynamicToolRecord {
-            tool_id: "cortex.provider.health".to_string(),
-            display_name: "Provider Health".to_string(),
-            description: "Return configured provider health metadata without secrets".to_string(),
-            category: "cortex_status".to_string(),
-            safety_level: "readonly".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: true,
-        },
-        DynamicToolRecord {
-            tool_id: "project.files.write_plan".to_string(),
-            display_name: "Write Plan Preview".to_string(),
-            description: "Build a dry-run single-file write plan preview with diff preview and safety findings".to_string(),
-            category: "project_write_preview".to_string(),
-            safety_level: "write_preview".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: false,
-        },
-        DynamicToolRecord {
-            tool_id: "project.files.fixture_apply".to_string(),
-            display_name: "Fixture Apply".to_string(),
-            description: "Apply a dry-run write plan only inside an explicit or auto-created temp fixture root".to_string(),
-            category: "project_fixture_write".to_string(),
-            safety_level: "fixture_write".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: false,
-        },
-        DynamicToolRecord {
-            tool_id: "project.files.fixture_rollback".to_string(),
-            display_name: "Fixture Rollback".to_string(),
-            description: "Rollback a prior fixture-only write execution inside the recorded temp fixture root".to_string(),
-            category: "project_fixture_write".to_string(),
-            safety_level: "fixture_write".to_string(),
-            enabled_by_default: true,
-            enabled: true,
-            mcp_exposed: false,
-        },
+        builtin_dynamic_tool(
+            "project.files.list",
+            "List Project Files",
+            "List capped directory entries under the project root",
+            "project_readonly",
+            "readonly",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.files.read",
+            "Read Project File",
+            "Return a capped preview for a project file; denies .env and key material",
+            "project_readonly",
+            "readonly",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.search_text",
+            "Search Project Text",
+            "Return capped text search hits under the project root",
+            "project_readonly",
+            "readonly",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.todo.scan",
+            "Scan TODO Markers",
+            "Scan capped TODO, FIXME, XXX, and HACK markers under the project root",
+            "project_processing",
+            "readonly",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.git.status",
+            "Git Status",
+            "Return a concise git status summary",
+            "git_readonly",
+            "readonly",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.git.diff_summary",
+            "Git Diff Summary",
+            "Return a concise git diffstat summary",
+            "git_readonly",
+            "readonly",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "cortex.provider.health",
+            "Provider Health",
+            "Return configured provider health metadata without secrets",
+            "cortex_status",
+            "readonly",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.files.write_plan",
+            "Write Plan Preview",
+            "Build a dry-run single-file write plan preview with diff preview and safety findings",
+            "project_write_preview",
+            "write_preview",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.files.fixture_apply",
+            "Fixture Apply",
+            "Apply a dry-run write plan only inside an explicit or auto-created temp fixture root",
+            "project_fixture_write",
+            "fixture_write",
+            true,
+        ),
+        builtin_dynamic_tool(
+            "project.files.fixture_rollback",
+            "Fixture Rollback",
+            "Rollback a prior fixture-only write execution inside the recorded temp fixture root",
+            "project_fixture_write",
+            "fixture_write",
+            true,
+        ),
     ]
+}
+
+fn dynamic_tool_catalog(db: &Database) -> Result<Vec<DynamicToolRecord>, String> {
+    let builtin = default_dynamic_tool_catalog();
+    let custom = load_custom_dynamic_tool_definitions(db)?
+        .into_iter()
+        .filter_map(|definition| dynamic_tool_from_definition(&builtin, definition))
+        .collect::<Vec<_>>();
+    let mut catalog = builtin;
+    catalog.extend(custom);
+    Ok(catalog)
+}
+
+fn dynamic_tool_from_definition(
+    builtin_catalog: &[DynamicToolRecord],
+    definition: ManagedDynamicToolDefinition,
+) -> Option<DynamicToolRecord> {
+    if builtin_catalog
+        .iter()
+        .any(|tool| tool.tool_id == definition.tool_id)
+    {
+        return None;
+    }
+
+    let delegate = builtin_catalog
+        .iter()
+        .find(|tool| tool.tool_id == definition.delegate_tool_id)?;
+
+    Some(DynamicToolRecord {
+        tool_id: definition.tool_id,
+        display_name: definition.display_name,
+        description: definition.description,
+        category: definition.category,
+        safety_level: delegate.safety_level.clone(),
+        enabled_by_default: definition.enabled_by_default,
+        enabled: definition.enabled_by_default,
+        mcp_exposed: definition.enabled_by_default && delegate.safety_level == "readonly",
+        management_origin: CUSTOM_PROVIDER_ORIGIN.to_string(),
+        delegate_tool_id: delegate.tool_id.clone(),
+    })
 }
 
 fn encrypt_secret_value(plaintext: &str) -> Result<String, String> {
@@ -1283,7 +1339,7 @@ pub fn set_cli_engine_enabled_impl(
 
 pub fn list_dynamic_tools_impl() -> Result<Vec<DynamicToolRecord>, String> {
     let db = open_db()?;
-    let tools = default_dynamic_tool_catalog()
+    let tools = dynamic_tool_catalog(&db)?
         .into_iter()
         .map(|tool| {
             let enabled = dynamic_tool_enabled_from_db(&db, &tool.tool_id, tool.enabled_by_default)?;
@@ -1297,6 +1353,8 @@ pub fn list_dynamic_tools_impl() -> Result<Vec<DynamicToolRecord>, String> {
                 enabled_by_default: tool.enabled_by_default,
                 enabled,
                 mcp_exposed,
+                management_origin: tool.management_origin,
+                delegate_tool_id: tool.delegate_tool_id,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -1307,14 +1365,11 @@ pub fn set_dynamic_tool_enabled_impl(
     tool_id: String,
     enabled: bool,
 ) -> Result<DynamicToolMutation, String> {
-    let exists = default_dynamic_tool_catalog()
-        .iter()
-        .any(|tool| tool.tool_id == tool_id);
+    let db = open_db()?;
+    let exists = dynamic_tool_catalog(&db)?.iter().any(|tool| tool.tool_id == tool_id);
     if !exists {
         return Err(format!("unknown tool_id: {tool_id}"));
     }
-
-    let db = open_db()?;
     browser_setting(
         &db,
         &dynamic_tool_enabled_setting_key(&tool_id),
@@ -1322,6 +1377,40 @@ pub fn set_dynamic_tool_enabled_impl(
     )?;
 
     Ok(DynamicToolMutation { tool_id, enabled })
+}
+
+pub fn upsert_dynamic_tool_definition_impl(
+    definition: ManagedDynamicToolDefinition,
+) -> Result<DynamicToolDefinitionMutation, String> {
+    let builtin = default_dynamic_tool_catalog();
+    if builtin.iter().any(|tool| tool.tool_id == definition.tool_id) {
+        return Err("tool_id conflicts with a built-in dynamic tool".to_string());
+    }
+    if !builtin
+        .iter()
+        .any(|tool| tool.tool_id == definition.delegate_tool_id)
+    {
+        return Err("unknown delegate_tool_id".to_string());
+    }
+
+    let db = open_db()?;
+    let saved = shared_upsert_custom_dynamic_tool_definition(&db, definition)?;
+    Ok(DynamicToolDefinitionMutation {
+        tool_id: saved.tool_id,
+        deleted: false,
+    })
+}
+
+pub fn delete_dynamic_tool_definition_impl(
+    tool_id: String,
+) -> Result<DynamicToolDefinitionMutation, String> {
+    let db = open_db()?;
+    shared_delete_custom_dynamic_tool_definition(&db, &tool_id)?
+        .ok_or_else(|| format!("unknown custom tool_id: {tool_id}"))?;
+    Ok(DynamicToolDefinitionMutation {
+        tool_id,
+        deleted: true,
+    })
 }
 
 fn default_mcp_resource_entries(registry: &CliEngineRegistry) -> Vec<McpResourceSetting> {
@@ -1909,6 +1998,65 @@ mod tests {
                 .find(|row| row.provider_id == "test_provider")
                 .expect("setup provider row after delete");
             assert!(!provider_after_delete.api_key_present);
+        });
+    }
+
+    #[test]
+    fn test_dynamic_tool_definition_mutations_survive_snapshot_reload() {
+        with_test_management_env(|| {
+            let tool_id = "custom.read.alias".to_string();
+
+            upsert_dynamic_tool_definition_impl(ManagedDynamicToolDefinition {
+                tool_id: tool_id.clone(),
+                display_name: "Custom Read Alias".to_string(),
+                description: "Alias around the read tool".to_string(),
+                category: "custom_readonly".to_string(),
+                delegate_tool_id: "project.files.read".to_string(),
+                enabled_by_default: false,
+            })
+            .expect("create custom tool");
+
+            let created_tools = list_dynamic_tools_impl().expect("list tools after create");
+            let created_tool = created_tools
+                .iter()
+                .find(|row| row.tool_id == tool_id)
+                .expect("custom tool row after create");
+            assert_eq!(created_tool.management_origin, CUSTOM_PROVIDER_ORIGIN);
+            assert_eq!(created_tool.delegate_tool_id, "project.files.read");
+            assert!(!created_tool.enabled);
+
+            set_dynamic_tool_enabled_impl(tool_id.clone(), true).expect("enable custom tool");
+
+            let enabled_tools = list_dynamic_tools_impl().expect("list tools after enable");
+            let enabled_tool = enabled_tools
+                .iter()
+                .find(|row| row.tool_id == tool_id)
+                .expect("custom tool row after enable");
+            assert!(enabled_tool.enabled);
+            assert!(enabled_tool.mcp_exposed);
+
+            upsert_dynamic_tool_definition_impl(ManagedDynamicToolDefinition {
+                tool_id: tool_id.clone(),
+                display_name: "Custom Search Alias".to_string(),
+                description: "Alias around the search tool".to_string(),
+                category: "custom_search".to_string(),
+                delegate_tool_id: "project.search_text".to_string(),
+                enabled_by_default: true,
+            })
+            .expect("update custom tool");
+
+            let updated_tools = list_dynamic_tools_impl().expect("list tools after update");
+            let updated_tool = updated_tools
+                .iter()
+                .find(|row| row.tool_id == tool_id)
+                .expect("custom tool row after update");
+            assert_eq!(updated_tool.display_name, "Custom Search Alias");
+            assert_eq!(updated_tool.delegate_tool_id, "project.search_text");
+
+            delete_dynamic_tool_definition_impl(tool_id.clone()).expect("delete custom tool");
+
+            let deleted_tools = list_dynamic_tools_impl().expect("list tools after delete");
+            assert!(deleted_tools.iter().all(|row| row.tool_id != tool_id));
         });
     }
 }

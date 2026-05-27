@@ -103,6 +103,17 @@ export interface DynamicToolRecord {
   enabledByDefault: boolean;
   enabled: boolean;
   mcpExposed: boolean;
+  managementOrigin: string;
+  delegateToolId: string;
+}
+
+export interface DynamicToolDefinitionDraft {
+  toolId: string;
+  displayName: string;
+  description: string;
+  category: string;
+  delegateToolId: string;
+  enabledByDefault: boolean;
 }
 
 export interface CliEngineRecord {

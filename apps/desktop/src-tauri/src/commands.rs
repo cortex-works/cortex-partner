@@ -1,6 +1,7 @@
 use crate::{
     setup_status::{
         delete_provider_api_key_impl,
+        delete_dynamic_tool_definition_impl,
         delete_provider_definition_impl,
         cli_engine_validations_impl,
         config_status_impl,
@@ -22,13 +23,15 @@ use crate::{
         set_provider_enabled_impl,
         set_provider_selected_model_impl,
         system_status_impl,
+        upsert_dynamic_tool_definition_impl,
         upsert_provider_definition_impl,
         CliEngineEnabledMutation,
         CliEngineProbeSummary,
         CliEngineSummary,
         CliEngineValidationSummary,
         ConfigStatus,
-            DynamicToolRecord,
+        DynamicToolDefinitionMutation,
+        DynamicToolRecord,
         DynamicToolMutation,
         McpResourceMutation,
         McpResourceSetting,
@@ -44,7 +47,7 @@ use crate::{
     },
     snippets::{mcp_snippet_impl, McpConfigSnippet},
 };
-use cortex_storage::config_store::ManagedProviderDefinition;
+use cortex_storage::config_store::{ManagedDynamicToolDefinition, ManagedProviderDefinition};
 
 #[tauri::command]
 pub fn get_system_status() -> Result<SystemStatus, String> {
@@ -159,6 +162,20 @@ pub fn list_dynamic_tools() -> Result<Vec<DynamicToolRecord>, String> {
 #[tauri::command]
 pub fn set_dynamic_tool_enabled(tool_id: String, enabled: bool) -> Result<DynamicToolMutation, String> {
     set_dynamic_tool_enabled_impl(tool_id, enabled)
+}
+
+#[tauri::command]
+pub fn upsert_dynamic_tool_definition(
+    definition: ManagedDynamicToolDefinition,
+) -> Result<DynamicToolDefinitionMutation, String> {
+    upsert_dynamic_tool_definition_impl(definition)
+}
+
+#[tauri::command]
+pub fn delete_dynamic_tool_definition(
+    tool_id: String,
+) -> Result<DynamicToolDefinitionMutation, String> {
+    delete_dynamic_tool_definition_impl(tool_id)
 }
 
 #[tauri::command]

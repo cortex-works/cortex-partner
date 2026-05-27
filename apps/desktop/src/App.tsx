@@ -1,6 +1,7 @@
 import { startTransition, useDeferredValue, useEffect, useState } from "react";
 
 import {
+  deleteDynamicToolDefinition,
   deleteProviderDefinition,
   deleteProviderApiKey,
   exportDiagnostics,
@@ -15,6 +16,7 @@ import {
   setProviderApiKey,
   setProviderAutoModel,
   setProviderSelectedModel,
+  upsertDynamicToolDefinition,
   upsertProviderDefinition,
   validateControlRoom,
 } from "./api";
@@ -23,6 +25,7 @@ import type {
   ConfigSummary,
   ControlRoomSnapshot,
   ControlRoomView,
+  DynamicToolDefinitionDraft,
   DynamicToolRecord,
   EngineValidation,
   McpClient,
@@ -76,6 +79,28 @@ function providerDraftFromRecord(provider: ProviderRecord): ProviderDefinitionDr
     modelIds: provider.models.map((model) => model.modelId),
     className: normalizeProviderClassValue(provider.className),
     supportsTools: provider.models.some((model) => model.supportsTools),
+  };
+}
+
+function emptyToolDraft(): DynamicToolDefinitionDraft {
+  return {
+    toolId: "",
+    displayName: "",
+    description: "",
+    category: "custom_readonly",
+    delegateToolId: "project.files.read",
+    enabledByDefault: true,
+  };
+}
+
+function toolDraftFromRecord(tool: DynamicToolRecord): DynamicToolDefinitionDraft {
+  return {
+    toolId: tool.toolId,
+    displayName: tool.displayName,
+    description: tool.description,
+    category: tool.category,
+    delegateToolId: tool.delegateToolId,
+    enabledByDefault: tool.enabledByDefault,
   };
 }
 
@@ -368,6 +393,7 @@ function App() {
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const [providerApiKeyInput, setProviderApiKeyInput] = useState("");
   const [providerDraft, setProviderDraft] = useState<ProviderDefinitionDraft>(() => emptyProviderDraft());
+  const [toolDraft, setToolDraft] = useState<DynamicToolDefinitionDraft>(() => emptyToolDraft());
   const [providerQuery, setProviderQuery] = useState("");
   const [engineQuery, setEngineQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -777,9 +803,75 @@ function App() {
     }
   };
 
+  const handleToolDraftReset = () => {
+    setToolDraft(emptyToolDraft());
+    setMessage("Reset dynamic tool definition form.");
+  };
+
+  const handleToolDefinitionSave = async () => {
+    if (!toolDraft.toolId.trim()) {
+      setMessage("Enter a tool ID before saving.");
+      return;
+    }
+    if (!toolDraft.delegateToolId.trim()) {
+      setMessage("Choose a delegate handler before saving.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      await upsertDynamicToolDefinition({
+        ...toolDraft,
+        toolId: toolDraft.toolId.trim(),
+        displayName: toolDraft.displayName.trim(),
+        description: toolDraft.description.trim(),
+        category: toolDraft.category.trim(),
+      });
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+        setSelectedToolId(toolDraft.toolId.trim());
+      });
+      setMessage(`Saved dynamic tool definition for ${toolDraft.toolId.trim()}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Dynamic tool definition save failed");
+      setMessage("Dynamic tool definition save failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleToolDefinitionDelete = async (toolId: string) => {
+    if (!toolId.trim()) {
+      setMessage("Select a custom tool before deleting.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      await deleteDynamicToolDefinition(toolId);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setToolDraft(emptyToolDraft());
+      setMessage(`Deleted dynamic tool definition for ${toolId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Dynamic tool definition delete failed");
+      setMessage("Dynamic tool definition delete failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const providerRecords = snapshot?.providers ?? [];
   const engineRecords = snapshot?.cliEngines ?? [];
   const toolRecords = snapshot?.dynamicTools ?? [];
+  const builtinToolOptions = toolRecords.filter((tool) => tool.managementOrigin === "builtin");
   const visibleProviders = providerRecords.filter((provider) => {
     if (!deferredProviderQuery) {
       return true;
@@ -844,6 +936,8 @@ function App() {
   const selectedTool = toolRecords.find((tool) => tool.toolId === selectedToolId) ?? null;
   const isEditingCustomProvider = selectedProvider?.managementOrigin === "custom_db"
     && providerDraft.providerId === selectedProvider.providerId;
+  const isEditingCustomTool = selectedTool?.managementOrigin === "custom_db"
+    && toolDraft.toolId === selectedTool.toolId;
   const providerDraftModelText = providerDraft.modelIds.join("\n");
   const enabledProviderCount = providerRecords.filter((provider) => provider.enabled).length;
   const enabledEngineCount = engineRecords.filter((engine) => engine.enabled).length;
@@ -864,6 +958,12 @@ function App() {
       setProviderDraft(providerDraftFromRecord(selectedProvider));
     }
   }, [selectedProvider]);
+
+  useEffect(() => {
+    if (selectedTool?.managementOrigin === "custom_db") {
+      setToolDraft(toolDraftFromRecord(selectedTool));
+    }
+  }, [selectedTool]);
 
   const renderOverviewMain = () => {
     if (!snapshot || !config) {
@@ -1306,6 +1406,103 @@ function App() {
       </section>
 
       <section className="panel-card">
+        <div className="panel-header">
+          <div>
+            <p className="panel-eyebrow">Tool management</p>
+            <h3>{isEditingCustomTool ? "Edit custom tool" : "Add custom tool"}</h3>
+          </div>
+          <span className="tone-pill tone-accent">safe alias</span>
+        </div>
+        <div className="workspace-columns compact-columns">
+          <div className="inspector-form">
+            <label className="control-field">
+              <span className="field-label">Tool ID</span>
+              <input
+                type="text"
+                value={toolDraft.toolId}
+                onChange={(event) => setToolDraft((current) => ({ ...current, toolId: event.target.value }))}
+                placeholder="custom.read.alias"
+                data-testid="tool-definition-id"
+              />
+            </label>
+            <label className="control-field">
+              <span className="field-label">Display name</span>
+              <input
+                type="text"
+                value={toolDraft.displayName}
+                onChange={(event) => setToolDraft((current) => ({ ...current, displayName: event.target.value }))}
+                placeholder="Custom Read Alias"
+                data-testid="tool-definition-name"
+              />
+            </label>
+            <label className="control-field">
+              <span className="field-label">Category</span>
+              <input
+                type="text"
+                value={toolDraft.category}
+                onChange={(event) => setToolDraft((current) => ({ ...current, category: event.target.value }))}
+                placeholder="custom_readonly"
+                data-testid="tool-definition-category"
+              />
+            </label>
+            <label className="control-field">
+              <span className="field-label">Delegate handler</span>
+              <select
+                value={toolDraft.delegateToolId}
+                onChange={(event) => setToolDraft((current) => ({ ...current, delegateToolId: event.target.value }))}
+                data-testid="tool-definition-delegate"
+              >
+                {builtinToolOptions.map((tool) => (
+                  <option key={tool.toolId} value={tool.toolId}>{tool.displayName} ({tool.toolId})</option>
+                ))}
+              </select>
+            </label>
+            <label className="toggle-card">
+              <div>
+                <strong>Enabled by default</strong>
+                <p className="muted-copy">New workspaces inherit this default until an explicit enablement override is stored.</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={toolDraft.enabledByDefault}
+                onChange={(event) => setToolDraft((current) => ({ ...current, enabledByDefault: event.target.checked }))}
+                data-testid="tool-definition-enabled-default"
+              />
+            </label>
+          </div>
+          <div className="inspector-form">
+            <label className="control-field">
+              <span className="field-label">Description</span>
+              <textarea
+                value={toolDraft.description}
+                onChange={(event) => setToolDraft((current) => ({ ...current, description: event.target.value }))}
+                placeholder="Alias around the built-in read tool"
+                data-testid="tool-definition-description"
+              />
+            </label>
+            <p className="muted-copy">Custom tools are real DB-backed aliases over built-in handlers. This keeps add/edit/delete usable without opening arbitrary execution paths.</p>
+            <div className="button-row">
+              <button type="button" onClick={() => void handleToolDefinitionSave()} disabled={loading} data-testid="tool-definition-save">
+                Save tool definition
+              </button>
+              <button type="button" className="button-secondary" onClick={handleToolDraftReset} disabled={loading}>
+                Reset
+              </button>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => void handleToolDefinitionDelete(selectedTool?.managementOrigin === "custom_db" ? selectedTool.toolId : toolDraft.toolId)}
+                disabled={loading || !(selectedTool?.managementOrigin === "custom_db" || toolDraft.toolId.trim())}
+                data-testid="tool-definition-delete"
+              >
+                Delete custom tool
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel-card">
         <div className="pill-row">
           <span className="tone-pill tone-accent">{formatNumber(toolRecords.length)} shown</span>
           <span className="tone-pill tone-success">{formatNumber(enabledToolCount)} active</span>
@@ -1336,6 +1533,7 @@ function App() {
                 <div className="record-meta">
                   <span className="meta-chip">{tool.toolId}</span>
                   <span className="meta-chip">{tool.safetyLevel}</span>
+                  <span className="meta-chip">{tool.managementOrigin === "custom_db" ? "custom" : "built-in"}</span>
                   <span className="meta-chip">{tool.mcpExposed ? "mcp exposed" : "local only"}</span>
                   <span className="meta-chip">{toolIssueCount(tool) > 0 ? "disabled" : "active"}</span>
                 </div>
@@ -1568,6 +1766,8 @@ function App() {
           <dl className="definition-stack">
             <div><dt>Tool ID</dt><dd>{selectedTool.toolId}</dd></div>
             <div><dt>Safety level</dt><dd>{selectedTool.safetyLevel}</dd></div>
+            <div><dt>Management origin</dt><dd>{selectedTool.managementOrigin === "custom_db" ? "custom_db" : "builtin"}</dd></div>
+            <div><dt>Delegate handler</dt><dd>{selectedTool.delegateToolId}</dd></div>
             <div><dt>MCP exposure</dt><dd>{selectedTool.mcpExposed ? "exposed" : "local only"}</dd></div>
             <div><dt>Enabled by default</dt><dd>{selectedTool.enabledByDefault ? "yes" : "no"}</dd></div>
           </dl>
@@ -1583,6 +1783,7 @@ function App() {
           <p className="muted-copy">{selectedTool.description}</p>
           <div className="pill-row">
             <span className="tone-pill tone-accent">{selectedTool.category}</span>
+            <span className={`tone-pill tone-${selectedTool.managementOrigin === "custom_db" ? "accent" : "neutral"}`}>{selectedTool.managementOrigin === "custom_db" ? "custom alias" : "built-in"}</span>
             <span className={`tone-pill tone-${selectedTool.mcpExposed ? "success" : "neutral"}`}>{selectedTool.mcpExposed ? "mcp exposed" : "local only"}</span>
             <span className={`tone-pill tone-${selectedTool.enabled ? "success" : "warning"}`}>{selectedTool.enabled ? "active" : "disabled"}</span>
           </div>

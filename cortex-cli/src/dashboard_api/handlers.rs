@@ -21,14 +21,16 @@ use cortex_core::valve::hash_input;
 use cortex_storage::{
     cache_store::CacheStore,
     config_store::{
-        ManagedProviderDefinition, bool_browser_setting_value,
+        ManagedDynamicToolDefinition, ManagedProviderDefinition, bool_browser_setting_value,
         browser_setting as shared_browser_setting,
         browser_setting_value as shared_browser_setting_value, clear_hydrated_provider_env,
         cli_engine_enabled_setting_key,
+        delete_custom_dynamic_tool_definition as shared_delete_custom_dynamic_tool_definition,
         delete_custom_provider_definition as shared_delete_custom_provider_definition,
         encrypt_secret_value, hydrate_provider_env_from_vault, mcp_resource_setting_key,
         provider_api_key_state, provider_enabled_setting_key, provider_management_origin,
         provider_secret_setting_key,
+        upsert_custom_dynamic_tool_definition as shared_upsert_custom_dynamic_tool_definition,
         upsert_custom_provider_definition as shared_upsert_custom_provider_definition,
     },
     db::{ArenaStore, CliEngineValidationStore, CouncilStore, MixedModePlanStore, PartnerStore},
@@ -3491,7 +3493,7 @@ pub async fn get_dynamic_tools(
     State(state): State<DashboardState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let db = browser_settings_db(&state)?;
-    let tools = crate::dynamic_tools::list_tools()
+    let tools = crate::dynamic_tools::list_tools_with_db(&db)
         .into_iter()
         .map(|tool| {
             let enabled = crate::dynamic_tools::tool_enabled_with_db(&db, &tool.tool_id);
@@ -3499,10 +3501,15 @@ pub async fn get_dynamic_tools(
             serde_json::json!({
                 "tool_id": tool.tool_id,
                 "display_name": tool.display_name,
+                "description": tool.description,
+                "category": tool.category,
                 "safety_level": tool.safety_level,
+                "enabled_by_default": tool.enabled_by_default,
                 "enabled": enabled,
                 "mcp_exposed": exported,
                 "provider_native_compatible": exported,
+                "management_origin": tool.management_origin,
+                "delegate_tool_id": tool.delegate_tool_id,
             })
         })
         .collect::<Vec<_>>();
@@ -3755,6 +3762,17 @@ pub struct ProviderDefinitionRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct DynamicToolDefinitionRequest {
+    tool_id: String,
+    display_name: String,
+    description: String,
+    category: String,
+    delegate_tool_id: String,
+    #[serde(default)]
+    enabled_by_default: bool,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct McpResourceEnabledRequest {
     resource_uri: String,
     enabled: bool,
@@ -3943,6 +3961,50 @@ pub async fn post_provider_definition(
     })))
 }
 
+pub async fn post_dynamic_tool_definition(
+    State(state): State<DashboardState>,
+    Json(body): Json<DynamicToolDefinitionRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let builtin_tools = crate::dynamic_tools::builtin_tools();
+    if builtin_tools
+        .iter()
+        .any(|tool| tool.tool_id == body.tool_id)
+    {
+        return Err(ApiError::bad_request(
+            "tool_id conflicts with a built-in dynamic tool",
+        ));
+    }
+    if !builtin_tools
+        .iter()
+        .any(|tool| tool.tool_id == body.delegate_tool_id)
+    {
+        return Err(ApiError::bad_request("unknown delegate_tool_id"));
+    }
+
+    let db = browser_settings_db(&state)?;
+    let definition = shared_upsert_custom_dynamic_tool_definition(
+        &db,
+        ManagedDynamicToolDefinition {
+            tool_id: body.tool_id,
+            display_name: body.display_name,
+            description: body.description,
+            category: body.category,
+            delegate_tool_id: body.delegate_tool_id,
+            enabled_by_default: body.enabled_by_default,
+        },
+    )
+    .map_err(ApiError::bad_request)?;
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(json!({
+        "ok": true,
+        "tool_id": definition.tool_id,
+        "deleted": false,
+        "management_origin": "custom_db",
+        "delegate_tool_id": definition.delegate_tool_id,
+    })))
+}
+
 pub async fn delete_provider_definition(
     State(state): State<DashboardState>,
     AxumPath(provider_id): AxumPath<String>,
@@ -3958,6 +4020,23 @@ pub async fn delete_provider_definition(
         "ok": true,
         "provider_id": provider_id,
         "deleted": true
+    })))
+}
+
+pub async fn delete_dynamic_tool_definition(
+    State(state): State<DashboardState>,
+    AxumPath(tool_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = browser_settings_db(&state)?;
+    shared_delete_custom_dynamic_tool_definition(&db, &tool_id)
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::bad_request("unknown custom tool_id"))?;
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(json!({
+        "ok": true,
+        "tool_id": tool_id,
+        "deleted": true,
     })))
 }
 
@@ -4120,11 +4199,12 @@ pub async fn post_dynamic_tools_enabled(
     AxumPath(tool_id): AxumPath<String>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = browser_settings_db(&state)?;
     let enabled = body
         .get("enabled")
         .and_then(|value| value.as_bool())
         .unwrap_or(true);
-    let tool = crate::dynamic_tools::list_tools()
+    let tool = crate::dynamic_tools::list_tools_with_db(&db)
         .into_iter()
         .find(|candidate| candidate.tool_id == tool_id)
         .ok_or_else(|| ApiError::bad_request("unknown dynamic tool"))?;
@@ -4135,7 +4215,6 @@ pub async fn post_dynamic_tools_enabled(
         ));
     }
 
-    let db = browser_settings_db(&state)?;
     let key = crate::dynamic_tools::tool_enabled_setting_key(&tool_id);
     let override_value = if enabled == tool.enabled_by_default {
         None
