@@ -4,8 +4,11 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { chromium } from "@playwright/test";
 
+import { openDashboardWorkspace, waitForDashboardReady, type DashboardWorkspace } from "./dashboard_helpers.ts";
+
 type ScreenshotConfig = {
   name: string;
+  workspace: DashboardWorkspace;
   selector: string;
   markerText: string;
 };
@@ -20,13 +23,13 @@ type ScreenshotManifestEntry = {
 };
 
 const screenshotConfigs: ScreenshotConfig[] = [
-  { name: "01-home.png", selector: "#home-summary", markerText: "Dashboard mode" },
-  { name: "02-provider-models.png", selector: "#provider-models", markerText: "Provider Models" },
-  { name: "03-dynamic-tools.png", selector: "#dynamic-tools-panel", markerText: "project.git.status" },
-  { name: "04-partner-routing.png", selector: "#partner-routing", markerText: "Partner Routing" },
-  { name: "05-token-reduction.png", selector: "#token-reduction", markerText: "Token Reduction" },
-  { name: "06-provider-parity.png", selector: "#provider-parity", markerText: "Provider Tool Parity" },
-  { name: "07-local-data.png", selector: "#local-data", markerText: "Local Data" },
+  { name: "01-home.png", workspace: "overview", selector: "#home-summary", markerText: "Dashboard mode" },
+  { name: "02-settings-hub.png", workspace: "settings", selector: "#config", markerText: "Settings Hub" },
+  { name: "03-provider-models.png", workspace: "settings", selector: "#provider-models", markerText: "Provider Models" },
+  { name: "04-dynamic-tools.png", workspace: "settings", selector: "#dynamic-tools-panel", markerText: "Dynamic Tools" },
+  { name: "05-partner-routing.png", workspace: "partner", selector: "#partner-routing", markerText: "Partner Routing" },
+  { name: "06-provider-parity.png", workspace: "partner", selector: "#provider-parity", markerText: "Provider Tool Parity" },
+  { name: "07-safety.png", workspace: "operations", selector: "#safety", markerText: "Safety" },
 ];
 
 const apiKeyPattern = /(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})/;
@@ -52,8 +55,7 @@ async function main(): Promise<void> {
 
   try {
     await page.goto(dashboardUrl, { waitUntil: "networkidle" });
-    await page.locator("#global-status").waitFor({ state: "visible" });
-    await page.locator("#global-status").filter({ hasText: "Dashboard data loaded." }).waitFor({ state: "visible" });
+    await waitForDashboardReady(page);
 
     const bodyText = await page.locator("body").innerText();
     if (bodyText.includes("SECRET_SHOULD_NOT_APPEAR")) {
@@ -67,6 +69,7 @@ async function main(): Promise<void> {
     const seen = new Set<string>();
 
     for (const config of screenshotConfigs) {
+      await openDashboardWorkspace(page, config.workspace);
       const locator = page.locator(config.selector);
       await locator.waitFor({ state: "visible" });
       await page.locator(config.selector).filter({ hasText: config.markerText }).waitFor({ state: "visible", timeout: 15000 });

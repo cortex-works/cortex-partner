@@ -248,10 +248,12 @@ textarea {
   display: grid;
   gap: 1rem;
   grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: start;
 }
 
 .dashboard-grid > .card {
   min-width: 0;
+  align-self: start;
 }
 
 .dashboard-grid-overview-lead > .card,

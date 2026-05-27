@@ -93,6 +93,15 @@ cd apps/web
 npm run dev
 ```
 
+For real browser UI verification with Playwright:
+
+```bash
+cd apps/web
+npx playwright install chromium
+npm run e2e:v01 -- e2e/v01-alpha-dashboard.spec.ts
+npm run e2e:v01 -- e2e/v01-browser-controls.spec.ts
+```
+
 ## Provider Setup
 
 ### Local Ollama Path

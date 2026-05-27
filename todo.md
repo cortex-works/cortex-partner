@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `apps/web/e2e/dashboard_helpers.ts`, `apps/web/e2e/v01-alpha-dashboard.spec.ts`, `apps/web/e2e/v01-browser-controls.spec.ts`, `apps/web/e2e/planner-readiness.spec.ts`, `apps/web/e2e/screenshot-overview.ts`, `apps/web/src/styles.css`, and `docs/install.md`: Playwright browser proofs now understand the menu-driven dashboard shell, cover real Settings Hub validation in the browser, generate workspace-aware screenshots, and the dashboard grid no longer stretches cards into tall empty blocks during real UI capture.
+
 - `apps/web/src/dashboard_ui.ts`, `apps/web/src/styles.css`, and `apps/web/src/dashboard_ui.test.ts`: the dashboard shell no longer dumps every section into one anchor-only long-scroll page; it now uses a menu-driven multi-workspace layout with dedicated `Overview`, `Partner Lab`, `Settings`, and `Ops` views, and the existing config surface is promoted into a coherent `Settings Hub` web UI.
 
 - `cortex-cli/src/test_support.rs`, `cortex-cli/src/dynamic_tools.rs`, `cortex-cli/src/partner_workflow.rs`, `cortex-cli/src/token_bench.rs`, `apps/web/src/dashboard_ui.test.ts`, `scripts/partner-context-budget-proof.sh`, and `todo.md`: partner workflow and token benchmark tests now share one process-wide test lock for `cwd` and env mutation instead of per-module mutexes, which removes a flaky parallel-test surface; dashboard workflow coverage and context-budget proof coverage now include the new backlog-processing and fixture-write presets, and this file no longer leaves active backlog entries open.
@@ -46,6 +48,9 @@ No active backlog remains in this file. Longer-horizon items below are intention
 - Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
+
+- Bad practice fixed: Playwright browser proofs were still assuming every dashboard panel stayed visible on one long-scroll page, so the redesign silently broke real control interactions until tests explicitly switched workspaces first.
+- Bad practice fixed: the workspace grid was allowing cards to stretch to the tallest row height, which made real screenshots and visual review surfaces look padded and less professional even though the data was correct.
 
 - Bad practice fixed: the web dashboard was still treating navigation as a single anchor-scroll stack, which buried settings/config behind unrelated cards and made the browser UI feel like a dump of sections instead of an operator workspace; the shell now uses explicit workspaces and a dedicated settings hub.
 

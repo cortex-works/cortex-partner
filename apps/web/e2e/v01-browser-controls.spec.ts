@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { gotoDashboard } from "./dashboard_helpers";
+
 test.describe("Browser Controls Behavior", () => {
   test("Provider Models: selection POST and DELETE requests are correct", async ({ page }) => {
     await page.route("**/api/models", (route) =>
@@ -32,7 +34,7 @@ test.describe("Browser Controls Behavior", () => {
       }),
     );
 
-    await page.goto("/");
+    await gotoDashboard(page, "settings");
     await expect(page.locator("#provider-models")).toContainText("MockProviderZ");
 
     const selector = page.locator("[data-testid='model-select-mock-provider']");
@@ -81,7 +83,7 @@ test.describe("Browser Controls Behavior", () => {
       }),
     );
 
-    await page.goto("/");
+    await gotoDashboard(page, "settings");
     const toggle = page.locator("[data-testid='auto-toggle-mock-provider']");
     const requestPromise = page.waitForRequest((request) =>
       request.method() === "POST" && request.url().includes("/api/models/mock-provider/auto"),
@@ -112,7 +114,7 @@ test.describe("Browser Controls Behavior", () => {
       }),
     );
 
-    await page.goto("/");
+    await gotoDashboard(page, "settings");
     await expect(page.locator("#dynamic-tools-panel")).toContainText("mock.tool.read");
 
     const toggle = page.locator("[data-testid='tool-toggle-mock-tool-read']");
@@ -144,7 +146,7 @@ test.describe("Browser Controls Behavior", () => {
         }),
       }),
     );
-    await page.goto("/");
+    await gotoDashboard(page, "partner");
     await page.locator("[data-testid='routing-mode']").selectOption("hybrid");
     await page.locator("[data-testid='routing-use-case']").selectOption("provider_report");
 
@@ -170,7 +172,7 @@ test.describe("Browser Controls Behavior", () => {
         }),
       }),
     );
-    await page.goto("/");
+    await gotoDashboard(page, "partner");
 
     const requestPromise = page.waitForRequest((request) =>
       request.method() === "GET" && request.url().includes("/api/partner/token-report"),
@@ -193,7 +195,7 @@ test.describe("Browser Controls Behavior", () => {
         }),
       }),
     );
-    await page.goto("/");
+    await gotoDashboard(page, "partner");
 
     const requestPromise = page.waitForRequest((request) =>
       request.method() === "GET" && request.url().includes("/api/partner/provider-parity"),
@@ -214,12 +216,12 @@ test.describe("Browser Controls Behavior", () => {
         }),
       }),
     );
-    await page.goto("/");
+    await gotoDashboard(page, "settings");
     await expect(page.locator("body")).not.toContainText("SECRET_SHOULD_NOT_APPEAR");
   });
 
   test("Security: no Execute Real button", async ({ page }) => {
-    await page.goto("/");
+    await gotoDashboard(page);
     const buttons = page.getByRole("button");
     const count = await buttons.count();
     for (let i = 0; i < count; i++) {

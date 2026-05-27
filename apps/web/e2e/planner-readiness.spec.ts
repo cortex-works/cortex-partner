@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { gotoDashboard } from "./dashboard_helpers";
+
 const pageSecretPattern = /SECRET_SHOULD_NOT_APPEAR|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}/;
 const copiedSecretPattern = /SECRET|API_KEY|sk-|ghp_|AIza/;
 
@@ -112,7 +114,7 @@ test.describe("Partner Planner Readiness browser proof", () => {
   test("clicks through planner workflow, refresh, and summary controls", async ({ page }) => {
     await mockPlannerReadinessEndpoints(page);
 
-    await page.goto("/");
+    await gotoDashboard(page, "partner");
 
     const panel = page.locator("#partner-planner-readiness");
     await expect(panel).toBeVisible();
@@ -165,7 +167,7 @@ test.describe("Partner Planner Readiness browser proof", () => {
     });
 
     await mockPlannerReadinessEndpoints(page);
-    await page.goto("/");
+    await gotoDashboard(page, "partner");
 
     const workflowSelector = page.locator("[data-testid='partner-planner-workflow']");
     await workflowSelector.selectOption("diff_triage");
@@ -190,7 +192,7 @@ test.describe("Partner Planner Readiness browser proof", () => {
   });
 
   test("stores and queries memory context against the real dashboard backend", async ({ page }) => {
-    await page.goto("/");
+    await gotoDashboard(page, "partner");
 
     const panel = page.locator("#partner-planner-readiness");
     await expect(panel).toBeVisible();
