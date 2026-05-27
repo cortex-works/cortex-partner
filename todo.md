@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `apps/web/e2e/screenshot-overview.ts`, `docs/install.md`, and `todo.md`: the screenshot proof is now one canonical Playwright flow that clears stale `artifacts/ui-overview/*.png` files before capture, regenerates the managed desktop and mobile dashboard evidence set, and anchors the mobile screenshot to the Settings shortcut strip so the artifact is review-friendly instead of an unwieldy full-page scroll.
+
 - `apps/web/e2e/mobile-dashboard.spec.ts`, `apps/web/e2e/dashboard_helpers.ts`, `apps/web/playwright.config.ts`, `apps/web/src/dashboard_ui.ts`, `apps/web/src/styles.css`, `docs/install.md`, and `todo.md`: the dashboard now has real mobile Playwright coverage for workspace switching and Settings validation, the shared browser helper falls back to the mobile workspace selector when the sidebar is hidden, and the mobile Settings view now exposes quick-jump chips so the long config surface reads like a control workspace instead of a blind scroll.
 
 - `apps/web/e2e/dashboard_helpers.ts`, `apps/web/e2e/v01-alpha-dashboard.spec.ts`, `apps/web/e2e/v01-browser-controls.spec.ts`, `apps/web/e2e/planner-readiness.spec.ts`, `apps/web/e2e/screenshot-overview.ts`, `apps/web/src/styles.css`, and `docs/install.md`: Playwright browser proofs now understand the menu-driven dashboard shell, cover real Settings Hub validation in the browser, generate workspace-aware screenshots, and the dashboard grid no longer stretches cards into tall empty blocks during real UI capture.
@@ -50,6 +52,9 @@ No active backlog remains in this file. Longer-horizon items below are intention
 - Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
+
+- Bad practice fixed: the screenshot artifact directory was accumulating stale PNGs from older proof layouts, which made UI evidence ambiguous and drift-prone; the proof script now rebuilds the managed screenshot set from scratch on each run.
+- Bad practice fixed: the managed mobile screenshot was initially a giant full-page capture that was hard to review; it now captures the first Settings viewport anchored to the shortcut strip so the navigation cue and top-level hierarchy are visible at a glance.
 
 - Bad practice fixed: browser helpers were assuming sidebar navigation stayed clickable on every viewport, so mobile verification had a false sense of coverage until the helper learned to switch workspaces through the mobile selector.
 - Bad practice fixed: the mobile Settings workspace still behaved like one long stack of unrelated cards after the shell redesign; quick-jump chips now give the dense config surface a clearer, more professional top-level navigation cue.

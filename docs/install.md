@@ -101,7 +101,10 @@ npx playwright install chromium
 npm run e2e:v01 -- e2e/v01-alpha-dashboard.spec.ts
 npm run e2e:v01 -- e2e/v01-browser-controls.spec.ts
 npm run e2e:v01 -- e2e/mobile-dashboard.spec.ts --project=mobile-chromium
+npm run e2e:screenshots
 ```
+
+`npm run e2e:screenshots` now regenerates the managed desktop and mobile dashboard screenshots under `artifacts/ui-overview/` and clears stale PNG artifacts from older proof layouts before writing a fresh manifest.
 
 ## Provider Setup
 

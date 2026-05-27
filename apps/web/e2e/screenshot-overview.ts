@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { chromium } from "@playwright/test";
+import { chromium, devices } from "@playwright/test";
 
 import { openDashboardWorkspace, waitForDashboardReady, type DashboardWorkspace } from "./dashboard_helpers.ts";
 
@@ -11,6 +11,8 @@ type ScreenshotConfig = {
   workspace: DashboardWorkspace;
   selector: string;
   markerText: string;
+  viewport: "desktop" | "mobile";
+  capture: "locator" | "page";
 };
 
 type ScreenshotManifestEntry = {
@@ -20,16 +22,18 @@ type ScreenshotManifestEntry = {
   sha256: string;
   section_selector: string;
   marker_text: string;
+  viewport: "desktop" | "mobile";
 };
 
 const screenshotConfigs: ScreenshotConfig[] = [
-  { name: "01-home.png", workspace: "overview", selector: "#home-summary", markerText: "Dashboard mode" },
-  { name: "02-settings-hub.png", workspace: "settings", selector: "#config", markerText: "Settings Hub" },
-  { name: "03-provider-models.png", workspace: "settings", selector: "#provider-models", markerText: "Provider Models" },
-  { name: "04-dynamic-tools.png", workspace: "settings", selector: "#dynamic-tools-panel", markerText: "Dynamic Tools" },
-  { name: "05-partner-routing.png", workspace: "partner", selector: "#partner-routing", markerText: "Partner Routing" },
-  { name: "06-provider-parity.png", workspace: "partner", selector: "#provider-parity", markerText: "Provider Tool Parity" },
-  { name: "07-safety.png", workspace: "operations", selector: "#safety", markerText: "Safety" },
+  { name: "01-home.png", workspace: "overview", selector: "#home-summary", markerText: "Dashboard mode", viewport: "desktop", capture: "locator" },
+  { name: "02-settings-hub.png", workspace: "settings", selector: "#config", markerText: "Settings Hub", viewport: "desktop", capture: "locator" },
+  { name: "03-provider-models.png", workspace: "settings", selector: "#provider-models", markerText: "Provider Models", viewport: "desktop", capture: "locator" },
+  { name: "04-dynamic-tools.png", workspace: "settings", selector: "#dynamic-tools-panel", markerText: "Dynamic Tools", viewport: "desktop", capture: "locator" },
+  { name: "05-partner-routing.png", workspace: "partner", selector: "#partner-routing", markerText: "Partner Routing", viewport: "desktop", capture: "locator" },
+  { name: "06-provider-parity.png", workspace: "partner", selector: "#provider-parity", markerText: "Provider Tool Parity", viewport: "desktop", capture: "locator" },
+  { name: "07-safety.png", workspace: "operations", selector: "#safety", markerText: "Safety", viewport: "desktop", capture: "locator" },
+  { name: "08-mobile-settings.png", workspace: "settings", selector: "[data-testid='settings-shortcuts']", markerText: "Settings Hub", viewport: "mobile", capture: "page" },
 ];
 
 const apiKeyPattern = /(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}|csk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})/;
@@ -50,25 +54,35 @@ async function main(): Promise<void> {
 
   await mkdir(artifactDir, { recursive: true });
 
+  for (const entry of await readdir(artifactDir)) {
+    if (entry.endsWith(".png")) {
+      await unlink(join(artifactDir, entry));
+    }
+  }
+
   const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
 
   try {
-    await page.goto(dashboardUrl, { waitUntil: "networkidle" });
-    await waitForDashboardReady(page);
-
-    const bodyText = await page.locator("body").innerText();
-    if (bodyText.includes("SECRET_SHOULD_NOT_APPEAR")) {
-      throw new Error("secret marker leaked in page body");
-    }
-    if (apiKeyPattern.test(bodyText)) {
-      throw new Error("API key-like value leaked in page body");
-    }
-
     const entries: ScreenshotManifestEntry[] = [];
     const seen = new Set<string>();
 
     for (const config of screenshotConfigs) {
+      const context = config.viewport === "mobile"
+        ? await browser.newContext({ ...devices["Pixel 7"] })
+        : await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+      const page = await context.newPage();
+
+      await page.goto(dashboardUrl, { waitUntil: "networkidle" });
+      await waitForDashboardReady(page);
+
+      const bodyText = await page.locator("body").innerText();
+      if (bodyText.includes("SECRET_SHOULD_NOT_APPEAR")) {
+        throw new Error("secret marker leaked in page body");
+      }
+      if (apiKeyPattern.test(bodyText)) {
+        throw new Error("API key-like value leaked in page body");
+      }
+
       await openDashboardWorkspace(page, config.workspace);
       const locator = page.locator(config.selector);
       await locator.waitFor({ state: "visible" });
@@ -76,22 +90,26 @@ async function main(): Promise<void> {
       await locator.scrollIntoViewIfNeeded();
 
       const outputPath = join(artifactDir, config.name);
-      try {
-        await locator.screenshot({ path: outputPath });
-      } catch {
-        const box = await locator.boundingBox();
-        if (!box) {
-          throw new Error(`unable to determine bounds for ${config.selector}`);
+      if (config.capture === "page") {
+        await page.screenshot({ path: outputPath });
+      } else {
+        try {
+          await locator.screenshot({ path: outputPath });
+        } catch {
+          const box = await locator.boundingBox();
+          if (!box) {
+            throw new Error(`unable to determine bounds for ${config.selector}`);
+          }
+          await page.screenshot({
+            path: outputPath,
+            clip: {
+              x: box.x,
+              y: box.y,
+              width: Math.max(box.width, 1),
+              height: Math.max(box.height, 1),
+            },
+          });
         }
-        await page.screenshot({
-          path: outputPath,
-          clip: {
-            x: box.x,
-            y: box.y,
-            width: Math.max(box.width, 1),
-            height: Math.max(box.height, 1),
-          },
-        });
       }
 
       const fileBuffer = await readFile(outputPath);
@@ -113,7 +131,10 @@ async function main(): Promise<void> {
         sha256,
         section_selector: config.selector,
         marker_text: config.markerText,
+        viewport: config.viewport,
       });
+
+      await context.close();
     }
 
     await writeFile(
