@@ -91,8 +91,53 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat().format(value);
 }
 
+function tokenizeLabel(value: string): string[] {
+  return value
+    .replace(/openaicompatible/gi, "openai compatible")
+    .replace(/localollama/gi, "local ollama")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function formatHumanLabel(value: string, style: "title" | "lower" = "lower"): string {
+  const dictionary = new Map([
+    ["api", "API"],
+    ["cli", "CLI"],
+    ["db", "DB"],
+    ["id", "ID"],
+    ["json", "JSON"],
+    ["mcp", "MCP"],
+    ["openai", "OpenAI"],
+    ["os", "OS"],
+    ["ui", "UI"],
+    ["ux", "UX"],
+  ]);
+
+  return tokenizeLabel(value)
+    .map((token) => {
+      const lower = token.toLowerCase();
+      const special = dictionary.get(lower);
+
+      if (special) {
+        return special;
+      }
+
+      return style === "title"
+        ? `${lower.slice(0, 1).toUpperCase()}${lower.slice(1)}`
+        : lower;
+    })
+    .join(" ");
+}
+
 function formatStatusText(value: string): string {
-  return value.replace(/_/g, " ");
+  return formatHumanLabel(value, "lower");
+}
+
+function formatEntityText(value: string): string {
+  return formatHumanLabel(value, "title");
 }
 
 function statusTone(valid: boolean, warnings: number): SurfaceTone {
@@ -180,15 +225,49 @@ function formatUptime(seconds?: number): string {
   return `${minutes}m`;
 }
 
+function formatRuntimeContext(snapshot: ControlRoomSnapshot): string {
+  if (snapshot.runtimeMode === "browser-preview") {
+    return "Dashboard proxy";
+  }
+
+  const label = [snapshot.system.os, snapshot.system.arch].filter(Boolean).join(" / ");
+  return label || "Local runtime";
+}
+
+function providerIssueCount(provider: ProviderRecord): number {
+  return provider.warnings.length + (provider.enabled && !!provider.apiKeyEnv && !provider.apiKeyPresent ? 1 : 0);
+}
+
+function engineIssueCount(engine: CliEngineRecord): number {
+  return engine.warnings.length + (engine.enabled && engine.validation?.executableAvailable === false ? 1 : 0);
+}
+
 function collectActionQueue(snapshot: ControlRoomSnapshot): string[] {
   const queue = [
+    ...snapshot.providers.flatMap((provider) => (
+      provider.enabled && provider.apiKeyEnv && !provider.apiKeyPresent
+        ? [`Set ${provider.apiKeyEnv} for ${provider.displayName}.`]
+        : []
+    )),
+    ...snapshot.cliEngines.flatMap((engine) => (
+      engine.enabled && engine.validation?.executableAvailable === false
+        ? [`Expose ${engine.executable} for ${engine.displayName}.`]
+        : []
+    )),
+  ];
+
+  return [...new Set(queue)].slice(0, 6);
+}
+
+function collectGuardrailNotes(snapshot: ControlRoomSnapshot): string[] {
+  const notes = [
     ...snapshot.config.warnings,
     ...snapshot.config.cliEngineWarnings,
     ...snapshot.providers.flatMap((provider) => provider.warnings.map((warning) => `${provider.displayName}: ${warning}`)),
     ...snapshot.cliEngines.flatMap((engine) => engine.warnings.map((warning) => `${engine.displayName}: ${warning}`)),
   ];
 
-  return [...new Set(queue)].slice(0, 6);
+  return [...new Set(notes)].slice(0, 6);
 }
 
 function App() {
@@ -419,7 +498,8 @@ function App() {
   const latestValidations = snapshot?.validations.slice(0, 4) ?? [];
   const featureFlagEntries = snapshot?.system.featureFlags ? Object.entries(snapshot.system.featureFlags) : [];
   const actionQueue = snapshot ? collectActionQueue(snapshot) : [];
-  const platformLabel = snapshot ? [snapshot.system.os, snapshot.system.arch].filter(Boolean).join(" / ") : "";
+  const guardrailNotes = snapshot ? collectGuardrailNotes(snapshot) : [];
+  const platformLabel = snapshot ? formatRuntimeContext(snapshot) : "";
   const diagnosticsText = diagnostics ? JSON.stringify(diagnostics, null, 2) : "No diagnostics exported yet.";
 
   const renderOverviewMain = () => {
@@ -463,7 +543,7 @@ function App() {
         </section>
 
         <div className="workspace-columns">
-          <section className="panel-card">
+          <section className="panel-card" data-testid="overview-action-queue">
             <div className="panel-header">
               <div>
                 <p className="panel-eyebrow">Action queue</p>
@@ -482,13 +562,15 @@ function App() {
             )}
           </section>
 
-          <section className="panel-card">
+          <section className="panel-card" data-testid="overview-secondary-panel">
             <div className="panel-header">
               <div>
-                <p className="panel-eyebrow">Validation activity</p>
-                <h3>Latest engine checks</h3>
+                <p className="panel-eyebrow">{latestValidations.length > 0 ? "Validation activity" : "Guardrail notes"}</p>
+                <h3>{latestValidations.length > 0 ? "Latest engine checks" : "Default-disabled and policy reminders"}</h3>
               </div>
-              <span className="tone-pill tone-accent">{formatNumber(snapshot.validations.length)} total</span>
+              <span className={`tone-pill tone-${latestValidations.length > 0 ? "accent" : guardrailNotes.length > 0 ? "warning" : "neutral"}`}>
+                {latestValidations.length > 0 ? `${formatNumber(snapshot.validations.length)} total` : guardrailNotes.length > 0 ? `${guardrailNotes.length} notes` : "none"}
+              </span>
             </div>
             {latestValidations.length > 0 ? (
               <div className="stack-list">
@@ -506,8 +588,14 @@ function App() {
                   </div>
                 ))}
               </div>
+            ) : guardrailNotes.length > 0 ? (
+              <ul className="warning-list">
+                {guardrailNotes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
             ) : (
-              <p className="muted-copy">No validation history is loaded yet. Use Refresh Validations to populate this board.</p>
+              <p className="muted-copy">No validation history or guardrail notes are active for this workspace.</p>
             )}
           </section>
         </div>
@@ -615,8 +703,8 @@ function App() {
       <section className="panel-card">
         <div className="pill-row">
           <span className="tone-pill tone-accent">{formatNumber(visibleProviders.length)} shown</span>
-          <span className={`tone-pill tone-${missingProviderKeyCount > 0 ? "warning" : "success"}`}>{missingProviderKeyCount > 0 ? `${missingProviderKeyCount} missing keys` : "keys ready"}</span>
-          <span className={`tone-pill tone-${providerWarningCount > 0 ? "warning" : "success"}`}>{providerWarningCount > 0 ? `${providerWarningCount} warnings` : "no warnings"}</span>
+          <span className={`tone-pill tone-${visibleProviders.some((provider) => provider.enabled && !!provider.apiKeyEnv && !provider.apiKeyPresent) ? "warning" : "success"}`}>{visibleProviders.filter((provider) => provider.enabled && !!provider.apiKeyEnv && !provider.apiKeyPresent).length > 0 ? `${formatNumber(visibleProviders.filter((provider) => provider.enabled && !!provider.apiKeyEnv && !provider.apiKeyPresent).length)} missing keys` : "keys ready"}</span>
+          <span className={`tone-pill tone-${visibleProviders.reduce((total, provider) => total + providerIssueCount(provider), 0) > 0 ? "warning" : "success"}`}>{visibleProviders.reduce((total, provider) => total + providerIssueCount(provider), 0) > 0 ? `${formatNumber(visibleProviders.reduce((total, provider) => total + providerIssueCount(provider), 0))} setup gaps` : "ready to use"}</span>
         </div>
         <div className="record-list" data-testid="providers-grid">
           {visibleProviders.length > 0 ? (
@@ -633,7 +721,7 @@ function App() {
                     <span className="record-icon">{provider.displayName.slice(0, 1).toUpperCase()}</span>
                     <div>
                       <strong>{provider.displayName}</strong>
-                      <small>{provider.className}</small>
+                      <small>{formatEntityText(provider.kind)}</small>
                     </div>
                   </div>
                   <span className={`tone-pill tone-${providerTone(provider)}`}>{formatStatusText(provider.status)}</span>
@@ -642,8 +730,8 @@ function App() {
                 <div className="record-meta">
                   <span className="meta-chip">{formatNumber(provider.modelCount)} models</span>
                   <span className="meta-chip">{provider.apiKeyEnv ?? "no env key"}</span>
-                  <span className="meta-chip">{provider.apiKeyPresent ? "key present" : "key missing"}</span>
-                  <span className="meta-chip">{provider.warnings.length > 0 ? `${provider.warnings.length} warning(s)` : "clean"}</span>
+                  <span className="meta-chip">{provider.apiKeyEnv ? provider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
+                  <span className="meta-chip">{providerIssueCount(provider) > 0 ? `${providerIssueCount(provider)} setup gap${providerIssueCount(provider) === 1 ? "" : "s"}` : formatStatusText(provider.status)}</span>
                 </div>
               </button>
             ))
@@ -675,8 +763,8 @@ function App() {
       <section className="panel-card">
         <div className="pill-row">
           <span className="tone-pill tone-accent">{formatNumber(visibleEngines.length)} shown</span>
-          <span className={`tone-pill tone-${missingExecutableCount > 0 ? "warning" : "success"}`}>{missingExecutableCount > 0 ? `${missingExecutableCount} executable gaps` : "executables visible"}</span>
-          <span className={`tone-pill tone-${engineWarningCount > 0 ? "warning" : "success"}`}>{engineWarningCount > 0 ? `${engineWarningCount} warnings` : "no warnings"}</span>
+          <span className={`tone-pill tone-${visibleEngines.some((engine) => engine.enabled && engine.validation?.executableAvailable === false) ? "warning" : "success"}`}>{visibleEngines.filter((engine) => engine.enabled && engine.validation?.executableAvailable === false).length > 0 ? `${formatNumber(visibleEngines.filter((engine) => engine.enabled && engine.validation?.executableAvailable === false).length)} executable gaps` : "executables visible"}</span>
+          <span className={`tone-pill tone-${visibleEngines.reduce((total, engine) => total + engineIssueCount(engine), 0) > 0 ? "warning" : "success"}`}>{visibleEngines.reduce((total, engine) => total + engineIssueCount(engine), 0) > 0 ? `${formatNumber(visibleEngines.reduce((total, engine) => total + engineIssueCount(engine), 0))} setup notes` : "ready to use"}</span>
         </div>
         <div className="record-list" data-testid="engines-grid">
           {visibleEngines.length > 0 ? (
@@ -693,17 +781,17 @@ function App() {
                     <span className="record-icon">{engine.displayName.slice(0, 1).toUpperCase()}</span>
                     <div>
                       <strong>{engine.displayName}</strong>
-                      <small>{engine.executable}</small>
+                      <small>{formatEntityText(engine.kind)}</small>
                     </div>
                   </div>
                   <span className={`tone-pill tone-${engineTone(engine)}`}>{formatStatusText(engine.status)}</span>
                 </div>
                 <p className="record-summary">{engine.setupHint ?? "No engine-specific setup hint reported."}</p>
                 <div className="record-meta">
-                  <span className="meta-chip">{engine.kind}</span>
+                  <span className="meta-chip">{engine.executable}</span>
                   <span className="meta-chip">{engine.enabled ? "enabled" : "disabled"}</span>
                   <span className="meta-chip">guard {engine.mutationGuard ? "on" : "off"}</span>
-                  <span className="meta-chip">{engine.validation?.probeStatus ? `probe ${formatStatusText(engine.validation.probeStatus)}` : "probe not run"}</span>
+                  <span className="meta-chip">{engine.warnings.length > 0 ? `${engine.warnings.length} policy note${engine.warnings.length === 1 ? "" : "s"}` : engine.enabled ? "ready" : "opt-in required"}</span>
                 </div>
               </button>
             ))
@@ -977,21 +1065,21 @@ function App() {
 
     return (
       <>
-        <article className="panel-card inspector-card">
+        <article className="panel-card inspector-card" data-testid="provider-detail-card">
           <div className="panel-header">
             <div>
-              <p className="panel-eyebrow">{selectedProvider.kind}</p>
+              <p className="panel-eyebrow">{formatEntityText(selectedProvider.kind)}</p>
               <h3>{selectedProvider.displayName}</h3>
             </div>
             <span className={`tone-pill tone-${providerTone(selectedProvider)}`}>{formatStatusText(selectedProvider.status)}</span>
           </div>
           <div className="pill-row">
             <span className={`tone-pill tone-${selectedProvider.enabled ? "success" : "neutral"}`}>{selectedProvider.enabled ? "enabled" : "disabled"}</span>
-            <span className={`tone-pill tone-${selectedProvider.apiKeyPresent ? "success" : "warning"}`}>{selectedProvider.apiKeyPresent ? "key present" : "key missing"}</span>
+            <span className={`tone-pill tone-${selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "success" : "warning" : "neutral"}`}>{selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
           </div>
           <dl className="definition-stack">
             <div><dt>Provider ID</dt><dd>{selectedProvider.providerId}</dd></div>
-            <div><dt>Class</dt><dd>{selectedProvider.className}</dd></div>
+            <div><dt>Class</dt><dd>{formatEntityText(selectedProvider.className)}</dd></div>
             <div><dt>API env</dt><dd>{selectedProvider.apiKeyEnv ?? "none"}</dd></div>
             <div><dt>Models</dt><dd>{formatNumber(selectedProvider.modelCount)}</dd></div>
           </dl>
@@ -1010,6 +1098,10 @@ function App() {
             <ul className="warning-list">
               {selectedProvider.warnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
+          ) : selectedProvider.enabled && selectedProvider.apiKeyEnv && !selectedProvider.apiKeyPresent ? (
+            <p className="muted-copy">This provider is configured but still blocked until {selectedProvider.apiKeyEnv} is present in the environment.</p>
+          ) : !selectedProvider.apiKeyEnv ? (
+            <p className="muted-copy">This provider uses a local connection path and does not require a cloud API key.</p>
           ) : (
             <p className="muted-copy">No provider warnings are currently reported.</p>
           )}
@@ -1035,10 +1127,10 @@ function App() {
 
     return (
       <>
-        <article className="panel-card inspector-card">
+        <article className="panel-card inspector-card" data-testid="engine-detail-card">
           <div className="panel-header">
             <div>
-              <p className="panel-eyebrow">{selectedEngine.kind}</p>
+              <p className="panel-eyebrow">{formatEntityText(selectedEngine.kind)}</p>
               <h3>{selectedEngine.displayName}</h3>
             </div>
             <span className={`tone-pill tone-${engineTone(selectedEngine)}`}>{formatStatusText(selectedEngine.status)}</span>
@@ -1056,7 +1148,7 @@ function App() {
           </dl>
         </article>
 
-        <article className="panel-card inspector-card">
+        <article className="panel-card inspector-card" data-testid="engine-command-card">
           <div className="panel-header">
             <div>
               <p className="panel-eyebrow">Commands</p>
@@ -1070,6 +1162,8 @@ function App() {
             <ul className="warning-list">
               {selectedEngine.warnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
+          ) : !selectedEngine.enabled ? (
+            <p className="muted-copy">This engine is intentionally disabled by default and must be explicitly enabled in config before probe or prompt validation matters.</p>
           ) : (
             <p className="muted-copy">No engine warnings are currently reported.</p>
           )}

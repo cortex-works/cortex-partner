@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `apps/desktop/src/App.tsx`, `apps/desktop/e2e/control-room.spec.ts`, and `todo.md`: the desktop control room now separates actionable setup gaps from guardrail notes, humanizes raw runtime/provider kind labels before rendering, stops mislabeling local providers as missing API keys, and has live Playwright coverage for overview layout fit, provider search/detail, engine command inspection, MCP client switching, diagnostics export, and secret redaction against the real browser-preview data path.
+
 - `README.md`, `apps/desktop/README.md`, `apps/web/README.md`, `docs/install.md`, `docs/alpha-user-guide.md`, `docs/free-provider-setup.md`, `docs/mcp-server-setup.md`, `docs/troubleshooting.md`, and the removed planning/closure files under `docs/`: the documentation surface was reduced to usage-only guides, the Tauri desktop control room is now the primary documented UI path, browser fallback instructions were kept, and the old development, proof, roadmap, and release notes were removed so the repo reads like a product you can run instead of a worklog.
 
 - `apps/desktop/package.json`, `apps/desktop/package-lock.json`, `apps/desktop/vite.config.ts`, `apps/desktop/playwright.config.ts`, `apps/desktop/index.html`, `apps/desktop/tsconfig.json`, `apps/desktop/src/App.tsx`, `apps/desktop/src/api.ts`, `apps/desktop/src/main.tsx`, `apps/desktop/src/styles.css`, `apps/desktop/src/types.ts`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/e2e/control-room.spec.ts`, `apps/desktop/README.md`, `docs/install.md`, and `todo.md`: the desktop app was replatformed from the old DOM-string prototype into a React-based Tauri control room, browser-preview mode now proxies the live dashboard API for Playwright proof, the MCP/setup/config views share one normalized data adapter across Tauri and preview mode, and the docs now treat desktop as an active path instead of a frozen artifact.
@@ -56,6 +58,11 @@ No active backlog remains in this file. Longer-horizon items below are intention
 - Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
+
+- Bad practice fixed: the desktop overview was mixing actionable setup blockers with policy-only guardrail reminders, so the visible queue count disagreed with the setup summary; the UI now renders action items and guardrail notes separately.
+- Bad practice fixed: the desktop shell was surfacing raw internal identifiers like `browser-preview`, `openaicompatible`, and `localollama`, and it also labeled local providers as missing API keys; those labels are now humanized for operators and local providers explicitly show that keys are not required.
+- Bad practice fixed: desktop Playwright coverage was still anchored to prototype-era copy and did not verify real workspace flows, so UI regressions could slip through even when the shell looked different; the suite now covers real provider search/detail, engine command inspection, MCP switching, diagnostics export, secret redaction, and layout fit.
+- Bad practice fixed: desktop Playwright runs were leaving `apps/desktop/test-results/` as untracked repo noise; generated desktop browser-test artifacts are now ignored the same way the web Playwright artifacts already were.
 
 - Bad practice fixed: the main user docs were mixing first-run instructions with Playwright, proof, roadmap, and release-process commands, which made real usage look like an internal engineering checklist instead of a runnable product.
 - Bad practice fixed: the `docs/` directory had become a backlog of phase notes, closure packets, and planning records that overwhelmed the actual install and usage guides, so only user-facing documentation was kept.
