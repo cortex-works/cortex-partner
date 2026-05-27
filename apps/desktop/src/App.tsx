@@ -56,8 +56,8 @@ const VIEWS: Array<{
     label: "Providers",
     navNote: "Keys, models, docs, and readiness",
     eyebrow: "Config",
-    title: "Provider readiness, API env posture, and setup hints",
-    description: "Browse providers as a clean directory, then inspect warnings, model coverage, and docs from the side panel.",
+    title: "Provider secrets, routing, and readiness management",
+    description: "Manage encrypted API keys, enablement, model routing, and provider setup from one operator workspace instead of juggling env files.",
   },
   {
     id: "engines",
@@ -67,7 +67,7 @@ const VIEWS: Array<{
     navNote: "Executables, probes, and validation",
     eyebrow: "Execution",
     title: "Executable availability, validation signals, and guard posture",
-    description: "Compare CLI engines from a dedicated list, then inspect probe commands, prompt checks, and mutation guard posture in context.",
+    description: "Manage engine availability, probe signals, and validation hooks from a denser control surface built for day-to-day ops.",
   },
   {
     id: "tools",
@@ -87,7 +87,7 @@ const VIEWS: Array<{
     navNote: "Snippets, launcher path, resources",
     eyebrow: "Desktop handoff",
     title: "MCP launcher snippet and resource surface",
-    description: "Keep client JSON, launcher path, and resource inventory visible from a dedicated onboarding workspace instead of a loose status card.",
+    description: "Manage launcher snippets and MCP resource exposure from a dedicated management page instead of scattered status cards.",
   },
   {
     id: "diagnostics",
@@ -926,13 +926,13 @@ function App() {
         <div>
           <p className="panel-eyebrow">Provider directory</p>
           <h3>Search and compare providers</h3>
-          <p className="muted-copy">Pick a provider from the list to inspect setup hints, model routing, env posture, and docs in the right panel.</p>
+          <p className="muted-copy">Pick a provider to manage encrypted keys, availability, model routing, and setup guidance from the editor column.</p>
         </div>
         <input
           type="search"
           value={providerQuery}
           onChange={(event) => setProviderQuery(event.target.value)}
-          placeholder="Search provider, env var, or kind"
+          placeholder="Search provider, key source, or kind"
           data-testid="providers-search"
         />
       </section>
@@ -1442,47 +1442,11 @@ function App() {
 
     return (
       <>
-        <article className="panel-card inspector-card" data-testid="provider-detail-card">
-          <div className="panel-header">
-            <div>
-              <p className="panel-eyebrow">{formatEntityText(selectedProvider.kind)}</p>
-              <h3>{selectedProvider.displayName}</h3>
-            </div>
-            <span className={`tone-pill tone-${providerTone(selectedProvider)}`}>{formatStatusText(selectedProvider.status)}</span>
-          </div>
-          <label className="toggle-card">
-            <div>
-              <strong>Provider enabled</strong>
-              <p className="muted-copy">Disable this provider to remove it from routing and setup surfaces without deleting its config.</p>
-            </div>
-            <input
-              type="checkbox"
-              checked={selectedProvider.enabled}
-              onChange={(event) => void handleProviderEnabled(selectedProvider.providerId, event.target.checked)}
-              disabled={loading}
-              data-testid="provider-enabled-toggle"
-            />
-          </label>
-          <div className="pill-row">
-            <span className={`tone-pill tone-${selectedProvider.enabled ? "success" : "neutral"}`}>{selectedProvider.enabled ? "enabled" : "disabled"}</span>
-            <span className={`tone-pill tone-${selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "success" : "warning" : "neutral"}`}>{selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
-            {selectedProvider.apiKeyEnv ? <span className="tone-pill tone-accent">source {selectedProvider.apiKeySource ?? "missing"}</span> : null}
-          </div>
-          <dl className="definition-stack">
-            <div><dt>Provider ID</dt><dd>{selectedProvider.providerId}</dd></div>
-            <div><dt>Class</dt><dd>{formatEntityText(selectedProvider.className)}</dd></div>
-            <div><dt>API env</dt><dd>{selectedProvider.apiKeyEnv ?? "none"}</dd></div>
-            <div><dt>Key source</dt><dd>{selectedProvider.apiKeySource ?? "missing"}</dd></div>
-            <div><dt>Models</dt><dd>{formatNumber(selectedProvider.modelCount)}</dd></div>
-            <div><dt>Selected model</dt><dd>{selectedProvider.selectedModel ?? "auto / none"}</dd></div>
-          </dl>
-        </article>
-
         <article className="panel-card inspector-card" data-testid="provider-key-card">
           <div className="panel-header">
             <div>
-              <p className="panel-eyebrow">Secret vault</p>
-              <h3>Provider API key</h3>
+              <p className="panel-eyebrow">Primary control</p>
+              <h3>Provider API key vault</h3>
             </div>
             <span className={`tone-pill tone-${selectedProvider.apiKeyPresent ? "success" : "warning"}`}>
               {selectedProvider.apiKeyPresent ? "configured" : "missing"}
@@ -1509,7 +1473,7 @@ function App() {
                   Delete stored key
                 </button>
               </div>
-              <p className="muted-copy">Key material is encrypted before it is stored in the local database. Existing env variables still take precedence when present.</p>
+              <p className="muted-copy">Key material is encrypted before it is stored in the local database. The control room uses this vault as the normal management path; ad-hoc env vars only override it when you explicitly provide them.</p>
             </div>
           ) : (
             <p className="muted-copy">This provider does not require an API key, so vault input is disabled.</p>
@@ -1572,6 +1536,42 @@ function App() {
           )}
         </article>
 
+        <article className="panel-card inspector-card" data-testid="provider-detail-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">{formatEntityText(selectedProvider.kind)}</p>
+              <h3>{selectedProvider.displayName}</h3>
+            </div>
+            <span className={`tone-pill tone-${providerTone(selectedProvider)}`}>{formatStatusText(selectedProvider.status)}</span>
+          </div>
+          <label className="toggle-card">
+            <div>
+              <strong>Provider enabled</strong>
+              <p className="muted-copy">Disable this provider to remove it from routing and setup surfaces without deleting its config.</p>
+            </div>
+            <input
+              type="checkbox"
+              checked={selectedProvider.enabled}
+              onChange={(event) => void handleProviderEnabled(selectedProvider.providerId, event.target.checked)}
+              disabled={loading}
+              data-testid="provider-enabled-toggle"
+            />
+          </label>
+          <div className="pill-row">
+            <span className={`tone-pill tone-${selectedProvider.enabled ? "success" : "neutral"}`}>{selectedProvider.enabled ? "enabled" : "disabled"}</span>
+            <span className={`tone-pill tone-${selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "success" : "warning" : "neutral"}`}>{selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
+            {selectedProvider.apiKeyEnv ? <span className="tone-pill tone-accent">source {selectedProvider.apiKeySource ?? "missing"}</span> : null}
+          </div>
+          <dl className="definition-stack">
+            <div><dt>Provider ID</dt><dd>{selectedProvider.providerId}</dd></div>
+            <div><dt>Class</dt><dd>{formatEntityText(selectedProvider.className)}</dd></div>
+            <div><dt>API env</dt><dd>{selectedProvider.apiKeyEnv ?? "none"}</dd></div>
+            <div><dt>Key source</dt><dd>{selectedProvider.apiKeySource ?? "missing"}</dd></div>
+            <div><dt>Models</dt><dd>{formatNumber(selectedProvider.modelCount)}</dd></div>
+            <div><dt>Selected model</dt><dd>{selectedProvider.selectedModel ?? "auto / none"}</dd></div>
+          </dl>
+        </article>
+
         <article className="panel-card inspector-card">
           <div className="panel-header">
             <div>
@@ -1587,7 +1587,7 @@ function App() {
               {selectedProvider.warnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
           ) : selectedProvider.enabled && selectedProvider.apiKeyEnv && !selectedProvider.apiKeyPresent ? (
-            <p className="muted-copy">This provider is configured but still blocked until {selectedProvider.apiKeyEnv} is present in the environment.</p>
+            <p className="muted-copy">This provider is configured but still blocked until a key is stored in the vault or {selectedProvider.apiKeyEnv} is provided explicitly.</p>
           ) : !selectedProvider.apiKeyEnv ? (
             <p className="muted-copy">This provider uses a local connection path and does not require a cloud API key.</p>
           ) : (

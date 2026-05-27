@@ -18,24 +18,26 @@ pub use security::validate_bind_host;
 pub use state::DashboardState;
 
 use handlers::{
-    delete_models_selected, get_alpha_demo_data_status, get_alpha_report, get_alpha_status,
-    get_arena_runs, get_benchmark_compare, get_benchmark_partners, get_cache_status,
-    get_cli_engine_validations, get_cli_engines, get_config_status, get_context_query,
-    get_council_plans, get_dashboard_asset, get_dashboard_root, get_dynamic_tools,
-    get_executions_attempts, get_executions_budget, get_executions_dashboard_policy,
-    get_executions_detail, get_executions_policy, get_executions_recent, get_executions_report,
-    get_matchmaker_plan, get_matchmaker_plans, get_models, get_partner_auto_select,
-    get_partner_budget, get_partner_hybrid_plan, get_partner_parity, get_partner_plan,
-    get_partner_route, get_partner_token_report, get_partners, get_providers,
-    get_setup_cli_engines, get_setup_providers, get_snapshot_read, get_snapshot_recent,
-    get_snapshot_status, get_status, get_tools, not_found, post_alpha_clear_demo_data,
-    post_alpha_demo_flow_create_plan, post_alpha_demo_flow_execute_mock,
-    post_alpha_demo_flow_preview, post_alpha_seed_demo_data, post_benchmark_recommend,
-    post_cache_refresh, post_cli_engine_probe, post_config_validate, post_context_ingest,
+    delete_models_selected, delete_provider_secret, get_alpha_demo_data_status, get_alpha_report,
+    get_alpha_status, get_arena_runs, get_benchmark_compare, get_benchmark_partners,
+    get_cache_status, get_cli_engine_validations, get_cli_engines, get_config_status,
+    get_context_query, get_council_plans, get_dashboard_asset, get_dashboard_root,
+    get_dynamic_tools, get_executions_attempts, get_executions_budget,
+    get_executions_dashboard_policy, get_executions_detail, get_executions_policy,
+    get_executions_recent, get_executions_report, get_matchmaker_plan, get_matchmaker_plans,
+    get_mcp_resources, get_models, get_partner_auto_select, get_partner_budget,
+    get_partner_hybrid_plan, get_partner_parity, get_partner_plan, get_partner_route,
+    get_partner_token_report, get_partners, get_providers, get_setup_cli_engines,
+    get_setup_providers, get_snapshot_read, get_snapshot_recent, get_snapshot_status, get_status,
+    get_tools, not_found, post_alpha_clear_demo_data, post_alpha_demo_flow_create_plan,
+    post_alpha_demo_flow_execute_mock, post_alpha_demo_flow_preview, post_alpha_seed_demo_data,
+    post_benchmark_recommend, post_cache_refresh, post_cli_engine_enabled, post_cli_engine_probe,
+    post_config_validate, post_context_ingest, post_dynamic_tools_enabled,
     post_executions_dashboard_dry_run, post_executions_dashboard_real, post_matchmaker_create_plan,
     post_matchmaker_plan, post_matchmaker_plan_cancel, post_matchmaker_plan_execute,
-    post_dynamic_tools_enabled, post_models_auto, post_models_refresh, post_models_selected,
-    post_setup_cache_refresh, post_setup_cli_probe, post_setup_config_validate,
+    post_mcp_resource_enabled, post_models_auto, post_models_refresh, post_models_selected,
+    post_provider_enabled, post_provider_secret, post_setup_cache_refresh, post_setup_cli_probe,
+    post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -85,7 +87,23 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/status", get(get_status))
         .route("/api/config/status", get(get_config_status))
         .route("/api/providers", get(get_providers))
+        .route(
+            "/api/providers/{provider_id}/enabled",
+            post(post_provider_enabled),
+        )
+        .route(
+            "/api/providers/{provider_id}/secret",
+            post(post_provider_secret),
+        )
+        .route(
+            "/api/providers/{provider_id}/secret",
+            delete(delete_provider_secret),
+        )
         .route("/api/cli-engines", get(get_cli_engines))
+        .route(
+            "/api/cli-engines/{engine_id}/enabled",
+            post(post_cli_engine_enabled),
+        )
         .route(
             "/api/cli-engines/validations",
             get(get_cli_engine_validations),
@@ -183,6 +201,11 @@ pub fn build_router(state: DashboardState) -> Router {
         .route(
             "/api/tools/dynamic/{tool_id}/enabled",
             post(post_dynamic_tools_enabled),
+        )
+        .route("/api/mcp/resources", get(get_mcp_resources))
+        .route(
+            "/api/mcp/resources/enabled",
+            post(post_mcp_resource_enabled),
         )
         .route("/api/partner/plan", get(get_partner_plan))
         .route("/api/partner/budget", get(get_partner_budget))
@@ -669,6 +692,246 @@ mod tests {
     }
 
     #[test]
+    fn test_browser_management_endpoints_update_provider_engine_and_mcp_state() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("cortex.db");
+        let db = Database::open(&db_path).unwrap();
+        db.migrate().unwrap();
+        let provider_config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+        let cli_config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-cli-engines.json");
+
+        unsafe {
+            std::env::set_var("CORTEX_DATA_DIR", tmp.path());
+            std::env::set_var("CORTEX_CONFIG_PATH", provider_config_path.as_os_str());
+            std::env::set_var("CORTEX_CLI_ENGINE_CONFIG_PATH", cli_config_path.as_os_str());
+        }
+
+        let app = build_router(DashboardState::new(db_path, false));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let (status, providers_before) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/providers",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let openrouter_before = providers_before["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["provider_id"] == json!("openrouter"))
+            .unwrap();
+        let provider_next = !openrouter_before["enabled"].as_bool().unwrap_or(true);
+
+        let (status, provider_mutation) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/providers/openrouter/enabled",
+            Some(json!({"enabled": provider_next})),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{provider_mutation}");
+        assert_eq!(provider_mutation["enabled"], json!(provider_next));
+
+        let (status, providers_after) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/providers",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let openrouter_after = providers_after["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["provider_id"] == json!("openrouter"))
+            .unwrap();
+        assert_eq!(openrouter_after["enabled"], json!(provider_next));
+
+        let (status, engines_before) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/cli-engines",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let gemini_engine = engines_before["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|engine| engine["engine_id"] == json!("gemini_cli"))
+            .unwrap();
+        let engine_id = gemini_engine["engine_id"].as_str().unwrap().to_string();
+        let engine_next = !gemini_engine["enabled"].as_bool().unwrap_or(false);
+
+        let (status, engine_mutation) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            &format!("/api/cli-engines/{engine_id}/enabled"),
+            Some(json!({"enabled": engine_next})),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{engine_mutation}");
+        assert_eq!(engine_mutation["enabled"], json!(engine_next));
+
+        let (status, engines_after) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/cli-engines",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let updated_engine = engines_after["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|engine| engine["engine_id"] == json!(engine_id))
+            .unwrap();
+        assert_eq!(updated_engine["enabled"], json!(engine_next));
+
+        let (status, resources_before) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/mcp/resources",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let first_resource = resources_before["resources"]
+            .as_array()
+            .unwrap()
+            .first()
+            .unwrap();
+        let resource_uri = first_resource["resource_uri"].as_str().unwrap().to_string();
+        let resource_next = !first_resource["enabled"].as_bool().unwrap_or(true);
+
+        let (status, resource_mutation) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/mcp/resources/enabled",
+            Some(json!({"resource_uri": resource_uri, "enabled": resource_next})),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{resource_mutation}");
+        assert_eq!(resource_mutation["enabled"], json!(resource_next));
+
+        let (status, resources_after) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/mcp/resources",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let updated_resource = resources_after["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|resource| resource["resource_uri"] == first_resource["resource_uri"])
+            .unwrap();
+        assert_eq!(updated_resource["enabled"], json!(resource_next));
+
+        unsafe {
+            std::env::remove_var("CORTEX_DATA_DIR");
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+            std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH");
+        }
+    }
+
+    #[test]
+    fn test_provider_secret_endpoint_stores_vault_state_without_leaking_key() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("cortex.db");
+        let db = Database::open(&db_path).unwrap();
+        db.migrate().unwrap();
+        let provider_config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+
+        unsafe {
+            std::env::set_var("CORTEX_DATA_DIR", tmp.path());
+            std::env::set_var("CORTEX_CONFIG_PATH", provider_config_path.as_os_str());
+            std::env::remove_var("OPENROUTER_API_KEY");
+            std::env::remove_var("CORTEX_PROVIDER_SECRET_SOURCE_OPENROUTER");
+        }
+
+        let app = build_router(DashboardState::new(db_path, false));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let secret_value = "browser-preview-key";
+        let (status, stored) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/providers/openrouter/secret",
+            Some(json!({"api_key": secret_value})),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(stored["stored"], json!(true));
+
+        let (status, setup_after_store) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/setup/providers",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let openrouter = setup_after_store["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["provider_id"] == json!("openrouter"))
+            .unwrap();
+        assert_eq!(openrouter["api_key_present"], json!(true));
+        assert_eq!(openrouter["api_key_source"], json!("vault"));
+        assert!(
+            !serde_json::to_string(&setup_after_store)
+                .unwrap()
+                .contains(secret_value)
+        );
+
+        let (status, deleted) = runtime.block_on(read_json_response(
+            &app,
+            Method::DELETE,
+            "/api/providers/openrouter/secret",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(deleted["stored"], json!(false));
+
+        let (status, setup_after_delete) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/setup/providers",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let openrouter_deleted = setup_after_delete["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["provider_id"] == json!("openrouter"))
+            .unwrap();
+        assert_eq!(openrouter_deleted["api_key_present"], json!(false));
+        assert_eq!(openrouter_deleted["status"], json!("missing_api_key"));
+        assert!(std::env::var("OPENROUTER_API_KEY").is_err());
+
+        unsafe {
+            std::env::remove_var("CORTEX_DATA_DIR");
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+            std::env::remove_var("OPENROUTER_API_KEY");
+            std::env::remove_var("CORTEX_PROVIDER_SECRET_SOURCE_OPENROUTER");
+        }
+    }
+
+    #[test]
     fn test_dynamic_tool_toggle_changes_partner_plan_selection() {
         let _lock = lock_env();
         let tmp = TempDir::new().unwrap();
@@ -734,8 +997,16 @@ mod tests {
         ));
         assert_eq!(status, axum::http::StatusCode::OK);
         let selected_tools = plan["plan"]["selected_tools"].as_array().unwrap();
-        assert!(selected_tools.iter().all(|tool| tool != &json!("project.search_text")));
-        assert!(selected_tools.iter().any(|tool| tool == &json!("project.files.read")));
+        assert!(
+            selected_tools
+                .iter()
+                .all(|tool| tool != &json!("project.search_text"))
+        );
+        assert!(
+            selected_tools
+                .iter()
+                .any(|tool| tool == &json!("project.files.read"))
+        );
 
         // Safety: test-only environment cleanup under global lock.
         unsafe {

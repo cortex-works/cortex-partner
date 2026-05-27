@@ -33,6 +33,10 @@ use cortex_core::{
 use cortex_storage::{
     arena_runner::{ArenaRunOptions, ArenaRunner},
     cache_store::CacheStore,
+    config_store::{
+        bool_browser_setting_value, cli_engine_enabled_setting_key,
+        hydrate_provider_env_from_vault, provider_enabled_setting_key,
+    },
     db::{
         ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CliEngineInvocationStore,
         CliEngineValidationStore, CouncilStore, Database, JobStore, PartnerStore, ResultStore,
@@ -105,7 +109,8 @@ fn load_registry() -> anyhow::Result<ProviderRegistry> {
 
     if std::path::Path::new(&config_path).exists() {
         let content = std::fs::read_to_string(&config_path)?;
-        let configs: Vec<cortex_core::types::ProviderConfig> = serde_json::from_str(&content)?;
+        let mut configs: Vec<cortex_core::types::ProviderConfig> = serde_json::from_str(&content)?;
+        apply_runtime_provider_overrides(&mut configs);
         registry.load_configs(configs);
     }
     Ok(registry)
@@ -116,9 +121,48 @@ fn load_cli_engine_registry() -> anyhow::Result<CliEngineRegistry> {
         .unwrap_or_else(|_| "config/default-cli-engines.json".into());
 
     if std::path::Path::new(&config_path).exists() {
-        CliEngineRegistry::load_from_path(std::path::Path::new(&config_path))
+        let content = std::fs::read_to_string(&config_path)?;
+        let mut configs: Vec<CliEngineConfig> = serde_json::from_str(&content)?;
+        apply_runtime_cli_engine_overrides(&mut configs);
+
+        let mut registry = CliEngineRegistry::new();
+        registry.load_configs(configs)?;
+        Ok(registry)
     } else {
         Ok(CliEngineRegistry::new())
+    }
+}
+
+fn apply_runtime_provider_overrides(configs: &mut [ProviderConfig]) {
+    let Ok(db) = open_db() else {
+        return;
+    };
+
+    let data_dir = data_dir();
+    for provider in configs {
+        provider.enabled = bool_browser_setting_value(
+            &db,
+            &provider_enabled_setting_key(&provider.provider_id.to_string()),
+            provider.enabled,
+        )
+        .unwrap_or(provider.enabled);
+
+        let _ = hydrate_provider_env_from_vault(&data_dir, provider, &db);
+    }
+}
+
+fn apply_runtime_cli_engine_overrides(configs: &mut [CliEngineConfig]) {
+    let Ok(db) = open_db() else {
+        return;
+    };
+
+    for engine in configs {
+        engine.enabled = bool_browser_setting_value(
+            &db,
+            &cli_engine_enabled_setting_key(&engine.engine_id),
+            engine.enabled,
+        )
+        .unwrap_or(engine.enabled);
     }
 }
 

@@ -380,10 +380,7 @@ fn scenario_tool_plan(scenario: &str) -> anyhow::Result<Vec<(&'static str, Value
         ]),
         "provider_health_report" => Ok(vec![("cortex.provider.health", json!({}))]),
         "acceptance_summary_large" => Ok(vec![
-            (
-                "project.files.read",
-                json!({"path": "docs/install.md"}),
-            ),
+            ("project.files.read", json!({"path": "docs/install.md"})),
             ("project.search_text", json!({"query": "PASS"})),
             ("project.git.status", json!({})),
         ]),
@@ -673,12 +670,10 @@ pub(crate) fn dashboard_token_report() -> anyhow::Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        path::PathBuf,
-    };
+    use std::path::PathBuf;
 
-    use crate::test_support::cwd_lock;
     use super::*;
+    use crate::test_support::cwd_lock;
 
     fn workspace_root() -> PathBuf {
         let mut dir = std::env::current_dir().unwrap();
@@ -753,16 +748,17 @@ mod tests {
     #[test]
     fn token_bench_thai_election_fixture_uses_compact_report_path() {
         let report = with_workspace_root(|| {
-            build_compact_partner_workflow_benchmark("thai_election_reporting_2026_large")
-                .unwrap()
+            build_compact_partner_workflow_benchmark("thai_election_reporting_2026_large").unwrap()
         });
 
         assert_eq!(report.scenario, "thai_election_reporting_2026_large");
         assert!(report.compact_tool_results_used >= 4);
         assert!(report.baseline_input_tokens > report.compact_workflow_input_tokens);
-        assert!(report
-            .compact_tool_results
-            .iter()
-            .any(|result| result["tool_id"] == json!("project.files.read")));
+        assert!(
+            report
+                .compact_tool_results
+                .iter()
+                .any(|result| result["tool_id"] == json!("project.files.read"))
+        );
     }
 }

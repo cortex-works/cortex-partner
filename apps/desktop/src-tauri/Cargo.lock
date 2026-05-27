@@ -500,11 +500,14 @@ dependencies = [
 name = "cortex-storage"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "aes-gcm-siv",
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "cortex-adapters",
  "cortex-core",
+ "rand 0.8.6",
  "rusqlite",
  "serde",
  "serde_json",

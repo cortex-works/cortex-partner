@@ -6,16 +6,13 @@ cortex-partner is a local-first sidecar for coding assistants. The project now c
 - the local dashboard API with a browser fallback UI
 - the MCP stdio server for editor clients
 
-API keys stay in environment variables, real provider calls stay explicitly gated, and repository write execution remains disabled.
+Provider API keys can now be managed from the control room and stored as encrypted values in the local database. Real provider calls stay explicitly gated, and repository write execution remains disabled.
 
 ## Recommended Start
 
 ```bash
 git clone https://github.com/cortex-works/cortex-partner.git
 cd cortex-partner
-
-cp .env.example .env
-source .env
 
 cargo build
 
@@ -24,7 +21,9 @@ npm install
 npm run tauri:dev
 ```
 
-That path gives you the active desktop control room for setup review, provider readiness, CLI engine checks, MCP snippets, and diagnostics.
+That path gives you the active desktop control room for setup review, encrypted provider key management, CLI engine checks, MCP snippets, and diagnostics.
+
+On first run, provider keys can be stored from the UI into the local SQLite database and encrypted with a machine-local master key file under your Cortex data directory. You no longer need `.env` for normal provider setup.
 
 ## Browser Fallback
 
@@ -44,6 +43,8 @@ target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
 cd apps/desktop
 CORTEX_DASHBOARD_PROXY_TARGET=http://127.0.0.1:8787 npm run dev
 ```
+
+Browser-preview mode now supports the same management flows for provider enablement, encrypted key storage, CLI engine toggles, dynamic tools, and MCP resource toggles.
 
 ## MCP Setup
 
@@ -89,7 +90,7 @@ target/debug/cortex exec real --text "Say OK" --provider ollama_local --model qw
 
 ## Safety Boundary
 
-- API keys are read from environment variables only.
+- Provider API keys are stored in the encrypted local vault by default; explicit environment variables still override the vault for temporary or CI-style sessions.
 - Real provider calls require `CORTEX_ENABLE_REAL_PROVIDERS=true`.
 - Real execution additionally requires `CORTEX_ENABLE_REAL_EXECUTION=true`.
 - The dashboard and MCP surfaces remain read-first.

@@ -125,10 +125,8 @@ impl GeminiAdapter {
             .and_then(|schema| schema.get("functionDeclarations"))
             .and_then(|functions| functions.as_array())
         {
-            let sanitized_functions: Vec<Value> = functions
-                .iter()
-                .map(Self::sanitize_schema_value)
-                .collect();
+            let sanitized_functions: Vec<Value> =
+                functions.iter().map(Self::sanitize_schema_value).collect();
             body["tools"] = serde_json::json!([{
                 "functionDeclarations": sanitized_functions,
             }]);
@@ -478,9 +476,11 @@ mod tests {
             ..Default::default()
         });
 
-        assert!(body["tools"][0]["functionDeclarations"][0]["parameters"]
-            .get("additionalProperties")
-            .is_none());
+        assert!(
+            body["tools"][0]["functionDeclarations"][0]["parameters"]
+                .get("additionalProperties")
+                .is_none()
+        );
         assert_eq!(
             body["tools"][0]["functionDeclarations"][0]["parameters"]["required"][0],
             "path"

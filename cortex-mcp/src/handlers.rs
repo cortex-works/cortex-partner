@@ -5042,10 +5042,13 @@ pub mod cortex_handlers {
     }
 
     fn advertise_tool_name(mut tool: serde_json::Value) -> serde_json::Value {
-        if let Some(tool_object) = tool.as_object_mut() {
-            if let Some(name) = tool_object.get("name").and_then(|value| value.as_str()) {
-                tool_object.insert("name".to_string(), serde_json::json!(public_tool_name(name)));
-            }
+        if let Some(tool_object) = tool.as_object_mut()
+            && let Some(name) = tool_object.get("name").and_then(|value| value.as_str())
+        {
+            tool_object.insert(
+                "name".to_string(),
+                serde_json::json!(public_tool_name(name)),
+            );
         }
         tool
     }
@@ -5994,9 +5997,18 @@ pub mod cortex_handlers {
                     .unwrap()
                     .contains("Dry-run only")
             );
-            assert!(!listed_names_contain(&names, "cortex.write_executor_fixture_apply"));
-            assert!(!listed_names_contain(&names, "cortex.write_executor_fixture_rollback"));
-            assert!(!listed_names_contain(&names, "cortex.write_executor_production_check"));
+            assert!(!listed_names_contain(
+                &names,
+                "cortex.write_executor_fixture_apply"
+            ));
+            assert!(!listed_names_contain(
+                &names,
+                "cortex.write_executor_fixture_rollback"
+            ));
+            assert!(!listed_names_contain(
+                &names,
+                "cortex.write_executor_production_check"
+            ));
         }
 
         #[test]
@@ -6018,11 +6030,23 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.write_fixture_executor_status"));
-            assert!(listed_names_contain(&names, "cortex.write_production_guard_status"));
-            assert!(listed_names_contain(&names, "cortex.write_approval_preview"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_fixture_executor_status"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_production_guard_status"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_approval_preview"
+            ));
             assert!(listed_names_contain(&names, "cortex.write_audit_status"));
-            assert!(listed_names_contain(&names, "cortex.write_recovery_preview"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_recovery_preview"
+            ));
             assert!(!names.contains(&"cortex.write_approval_issue"));
             assert!(!names.contains(&"cortex.write_recovery_packet"));
             assert!(!names.contains(&"cortex.write_executor_fixture_apply"));
@@ -6051,9 +6075,18 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.write_preflight_preview"));
-            assert!(listed_names_contain(&names, "cortex.write_confirmation_preview"));
-            assert!(listed_names_contain(&names, "cortex.write_recovery_drill_status"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_preflight_preview"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_confirmation_preview"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_recovery_drill_status"
+            ));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
             assert!(!names.contains(&"cortex.apply_repo_patch"));
@@ -6110,7 +6143,10 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.approval_issuer_status"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.approval_issuer_status"
+            ));
             assert!(!names.contains(&"cortex.issue_production_approval"));
             assert!(!names.contains(&"cortex.sign_approval"));
             assert!(!names.contains(&"cortex.verify_and_execute"));
@@ -6166,8 +6202,14 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.recovery_snapshot_status"));
-            assert!(listed_names_contain(&names, "cortex.recovery_restore_validation"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.recovery_snapshot_status"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.recovery_restore_validation"
+            ));
             assert!(!names.contains(&"cortex.capture_repo_snapshot"));
             assert!(!names.contains(&"cortex.restore_repo_snapshot"));
             assert!(!names.contains(&"cortex.rollback_repo_write"));
@@ -6194,7 +6236,10 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.production_audit_ledger_status"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.production_audit_ledger_status"
+            ));
             assert!(!names.contains(&"cortex.write_production_audit_event"));
             assert!(!names.contains(&"cortex.export_production_audit_ledger"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
@@ -6220,7 +6265,10 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.patch_application_status"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.patch_application_status"
+            ));
             assert!(!names.contains(&"cortex.apply_reviewed_patch"));
             assert!(!names.contains(&"cortex.write_patch_set"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
@@ -6246,9 +6294,18 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.write_readiness_decision"));
-            assert!(listed_names_contain(&names, "cortex.write_readiness_freeze_status"));
-            assert!(listed_names_contain(&names, "cortex.architecture_next_status"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_readiness_decision"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.write_readiness_freeze_status"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.architecture_next_status"
+            ));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
             assert!(!names.contains(&"cortex.apply_repo_patch"));
@@ -6274,7 +6331,10 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.approval_validation_chain"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.approval_validation_chain"
+            ));
             assert!(!names.contains(&"cortex.issue_production_approval"));
             assert!(!names.contains(&"cortex.sign_approval"));
             assert!(!names.contains(&"cortex.verify_and_execute"));
@@ -6302,7 +6362,10 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.validation_chain_status"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.validation_chain_status"
+            ));
             assert!(!names.contains(&"cortex.run_validation_for_write"));
             assert!(!names.contains(&"cortex.execute_real"));
             assert!(!names.contains(&"cortex.repo_write_execute"));
@@ -6328,7 +6391,10 @@ pub mod cortex_handlers {
                 .filter_map(|tool| tool["name"].as_str())
                 .collect::<Vec<_>>();
 
-            assert!(listed_names_contain(&names, "cortex.explicit_enablement_status"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.explicit_enablement_status"
+            ));
             assert!(!names.contains(&"cortex.enable_writes"));
             assert!(!names.contains(&"cortex.enable_execute_real"));
             assert!(!names.contains(&"cortex.authorize_repo_root_execution"));
@@ -6357,9 +6423,18 @@ pub mod cortex_handlers {
                 .collect::<Vec<_>>();
 
             assert!(listed_names_contain(&names, "cortex.repo_executor_status"));
-            assert!(listed_names_contain(&names, "cortex.repo_executor_preflight_preview"));
-            assert!(listed_names_contain(&names, "cortex.repo_executor_approval_preview"));
-            assert!(listed_names_contain(&names, "cortex.repo_executor_recovery_requirements"));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.repo_executor_preflight_preview"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.repo_executor_approval_preview"
+            ));
+            assert!(listed_names_contain(
+                &names,
+                "cortex.repo_executor_recovery_requirements"
+            ));
             assert!(listed_names_contain(&names, "cortex.execute_real_status"));
             assert!(!names.contains(&"cortex.repo_executor_attempt"));
             assert!(!names.contains(&"cortex.execute_real"));

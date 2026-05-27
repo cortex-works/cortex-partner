@@ -6,12 +6,17 @@ use std::{
     time::Instant,
 };
 
+use cortex_core::write_executor::{
+    WriteExecutionResult, execute_write_plan_in_fixture, rollback_write_execution_in_fixture,
+};
+use cortex_core::write_plan::{
+    DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus,
+    WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan,
+};
 use cortex_core::{
     types::{CompactToolResult, ToolResultCompression, ToolResultKind, ToolResultSafety},
     valve::hash_input,
 };
-use cortex_core::write_executor::{WriteExecutionResult, execute_write_plan_in_fixture, rollback_write_execution_in_fixture};
-use cortex_core::write_plan::{DEFAULT_DIFF_PREVIEW_MAX_LINES, WritePlan, WritePlanDirtyTreePolicyStatus, WritePlanOperationKind, WritePlanRequest, build_dry_run_write_plan};
 use cortex_storage::db::Database;
 use serde_json::{Value, json};
 
@@ -159,9 +164,7 @@ pub fn list_tools() -> Vec<ToolDef> {
 }
 
 pub fn tool_enabled_setting_key(tool_id: &str) -> String {
-    format!(
-        "{TOOL_ENABLED_KEY_PREFIX}{tool_id}{TOOL_ENABLED_KEY_SUFFIX}"
-    )
+    format!("{TOOL_ENABLED_KEY_PREFIX}{tool_id}{TOOL_ENABLED_KEY_SUFFIX}")
 }
 
 fn tool_id_from_setting_key(key: &str) -> Option<String> {
@@ -646,9 +649,11 @@ fn parse_write_execution(args_json: &Value) -> Result<WriteExecutionResult, Stri
 }
 
 fn ensure_fixture_root(requested: Option<&str>) -> Result<PathBuf, String> {
-    let path = requested
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("cortex-partner-fixtures").join(uuid::Uuid::new_v4().to_string()));
+    let path = requested.map(PathBuf::from).unwrap_or_else(|| {
+        std::env::temp_dir()
+            .join("cortex-partner-fixtures")
+            .join(uuid::Uuid::new_v4().to_string())
+    });
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("failed to create fixture root {}: {error}", path.display()))?;
     Ok(path)
@@ -659,7 +664,12 @@ fn compact_from_write_plan(tool_id: &str, path: &str, plan: &WritePlan) -> Compa
     let preview_text = operation.and_then(|value| value.diff_preview.clone());
     let preview_lines: Vec<String> = preview_text
         .as_deref()
-        .map(|text| text.lines().take(FILE_PREVIEW_LINES).map(str::to_string).collect())
+        .map(|text| {
+            text.lines()
+                .take(FILE_PREVIEW_LINES)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_else(|| {
             plan.safety_report
                 .safety_findings
@@ -668,9 +678,16 @@ fn compact_from_write_plan(tool_id: &str, path: &str, plan: &WritePlan) -> Compa
                 .map(|finding| format!("{}: {}", finding.code, finding.message))
                 .collect()
         });
-    let status = if plan.blocked_reason.is_some() { "blocked" } else { "ok" };
+    let status = if plan.blocked_reason.is_some() {
+        "blocked"
+    } else {
+        "ok"
+    };
     let summary = if let Some(blocked_reason) = plan.blocked_reason.as_deref() {
-        format!("Dry-run write plan for {} is blocked: {}", path, blocked_reason)
+        format!(
+            "Dry-run write plan for {} is blocked: {}",
+            path, blocked_reason
+        )
     } else {
         format!(
             "Dry-run {:?} plan ready for {} with {} preview lines",
@@ -724,7 +741,11 @@ fn compact_from_fixture_execution(
         if let Some(fixture_root) = execution.fixture_root.as_deref() {
             lines.push(format!("fixture_root={fixture_root}"));
         }
-        for file in execution.files.iter().take(FILE_PREVIEW_LINES.saturating_sub(lines.len())) {
+        for file in execution
+            .files
+            .iter()
+            .take(FILE_PREVIEW_LINES.saturating_sub(lines.len()))
+        {
             lines.push(format!(
                 "{} | applied={} restored={} deleted={}",
                 file.target_path, file.applied, file.restored, file.deleted
@@ -741,7 +762,11 @@ fn compact_from_fixture_execution(
         lines
     };
     let preview_text = (!preview_lines.is_empty()).then(|| preview_lines.join("\n"));
-    let status = if execution.blockers.is_empty() { "ok" } else { "blocked" };
+    let status = if execution.blockers.is_empty() {
+        "ok"
+    } else {
+        "blocked"
+    };
     let summary = if let Some(blocked_reason) = execution.blocked_reason.as_deref() {
         format!("Fixture write blocked: {blocked_reason}")
     } else if rolled_back {
@@ -1066,13 +1091,7 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                     } else {
                         (format!("Read failed: {}", error), "read_error")
                     };
-                    return Ok(error_result(
-                        tool_id,
-                        "error",
-                        &message,
-                        dur,
-                        error_kind,
-                    ));
+                    return Ok(error_result(tool_id, "error", &message, dur, error_kind));
                 }
             };
             let byte_count = content.len() as u64;
@@ -1230,7 +1249,8 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 })
                 .filter(|values| !values.is_empty())
                 .unwrap_or_else(default_todo_markers);
-            let lowered_markers: Vec<String> = markers.iter().map(|value| value.to_lowercase()).collect();
+            let lowered_markers: Vec<String> =
+                markers.iter().map(|value| value.to_lowercase()).collect();
             let mut hits = Vec::new();
             let mut preview_lines = Vec::new();
             let mut match_count = 0u64;
@@ -1245,7 +1265,10 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 scanned_bytes += content.len() as u64;
                 for (line_index, line) in content.lines().enumerate() {
                     let lowered = line.to_lowercase();
-                    if !lowered_markers.iter().any(|marker| lowered.contains(marker)) {
+                    if !lowered_markers
+                        .iter()
+                        .any(|marker| lowered.contains(marker))
+                    {
                         continue;
                     }
                     match_count += 1;
@@ -1255,7 +1278,11 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                     let (redacted_line, _) = redact_secret_like_text(line);
                     let snippet = cap_text(&redacted_line, SEARCH_SNIPPET_CHARS);
                     let relative = project_root()
-                        .and_then(|root| path.strip_prefix(root).ok().map(|value| value.to_path_buf()))
+                        .and_then(|root| {
+                            path.strip_prefix(root)
+                                .ok()
+                                .map(|value| value.to_path_buf())
+                        })
                         .unwrap_or(path.clone())
                         .to_string_lossy()
                         .to_string();
@@ -1447,7 +1474,13 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 Ok(kind) => kind,
                 Err(message) => {
                     let dur = start.elapsed().as_millis() as u64;
-                    return Ok(error_result(tool_id, "error", &message, dur, "invalid_write_kind"));
+                    return Ok(error_result(
+                        tool_id,
+                        "error",
+                        &message,
+                        dur,
+                        "invalid_write_kind",
+                    ));
                 }
             };
             let summary = args_json
@@ -1488,16 +1521,30 @@ pub fn execute_tool(tool_id: &str, args_json: &Value) -> anyhow::Result<ToolResu
                 Ok(plan) => plan,
                 Err(message) => {
                     let dur = start.elapsed().as_millis() as u64;
-                    return Ok(error_result(tool_id, "error", &message, dur, "missing_plan"));
+                    return Ok(error_result(
+                        tool_id,
+                        "error",
+                        &message,
+                        dur,
+                        "missing_plan",
+                    ));
                 }
             };
             let fixture_root = match ensure_fixture_root(
-                args_json.get("fixture_root").and_then(|value| value.as_str()),
+                args_json
+                    .get("fixture_root")
+                    .and_then(|value| value.as_str()),
             ) {
                 Ok(path) => path,
                 Err(message) => {
                     let dur = start.elapsed().as_millis() as u64;
-                    return Ok(error_result(tool_id, "error", &message, dur, "fixture_root_error"));
+                    return Ok(error_result(
+                        tool_id,
+                        "error",
+                        &message,
+                        dur,
+                        "fixture_root_error",
+                    ));
                 }
             };
             let execution = execute_write_plan_in_fixture(&plan, &fixture_root);
@@ -1618,18 +1665,12 @@ pub fn provider_native_schema(provider: &str, model: &str) -> Value {
 }
 
 pub fn supported_tool_ids() -> Vec<String> {
-    enabled_tools()
-        .iter()
-        .map(|t| t.tool_id.clone())
-        .collect()
+    enabled_tools().iter().map(|t| t.tool_id.clone()).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        ffi::OsString,
-        path::Path,
-    };
+    use std::path::Path;
 
     use crate::test_support::{cwd_lock, env_lock};
     use cortex_storage::db::Database;
@@ -1666,7 +1707,7 @@ mod tests {
             Some(value) => {
                 // Safety: test-only env mutation under process-wide mutex.
                 unsafe {
-                    std::env::set_var("CORTEX_DATA_DIR", OsString::from(value));
+                    std::env::set_var("CORTEX_DATA_DIR", value);
                 }
             }
             None => {
@@ -1758,11 +1799,8 @@ mod tests {
             assert!(plan_result.compact.safety.read_only);
             assert!(plan.is_object());
 
-            let apply_result = execute_tool(
-                "project.files.fixture_apply",
-                &json!({ "plan": plan }),
-            )
-            .unwrap();
+            let apply_result =
+                execute_tool("project.files.fixture_apply", &json!({ "plan": plan })).unwrap();
             let execution = apply_result.compact.machine_data["execution"].clone();
             let fixture_root = apply_result.compact.machine_data["fixture_root"]
                 .as_str()
@@ -1774,7 +1812,10 @@ mod tests {
             assert!(!apply_result.compact.safety.read_only);
             assert!(execution.is_object());
             assert!(fixture_file.exists());
-            assert_eq!(apply_result.compact.machine_data["production_mutated"], json!(false));
+            assert_eq!(
+                apply_result.compact.machine_data["production_mutated"],
+                json!(false)
+            );
 
             let rollback_result = execute_tool(
                 "project.files.fixture_rollback",
@@ -1786,7 +1827,10 @@ mod tests {
             assert_eq!(rollback_result.safety_level, "fixture_write");
             assert!(!rollback_result.compact.safety.read_only);
             assert!(!fixture_file.exists());
-            assert_eq!(rollback_result.compact.machine_data["production_mutated"], json!(false));
+            assert_eq!(
+                rollback_result.compact.machine_data["production_mutated"],
+                json!(false)
+            );
         });
     }
 
@@ -1879,9 +1923,11 @@ mod tests {
         let schema = provider_native_schema("openrouter", "meta-llama/llama-3.2-3b-instruct:free");
 
         assert_eq!(schema["function_calling_supported"], json!(false));
-        assert!(schema["note"]
-            .as_str()
-            .is_some_and(|text| text.contains("does not currently support native tool use")));
+        assert!(
+            schema["note"]
+                .as_str()
+                .is_some_and(|text| text.contains("does not currently support native tool use"))
+        );
     }
 
     #[test]
@@ -1928,7 +1974,11 @@ mod tests {
 
             assert_eq!(denied.status, "denied");
             assert_eq!(denied.error_kind.as_deref(), Some("tool_disabled"));
-            assert!(!enabled_ids.iter().any(|tool_id| tool_id == "project.search_text"));
+            assert!(
+                !enabled_ids
+                    .iter()
+                    .any(|tool_id| tool_id == "project.search_text")
+            );
             assert!(!native_tools.iter().any(|tool| {
                 tool["function"]["name"] == json!(native_tool_name("project.search_text"))
             }));
@@ -1942,16 +1992,26 @@ mod tests {
         let schema = provider_native_schema("ollama", "qwen3.5:4b");
         let native_tools = schema["tools"].as_array().unwrap();
 
-        assert!(all_enabled.iter().any(|tool_id| tool_id == "project.files.write_plan"));
-        assert!(all_enabled
-            .iter()
-            .any(|tool_id| tool_id == "project.files.fixture_apply"));
-        assert!(!native_enabled
-            .iter()
-            .any(|tool_id| tool_id == "project.files.write_plan"));
-        assert!(!native_enabled
-            .iter()
-            .any(|tool_id| tool_id == "project.files.fixture_apply"));
+        assert!(
+            all_enabled
+                .iter()
+                .any(|tool_id| tool_id == "project.files.write_plan")
+        );
+        assert!(
+            all_enabled
+                .iter()
+                .any(|tool_id| tool_id == "project.files.fixture_apply")
+        );
+        assert!(
+            !native_enabled
+                .iter()
+                .any(|tool_id| tool_id == "project.files.write_plan")
+        );
+        assert!(
+            !native_enabled
+                .iter()
+                .any(|tool_id| tool_id == "project.files.fixture_apply")
+        );
         assert!(!native_tools.iter().any(|tool| {
             tool["function"]["name"] == json!(native_tool_name("project.files.write_plan"))
                 || tool["function"]["name"]

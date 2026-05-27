@@ -4,18 +4,20 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use aes_gcm_siv::{
-    aead::{Aead, KeyInit},
-    Aes256GcmSiv, Nonce,
-};
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use cortex_adapters::cli_process_runner::CliProcessRunner;
 use cortex_core::{
     cli_engine_registry::CliEngineRegistry,
-    types::ProviderConfig,
+    types::{CliEngineConfig, ProviderConfig},
 };
-use cortex_storage::{db::CliEngineValidationStore, db::Database};
-use rand::RngCore;
+use cortex_storage::{
+    config_store::{
+        clear_hydrated_provider_env, provider_api_key_state as shared_provider_api_key_state,
+        hydrate_provider_env_from_vault as shared_hydrate_provider_env_from_vault,
+        encrypt_secret_value as shared_encrypt_secret_value,
+    },
+    db::CliEngineValidationStore,
+    db::Database,
+};
 use serde::Serialize;
 
 use crate::{
@@ -31,7 +33,6 @@ use crate::{
 
 const DEFAULT_PROVIDER_CONFIG: &str = "config/default-providers.json";
 const DEFAULT_CLI_ENGINE_CONFIG: &str = "config/default-cli-engines.json";
-const MASTER_KEY_FILE: &str = "desktop-secrets-master.key";
 
 #[derive(Debug, Serialize)]
 pub struct SystemStatus {
@@ -594,89 +595,8 @@ fn default_dynamic_tool_catalog() -> Vec<DynamicToolRecord> {
     ]
 }
 
-fn master_key_path() -> PathBuf {
-    data_dir().join(MASTER_KEY_FILE)
-}
-
-fn master_key_bytes() -> Result<[u8; 32], String> {
-    let path = master_key_path();
-    if path.exists() {
-        let encoded = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let decoded = BASE64.decode(encoded.trim()).map_err(|e| e.to_string())?;
-        if decoded.len() != 32 {
-            return Err("invalid master key length".to_string());
-        }
-        let mut key = [0_u8; 32];
-        key.copy_from_slice(&decoded);
-        return Ok(key);
-    }
-
-    let mut key = [0_u8; 32];
-    rand::thread_rng().fill_bytes(&mut key);
-    let encoded = BASE64.encode(key);
-    fs::write(&path, encoded).map_err(|e| e.to_string())?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-    }
-
-    Ok(key)
-}
-
 fn encrypt_secret_value(plaintext: &str) -> Result<String, String> {
-    let key = master_key_bytes()?;
-    let cipher = Aes256GcmSiv::new((&key).into());
-    let mut nonce_bytes = [0_u8; 12];
-    rand::thread_rng().fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
-    let ciphertext = cipher
-        .encrypt(nonce, plaintext.as_bytes())
-        .map_err(|_| "failed to encrypt secret".to_string())?;
-
-    let mut payload = nonce_bytes.to_vec();
-    payload.extend_from_slice(&ciphertext);
-    Ok(BASE64.encode(payload))
-}
-
-fn decrypt_secret_value(payload: &str) -> Result<String, String> {
-    let raw = BASE64.decode(payload).map_err(|e| e.to_string())?;
-    if raw.len() <= 12 {
-        return Err("invalid encrypted payload".to_string());
-    }
-
-    let key = master_key_bytes()?;
-    let cipher = Aes256GcmSiv::new((&key).into());
-    let (nonce_bytes, ciphertext) = raw.split_at(12);
-    let nonce = Nonce::from_slice(nonce_bytes);
-    let plaintext = cipher
-        .decrypt(nonce, ciphertext)
-        .map_err(|_| "failed to decrypt secret".to_string())?;
-    String::from_utf8(plaintext).map_err(|e| e.to_string())
-}
-
-fn env_api_key_present(provider: &ProviderConfig) -> bool {
-    provider
-        .api_key_env
-        .as_deref()
-        .map(|name| {
-            std::env::var(name)
-                .ok()
-                .map(|value| !value.trim().is_empty())
-                .unwrap_or(false)
-        })
-        .unwrap_or(false)
-}
-
-fn provider_secret_present(db: &Database, provider_id: &str) -> Result<bool, String> {
-    let key = provider_secret_setting_key(provider_id);
-    let value = browser_setting_value(db, &key)?;
-    Ok(value
-        .as_deref()
-        .and_then(|encrypted| decrypt_secret_value(encrypted).ok())
-        .map(|plaintext| !plaintext.trim().is_empty())
-        .unwrap_or(false))
+    shared_encrypt_secret_value(&data_dir(), plaintext)
 }
 
 fn provider_enabled_state(provider: &ProviderConfig, db: &Database) -> Result<bool, String> {
@@ -703,58 +623,15 @@ fn dynamic_tool_enabled_from_db(db: &Database, tool_id: &str, default_enabled: b
     }
 }
 
-fn provider_secret_value(db: &Database, provider_id: &str) -> Result<Option<String>, String> {
-    let key = provider_secret_setting_key(provider_id);
-    match browser_setting_value(db, &key)? {
-        Some(encrypted) => decrypt_secret_value(&encrypted).map(Some),
-        None => Ok(None),
-    }
-}
-
 fn provider_api_key_state(
     provider: &ProviderConfig,
     db: Option<&Database>,
 ) -> Result<(bool, String), String> {
-    if provider.api_key_env.is_none() {
-        return Ok((false, "not_required".to_string()));
-    }
-
-    if env_api_key_present(provider) {
-        return Ok((true, "env".to_string()));
-    }
-
-    if let Some(database) = db {
-        if provider_secret_present(database, &provider.provider_id.to_string())? {
-            return Ok((true, "vault".to_string()));
-        }
-    }
-
-    Ok((false, "missing".to_string()))
+    shared_provider_api_key_state(provider, db, &data_dir())
 }
 
 fn hydrate_provider_env_from_vault(provider: &ProviderConfig, db: &Database) -> Result<(), String> {
-    let Some(env_name) = provider.api_key_env.as_deref() else {
-        return Ok(());
-    };
-
-    if std::env::var(env_name)
-        .ok()
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false)
-    {
-        return Ok(());
-    }
-
-    if let Some(secret) = provider_secret_value(db, &provider.provider_id.to_string())? {
-        if !secret.trim().is_empty() {
-            // Keep provider integrations env-compatible while storing key material in the local vault.
-            unsafe {
-                std::env::set_var(env_name, secret);
-            }
-        }
-    }
-
-    Ok(())
+    shared_hydrate_provider_env_from_vault(&data_dir(), provider, db)
 }
 
 fn provider_status(
@@ -1290,15 +1167,14 @@ pub fn set_provider_api_key_impl(
 
 pub fn delete_provider_api_key_impl(provider_id: String) -> Result<ProviderSecretMutation, String> {
     let configs = load_provider_configs(&provider_config_path())?;
-    if !configs
+    let provider = configs
         .iter()
-        .any(|provider| provider.provider_id.to_string() == provider_id)
-    {
-        return Err(format!("unknown provider_id: {provider_id}"));
-    }
+        .find(|provider| provider.provider_id.to_string() == provider_id)
+        .ok_or_else(|| format!("unknown provider_id: {provider_id}"))?;
 
     let db = open_db()?;
     browser_setting(&db, &provider_secret_setting_key(&provider_id), None)?;
+    clear_hydrated_provider_env(provider);
 
     Ok(ProviderSecretMutation {
         provider_id,
@@ -1332,16 +1208,27 @@ pub fn set_cli_engine_enabled_impl(
     engine_id: String,
     enabled: bool,
 ) -> Result<CliEngineEnabledMutation, String> {
-    let registry = load_cli_registry(&cli_engine_config_path())?;
-    if !registry
-        .list()
-        .iter()
-        .any(|engine| engine.engine_id == engine_id)
-    {
-        return Err(format!("unknown engine_id: {engine_id}"));
+    let db = open_db()?;
+    let config_path = cli_engine_config_path();
+    let content = fs::read_to_string(&config_path).map_err(|error| error.to_string())?;
+    let mut configs = serde_json::from_str::<Vec<CliEngineConfig>>(&content)
+        .map_err(|error| error.to_string())?;
+
+    for config in &mut configs {
+        config.enabled = cli_engine_enabled_state(&config.engine_id, config.enabled, &db)?;
     }
 
-    let db = open_db()?;
+    let target = configs
+        .iter_mut()
+        .find(|engine| engine.engine_id == engine_id)
+        .ok_or_else(|| format!("unknown engine_id: {engine_id}"))?;
+    target.enabled = enabled;
+
+    let mut validation_registry = CliEngineRegistry::new();
+    validation_registry
+        .load_configs(configs)
+        .map_err(|error| error.to_string())?;
+
     browser_setting(
         &db,
         &cli_engine_enabled_setting_key(&engine_id),

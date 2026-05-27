@@ -52,10 +52,10 @@ impl AdapterRegistry {
 
         registry.register_enabled_cli_engines();
 
-        if registry.adapters.is_empty() {
-            if let Some(error) = last_error {
-                return Err(error);
-            }
+        if registry.adapters.is_empty()
+            && let Some(error) = last_error
+        {
+            return Err(error);
         }
 
         Ok(registry)

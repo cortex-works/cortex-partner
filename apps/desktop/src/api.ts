@@ -196,9 +196,11 @@ type BrowserProvidersResponse = {
     provider_id: string;
     display_name: string;
     kind: string;
+    enabled: boolean;
     model_count: number;
     api_key_env?: string | null;
     api_key_present: boolean;
+    api_key_source?: string;
   }>;
 };
 
@@ -249,8 +251,10 @@ type BrowserSetupProvidersResponse = {
     enabled: boolean;
     api_key_env?: string | null;
     api_key_present: boolean;
+    api_key_source?: string;
     status: string;
     setup_hint: string;
+    export_command_template?: string | null;
     docs_url?: string | null;
     warnings: string[];
   }>;
@@ -302,6 +306,15 @@ type BrowserConfigValidateResponse = {
   provider_config_loaded: boolean;
   cli_engine_config_loaded: boolean;
   warnings: string[];
+};
+
+type BrowserMcpResourcesResponse = {
+  ok: boolean;
+  resources: Array<{
+    resource_uri: string;
+    label: string;
+    enabled: boolean;
+  }>;
 };
 
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -613,7 +626,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
 }
 
 async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapshot> {
-  const [status, configStatus, providers, cliEngines, validations, setupProviders, setupCliEngines, providerModels, dynamicTools] = await Promise.all([
+  const [status, configStatus, providers, cliEngines, validations, setupProviders, setupCliEngines, providerModels, dynamicTools, mcpResources] = await Promise.all([
     requestJson<BrowserStatusResponse>("/api/status"),
     requestJson<BrowserConfigStatusResponse>("/api/config/status"),
     requestJson<BrowserProvidersResponse>("/api/providers"),
@@ -623,6 +636,7 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
     requestJson<BrowserSetupCliEnginesResponse>("/api/setup/cli-engines"),
     requestJson<BrowserProviderModelsResponse>("/api/models").catch(() => ({ providers: [] })),
     requestJson<BrowserDynamicToolsResponse>("/api/tools/dynamic").catch(() => ({ ok: true, tools: [] })),
+    requestJson<BrowserMcpResourcesResponse>("/api/mcp/resources").catch(() => ({ ok: true, resources: [] })),
   ]);
 
   const normalizedValidations = validations.validations.map(normalizeValidation);
@@ -658,15 +672,15 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
         displayName: modelState?.display_name ?? setup?.display_name ?? base?.display_name ?? providerId,
         kind: setup?.kind ?? base?.kind ?? "unknown",
         className: "provider",
-        enabled: setup?.enabled ?? true,
+        enabled: setup?.enabled ?? base?.enabled ?? true,
         modelCount: modelState?.models.length ?? setup?.model_count ?? base?.model_count ?? 0,
         apiKeyEnv: setup?.api_key_env ?? base?.api_key_env ?? null,
         apiKeyPresent: setup?.api_key_present ?? base?.api_key_present ?? modelState?.key_present ?? false,
-        apiKeySource: "env",
+        apiKeySource: setup?.api_key_source ?? base?.api_key_source ?? "missing",
         status: setup?.status ?? "unknown",
         setupHint: setup?.setup_hint,
         docsUrl: setup?.docs_url ?? null,
-        exportCommandTemplate: undefined,
+        exportCommandTemplate: setup?.export_command_template ?? undefined,
         models: modelState?.models.map(normalizeBrowserModel) ?? [],
         selectedModel: modelState?.selected_model ?? null,
         autoModelEnabled: modelState?.auto_model_enabled ?? true,
@@ -700,8 +714,12 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
     }),
     dynamicTools: dynamicTools.tools.map(normalizeDynamicTool),
     validations: normalizedValidations,
-    mcpResources: [],
-    mcpResourceSettings: [],
+    mcpResources: mcpResources.resources.filter((resource) => resource.enabled).map((resource) => resource.resource_uri),
+    mcpResourceSettings: mcpResources.resources.map((resource) => ({
+      resourceUri: resource.resource_uri,
+      label: resource.label,
+      enabled: resource.enabled,
+    })),
     mcpSnippet: deriveBrowserSnippet(client),
     diagnostics: {
       runtime_mode: "browser-preview",
@@ -793,7 +811,10 @@ export async function setProviderEnabled(providerId: string, enabled: boolean): 
     return;
   }
 
-  throw new Error("Provider enablement management is available in Tauri desktop mode only.");
+  await requestJson(`/api/providers/${encodeURIComponent(providerId)}/enabled`, {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export async function setCliEngineEnabled(engineId: string, enabled: boolean): Promise<void> {
@@ -802,7 +823,10 @@ export async function setCliEngineEnabled(engineId: string, enabled: boolean): P
     return;
   }
 
-  throw new Error("CLI engine enablement management is available in Tauri desktop mode only.");
+  await requestJson(`/api/cli-engines/${encodeURIComponent(engineId)}/enabled`, {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export async function setDynamicToolEnabled(toolId: string, enabled: boolean): Promise<void> {
@@ -823,7 +847,10 @@ export async function setProviderApiKey(providerId: string, apiKey: string): Pro
     return;
   }
 
-  throw new Error("Provider key vault is available in Tauri desktop mode only.");
+  await requestJson(`/api/providers/${encodeURIComponent(providerId)}/secret`, {
+    method: "POST",
+    body: JSON.stringify({ api_key: apiKey }),
+  });
 }
 
 export async function deleteProviderApiKey(providerId: string): Promise<void> {
@@ -832,7 +859,9 @@ export async function deleteProviderApiKey(providerId: string): Promise<void> {
     return;
   }
 
-  throw new Error("Provider key vault is available in Tauri desktop mode only.");
+  await requestJson(`/api/providers/${encodeURIComponent(providerId)}/secret`, {
+    method: "DELETE",
+  });
 }
 
 export async function setMcpResourceEnabled(resourceUri: string, enabled: boolean): Promise<void> {
@@ -841,7 +870,10 @@ export async function setMcpResourceEnabled(resourceUri: string, enabled: boolea
     return;
   }
 
-  throw new Error("MCP resource management is available in Tauri desktop mode only.");
+  await requestJson("/api/mcp/resources/enabled", {
+    method: "POST",
+    body: JSON.stringify({ resource_uri: resourceUri, enabled }),
+  });
 }
 
 export function runtimeLabel(runtimeMode: RuntimeMode): string {

@@ -20,9 +20,16 @@ use cortex_core::types::{
 use cortex_core::valve::hash_input;
 use cortex_storage::{
     cache_store::CacheStore,
+    config_store::{
+        bool_browser_setting_value, browser_setting as shared_browser_setting,
+        browser_setting_value as shared_browser_setting_value, clear_hydrated_provider_env,
+        cli_engine_enabled_setting_key, encrypt_secret_value, hydrate_provider_env_from_vault,
+        mcp_resource_setting_key, provider_api_key_state, provider_enabled_setting_key,
+        provider_secret_setting_key,
+    },
     db::{ArenaStore, CliEngineValidationStore, CouncilStore, MixedModePlanStore, PartnerStore},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::dashboard_api::{
@@ -54,6 +61,33 @@ fn durable_cache_put(state: &DashboardState, key: &str, value: &serde_json::Valu
         return;
     };
     let _ = CacheStore::new(db.conn()).put(CACHE_NS, key, &json_str, None, Some(ttl_secs));
+}
+
+fn state_data_dir(state: &DashboardState) -> PathBuf {
+    state
+        .db_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn invalidate_cache_entry(state: &DashboardState, namespace: &str, key: &str) {
+    state.cache.invalidate(namespace, key);
+
+    let Ok(db) = state.open_db() else { return };
+    let _ = CacheStore::new(db.conn()).delete(namespace, key);
+}
+
+fn invalidate_control_room_cache(state: &DashboardState) {
+    for (namespace, key) in [
+        (CACHE_NS, "config_snapshot"),
+        (CACHE_NS, "provider_summary"),
+        (CACHE_NS, "cli_engine_summary"),
+        (SETUP_NS, "provider_setup"),
+        (SETUP_NS, "cli_engine_setup"),
+    ] {
+        invalidate_cache_entry(state, namespace, key);
+    }
 }
 
 fn web_dist_dir() -> PathBuf {
@@ -287,27 +321,35 @@ pub async fn get_providers(
 
     let registry = crate::load_registry()
         .map_err(|error| ApiError::internal(format!("failed to load providers: {error}")))?;
+    let db = browser_settings_db(&state)?;
+    let data_dir = state_data_dir(&state);
 
     let providers = registry
         .list_provider_cards()
         .into_iter()
-        .map(|card| {
-            let api_key_present = card
-                .provider
-                .api_key_env
-                .as_ref()
-                .map(|name| std::env::var(name).is_ok())
-                .unwrap_or(false);
-            json!({
+        .map(|card| -> Result<serde_json::Value, ApiError> {
+            let enabled = bool_browser_setting_value(
+                &db,
+                &provider_enabled_setting_key(&card.provider.provider_id.to_string()),
+                card.provider.enabled,
+            )
+            .map_err(ApiError::internal)?;
+            let (api_key_present, api_key_source) =
+                provider_api_key_state(&card.provider, Some(&db), &data_dir)
+                    .map_err(ApiError::internal)?;
+
+            Ok(json!({
                 "provider_id": card.provider.provider_id.to_string(),
                 "display_name": card.provider.display_name,
                 "kind": format!("{:?}", card.provider.kind).to_ascii_lowercase(),
+                "enabled": enabled,
                 "model_count": card.provider.models.len(),
                 "api_key_env": card.provider.api_key_env,
                 "api_key_present": api_key_present,
-            })
+                "api_key_source": api_key_source,
+            }))
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, ApiError>>()?;
 
     let value = json!({
         "ok": true,
@@ -338,6 +380,12 @@ pub async fn get_cli_engines(
         .list()
         .into_iter()
         .map(|config| -> Result<serde_json::Value, ApiError> {
+            let enabled = bool_browser_setting_value(
+                &db,
+                &cli_engine_enabled_setting_key(&config.engine_id),
+                config.enabled,
+            )
+            .map_err(ApiError::internal)?;
             let latest_validation = validation_store
                 .latest_cli_engine_validation(&config.engine_id)
                 .map_err(|error| {
@@ -363,7 +411,7 @@ pub async fn get_cli_engines(
                 "engine_id": config.engine_id,
                 "display_name": config.display_name,
                 "kind": format!("{:?}", config.kind).to_ascii_lowercase(),
-                "enabled": config.enabled,
+                "enabled": enabled,
                 "executable": config.executable,
                 "validation_level": validation_level,
                 "version": version,
@@ -720,7 +768,7 @@ const SETUP_NS: &str = cache_namespace::SETUP;
 
 fn provider_status(
     kind: &cortex_core::types::ProviderKind,
-    api_key_env: Option<&str>,
+    api_key_present: bool,
     enabled: bool,
 ) -> &'static str {
     if !enabled {
@@ -732,10 +780,9 @@ fn provider_status(
         | cortex_core::types::ProviderKind::LocalLmStudio
         | cortex_core::types::ProviderKind::LocalLlamaCpp
         | cortex_core::types::ProviderKind::LocalVllm => "local_only",
-        _ => match api_key_env {
-            Some(env) if std::env::var(env).is_ok() => "ready",
-            Some(_) => "missing_api_key",
-            None => "unknown",
+        _ => match api_key_present {
+            true => "ready",
+            false => "missing_api_key",
         },
     }
 }
@@ -745,9 +792,11 @@ fn provider_setup_hint(status: &str, api_key_env: Option<&str>) -> String {
         "ready" => "Provider is ready.".to_string(),
         "missing_api_key" => {
             if let Some(env) = api_key_env {
-                format!("Set the env var: export {env}=<your_key>")
+                format!(
+                    "Store the API key in the secret vault or set {env} temporarily for this session."
+                )
             } else {
-                "Set the required API key env var.".to_string()
+                "Store the required API key in the secret vault.".to_string()
             }
         }
         "local_only" => "Start the local server and ensure it is reachable.".to_string(),
@@ -782,6 +831,8 @@ pub async fn get_setup_providers(
 
     let registry = crate::load_registry()
         .map_err(|error| ApiError::internal(format!("failed to load providers: {error}")))?;
+    let db = browser_settings_db(&state)?;
+    let data_dir = state_data_dir(&state);
 
     let mut providers_ready: usize = 0;
     let mut providers_missing: usize = 0;
@@ -789,12 +840,18 @@ pub async fn get_setup_providers(
     let providers = registry
         .list_provider_cards()
         .into_iter()
-        .map(|card| {
+        .map(|card| -> Result<serde_json::Value, ApiError> {
             let api_key_env = card.provider.api_key_env.as_deref();
-            let api_key_present = api_key_env
-                .map(|env| std::env::var(env).is_ok())
-                .unwrap_or(false);
-            let status = provider_status(&card.provider.kind, api_key_env, card.provider.enabled);
+            let enabled = bool_browser_setting_value(
+                &db,
+                &provider_enabled_setting_key(&card.provider.provider_id.to_string()),
+                card.provider.enabled,
+            )
+            .map_err(ApiError::internal)?;
+            let (api_key_present, api_key_source) =
+                provider_api_key_state(&card.provider, Some(&db), &data_dir)
+                    .map_err(ApiError::internal)?;
+            let status = provider_status(&card.provider.kind, api_key_present, enabled);
             let hint = provider_setup_hint(status, api_key_env);
             let export_cmd = provider_export_template(api_key_env);
             let docs_url = provider_docs_url(&card.provider.provider_id.0);
@@ -805,22 +862,23 @@ pub async fn get_setup_providers(
                 providers_missing += 1;
             }
 
-            json!({
+            Ok(json!({
                 "provider_id": card.provider.provider_id.to_string(),
                 "display_name": card.provider.display_name,
                 "kind": format!("{:?}", card.provider.kind).to_ascii_lowercase(),
                 "model_count": card.provider.models.len(),
-                "enabled": card.provider.enabled,
+                "enabled": enabled,
                 "api_key_env": api_key_env,
                 "api_key_present": api_key_present,
+                "api_key_source": api_key_source,
                 "status": status,
                 "setup_hint": hint,
                 "export_command_template": export_cmd,
                 "docs_url": docs_url,
                 "warnings": serde_json::Value::Array(vec![]),
-            })
+            }))
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, ApiError>>()?;
 
     let actions_required = providers_missing;
 
@@ -902,6 +960,12 @@ pub async fn get_setup_cli_engines(
         .list()
         .into_iter()
         .map(|config| -> Result<serde_json::Value, ApiError> {
+            let enabled = bool_browser_setting_value(
+                &db,
+                &cli_engine_enabled_setting_key(&config.engine_id),
+                config.enabled,
+            )
+            .map_err(ApiError::internal)?;
             let latest = validation_store
                 .latest_cli_engine_validation(&config.engine_id)
                 .map_err(|error| {
@@ -921,7 +985,7 @@ pub async fn get_setup_cli_engines(
                 };
 
             let status = cli_engine_status(
-                config.enabled,
+                enabled,
                 validation_level,
                 probe_status,
                 executable_available,
@@ -945,7 +1009,7 @@ pub async fn get_setup_cli_engines(
                 "engine_id": config.engine_id,
                 "display_name": config.display_name,
                 "kind": format!("{:?}", config.kind).to_ascii_lowercase(),
-                "enabled": config.enabled,
+                "enabled": enabled,
                 "executable": config.executable,
                 "executable_available": executable_available,
                 "validation_level": validation_level,
@@ -3636,45 +3700,290 @@ fn browser_setting(
     key: &str,
     value: Option<&str>,
 ) -> Result<(), String> {
-    if let Some(v) = value {
-        db.conn()
-            .execute(
-                "INSERT OR REPLACE INTO browser_settings(key,value,updated_at) VALUES(?,?,?)",
-                [key, v, chrono::Utc::now().to_rfc3339().as_str()],
-            )
-            .map_err(|e| e.to_string())?;
-    } else {
-        db.conn()
-            .execute("DELETE FROM browser_settings WHERE key=?", [key])
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    shared_browser_setting(db, key, value)
 }
 
 fn browser_setting_value(
     db: &cortex_storage::db::Database,
     key: &str,
 ) -> Result<Option<String>, ApiError> {
-    let mut stmt = db
-        .conn()
-        .prepare("SELECT value FROM browser_settings WHERE key=?")
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    let mut rows = stmt
-        .query([key])
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    match rows.next().map_err(|e| ApiError::internal(e.to_string()))? {
-        Some(row) => row
-            .get::<_, String>(0)
-            .map(Some)
-            .map_err(|e| ApiError::internal(e.to_string())),
-        None => Ok(None),
-    }
+    shared_browser_setting_value(db, key).map_err(ApiError::internal)
 }
 
 fn browser_settings_db(state: &DashboardState) -> Result<cortex_storage::db::Database, ApiError> {
     state
         .open_db()
         .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EnabledMutationRequest {
+    enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProviderSecretRequest {
+    api_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct McpResourceEnabledRequest {
+    resource_uri: String,
+    enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BrowserMcpResourceSetting {
+    resource_uri: String,
+    label: String,
+    enabled: bool,
+}
+
+fn default_mcp_resource_entries(registry: &CliEngineRegistry) -> Vec<BrowserMcpResourceSetting> {
+    let mut resources = vec![
+        BrowserMcpResourceSetting {
+            resource_uri: "cortex://capabilities/local-readonly-tools".to_string(),
+            label: "Local readonly tools".to_string(),
+            enabled: true,
+        },
+        BrowserMcpResourceSetting {
+            resource_uri: "cortex://tools/capabilities".to_string(),
+            label: "Tool capabilities".to_string(),
+            enabled: true,
+        },
+        BrowserMcpResourceSetting {
+            resource_uri: "cortex://tools/audit/recent".to_string(),
+            label: "Tool audit recent".to_string(),
+            enabled: true,
+        },
+        BrowserMcpResourceSetting {
+            resource_uri: "cortex://cli-engines/configured".to_string(),
+            label: "Configured CLI engines".to_string(),
+            enabled: true,
+        },
+        BrowserMcpResourceSetting {
+            resource_uri: "cortex://cli-engines/audit/recent".to_string(),
+            label: "CLI engine audit recent".to_string(),
+            enabled: true,
+        },
+        BrowserMcpResourceSetting {
+            resource_uri: "cortex://cli-engines/validation/recent".to_string(),
+            label: "CLI engine validation recent".to_string(),
+            enabled: true,
+        },
+    ];
+
+    for engine in registry.list() {
+        resources.push(BrowserMcpResourceSetting {
+            resource_uri: format!("cortex://cli-engines/audit/{}", engine.engine_id),
+            label: format!("Audit {}", engine.display_name),
+            enabled: true,
+        });
+        resources.push(BrowserMcpResourceSetting {
+            resource_uri: format!("cortex://cli-engines/validation/{}", engine.engine_id),
+            label: format!("Validation {}", engine.display_name),
+            enabled: true,
+        });
+    }
+
+    resources.sort_by(|left, right| left.resource_uri.cmp(&right.resource_uri));
+    resources.dedup_by(|left, right| left.resource_uri == right.resource_uri);
+    resources
+}
+
+pub async fn post_provider_enabled(
+    State(state): State<DashboardState>,
+    AxumPath(provider_id): AxumPath<String>,
+    Json(body): Json<EnabledMutationRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let registry = crate::load_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load providers: {error}")))?;
+    if !registry
+        .list_provider_cards()
+        .iter()
+        .any(|card| card.provider.provider_id.to_string() == provider_id)
+    {
+        return Err(ApiError::bad_request("unknown provider_id"));
+    }
+
+    let db = browser_settings_db(&state)?;
+    browser_setting(
+        &db,
+        &provider_enabled_setting_key(&provider_id),
+        Some(&body.enabled.to_string()),
+    )
+    .map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(
+        json!({"ok": true, "provider_id": provider_id, "enabled": body.enabled}),
+    ))
+}
+
+pub async fn post_provider_secret(
+    State(state): State<DashboardState>,
+    AxumPath(provider_id): AxumPath<String>,
+    Json(body): Json<ProviderSecretRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let normalized = body.api_key.trim();
+    if normalized.is_empty() {
+        return Err(ApiError::bad_request("api_key cannot be empty"));
+    }
+
+    let registry = crate::load_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load providers: {error}")))?;
+    let provider = registry
+        .list_provider_cards()
+        .into_iter()
+        .map(|card| card.provider)
+        .find(|provider| provider.provider_id.to_string() == provider_id)
+        .ok_or_else(|| ApiError::bad_request("unknown provider_id"))?;
+
+    if provider.api_key_env.is_none() {
+        return Err(ApiError::bad_request(
+            "provider does not require an API key",
+        ));
+    }
+
+    let db = browser_settings_db(&state)?;
+    let data_dir = state_data_dir(&state);
+    let encrypted = encrypt_secret_value(&data_dir, normalized).map_err(ApiError::internal)?;
+    browser_setting(
+        &db,
+        &provider_secret_setting_key(&provider_id),
+        Some(&encrypted),
+    )
+    .map_err(ApiError::internal)?;
+    hydrate_provider_env_from_vault(&data_dir, &provider, &db).map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(
+        json!({"ok": true, "provider_id": provider_id, "stored": true}),
+    ))
+}
+
+pub async fn delete_provider_secret(
+    State(state): State<DashboardState>,
+    AxumPath(provider_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let registry = crate::load_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load providers: {error}")))?;
+    let provider = registry
+        .list_provider_cards()
+        .into_iter()
+        .map(|card| card.provider)
+        .find(|provider| provider.provider_id.to_string() == provider_id)
+        .ok_or_else(|| ApiError::bad_request("unknown provider_id"))?;
+
+    let db = browser_settings_db(&state)?;
+    browser_setting(&db, &provider_secret_setting_key(&provider_id), None)
+        .map_err(ApiError::internal)?;
+    clear_hydrated_provider_env(&provider);
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(
+        json!({"ok": true, "provider_id": provider_id, "stored": false}),
+    ))
+}
+
+pub async fn post_cli_engine_enabled(
+    State(state): State<DashboardState>,
+    AxumPath(engine_id): AxumPath<String>,
+    Json(body): Json<EnabledMutationRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = browser_settings_db(&state)?;
+    let config_path = std::env::var("CORTEX_CLI_ENGINE_CONFIG_PATH")
+        .unwrap_or_else(|_| "config/default-cli-engines.json".to_string());
+    let content = std::fs::read_to_string(&config_path).map_err(|error| {
+        ApiError::internal(format!("failed to read CLI engine config: {error}"))
+    })?;
+    let mut configs = serde_json::from_str::<Vec<cortex_core::types::CliEngineConfig>>(&content)
+        .map_err(|error| {
+            ApiError::internal(format!("failed to parse CLI engine config: {error}"))
+        })?;
+
+    for config in &mut configs {
+        config.enabled = bool_browser_setting_value(
+            &db,
+            &cli_engine_enabled_setting_key(&config.engine_id),
+            config.enabled,
+        )
+        .map_err(ApiError::internal)?;
+    }
+
+    let target = configs
+        .iter_mut()
+        .find(|engine| engine.engine_id == engine_id)
+        .ok_or_else(|| ApiError::bad_request("unknown engine_id"))?;
+    target.enabled = body.enabled;
+
+    let mut validation_registry = CliEngineRegistry::new();
+    validation_registry.load_configs(configs).map_err(|error| {
+        ApiError::bad_request(format!(
+            "engine override rejected by CLI safety policy: {error}"
+        ))
+    })?;
+
+    browser_setting(
+        &db,
+        &cli_engine_enabled_setting_key(&engine_id),
+        Some(&body.enabled.to_string()),
+    )
+    .map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(
+        json!({"ok": true, "engine_id": engine_id, "enabled": body.enabled}),
+    ))
+}
+
+pub async fn get_mcp_resources(
+    State(state): State<DashboardState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let registry = crate::load_cli_engine_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load CLI engines: {error}")))?;
+    let db = browser_settings_db(&state)?;
+    let mut resources = default_mcp_resource_entries(&registry);
+
+    for resource in &mut resources {
+        resource.enabled = bool_browser_setting_value(
+            &db,
+            &mcp_resource_setting_key(&resource.resource_uri),
+            resource.enabled,
+        )
+        .map_err(ApiError::internal)?;
+    }
+
+    Ok(Json(json!({"ok": true, "resources": resources})))
+}
+
+pub async fn post_mcp_resource_enabled(
+    State(state): State<DashboardState>,
+    Json(body): Json<McpResourceEnabledRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let registry = crate::load_cli_engine_registry()
+        .map_err(|error| ApiError::internal(format!("failed to load CLI engines: {error}")))?;
+    let resources = default_mcp_resource_entries(&registry);
+    if !resources
+        .iter()
+        .any(|resource| resource.resource_uri == body.resource_uri)
+    {
+        return Err(ApiError::bad_request("unknown MCP resource"));
+    }
+
+    let db = browser_settings_db(&state)?;
+    browser_setting(
+        &db,
+        &mcp_resource_setting_key(&body.resource_uri),
+        Some(&body.enabled.to_string()),
+    )
+    .map_err(ApiError::internal)?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "resource_uri": body.resource_uri,
+        "enabled": body.enabled
+    })))
 }
 
 pub async fn post_models_selected(
