@@ -45,6 +45,26 @@ type TauriProviderSummary = {
   api_key_present: boolean;
 };
 
+type TauriSetupProvidersResponse = {
+  providers: Array<{
+    provider_id: string;
+    display_name: string;
+    kind: string;
+    enabled: boolean;
+    model_count: number;
+    api_key_env?: string | null;
+    api_key_present: boolean;
+    status: string;
+    setup_hint: string;
+    export_command_template?: string | null;
+    docs_url?: string | null;
+    warnings: string[];
+  }>;
+  summary: {
+    actions_required: number;
+  };
+};
+
 type TauriCliEngineSummary = {
   engine_id: string;
   kind: string;
@@ -53,6 +73,46 @@ type TauriCliEngineSummary = {
   executable: string;
   mutation_guard: boolean;
   allow_mutation: boolean;
+};
+
+type TauriSetupCliEnginesResponse = {
+  engines: Array<{
+    engine_id: string;
+    display_name: string;
+    kind: string;
+    enabled: boolean;
+    executable: string;
+    executable_available?: boolean | null;
+    validation_level?: string | null;
+    version?: string | null;
+    status: string;
+    setup_hint: string;
+    warnings: string[];
+    probe_command_template: string;
+    validation_command_template: string;
+    prompt_validation_command_template: string;
+  }>;
+  summary: {
+    actions_required: number;
+  };
+};
+
+type TauriProviderModelsResponse = {
+  providers: Array<{
+    provider_id: string;
+    display_name: string;
+    key_present: boolean;
+    models: Array<{
+      model_id: string;
+      supports_tools: boolean;
+      class_name: string;
+      tags: string[];
+    }>;
+    selected_model?: string | null;
+    auto_model_enabled: boolean;
+    recommended_model?: string | null;
+    recommendation_reason?: string | null;
+  }>;
 };
 
 type TauriCliEngineValidation = {
@@ -170,6 +230,26 @@ type BrowserSetupCliEnginesResponse = {
   };
 };
 
+type BrowserProviderModelsResponse = {
+  providers: Array<{
+    provider_id: string;
+    display_name: string;
+    key_present: boolean;
+    models: Array<{
+      provider: string;
+      model: string;
+      status: string;
+      quality: string;
+      notes: string;
+      deprecation_note?: string;
+    }>;
+    selected_model?: string;
+    auto_model_enabled?: boolean;
+    recommended_model?: string;
+    recommendation_reason?: string;
+  }>;
+};
+
 type BrowserConfigValidateResponse = {
   provider_config_loaded: boolean;
   cli_engine_config_loaded: boolean;
@@ -262,7 +342,11 @@ function normalizeValidation(record: TauriCliEngineValidation | BrowserCliEngine
   };
 }
 
-function normalizeTauriConfig(status: TauriConfigStatus): ConfigSummary {
+function normalizeTauriConfig(
+  status: TauriConfigStatus,
+  providerActionsRequired: number,
+  engineActionsRequired: number,
+): ConfigSummary {
   return {
     providerConfigExists: status.provider_config_exists,
     providerConfigValid: status.provider_config_valid,
@@ -272,7 +356,7 @@ function normalizeTauriConfig(status: TauriConfigStatus): ConfigSummary {
     cliEngineCount: status.cli_engine_count,
     cliEngineWarnings: status.cli_engine_warnings,
     warnings: status.cli_engine_warnings,
-    actionsRequired: status.cli_engine_warnings.length,
+    actionsRequired: providerActionsRequired + engineActionsRequired,
   };
 }
 
@@ -320,12 +404,43 @@ function normalizeBrowserSystem(status: BrowserStatusResponse): SystemSummary {
   };
 }
 
+function normalizeTauriModel(model: TauriProviderModelsResponse["providers"][number]["models"][number]) {
+  return {
+    modelId: model.model_id,
+    supportsTools: model.supports_tools,
+    quality: model.supports_tools ? "tool_ready" : "text_only",
+    notes: model.tags.length > 0 ? model.tags.join(" · ") : undefined,
+    className: model.class_name,
+    tags: model.tags,
+  };
+}
+
+function normalizeBrowserModel(model: BrowserProviderModelsResponse["providers"][number]["models"][number]) {
+  return {
+    modelId: model.model,
+    supportsTools: model.quality !== "unsupported_tools",
+    quality: model.quality,
+    notes: model.deprecation_note ?? model.notes,
+    tags: [],
+  };
+}
+
+function identityKey(value: string | null | undefined): string {
+  return (value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .trim();
+}
+
 async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot> {
   const [
     systemStatus,
     configStatus,
     providers,
+    setupProviders,
     cliEngines,
+    setupCliEngines,
+    providerModels,
     validations,
     mcpResources,
     mcpSnippet,
@@ -334,7 +449,10 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
     invoke<TauriSystemStatus>("get_system_status"),
     invoke<TauriConfigStatus>("get_config_status"),
     invoke<TauriProviderSummary[]>("list_providers"),
+    invoke<TauriSetupProvidersResponse>("list_setup_providers"),
     invoke<TauriCliEngineSummary[]>("list_cli_engines"),
+    invoke<TauriSetupCliEnginesResponse>("list_setup_cli_engines"),
+    invoke<TauriProviderModelsResponse>("list_provider_models"),
     invoke<TauriCliEngineValidation[]>("get_cli_engine_validations", { limit: 25 }),
     invoke<string[]>("list_mcp_resources"),
     invoke<TauriMcpSnippet>("generate_mcp_config_snippet", { client }),
@@ -343,36 +461,70 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
 
   const normalizedValidations = validations.map(normalizeValidation);
   const validationMap = new Map(normalizedValidations.map((entry) => [entry.engineId, entry]));
+  const providerBaseMap = new Map(providers.map((entry) => [entry.provider_id, entry]));
+  const providerSetupMap = new Map(setupProviders.providers.map((entry) => [entry.provider_id, entry]));
+  const providerModelMap = new Map(providerModels.providers.map((entry) => [entry.provider_id, entry]));
+  const engineBaseMap = new Map(cliEngines.map((entry) => [entry.engine_id, entry]));
+  const engineSetupMap = new Map(setupCliEngines.engines.map((entry) => [entry.engine_id, entry]));
+  const providerIds = new Set([...providerBaseMap.keys(), ...providerSetupMap.keys(), ...providerModelMap.keys()]);
+  const engineIds = new Set([...engineBaseMap.keys(), ...engineSetupMap.keys()]);
 
   return {
     runtimeMode: "tauri",
     system: normalizeTauriSystem(systemStatus),
-    config: normalizeTauriConfig(configStatus),
-    providers: providers.map<ProviderRecord>((provider) => ({
-      providerId: provider.provider_id,
-      displayName: provider.display_name,
-      kind: provider.kind,
-      className: provider.class,
-      enabled: provider.enabled,
-      modelCount: provider.model_count,
-      apiKeyEnv: provider.api_key_env ?? null,
-      apiKeyPresent: provider.api_key_present,
-      status: provider.enabled ? (provider.api_key_present || !provider.api_key_env ? "ready" : "missing_api_key") : "disabled",
-      warnings: [],
-    })),
-    cliEngines: cliEngines.map<CliEngineRecord>((engine) => ({
-      engineId: engine.engine_id,
-      displayName: engine.display_name,
-      kind: engine.kind,
-      enabled: engine.enabled,
-      executable: engine.executable,
-      mutationGuard: engine.mutation_guard,
-      allowMutation: engine.allow_mutation,
-      probeRequired: true,
-      status: validationMap.get(engine.engine_id)?.probeStatus ?? "not_run",
-      warnings: [],
-      validation: validationMap.get(engine.engine_id) ?? null,
-    })),
+    config: normalizeTauriConfig(
+      configStatus,
+      setupProviders.summary.actions_required,
+      setupCliEngines.summary.actions_required,
+    ),
+    providers: [...providerIds].map<ProviderRecord>((providerId) => {
+      const base = providerBaseMap.get(providerId);
+      const setup = providerSetupMap.get(providerId);
+      const modelState = providerModelMap.get(providerId);
+
+      return {
+        providerId,
+        displayName: modelState?.display_name ?? setup?.display_name ?? base?.display_name ?? providerId,
+        kind: setup?.kind ?? base?.kind ?? "unknown",
+        className: base?.class ?? "provider",
+        enabled: setup?.enabled ?? base?.enabled ?? true,
+        modelCount: modelState?.models.length ?? setup?.model_count ?? base?.model_count ?? 0,
+        apiKeyEnv: setup?.api_key_env ?? base?.api_key_env ?? null,
+        apiKeyPresent: setup?.api_key_present ?? base?.api_key_present ?? modelState?.key_present ?? false,
+        status: setup?.status ?? (base?.enabled ? (base.api_key_present || !base.api_key_env ? "ready" : "missing_api_key") : "disabled"),
+        setupHint: setup?.setup_hint,
+        docsUrl: setup?.docs_url ?? null,
+        exportCommandTemplate: setup?.export_command_template ?? undefined,
+        models: modelState?.models.map(normalizeTauriModel) ?? [],
+        selectedModel: modelState?.selected_model ?? null,
+        autoModelEnabled: modelState?.auto_model_enabled ?? true,
+        recommendedModel: modelState?.recommended_model ?? null,
+        recommendationReason: modelState?.recommendation_reason ?? null,
+        warnings: setup?.warnings ?? [],
+      };
+    }),
+    cliEngines: [...engineIds].map<CliEngineRecord>((engineId) => {
+      const base = engineBaseMap.get(engineId);
+      const setup = engineSetupMap.get(engineId);
+
+      return {
+        engineId,
+        displayName: setup?.display_name ?? base?.display_name ?? engineId,
+        kind: setup?.kind ?? base?.kind ?? "unknown",
+        enabled: setup?.enabled ?? base?.enabled ?? false,
+        executable: setup?.executable ?? base?.executable ?? "unknown",
+        mutationGuard: base?.mutation_guard ?? false,
+        allowMutation: base?.allow_mutation ?? false,
+        probeRequired: true,
+        status: setup?.status ?? validationMap.get(engineId)?.probeStatus ?? "not_run",
+        setupHint: setup?.setup_hint,
+        probeCommand: setup?.probe_command_template,
+        validationCommand: setup?.validation_command_template,
+        promptValidationCommand: setup?.prompt_validation_command_template,
+        warnings: setup?.warnings ?? [],
+        validation: validationMap.get(engineId) ?? null,
+      };
+    }),
     validations: normalizedValidations,
     mcpResources,
     mcpSnippet: {
@@ -385,7 +537,7 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
 }
 
 async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapshot> {
-  const [status, configStatus, providers, cliEngines, validations, setupProviders, setupCliEngines] = await Promise.all([
+  const [status, configStatus, providers, cliEngines, validations, setupProviders, setupCliEngines, providerModels] = await Promise.all([
     requestJson<BrowserStatusResponse>("/api/status"),
     requestJson<BrowserConfigStatusResponse>("/api/config/status"),
     requestJson<BrowserProvidersResponse>("/api/providers"),
@@ -393,16 +545,21 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
     requestJson<BrowserCliEngineValidationsResponse>("/api/cli-engines/validations"),
     requestJson<BrowserSetupProvidersResponse>("/api/setup/providers"),
     requestJson<BrowserSetupCliEnginesResponse>("/api/setup/cli-engines"),
+    requestJson<BrowserProviderModelsResponse>("/api/models").catch(() => ({ providers: [] })),
   ]);
 
   const normalizedValidations = validations.validations.map(normalizeValidation);
   const validationMap = new Map(normalizedValidations.map((entry) => [entry.engineId, entry]));
   const providerSetupMap = new Map(setupProviders.providers.map((entry) => [entry.provider_id, entry]));
   const providerBaseMap = new Map(providers.providers.map((entry) => [entry.provider_id, entry]));
+  const providerModelMap = new Map(providerModels.providers.map((entry) => [entry.provider_id, entry]));
+  const providerModelDisplayMap = new Map(
+    providerModels.providers.map((entry) => [identityKey(entry.display_name), entry]),
+  );
   const engineSetupMap = new Map(setupCliEngines.engines.map((entry) => [entry.engine_id, entry]));
   const engineBaseMap = new Map(cliEngines.engines.map((entry) => [entry.engine_id, entry]));
 
-  const providerIds = new Set([...providerBaseMap.keys(), ...providerSetupMap.keys()]);
+  const providerIds = new Set([...providerBaseMap.keys(), ...providerSetupMap.keys(), ...providerModelMap.keys()]);
   const engineIds = new Set([...engineBaseMap.keys(), ...engineSetupMap.keys()]);
 
   return {
@@ -416,19 +573,27 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
     providers: [...providerIds].map<ProviderRecord>((providerId) => {
       const base = providerBaseMap.get(providerId);
       const setup = providerSetupMap.get(providerId);
+      const modelState = providerModelMap.get(providerId)
+        ?? providerModelDisplayMap.get(identityKey(setup?.display_name ?? base?.display_name ?? providerId));
 
       return {
         providerId,
-        displayName: setup?.display_name ?? base?.display_name ?? providerId,
+        displayName: modelState?.display_name ?? setup?.display_name ?? base?.display_name ?? providerId,
         kind: setup?.kind ?? base?.kind ?? "unknown",
         className: "provider",
         enabled: setup?.enabled ?? true,
-        modelCount: setup?.model_count ?? base?.model_count ?? 0,
+        modelCount: modelState?.models.length ?? setup?.model_count ?? base?.model_count ?? 0,
         apiKeyEnv: setup?.api_key_env ?? base?.api_key_env ?? null,
-        apiKeyPresent: setup?.api_key_present ?? base?.api_key_present ?? false,
+        apiKeyPresent: setup?.api_key_present ?? base?.api_key_present ?? modelState?.key_present ?? false,
         status: setup?.status ?? "unknown",
         setupHint: setup?.setup_hint,
         docsUrl: setup?.docs_url ?? null,
+        exportCommandTemplate: undefined,
+        models: modelState?.models.map(normalizeBrowserModel) ?? [],
+        selectedModel: modelState?.selected_model ?? null,
+        autoModelEnabled: modelState?.auto_model_enabled ?? true,
+        recommendedModel: modelState?.recommended_model ?? null,
+        recommendationReason: modelState?.recommendation_reason ?? null,
         warnings: setup?.warnings ?? [],
       };
     }),
@@ -510,6 +675,36 @@ export async function generateSnippet(client: McpClient): Promise<McpSnippet> {
     };
   }
   return deriveBrowserSnippet(client);
+}
+
+export async function setProviderSelectedModel(providerId: string, modelId: string | null): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke("set_provider_selected_model", { provider_id: providerId, model_id: modelId });
+    return;
+  }
+
+  const path = `/api/models/${encodeURIComponent(providerId)}/selected`;
+  if (modelId) {
+    await requestJson(path, {
+      method: "POST",
+      body: JSON.stringify({ model_id: modelId }),
+    });
+    return;
+  }
+
+  await requestJson(path, { method: "DELETE" });
+}
+
+export async function setProviderAutoModel(providerId: string, enabled: boolean): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke("set_provider_auto_model", { provider_id: providerId, enabled });
+    return;
+  }
+
+  await requestJson(`/api/models/${encodeURIComponent(providerId)}/auto`, {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export function runtimeLabel(runtimeMode: RuntimeMode): string {

@@ -99,6 +99,98 @@ pub struct CliEngineValidationSummary {
     pub created_at: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct SetupProvidersSummary {
+    pub providers_ready: usize,
+    pub providers_missing: usize,
+    pub actions_required: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupProviderRecord {
+    pub provider_id: String,
+    pub display_name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub model_count: usize,
+    pub api_key_env: Option<String>,
+    pub api_key_present: bool,
+    pub status: String,
+    pub setup_hint: String,
+    pub export_command_template: Option<String>,
+    pub docs_url: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupProvidersSnapshot {
+    pub providers: Vec<SetupProviderRecord>,
+    pub summary: SetupProvidersSummary,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupCliEnginesSummary {
+    pub engines_ready: usize,
+    pub engines_missing: usize,
+    pub actions_required: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupCliEngineRecord {
+    pub engine_id: String,
+    pub display_name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub executable: String,
+    pub executable_available: Option<bool>,
+    pub validation_level: Option<String>,
+    pub version: Option<String>,
+    pub status: String,
+    pub probe_command_template: String,
+    pub validation_command_template: String,
+    pub prompt_validation_command_template: String,
+    pub setup_hint: String,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupCliEnginesSnapshot {
+    pub engines: Vec<SetupCliEngineRecord>,
+    pub summary: SetupCliEnginesSummary,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProviderModelOption {
+    pub model_id: String,
+    pub supports_tools: bool,
+    pub class_name: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProviderModelRecord {
+    pub provider_id: String,
+    pub display_name: String,
+    pub key_present: bool,
+    pub models: Vec<ProviderModelOption>,
+    pub selected_model: Option<String>,
+    pub auto_model_enabled: bool,
+    pub recommended_model: Option<String>,
+    pub recommendation_reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProviderModelsSnapshot {
+    pub providers: Vec<ProviderModelRecord>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProviderModelMutation {
+    pub provider_id: String,
+    pub selected_model: Option<String>,
+    pub auto_model_enabled: Option<bool>,
+}
+
 pub fn data_dir() -> PathBuf {
     std::env::var("CORTEX_DATA_DIR")
         .map(PathBuf::from)
@@ -111,15 +203,65 @@ pub fn data_dir() -> PathBuf {
 }
 
 pub fn provider_config_path() -> PathBuf {
-    std::env::var("CORTEX_CONFIG_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(DEFAULT_PROVIDER_CONFIG))
+    resolve_default_config_path("CORTEX_CONFIG_PATH", DEFAULT_PROVIDER_CONFIG)
 }
 
 pub fn cli_engine_config_path() -> PathBuf {
-    std::env::var("CORTEX_CLI_ENGINE_CONFIG_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(DEFAULT_CLI_ENGINE_CONFIG))
+    resolve_default_config_path(
+        "CORTEX_CLI_ENGINE_CONFIG_PATH",
+        DEFAULT_CLI_ENGINE_CONFIG,
+    )
+}
+
+fn push_unique_root(roots: &mut Vec<PathBuf>, candidate: PathBuf) {
+    if !roots.iter().any(|existing| existing == &candidate) {
+        roots.push(candidate);
+    }
+}
+
+fn push_with_ancestors(roots: &mut Vec<PathBuf>, path: &Path) {
+    for ancestor in path.ancestors() {
+        push_unique_root(roots, ancestor.to_path_buf());
+        push_unique_root(roots, ancestor.join("Resources"));
+    }
+}
+
+fn config_search_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+
+    if let Ok(current_dir) = std::env::current_dir() {
+        push_with_ancestors(&mut roots, &current_dir);
+    }
+
+    push_with_ancestors(&mut roots, Path::new(env!("CARGO_MANIFEST_DIR")));
+
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            push_with_ancestors(&mut roots, parent);
+        }
+    }
+
+    roots
+}
+
+fn resolve_relative_path_from_roots(relative_path: &str, roots: &[PathBuf]) -> Option<PathBuf> {
+    roots.iter()
+        .map(|root| root.join(relative_path))
+        .find(|candidate| candidate.exists())
+}
+
+fn resolve_default_config_path(env_var: &str, default_relative: &str) -> PathBuf {
+    if let Ok(value) = std::env::var(env_var) {
+        return PathBuf::from(value);
+    }
+
+    let direct = PathBuf::from(default_relative);
+    if direct.exists() {
+        return direct;
+    }
+
+    resolve_relative_path_from_roots(default_relative, &config_search_roots())
+        .unwrap_or(direct)
 }
 
 fn canonicalized_or_display(path: &Path) -> String {
@@ -259,6 +401,134 @@ fn load_cli_registry(path: &Path) -> Result<CliEngineRegistry, String> {
     CliEngineRegistry::load_from_path(path).map_err(|e| e.to_string())
 }
 
+fn provider_api_key_present(provider: &ProviderConfig) -> bool {
+    provider
+        .api_key_env
+        .as_deref()
+        .map(|name| {
+            std::env::var(name)
+                .ok()
+                .map(|value| !value.trim().is_empty())
+                .unwrap_or(false)
+        })
+        .unwrap_or(false)
+}
+
+fn provider_status(
+    kind: &cortex_core::types::ProviderKind,
+    api_key_env: Option<&str>,
+    enabled: bool,
+) -> &'static str {
+    if !enabled {
+        return "disabled";
+    }
+
+    match kind {
+        cortex_core::types::ProviderKind::Mock => "ready",
+        cortex_core::types::ProviderKind::LocalOllama
+        | cortex_core::types::ProviderKind::LocalLmStudio
+        | cortex_core::types::ProviderKind::LocalLlamaCpp
+        | cortex_core::types::ProviderKind::LocalVllm => "local_only",
+        _ => match api_key_env {
+            Some(env) if std::env::var(env).is_ok() => "ready",
+            Some(_) => "missing_api_key",
+            None => "unknown",
+        },
+    }
+}
+
+fn provider_setup_hint(status: &str, api_key_env: Option<&str>) -> String {
+    match status {
+        "ready" => "Provider is ready.".to_string(),
+        "missing_api_key" => api_key_env
+            .map(|env| format!("Set the env var: export {env}=<your_key>"))
+            .unwrap_or_else(|| "Set the required API key env var.".to_string()),
+        "local_only" => "Start the local server and ensure it is reachable.".to_string(),
+        "disabled" => "Enable this provider in config to use it.".to_string(),
+        _ => "Check provider configuration.".to_string(),
+    }
+}
+
+fn provider_export_template(api_key_env: Option<&str>) -> Option<String> {
+    api_key_env.map(|env| format!("export {env}=<your_key>"))
+}
+
+fn provider_docs_url(provider_id: &str) -> Option<&'static str> {
+    match provider_id {
+        "openrouter" => Some("https://openrouter.ai/docs"),
+        "openai" => Some("https://platform.openai.com/api-keys"),
+        "anthropic" => Some("https://docs.anthropic.com/en/api"),
+        "ollama" => Some("https://ollama.com/"),
+        _ => None,
+    }
+}
+
+fn cli_engine_status(
+    enabled: bool,
+    validation_level: Option<&str>,
+    probe_status: Option<&str>,
+    executable_available: Option<bool>,
+) -> &'static str {
+    if !enabled {
+        return "disabled";
+    }
+
+    match validation_level {
+        None => "probe_required",
+        Some(level) => {
+            let available = executable_available.unwrap_or(false);
+            let probe_ok = probe_status.map(|status| status == "ok").unwrap_or(false);
+            if !available || !probe_ok {
+                "missing_executable"
+            } else if level == "mutation_guard" {
+                "ready"
+            } else {
+                "prompt_validation_optional"
+            }
+        }
+    }
+}
+
+fn cli_engine_setup_hint(status: &str, executable: &str) -> String {
+    match status {
+        "ready" => "CLI engine is ready.".to_string(),
+        "missing_executable" => {
+            format!("Install or verify the executable '{executable}' is on PATH.")
+        }
+        "probe_required" => {
+            "Run a probe to verify the executable before prompt validation.".to_string()
+        }
+        "prompt_validation_optional" => {
+            "Probe passed. Prompt validation is optional and must be run manually.".to_string()
+        }
+        "disabled" => "Enable this engine in config to use it.".to_string(),
+        _ => "Check CLI engine configuration.".to_string(),
+    }
+}
+
+fn recommended_provider_model(provider: &ProviderConfig) -> (Option<String>, Option<String>) {
+    if let Some(model) = provider.probe_model.as_ref() {
+        return (
+            Some(model.clone()),
+            Some("Uses the configured probe model for stable setup checks.".to_string()),
+        );
+    }
+
+    if let Some(model) = provider.models.iter().find(|model| model.supports_tools) {
+        return (
+            Some(model.model_id.to_string()),
+            Some("Prefers the first configured tool-capable model.".to_string()),
+        );
+    }
+
+    provider.models.first().map_or((None, None), |model| {
+        (
+            Some(model.model_id.to_string()),
+            Some("Falls back to the first configured provider model.".to_string()),
+        )
+    })
+}
+
 pub fn system_status_impl() -> SystemStatus {
     let data_dir = data_dir();
     let db_path = data_dir.join("cortex.db");
@@ -279,7 +549,7 @@ pub fn config_status_impl() -> Result<ConfigStatus, String> {
     let provider_path = provider_config_path();
     let provider_exists = provider_path.exists();
     let provider_configs = load_provider_configs(&provider_path)?;
-    let provider_valid = provider_exists || provider_configs.is_empty();
+    let provider_valid = provider_exists;
 
     let cli_path = cli_engine_config_path();
     let cli_exists = cli_path.exists();
@@ -290,7 +560,7 @@ pub fn config_status_impl() -> Result<ConfigStatus, String> {
         provider_config_valid: provider_valid,
         provider_count: provider_configs.len(),
         cli_engine_config_exists: cli_exists,
-        cli_engine_config_valid: cli_exists || cli_registry.list().is_empty(),
+        cli_engine_config_valid: cli_exists,
         cli_engine_count: cli_registry.list().len(),
         cli_engine_warnings: sanitize_warnings(cli_registry.warnings().to_vec()),
     })
@@ -300,16 +570,7 @@ pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
     let configs = load_provider_configs(&provider_config_path())?;
     let mut rows = Vec::new();
     for provider in configs {
-        let api_key_present = provider
-            .api_key_env
-            .as_deref()
-            .map(|name| {
-                std::env::var(name)
-                    .ok()
-                    .map(|value| !value.trim().is_empty())
-                    .unwrap_or(false)
-            })
-            .unwrap_or(false);
+        let api_key_present = provider_api_key_present(&provider);
 
         rows.push(ProviderSummary {
             provider_id: provider.provider_id.to_string(),
@@ -323,6 +584,48 @@ pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
         });
     }
     Ok(rows)
+}
+
+pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
+    let configs = load_provider_configs(&provider_config_path())?;
+    let mut providers_ready = 0;
+    let mut providers_missing = 0;
+    let mut rows = Vec::new();
+
+    for provider in configs {
+        let api_key_present = provider_api_key_present(&provider);
+        let api_key_env = provider.api_key_env.clone();
+        let status = provider_status(&provider.kind, api_key_env.as_deref(), provider.enabled).to_string();
+        if status == "ready" || status == "local_only" {
+            providers_ready += 1;
+        } else if status == "missing_api_key" {
+            providers_missing += 1;
+        }
+
+        rows.push(SetupProviderRecord {
+            provider_id: provider.provider_id.to_string(),
+            display_name: provider.display_name,
+            kind: format!("{:?}", provider.kind).to_ascii_lowercase(),
+            enabled: provider.enabled,
+            model_count: provider.models.len(),
+            api_key_env: api_key_env.clone(),
+            api_key_present,
+            status: status.clone(),
+            setup_hint: provider_setup_hint(&status, api_key_env.as_deref()),
+            export_command_template: provider_export_template(api_key_env.as_deref()),
+            docs_url: provider_docs_url(&provider.provider_id.0).map(str::to_string),
+            warnings: Vec::new(),
+        });
+    }
+
+    Ok(SetupProvidersSnapshot {
+        providers: rows,
+        summary: SetupProvidersSummary {
+            providers_ready,
+            providers_missing,
+            actions_required: providers_missing,
+        },
+    })
 }
 
 pub fn list_cli_engines_impl() -> Result<Vec<CliEngineSummary>, String> {
@@ -342,6 +645,75 @@ pub fn list_cli_engines_impl() -> Result<Vec<CliEngineSummary>, String> {
         .collect())
 }
 
+pub fn list_setup_cli_engines_impl() -> Result<SetupCliEnginesSnapshot, String> {
+    let registry = load_cli_registry(&cli_engine_config_path())?;
+    let db = open_db()?;
+    let validation_store = CliEngineValidationStore::new(db.conn());
+    let mut engines_ready = 0;
+    let mut engines_missing = 0;
+    let mut rows = Vec::new();
+
+    for engine in registry.list() {
+        let latest = validation_store
+            .latest_cli_engine_validation(&engine.engine_id)
+            .map_err(|e| e.to_string())?;
+
+        let (validation_level, version, probe_status, executable_available) = if let Some(row) = &latest {
+            (
+                Some(row.validation_level.clone()),
+                row.version.clone(),
+                Some(row.probe_status.as_str()),
+                Some(row.executable_available),
+            )
+        } else {
+            (None, None, None, None)
+        };
+
+        let status = cli_engine_status(
+            engine.enabled,
+            validation_level.as_deref(),
+            probe_status,
+            executable_available,
+        )
+        .to_string();
+
+        if status == "ready" {
+            engines_ready += 1;
+        } else if status == "missing_executable" {
+            engines_missing += 1;
+        }
+
+        rows.push(SetupCliEngineRecord {
+            engine_id: engine.engine_id.clone(),
+            display_name: engine.display_name.clone(),
+            kind: format!("{:?}", engine.kind).to_ascii_lowercase(),
+            enabled: engine.enabled,
+            executable: engine.executable.clone(),
+            executable_available,
+            validation_level,
+            version,
+            status: status.clone(),
+            probe_command_template: format!("{} --version", engine.executable),
+            validation_command_template: format!("{} --version (probe_only validation)", engine.executable),
+            prompt_validation_command_template: format!(
+                "Run a prompt validation manually for {} after probe passes.",
+                engine.engine_id
+            ),
+            setup_hint: cli_engine_setup_hint(&status, &engine.executable),
+            warnings: sanitize_warnings(registry.warnings().to_vec()),
+        });
+    }
+
+    Ok(SetupCliEnginesSnapshot {
+        engines: rows,
+        summary: SetupCliEnginesSummary {
+            engines_ready,
+            engines_missing,
+            actions_required: engines_missing,
+        },
+    })
+}
+
 fn open_db() -> Result<Database, String> {
     let dir = data_dir();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -349,6 +721,138 @@ fn open_db() -> Result<Database, String> {
     let db = Database::open(&path).map_err(|e| e.to_string())?;
     db.migrate().map_err(|e| e.to_string())?;
     Ok(db)
+}
+
+fn browser_setting(db: &Database, key: &str, value: Option<&str>) -> Result<(), String> {
+    if let Some(current) = value {
+        let updated_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs().to_string())
+            .unwrap_or_else(|_| "0".to_string());
+        db.conn()
+            .execute(
+                "INSERT OR REPLACE INTO browser_settings(key,value,updated_at) VALUES(?,?,?)",
+                [key, current, updated_at.as_str()],
+            )
+            .map_err(|e| e.to_string())?;
+    } else {
+        db.conn()
+            .execute("DELETE FROM browser_settings WHERE key=?", [key])
+            .map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
+}
+
+fn browser_setting_value(db: &Database, key: &str) -> Result<Option<String>, String> {
+    let mut statement = db
+        .conn()
+        .prepare("SELECT value FROM browser_settings WHERE key=?")
+        .map_err(|e| e.to_string())?;
+    let mut rows = statement.query([key]).map_err(|e| e.to_string())?;
+
+    match rows.next().map_err(|e| e.to_string())? {
+        Some(row) => row.get::<_, String>(0).map(Some).map_err(|e| e.to_string()),
+        None => Ok(None),
+    }
+}
+
+pub fn list_provider_models_impl() -> Result<ProviderModelsSnapshot, String> {
+    let configs = load_provider_configs(&provider_config_path())?;
+    let db = open_db()?;
+    let mut providers = Vec::new();
+
+    for provider in configs {
+        let provider_id = provider.provider_id.to_string();
+        let key_present = provider_api_key_present(&provider);
+        let selected_model = browser_setting_value(&db, &format!("model.{}.selected", provider_id))?;
+        let auto_model_enabled = browser_setting_value(&db, &format!("model.{}.auto", provider_id))?
+            .map(|value| value.parse::<bool>().unwrap_or(true))
+            .unwrap_or(true);
+        let (recommended_model, recommendation_reason) = recommended_provider_model(&provider);
+
+        providers.push(ProviderModelRecord {
+            provider_id: provider_id.clone(),
+            display_name: provider.display_name,
+            key_present,
+            models: provider
+                .models
+                .into_iter()
+                .map(|model| ProviderModelOption {
+                    model_id: model.model_id.to_string(),
+                    supports_tools: model.supports_tools,
+                    class_name: format!("{:?}", model.class),
+                    tags: model.tags,
+                })
+                .collect(),
+            selected_model,
+            auto_model_enabled,
+            recommended_model,
+            recommendation_reason,
+        });
+    }
+
+    Ok(ProviderModelsSnapshot { providers })
+}
+
+pub fn set_provider_selected_model_impl(
+    provider_id: String,
+    model_id: Option<String>,
+) -> Result<ProviderModelMutation, String> {
+    let configs = load_provider_configs(&provider_config_path())?;
+    let provider = configs
+        .iter()
+        .find(|provider| provider.provider_id.to_string() == provider_id)
+        .ok_or_else(|| format!("unknown provider_id: {provider_id}"))?;
+
+    if let Some(model) = model_id.as_deref() {
+        let exists = provider
+            .models
+            .iter()
+            .any(|candidate| candidate.model_id.to_string() == model);
+        if !exists {
+            return Err(format!("unknown model_id '{model}' for provider {provider_id}"));
+        }
+    }
+
+    let db = open_db()?;
+    browser_setting(
+        &db,
+        &format!("model.{}.selected", provider_id),
+        model_id.as_deref(),
+    )?;
+
+    Ok(ProviderModelMutation {
+        provider_id,
+        selected_model: model_id,
+        auto_model_enabled: None,
+    })
+}
+
+pub fn set_provider_auto_model_impl(
+    provider_id: String,
+    enabled: bool,
+) -> Result<ProviderModelMutation, String> {
+    let configs = load_provider_configs(&provider_config_path())?;
+    if !configs
+        .iter()
+        .any(|provider| provider.provider_id.to_string() == provider_id)
+    {
+        return Err(format!("unknown provider_id: {provider_id}"));
+    }
+
+    let db = open_db()?;
+    browser_setting(
+        &db,
+        &format!("model.{}.auto", provider_id),
+        Some(&enabled.to_string()),
+    )?;
+
+    Ok(ProviderModelMutation {
+        provider_id,
+        selected_model: None,
+        auto_model_enabled: Some(enabled),
+    })
 }
 
 pub fn cli_engine_validations_impl(limit: usize) -> Result<Vec<CliEngineValidationSummary>, String> {
@@ -468,6 +972,9 @@ pub fn export_setup_diagnostics_impl(limit: usize) -> Result<serde_json::Value, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    use cortex_core::types::{LimitConfig, ModelConfig, ModelId, ProviderClass, ProviderKind};
     use serde_json::Value;
     use tempfile::tempdir;
 
@@ -502,6 +1009,62 @@ mod tests {
         let registry = load_cli_registry(&config_path).expect("load registry");
         assert_eq!(registry.list().len(), 1);
         assert_eq!(registry.list()[0].engine_id, "wizard_test_cli");
+    }
+
+    #[test]
+    fn test_resolve_relative_path_from_roots_finds_repo_style_config() {
+        let dir = tempdir().expect("tempdir");
+        let config_dir = dir.path().join("config");
+        fs::create_dir_all(&config_dir).expect("mkdir config");
+
+        let providers = config_dir.join("default-providers.json");
+        fs::write(&providers, "[]").expect("write providers");
+
+        let resolved = resolve_relative_path_from_roots(
+            "config/default-providers.json",
+            &[dir.path().to_path_buf()],
+        )
+        .expect("resolved repo config path");
+
+        assert_eq!(resolved, providers);
+    }
+
+    #[test]
+    fn test_recommended_provider_model_prefers_probe_model_then_tool_model() {
+        let provider_with_probe = ProviderConfig {
+            probe_model: Some("probe-model".to_string()),
+            models: vec![],
+            ..ProviderConfig::default()
+        };
+        let provider_with_tools = ProviderConfig {
+            models: vec![
+                ModelConfig {
+                    model_id: ModelId::new("text-only"),
+                    kind: ProviderKind::Mock,
+                    class: ProviderClass::default(),
+                    limits: LimitConfig::default(),
+                    supports_tools: false,
+                    tags: vec![],
+                    metadata: HashMap::new(),
+                },
+                ModelConfig {
+                    model_id: ModelId::new("tool-ready"),
+                    kind: ProviderKind::Mock,
+                    class: ProviderClass::default(),
+                    limits: LimitConfig::default(),
+                    supports_tools: true,
+                    tags: vec![],
+                    metadata: HashMap::new(),
+                },
+            ],
+            ..ProviderConfig::default()
+        };
+
+        let (probe_model, _) = recommended_provider_model(&provider_with_probe);
+        let (tool_model, _) = recommended_provider_model(&provider_with_tools);
+
+        assert_eq!(probe_model.as_deref(), Some("probe-model"));
+        assert_eq!(tool_model.as_deref(), Some("tool-ready"));
     }
 
     #[test]

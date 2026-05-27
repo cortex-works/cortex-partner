@@ -3,16 +3,25 @@ use crate::{
         cli_engine_validations_impl,
         config_status_impl,
         list_cli_engines_impl,
+        list_provider_models_impl,
         list_providers_impl,
+        list_setup_cli_engines_impl,
+        list_setup_providers_impl,
         mcp_resources_impl,
         probe_cli_engines_impl,
+        set_provider_auto_model_impl,
+        set_provider_selected_model_impl,
         system_status_impl,
         export_setup_diagnostics_impl,
         CliEngineProbeSummary,
         CliEngineSummary,
         CliEngineValidationSummary,
         ConfigStatus,
+        ProviderModelMutation,
+        ProviderModelsSnapshot,
         ProviderSummary,
+        SetupCliEnginesSnapshot,
+        SetupProvidersSnapshot,
         SystemStatus,
     },
     snippets::{mcp_snippet_impl, McpConfigSnippet},
@@ -36,6 +45,37 @@ pub fn list_providers() -> Result<Vec<ProviderSummary>, String> {
 #[tauri::command]
 pub fn list_cli_engines() -> Result<Vec<CliEngineSummary>, String> {
     list_cli_engines_impl()
+}
+
+#[tauri::command]
+pub fn list_setup_providers() -> Result<SetupProvidersSnapshot, String> {
+    list_setup_providers_impl()
+}
+
+#[tauri::command]
+pub fn list_setup_cli_engines() -> Result<SetupCliEnginesSnapshot, String> {
+    list_setup_cli_engines_impl()
+}
+
+#[tauri::command]
+pub fn list_provider_models() -> Result<ProviderModelsSnapshot, String> {
+    list_provider_models_impl()
+}
+
+#[tauri::command]
+pub fn set_provider_selected_model(
+    provider_id: String,
+    model_id: Option<String>,
+) -> Result<ProviderModelMutation, String> {
+    set_provider_selected_model_impl(provider_id, model_id)
+}
+
+#[tauri::command]
+pub fn set_provider_auto_model(
+    provider_id: String,
+    enabled: bool,
+) -> Result<ProviderModelMutation, String> {
+    set_provider_auto_model_impl(provider_id, enabled)
 }
 
 #[tauri::command]

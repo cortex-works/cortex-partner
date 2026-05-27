@@ -1,21 +1,21 @@
 :root {
   color-scheme: dark;
   font-family: "Sora", "Avenir Next", "IBM Plex Sans", sans-serif;
-  --bg: #07090e;
-  --bg-panel: rgba(18, 21, 31, 0.86);
-  --bg-panel-strong: rgba(24, 28, 41, 0.96);
-  --bg-panel-soft: rgba(15, 18, 28, 0.82);
-  --border: rgba(129, 145, 181, 0.18);
-  --border-strong: rgba(129, 168, 255, 0.34);
+  --bg: #06080d;
+  --bg-panel: rgba(15, 18, 27, 0.9);
+  --bg-panel-strong: rgba(20, 24, 35, 0.98);
+  --bg-panel-soft: rgba(12, 15, 24, 0.9);
+  --border: rgba(129, 145, 181, 0.15);
+  --border-strong: rgba(129, 168, 255, 0.3);
   --text: #eef2ff;
   --text-muted: rgba(225, 232, 255, 0.78);
   --text-subtle: rgba(165, 177, 214, 0.7);
-  --accent: #8ba7ff;
-  --accent-strong: #5f78db;
+  --accent: #8ea8ff;
+  --accent-strong: #5f79e6;
   --success: #74d6a4;
   --warning: #f0c169;
   --danger: #ef8d95;
-  --shadow: 0 26px 70px rgba(0, 0, 0, 0.34);
+  --shadow: 0 20px 48px rgba(0, 0, 0, 0.28);
 }
 
 * {
@@ -31,9 +31,9 @@ body,
 body {
   margin: 0;
   background:
-    radial-gradient(circle at 16% 18%, rgba(86, 114, 214, 0.16), transparent 28%),
-    radial-gradient(circle at 86% 10%, rgba(46, 150, 223, 0.16), transparent 26%),
-    linear-gradient(180deg, #0a0c12 0%, #08090d 55%, #090a11 100%);
+    radial-gradient(circle at 14% 16%, rgba(86, 114, 214, 0.14), transparent 26%),
+    radial-gradient(circle at 84% 12%, rgba(63, 138, 214, 0.14), transparent 24%),
+    linear-gradient(180deg, #0b0d13 0%, #08090f 55%, #090b12 100%);
   color: var(--text);
 }
 
@@ -46,13 +46,13 @@ textarea {
 
 button {
   border: 1px solid rgba(118, 150, 255, 0.28);
-  border-radius: 15px;
+  border-radius: 14px;
   padding: 0.74rem 1rem;
-  background: linear-gradient(180deg, #5376de 0%, #445ec0 100%);
+  background: linear-gradient(180deg, #5d7be5 0%, #435dbf 100%);
   color: #f5f8ff;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 12px 30px rgba(46, 69, 155, 0.35);
+  box-shadow: 0 10px 24px rgba(46, 69, 155, 0.28);
   transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -77,8 +77,9 @@ select {
   border: 1px solid var(--border-strong);
   border-radius: 15px;
   padding: 0.82rem 0.95rem;
-  background: rgba(8, 10, 17, 0.9);
+  background: rgba(8, 10, 17, 0.92);
   color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 a {
@@ -403,7 +404,7 @@ pre {
 .metric-card,
 .status-banner {
   border-radius: 26px;
-  background: var(--bg-panel);
+  background: linear-gradient(180deg, rgba(18, 21, 31, 0.96), rgba(14, 17, 26, 0.92));
 }
 
 .workspace-topbar {
@@ -617,7 +618,7 @@ dd {
 
 .record-tile.is-selected {
   border-color: rgba(139, 167, 255, 0.34);
-  background: linear-gradient(180deg, rgba(62, 76, 138, 0.22), rgba(33, 38, 69, 0.6));
+  background: linear-gradient(180deg, rgba(62, 76, 138, 0.24), rgba(28, 34, 62, 0.72));
 }
 
 .record-tile-top,
@@ -687,6 +688,53 @@ dd {
   color: var(--text-muted);
 }
 
+.inspector-form {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.control-field {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.field-label {
+  color: var(--text-subtle);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.toggle-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 0.88rem;
+  border-radius: 18px;
+  border: 1px solid rgba(129, 145, 181, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.toggle-card strong {
+  display: block;
+  margin-bottom: 0.3rem;
+}
+
+.toggle-card input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.2rem;
+  accent-color: var(--accent);
+}
+
+.compact-definition {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
 @media (max-width: 1240px) {
   .control-room-shell {
     grid-template-columns: 1fr;
@@ -722,7 +770,8 @@ dd {
   .metric-strip,
   .workspace-columns,
   .definition-grid,
-  .feature-hero-grid {
+  .feature-hero-grid,
+  .compact-definition {
     grid-template-columns: 1fr;
   }
 

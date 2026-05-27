@@ -45,6 +45,15 @@ export interface EngineValidation {
   createdAt: string;
 }
 
+export interface ProviderModelOption {
+  modelId: string;
+  supportsTools: boolean;
+  quality?: string;
+  notes?: string;
+  className?: string;
+  tags: string[];
+}
+
 export interface ProviderRecord {
   providerId: string;
   displayName: string;
@@ -57,6 +66,12 @@ export interface ProviderRecord {
   status: string;
   setupHint?: string;
   docsUrl?: string | null;
+  exportCommandTemplate?: string;
+  models: ProviderModelOption[];
+  selectedModel?: string | null;
+  autoModelEnabled?: boolean;
+  recommendedModel?: string | null;
+  recommendationReason?: string | null;
   warnings: string[];
 }
 

@@ -25,6 +25,22 @@ test.describe("Desktop control room browser preview", () => {
     await expect(page.locator("[data-testid='providers-grid']")).not.toContainText("Groq");
     await expect(page.locator("[data-testid='provider-detail-card']")).toContainText("Ollama (Local)");
     await expect(page.locator("[data-testid='provider-detail-card']")).toContainText("local only");
+    await expect(page.locator("[data-testid='provider-model-card']")).toContainText("Provider preference");
+
+    const modelSelect = page.locator("[data-testid='provider-model-select']");
+    const originalModel = await modelSelect.inputValue();
+    const nextModel = originalModel === "llama3.2" ? "qwen3" : "llama3.2";
+    await modelSelect.selectOption(nextModel);
+    await expect(page.locator("[data-testid='action-status']")).toContainText("Updated provider model for ollama_local.");
+    await expect(page.locator("[data-testid='provider-model-card']")).toContainText(nextModel);
+
+    const autoToggle = page.locator("[data-testid='provider-auto-model-toggle']");
+    const initialAuto = await autoToggle.isChecked();
+    await autoToggle.click();
+    await expect(page.locator("[data-testid='action-status']")).toContainText(`Auto model ${initialAuto ? "disabled" : "enabled"} for ollama_local.`);
+
+    await modelSelect.selectOption(originalModel || "");
+    await expect(page.locator("[data-testid='action-status']")).toContainText(originalModel ? "Updated provider model for ollama_local." : "Cleared provider model for ollama_local.");
 
     await page.locator("[data-testid='action-validate']").click();
     await expect(page.locator("[data-testid='action-status']")).toContainText("Config validated from Browser preview.");

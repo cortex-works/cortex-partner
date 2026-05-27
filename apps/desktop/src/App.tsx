@@ -6,6 +6,8 @@ import {
   loadControlRoom,
   refreshValidationSnapshot,
   runtimeLabel,
+  setProviderAutoModel,
+  setProviderSelectedModel,
   validateControlRoom,
 } from "./api";
 import type {
@@ -443,6 +445,44 @@ function App() {
     }
   };
 
+  const handleProviderModelSelection = async (providerId: string, modelId: string | null) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await setProviderSelectedModel(providerId, modelId);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setMessage(modelId ? `Updated provider model for ${providerId}.` : `Cleared provider model for ${providerId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider model update failed");
+      setMessage("Provider model update failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleProviderAutoMode = async (providerId: string, enabled: boolean) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await setProviderAutoModel(providerId, enabled);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setMessage(`Auto model ${enabled ? "enabled" : "disabled"} for ${providerId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider auto mode update failed");
+      setMessage("Provider auto mode update failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const providerRecords = snapshot?.providers ?? [];
   const engineRecords = snapshot?.cliEngines ?? [];
   const visibleProviders = providerRecords.filter((provider) => {
@@ -689,7 +729,7 @@ function App() {
         <div>
           <p className="panel-eyebrow">Provider directory</p>
           <h3>Search and compare providers</h3>
-          <p className="muted-copy">Pick a provider from the list to inspect setup hints, env posture, and docs in the right panel.</p>
+          <p className="muted-copy">Pick a provider from the list to inspect setup hints, model routing, env posture, and docs in the right panel.</p>
         </div>
         <input
           type="search"
@@ -729,6 +769,7 @@ function App() {
                 <p className="record-summary">{provider.setupHint ?? "No provider-specific setup hint reported."}</p>
                 <div className="record-meta">
                   <span className="meta-chip">{formatNumber(provider.modelCount)} models</span>
+                  {provider.selectedModel ? <span className="meta-chip">manual {provider.selectedModel}</span> : provider.recommendedModel ? <span className="meta-chip">auto {provider.recommendedModel}</span> : null}
                   <span className="meta-chip">{provider.apiKeyEnv ?? "no env key"}</span>
                   <span className="meta-chip">{provider.apiKeyEnv ? provider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
                   <span className="meta-chip">{providerIssueCount(provider) > 0 ? `${providerIssueCount(provider)} setup gap${providerIssueCount(provider) === 1 ? "" : "s"}` : formatStatusText(provider.status)}</span>
@@ -1058,7 +1099,7 @@ function App() {
               <h3>Select a provider</h3>
             </div>
           </div>
-          <p className="muted-copy">Choose a provider from the directory to inspect setup hints, docs, and warning context.</p>
+          <p className="muted-copy">Choose a provider from the directory to inspect setup hints, model routing, docs, and warning context.</p>
         </article>
       );
     }
@@ -1082,7 +1123,64 @@ function App() {
             <div><dt>Class</dt><dd>{formatEntityText(selectedProvider.className)}</dd></div>
             <div><dt>API env</dt><dd>{selectedProvider.apiKeyEnv ?? "none"}</dd></div>
             <div><dt>Models</dt><dd>{formatNumber(selectedProvider.modelCount)}</dd></div>
+            <div><dt>Selected model</dt><dd>{selectedProvider.selectedModel ?? "auto / none"}</dd></div>
           </dl>
+        </article>
+
+        <article className="panel-card inspector-card" data-testid="provider-model-card">
+          <div className="panel-header">
+            <div>
+              <p className="panel-eyebrow">Model routing</p>
+              <h3>Provider preference</h3>
+            </div>
+            <span className={`tone-pill tone-${selectedProvider.autoModelEnabled === false ? "warning" : "accent"}`}>{selectedProvider.autoModelEnabled === false ? "manual override" : "auto recommendation"}</span>
+          </div>
+          {selectedProvider.models.length > 0 ? (
+            <div className="inspector-form">
+              <label className="control-field">
+                <span className="field-label">Selected model</span>
+                <select
+                  value={selectedProvider.selectedModel ?? ""}
+                  onChange={(event) => void handleProviderModelSelection(selectedProvider.providerId, event.target.value || null)}
+                  disabled={loading}
+                  data-testid="provider-model-select"
+                >
+                  <option value="">Auto / none</option>
+                  {selectedProvider.models.map((model) => (
+                    <option key={model.modelId} value={model.modelId}>
+                      {model.modelId}
+                      {model.supportsTools ? " · tools" : " · text"}
+                      {model.quality ? ` · ${formatStatusText(model.quality)}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="toggle-card">
+                <div>
+                  <strong>Auto recommendation</strong>
+                  <p className="muted-copy">{selectedProvider.recommendationReason ?? "Keeps this provider on the recommended model until you choose a manual override."}</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={selectedProvider.autoModelEnabled !== false}
+                  onChange={(event) => void handleProviderAutoMode(selectedProvider.providerId, event.target.checked)}
+                  disabled={loading}
+                  data-testid="provider-auto-model-toggle"
+                />
+              </label>
+              <dl className="definition-stack compact-definition">
+                <div><dt>Recommended</dt><dd>{selectedProvider.recommendedModel ?? "none"}</dd></div>
+                <div><dt>Mode</dt><dd>{selectedProvider.autoModelEnabled === false ? "manual override" : "auto recommendation"}</dd></div>
+              </dl>
+              <div className="pill-row">
+                {selectedProvider.models.slice(0, 4).map((model) => (
+                  <span key={model.modelId} className="meta-chip">{model.modelId}</span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="muted-copy">No models are configured for this provider yet.</p>
+          )}
         </article>
 
         <article className="panel-card inspector-card">
@@ -1093,6 +1191,7 @@ function App() {
             </div>
           </div>
           <p className="muted-copy">{selectedProvider.setupHint ?? "No provider-specific setup hint reported."}</p>
+          {selectedProvider.exportCommandTemplate ? <code className="inline-command">{selectedProvider.exportCommandTemplate}</code> : null}
           {selectedProvider.docsUrl ? <a className="text-link" href={selectedProvider.docsUrl} target="_blank" rel="noreferrer">Open provider documentation</a> : null}
           {selectedProvider.warnings.length > 0 ? (
             <ul className="warning-list">
