@@ -22,6 +22,8 @@ fn main() {
             commands::list_mcp_resource_settings,
             commands::set_mcp_resource_enabled,
             commands::set_provider_api_key,
+            commands::upsert_provider_definition,
+            commands::delete_provider_definition,
             commands::delete_provider_api_key,
             commands::set_provider_enabled,
             commands::set_cli_engine_enabled,

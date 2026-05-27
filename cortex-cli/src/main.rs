@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Instant,
 };
 
@@ -35,7 +35,8 @@ use cortex_storage::{
     cache_store::CacheStore,
     config_store::{
         bool_browser_setting_value, cli_engine_enabled_setting_key,
-        hydrate_provider_env_from_vault, provider_enabled_setting_key,
+        hydrate_provider_env_from_vault, load_managed_provider_configs,
+        provider_enabled_setting_key,
     },
     db::{
         ArenaCaseRow, ArenaJudgmentRow, ArenaRunReport, ArenaStore, CliEngineInvocationStore,
@@ -108,8 +109,9 @@ fn load_registry() -> anyhow::Result<ProviderRegistry> {
         .unwrap_or_else(|_| "config/default-providers.json".into());
 
     if std::path::Path::new(&config_path).exists() {
-        let content = std::fs::read_to_string(&config_path)?;
-        let mut configs: Vec<cortex_core::types::ProviderConfig> = serde_json::from_str(&content)?;
+        let db = open_db().ok();
+        let mut configs = load_managed_provider_configs(Path::new(&config_path), db.as_ref())
+            .map_err(anyhow::Error::msg)?;
         apply_runtime_provider_overrides(&mut configs);
         registry.load_configs(configs);
     }

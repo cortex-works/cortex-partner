@@ -11,9 +11,15 @@ use cortex_core::{
 };
 use cortex_storage::{
     config_store::{
-        clear_hydrated_provider_env, provider_api_key_state as shared_provider_api_key_state,
+        clear_hydrated_provider_env,
+        delete_custom_provider_definition as shared_delete_custom_provider_definition,
+        load_managed_provider_configs,
+        provider_api_key_state as shared_provider_api_key_state,
+        provider_management_origin,
         hydrate_provider_env_from_vault as shared_hydrate_provider_env_from_vault,
         encrypt_secret_value as shared_encrypt_secret_value,
+        upsert_custom_provider_definition as shared_upsert_custom_provider_definition,
+        ManagedProviderDefinition,
     },
     db::CliEngineValidationStore,
     db::Database,
@@ -64,6 +70,8 @@ pub struct ProviderSummary {
     pub display_name: String,
     pub kind: String,
     pub class: String,
+    pub base_url: Option<String>,
+    pub management_origin: String,
     pub enabled: bool,
     pub model_count: usize,
     pub api_key_env: Option<String>,
@@ -120,6 +128,8 @@ pub struct SetupProviderRecord {
     pub provider_id: String,
     pub display_name: String,
     pub kind: String,
+    pub base_url: Option<String>,
+    pub management_origin: String,
     pub enabled: bool,
     pub model_count: usize,
     pub api_key_env: Option<String>,
@@ -136,6 +146,12 @@ pub struct SetupProviderRecord {
 pub struct ProviderSecretMutation {
     pub provider_id: String,
     pub stored: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProviderDefinitionMutation {
+    pub provider_id: String,
+    pub deleted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -446,11 +462,8 @@ pub fn detect_cortex_mcp_path() -> Option<String> {
 }
 
 fn load_provider_configs(path: &Path) -> Result<Vec<ProviderConfig>, String> {
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    serde_json::from_str::<Vec<ProviderConfig>>(&content).map_err(|e| e.to_string())
+    let db = open_db().ok();
+    load_managed_provider_configs(path, db.as_ref())
 }
 
 fn load_cli_registry(path: &Path) -> Result<CliEngineRegistry, String> {
@@ -796,12 +809,15 @@ pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
         hydrate_provider_env_from_vault(&provider, &db)?;
         let enabled = provider_enabled_state(&provider, &db)?;
         let (api_key_present, api_key_source) = provider_api_key_state(&provider, Some(&db))?;
+        let management_origin = provider_management_origin(&provider);
 
         rows.push(ProviderSummary {
             provider_id: provider.provider_id.to_string(),
             display_name: provider.display_name,
             kind: format!("{:?}", provider.kind),
             class: format!("{:?}", provider.class),
+            base_url: provider.base_url,
+            management_origin,
             enabled,
             model_count: provider.models.len(),
             api_key_env: provider.api_key_env,
@@ -824,6 +840,7 @@ pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
         let (api_key_present, api_key_source) = provider_api_key_state(&provider, Some(&db))?;
         let api_key_env = provider.api_key_env.clone();
         let enabled = provider_enabled_state(&provider, &db)?;
+        let management_origin = provider_management_origin(&provider);
         let status = provider_status(&provider.kind, api_key_present, enabled).to_string();
         if status == "ready" || status == "local_only" {
             providers_ready += 1;
@@ -835,6 +852,8 @@ pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
             provider_id: provider.provider_id.to_string(),
             display_name: provider.display_name,
             kind: format!("{:?}", provider.kind).to_ascii_lowercase(),
+            base_url: provider.base_url,
+            management_origin,
             enabled,
             model_count: provider.models.len(),
             api_key_env: api_key_env.clone(),
@@ -1182,6 +1201,30 @@ pub fn delete_provider_api_key_impl(provider_id: String) -> Result<ProviderSecre
     })
 }
 
+pub fn upsert_provider_definition_impl(
+    definition: ManagedProviderDefinition,
+) -> Result<ProviderDefinitionMutation, String> {
+    let db = open_db()?;
+    let provider = shared_upsert_custom_provider_definition(&db, &provider_config_path(), definition)?;
+    Ok(ProviderDefinitionMutation {
+        provider_id: provider.provider_id.to_string(),
+        deleted: false,
+    })
+}
+
+pub fn delete_provider_definition_impl(
+    provider_id: String,
+) -> Result<ProviderDefinitionMutation, String> {
+    let db = open_db()?;
+    let removed = shared_delete_custom_provider_definition(&db, &provider_id)?
+        .ok_or_else(|| format!("unknown custom provider_id: {provider_id}"))?;
+    clear_hydrated_provider_env(&removed);
+    Ok(ProviderDefinitionMutation {
+        provider_id,
+        deleted: true,
+    })
+}
+
 pub fn set_provider_enabled_impl(
     provider_id: String,
     enabled: bool,
@@ -1426,11 +1469,141 @@ pub fn export_setup_diagnostics_impl(limit: usize) -> Result<serde_json::Value, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use std::{collections::HashMap, path::Path, sync::{Mutex, OnceLock}};
 
     use cortex_core::types::{LimitConfig, ModelConfig, ModelId, ProviderClass, ProviderKind};
     use serde_json::Value;
     use tempfile::tempdir;
+
+    fn env_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    fn write_test_provider_config(path: &Path) {
+        fs::write(
+            path,
+            serde_json::json!([
+                {
+                    "provider_id": "test_provider",
+                    "kind": "open_ai_compatible",
+                    "class": "free_cloud",
+                    "display_name": "Test Provider",
+                    "base_url": "https://example.invalid/v1",
+                    "api_key_env": "TEST_PROVIDER_KEY",
+                    "models": [
+                        {
+                            "model_id": "test-model-tools",
+                            "kind": "open_ai_compatible",
+                            "class": "free_cloud",
+                            "supports_tools": true,
+                            "tags": ["test"],
+                            "limits": {},
+                            "metadata": {}
+                        },
+                        {
+                            "model_id": "test-model-text",
+                            "kind": "open_ai_compatible",
+                            "class": "free_cloud",
+                            "supports_tools": false,
+                            "tags": ["test"],
+                            "limits": {},
+                            "metadata": {}
+                        }
+                    ],
+                    "limits": {},
+                    "privacy_tags": [],
+                    "enabled": true,
+                    "user_configurable": true,
+                    "free_first": true,
+                    "requires_api_key": true,
+                    "safe_for_alpha_probe": true,
+                    "probe_model": "test-model-tools",
+                    "metadata": {}
+                }
+            ])
+            .to_string(),
+        )
+        .expect("write provider config");
+    }
+
+    fn write_test_cli_engine_config(path: &Path) {
+        fs::write(
+            path,
+            serde_json::json!([
+                {
+                    "engine_id": "test_cli_engine",
+                    "kind": "custom",
+                    "display_name": "Test CLI Engine",
+                    "executable": "echo",
+                    "args_template": ["--version"],
+                    "env_var_names": ["PATH"],
+                    "working_dir_policy": "safe_current_dir",
+                    "timeout_ms": 5000,
+                    "max_input_chars": 1024,
+                    "max_output_chars": 256,
+                    "supports_stdin": false,
+                    "supports_json_output": false,
+                    "enabled": false,
+                    "metadata_json": {}
+                }
+            ])
+            .to_string(),
+        )
+        .expect("write cli engine config");
+    }
+
+    fn with_test_management_env<T>(run: impl FnOnce() -> T) -> T {
+        let _guard = env_lock().lock().expect("env lock");
+        let dir = tempdir().expect("tempdir");
+        let provider_path = dir.path().join("providers.json");
+        let cli_path = dir.path().join("cli-engines.json");
+        let data_dir = dir.path().join("data");
+        write_test_provider_config(&provider_path);
+        write_test_cli_engine_config(&cli_path);
+
+        let prev_data_dir = std::env::var_os("CORTEX_DATA_DIR");
+        let prev_provider_path = std::env::var_os("CORTEX_CONFIG_PATH");
+        let prev_cli_path = std::env::var_os("CORTEX_CLI_ENGINE_CONFIG_PATH");
+        let prev_provider_key = std::env::var_os("TEST_PROVIDER_KEY");
+
+        unsafe {
+            std::env::set_var("CORTEX_DATA_DIR", &data_dir);
+            std::env::set_var("CORTEX_CONFIG_PATH", &provider_path);
+            std::env::set_var("CORTEX_CLI_ENGINE_CONFIG_PATH", &cli_path);
+            std::env::remove_var("TEST_PROVIDER_KEY");
+        }
+
+        let result = run();
+
+        unsafe {
+            if let Some(value) = prev_data_dir {
+                std::env::set_var("CORTEX_DATA_DIR", value);
+            } else {
+                std::env::remove_var("CORTEX_DATA_DIR");
+            }
+
+            if let Some(value) = prev_provider_path {
+                std::env::set_var("CORTEX_CONFIG_PATH", value);
+            } else {
+                std::env::remove_var("CORTEX_CONFIG_PATH");
+            }
+
+            if let Some(value) = prev_cli_path {
+                std::env::set_var("CORTEX_CLI_ENGINE_CONFIG_PATH", value);
+            } else {
+                std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH");
+            }
+
+            if let Some(value) = prev_provider_key {
+                std::env::set_var("TEST_PROVIDER_KEY", value);
+            } else {
+                std::env::remove_var("TEST_PROVIDER_KEY");
+            }
+        }
+
+        result
+    }
 
     #[test]
     fn test_list_cli_engines_returns_configured_engines() {
@@ -1651,5 +1824,91 @@ mod tests {
         }
 
         walk(&diagnostics);
+    }
+
+    #[test]
+    fn test_management_mutations_survive_snapshot_reload() {
+        with_test_management_env(|| {
+            set_provider_api_key_impl("test_provider".to_string(), "sk-test-123".to_string())
+                .expect("save provider key");
+            set_provider_selected_model_impl(
+                "test_provider".to_string(),
+                Some("test-model-text".to_string()),
+            )
+            .expect("set selected model");
+            set_provider_auto_model_impl("test_provider".to_string(), false)
+                .expect("disable auto model");
+            set_provider_enabled_impl("test_provider".to_string(), false)
+                .expect("disable provider");
+            set_cli_engine_enabled_impl("test_cli_engine".to_string(), true)
+                .expect("enable cli engine");
+            set_dynamic_tool_enabled_impl("project.files.read".to_string(), false)
+                .expect("disable dynamic tool");
+            set_mcp_resource_enabled_impl(
+                "cortex://cli-engines/configured".to_string(),
+                false,
+            )
+            .expect("disable mcp resource");
+
+            let providers = list_providers_impl().expect("list providers after mutation");
+            let provider = providers
+                .iter()
+                .find(|row| row.provider_id == "test_provider")
+                .expect("provider row");
+            assert!(!provider.enabled);
+            assert!(provider.api_key_present);
+
+            let setup = list_setup_providers_impl().expect("list setup providers after mutation");
+            let setup_provider = setup
+                .providers
+                .iter()
+                .find(|row| row.provider_id == "test_provider")
+                .expect("setup provider row");
+            assert_eq!(setup_provider.api_key_source.as_str(), "vault");
+
+            let models = list_provider_models_impl().expect("list provider models after mutation");
+            let model_provider = models
+                .providers
+                .iter()
+                .find(|row| row.provider_id == "test_provider")
+                .expect("model provider row");
+            assert_eq!(model_provider.selected_model.as_deref(), Some("test-model-text"));
+            assert!(!model_provider.auto_model_enabled);
+
+            let engines = list_cli_engines_impl().expect("list cli engines after mutation");
+            let engine = engines
+                .iter()
+                .find(|row| row.engine_id == "test_cli_engine")
+                .expect("engine row");
+            assert!(engine.enabled);
+
+            let tools = list_dynamic_tools_impl().expect("list dynamic tools after mutation");
+            let tool = tools
+                .iter()
+                .find(|row| row.tool_id == "project.files.read")
+                .expect("dynamic tool row");
+            assert!(!tool.enabled);
+
+            let resources = list_mcp_resource_settings_impl()
+                .expect("list mcp resource settings after mutation");
+            let resource = resources
+                .iter()
+                .find(|row| row.resource_uri == "cortex://cli-engines/configured")
+                .expect("mcp resource row");
+            assert!(!resource.enabled);
+
+            export_setup_diagnostics_impl(25).expect("export diagnostics after mutation");
+
+            delete_provider_api_key_impl("test_provider".to_string())
+                .expect("delete provider key");
+            let setup_after_delete =
+                list_setup_providers_impl().expect("list setup providers after delete");
+            let provider_after_delete = setup_after_delete
+                .providers
+                .iter()
+                .find(|row| row.provider_id == "test_provider")
+                .expect("setup provider row after delete");
+            assert!(!provider_after_delete.api_key_present);
+        });
     }
 }

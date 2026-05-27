@@ -1,6 +1,7 @@
 import { startTransition, useDeferredValue, useEffect, useState } from "react";
 
 import {
+  deleteProviderDefinition,
   deleteProviderApiKey,
   exportDiagnostics,
   generateSnippet,
@@ -14,6 +15,7 @@ import {
   setProviderApiKey,
   setProviderAutoModel,
   setProviderSelectedModel,
+  upsertProviderDefinition,
   validateControlRoom,
 } from "./api";
 import type {
@@ -24,10 +26,58 @@ import type {
   DynamicToolRecord,
   EngineValidation,
   McpClient,
+  ProviderDefinitionDraft,
   ProviderRecord,
 } from "./types";
 
 type SurfaceTone = "success" | "warning" | "danger" | "neutral" | "accent";
+
+const CUSTOM_PROVIDER_CLASS_OPTIONS = [
+  { value: "free_cloud", label: "Free cloud" },
+  { value: "cheap_cloud", label: "Cheap cloud" },
+  { value: "premium", label: "Premium cloud" },
+  { value: "local", label: "Local" },
+];
+
+function emptyProviderDraft(): ProviderDefinitionDraft {
+  return {
+    providerId: "",
+    displayName: "",
+    baseUrl: "",
+    apiKeyEnv: "",
+    modelIds: [],
+    className: "premium",
+    supportsTools: true,
+  };
+}
+
+function normalizeProviderClassValue(value?: string | null): string {
+  const normalized = (value ?? "").replace(/[^a-z]/gi, "").toLowerCase();
+  switch (normalized) {
+    case "freecloud":
+      return "free_cloud";
+    case "cheapcloud":
+      return "cheap_cloud";
+    case "local":
+      return "local";
+    case "cli":
+      return "local";
+    default:
+      return "premium";
+  }
+}
+
+function providerDraftFromRecord(provider: ProviderRecord): ProviderDefinitionDraft {
+  return {
+    providerId: provider.providerId,
+    displayName: provider.displayName,
+    baseUrl: provider.baseUrl ?? "",
+    apiKeyEnv: provider.apiKeyEnv ?? "",
+    modelIds: provider.models.map((model) => model.modelId),
+    className: normalizeProviderClassValue(provider.className),
+    supportsTools: provider.models.some((model) => model.supportsTools),
+  };
+}
 
 const VIEWS: Array<{
   id: ControlRoomView;
@@ -317,6 +367,7 @@ function App() {
   const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const [providerApiKeyInput, setProviderApiKeyInput] = useState("");
+  const [providerDraft, setProviderDraft] = useState<ProviderDefinitionDraft>(() => emptyProviderDraft());
   const [providerQuery, setProviderQuery] = useState("");
   const [engineQuery, setEngineQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -558,6 +609,72 @@ function App() {
     }
   };
 
+  const handleProviderDraftReset = () => {
+    setProviderDraft(emptyProviderDraft());
+  };
+
+  const handleProviderDefinitionSave = async () => {
+    const providerId = providerDraft.providerId.trim();
+    const displayName = providerDraft.displayName.trim();
+    const baseUrl = providerDraft.baseUrl.trim();
+    const apiKeyEnv = providerDraft.apiKeyEnv.trim();
+    const modelIds = providerDraft.modelIds
+      .map((modelId) => modelId.trim())
+      .filter((modelId) => modelId.length > 0);
+
+    if (!providerId || !displayName || !baseUrl || !apiKeyEnv || modelIds.length === 0) {
+      setError("Fill provider id, display name, base URL, API env, and at least one model before saving.");
+      setMessage("Provider definition save failed.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      await upsertProviderDefinition({
+        providerId,
+        displayName,
+        baseUrl,
+        apiKeyEnv,
+        modelIds,
+        className: providerDraft.className,
+        supportsTools: providerDraft.supportsTools,
+      });
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setSelectedProviderId(providerId);
+      setMessage(`Saved provider definition for ${providerId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider definition save failed");
+      setMessage("Provider definition save failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleProviderDefinitionDelete = async (providerId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await deleteProviderDefinition(providerId);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setProviderDraft(emptyProviderDraft());
+      setMessage(`Deleted provider definition for ${providerId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider definition delete failed");
+      setMessage("Provider definition delete failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleProviderApiKeySave = async (providerId: string) => {
     if (!providerApiKeyInput.trim()) {
       setMessage("Enter an API key value before saving.");
@@ -725,6 +842,9 @@ function App() {
   const selectedProvider = visibleProviders.find((provider) => provider.providerId === selectedProviderId) ?? null;
   const selectedEngine = visibleEngines.find((engine) => engine.engineId === selectedEngineId) ?? null;
   const selectedTool = toolRecords.find((tool) => tool.toolId === selectedToolId) ?? null;
+  const isEditingCustomProvider = selectedProvider?.managementOrigin === "custom_db"
+    && providerDraft.providerId === selectedProvider.providerId;
+  const providerDraftModelText = providerDraft.modelIds.join("\n");
   const enabledProviderCount = providerRecords.filter((provider) => provider.enabled).length;
   const enabledEngineCount = engineRecords.filter((engine) => engine.enabled).length;
   const enabledToolCount = toolRecords.filter((tool) => tool.enabled).length;
@@ -738,6 +858,12 @@ function App() {
   const guardrailNotes = snapshot ? collectGuardrailNotes(snapshot) : [];
   const platformLabel = snapshot ? formatRuntimeContext(snapshot) : "";
   const diagnosticsText = diagnostics ? JSON.stringify(diagnostics, null, 2) : "No diagnostics exported yet.";
+
+  useEffect(() => {
+    if (selectedProvider?.managementOrigin === "custom_db") {
+      setProviderDraft(providerDraftFromRecord(selectedProvider));
+    }
+  }, [selectedProvider]);
 
   const renderOverviewMain = () => {
     if (!snapshot || !config) {
@@ -937,6 +1063,132 @@ function App() {
         />
       </section>
 
+      <section className="panel-card" data-testid="provider-definition-card">
+        <div className="panel-header">
+          <div>
+            <p className="panel-eyebrow">Provider management</p>
+            <h3>{isEditingCustomProvider ? `Edit ${selectedProvider?.displayName}` : "Add custom provider"}</h3>
+          </div>
+          <span className={`tone-pill tone-${isEditingCustomProvider ? "accent" : "neutral"}`}>
+            {isEditingCustomProvider ? "db managed" : "new definition"}
+          </span>
+        </div>
+        <div className="workspace-columns compact-columns">
+          <div className="inspector-form">
+            <label className="control-field">
+              <span className="field-label">Provider ID</span>
+              <input
+                type="text"
+                value={providerDraft.providerId}
+                onChange={(event) => setProviderDraft((current) => ({ ...current, providerId: event.target.value }))}
+                placeholder="openrouter_custom"
+                disabled={loading || isEditingCustomProvider}
+                data-testid="provider-definition-id"
+              />
+            </label>
+            <label className="control-field">
+              <span className="field-label">Display name</span>
+              <input
+                type="text"
+                value={providerDraft.displayName}
+                onChange={(event) => setProviderDraft((current) => ({ ...current, displayName: event.target.value }))}
+                placeholder="My provider"
+                disabled={loading}
+                data-testid="provider-definition-name"
+              />
+            </label>
+            <label className="control-field">
+              <span className="field-label">Base URL</span>
+              <input
+                type="url"
+                value={providerDraft.baseUrl}
+                onChange={(event) => setProviderDraft((current) => ({ ...current, baseUrl: event.target.value }))}
+                placeholder="https://api.example.com/v1"
+                disabled={loading}
+                data-testid="provider-definition-base-url"
+              />
+            </label>
+            <label className="control-field">
+              <span className="field-label">API key env name</span>
+              <input
+                type="text"
+                value={providerDraft.apiKeyEnv}
+                onChange={(event) => setProviderDraft((current) => ({ ...current, apiKeyEnv: event.target.value }))}
+                placeholder="EXAMPLE_API_KEY"
+                disabled={loading}
+                data-testid="provider-definition-api-env"
+              />
+            </label>
+          </div>
+          <div className="inspector-form">
+            <label className="control-field">
+              <span className="field-label">Models</span>
+              <textarea
+                value={providerDraftModelText}
+                onChange={(event) => setProviderDraft((current) => ({
+                  ...current,
+                  modelIds: event.target.value
+                    .split(/\n|,/)
+                    .map((modelId) => modelId.trim())
+                    .filter((modelId) => modelId.length > 0),
+                }))}
+                placeholder={"model-one\nmodel-two"}
+                disabled={loading}
+                data-testid="provider-definition-models"
+              />
+            </label>
+            <label className="control-field">
+              <span className="field-label">Provider class</span>
+              <select
+                value={providerDraft.className}
+                onChange={(event) => setProviderDraft((current) => ({ ...current, className: event.target.value }))}
+                disabled={loading}
+                data-testid="provider-definition-class"
+              >
+                {CUSTOM_PROVIDER_CLASS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="toggle-card">
+              <div>
+                <strong>Tool support</strong>
+                <p className="muted-copy">Marks all configured models as tool-capable for routing and setup guidance.</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={providerDraft.supportsTools}
+                onChange={(event) => setProviderDraft((current) => ({ ...current, supportsTools: event.target.checked }))}
+                disabled={loading}
+                data-testid="provider-definition-supports-tools"
+              />
+            </label>
+          </div>
+        </div>
+        <div className="button-row">
+          <button type="button" onClick={() => void handleProviderDefinitionSave()} disabled={loading} data-testid="provider-definition-save">
+            {isEditingCustomProvider ? "Update provider" : "Add provider"}
+          </button>
+          <button type="button" className="button-secondary" onClick={handleProviderDraftReset} disabled={loading} data-testid="provider-definition-reset">
+            New draft
+          </button>
+          {isEditingCustomProvider && selectedProvider ? (
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => void handleProviderDefinitionDelete(selectedProvider.providerId)}
+              disabled={loading}
+              data-testid="provider-definition-delete"
+            >
+              Delete custom provider
+            </button>
+          ) : null}
+        </div>
+        <p className="muted-copy">
+          Built-in providers can be enabled, disabled, keyed, and routed from the inspector. This form manages custom OpenAI-compatible providers persisted in the local database so they appear in runtime routing, readiness, and MCP surfaces.
+        </p>
+      </section>
+
       <section className="panel-card">
         <div className="pill-row">
           <span className="tone-pill tone-accent">{formatNumber(visibleProviders.length)} shown</span>
@@ -967,6 +1219,7 @@ function App() {
                 <div className="record-meta">
                   <span className="meta-chip">{formatNumber(provider.modelCount)} models</span>
                   {provider.selectedModel ? <span className="meta-chip">manual {provider.selectedModel}</span> : provider.recommendedModel ? <span className="meta-chip">auto {provider.recommendedModel}</span> : null}
+                  <span className="meta-chip">{provider.managementOrigin === "custom_db" ? "custom" : "built-in"}</span>
                   <span className="meta-chip">{provider.apiKeyEnv ?? "no env key"}</span>
                   <span className="meta-chip">{provider.apiKeyEnv ? provider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
                   <span className="meta-chip">source {provider.apiKeySource ?? "missing"}</span>
@@ -1560,11 +1813,14 @@ function App() {
           <div className="pill-row">
             <span className={`tone-pill tone-${selectedProvider.enabled ? "success" : "neutral"}`}>{selectedProvider.enabled ? "enabled" : "disabled"}</span>
             <span className={`tone-pill tone-${selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "success" : "warning" : "neutral"}`}>{selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
+            <span className="tone-pill tone-accent">{selectedProvider.managementOrigin === "custom_db" ? "custom provider" : "built-in provider"}</span>
             {selectedProvider.apiKeyEnv ? <span className="tone-pill tone-accent">source {selectedProvider.apiKeySource ?? "missing"}</span> : null}
           </div>
           <dl className="definition-stack">
             <div><dt>Provider ID</dt><dd>{selectedProvider.providerId}</dd></div>
             <div><dt>Class</dt><dd>{formatEntityText(selectedProvider.className)}</dd></div>
+            <div><dt>Base URL</dt><dd>{selectedProvider.baseUrl ?? "managed by runtime"}</dd></div>
+            <div><dt>Origin</dt><dd>{selectedProvider.managementOrigin === "custom_db" ? "custom database record" : "built-in config"}</dd></div>
             <div><dt>API env</dt><dd>{selectedProvider.apiKeyEnv ?? "none"}</dd></div>
             <div><dt>Key source</dt><dd>{selectedProvider.apiKeySource ?? "missing"}</dd></div>
             <div><dt>Models</dt><dd>{formatNumber(selectedProvider.modelCount)}</dd></div>

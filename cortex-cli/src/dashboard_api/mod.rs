@@ -18,11 +18,11 @@ pub use security::validate_bind_host;
 pub use state::DashboardState;
 
 use handlers::{
-    delete_models_selected, delete_provider_secret, get_alpha_demo_data_status, get_alpha_report,
-    get_alpha_status, get_arena_runs, get_benchmark_compare, get_benchmark_partners,
-    get_cache_status, get_cli_engine_validations, get_cli_engines, get_config_status,
-    get_context_query, get_council_plans, get_dashboard_asset, get_dashboard_root,
-    get_dynamic_tools, get_executions_attempts, get_executions_budget,
+    delete_models_selected, delete_provider_definition, delete_provider_secret,
+    get_alpha_demo_data_status, get_alpha_report, get_alpha_status, get_arena_runs,
+    get_benchmark_compare, get_benchmark_partners, get_cache_status, get_cli_engine_validations,
+    get_cli_engines, get_config_status, get_context_query, get_council_plans, get_dashboard_asset,
+    get_dashboard_root, get_dynamic_tools, get_executions_attempts, get_executions_budget,
     get_executions_dashboard_policy, get_executions_detail, get_executions_policy,
     get_executions_recent, get_executions_report, get_matchmaker_plan, get_matchmaker_plans,
     get_mcp_resources, get_models, get_partner_auto_select, get_partner_budget,
@@ -36,8 +36,8 @@ use handlers::{
     post_executions_dashboard_dry_run, post_executions_dashboard_real, post_matchmaker_create_plan,
     post_matchmaker_plan, post_matchmaker_plan_cancel, post_matchmaker_plan_execute,
     post_mcp_resource_enabled, post_models_auto, post_models_refresh, post_models_selected,
-    post_provider_enabled, post_provider_secret, post_setup_cache_refresh, post_setup_cli_probe,
-    post_setup_config_validate,
+    post_provider_definition, post_provider_enabled, post_provider_secret,
+    post_setup_cache_refresh, post_setup_cli_probe, post_setup_config_validate,
 };
 use security::cors_layer;
 
@@ -87,6 +87,11 @@ pub fn build_router(state: DashboardState) -> Router {
         .route("/api/status", get(get_status))
         .route("/api/config/status", get(get_config_status))
         .route("/api/providers", get(get_providers))
+        .route("/api/providers", post(post_provider_definition))
+        .route(
+            "/api/providers/{provider_id}",
+            delete(delete_provider_definition),
+        )
         .route(
             "/api/providers/{provider_id}/enabled",
             post(post_provider_enabled),
@@ -834,6 +839,150 @@ mod tests {
             .find(|resource| resource["resource_uri"] == first_resource["resource_uri"])
             .unwrap();
         assert_eq!(updated_resource["enabled"], json!(resource_next));
+
+        unsafe {
+            std::env::remove_var("CORTEX_DATA_DIR");
+            std::env::remove_var("CORTEX_CONFIG_PATH");
+            std::env::remove_var("CORTEX_CLI_ENGINE_CONFIG_PATH");
+        }
+    }
+
+    #[test]
+    fn test_provider_definition_endpoints_add_update_and_delete_custom_provider() {
+        let _lock = lock_env();
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("cortex.db");
+        let db = Database::open(&db_path).unwrap();
+        db.migrate().unwrap();
+        let provider_config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-providers.json");
+        let cli_config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("config/default-cli-engines.json");
+
+        unsafe {
+            std::env::set_var("CORTEX_DATA_DIR", tmp.path());
+            std::env::set_var("CORTEX_CONFIG_PATH", provider_config_path.as_os_str());
+            std::env::set_var("CORTEX_CLI_ENGINE_CONFIG_PATH", cli_config_path.as_os_str());
+        }
+
+        let app = build_router(DashboardState::new(db_path, false));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let provider_id = "browser-custom-provider";
+        let create_payload = json!({
+            "provider_id": provider_id,
+            "display_name": "Browser Custom Provider",
+            "base_url": "https://example.invalid/v1",
+            "api_key_env": "BROWSER_CUSTOM_PROVIDER_API_KEY",
+            "model_ids": ["browser-custom-model"],
+            "class": "premium",
+            "supports_tools": true
+        });
+
+        let (status, create_response) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/providers",
+            Some(create_payload),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{create_response}");
+        assert_eq!(create_response["provider_id"], json!(provider_id));
+        assert_eq!(create_response["management_origin"], json!("custom_db"));
+
+        let (status, providers_after_create) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/providers",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let created_provider = providers_after_create["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["provider_id"] == json!(provider_id))
+            .unwrap();
+        assert_eq!(
+            created_provider["display_name"],
+            json!("Browser Custom Provider")
+        );
+        assert_eq!(
+            created_provider["base_url"],
+            json!("https://example.invalid/v1")
+        );
+        assert_eq!(created_provider["management_origin"], json!("custom_db"));
+
+        let update_payload = json!({
+            "provider_id": provider_id,
+            "display_name": "Browser Custom Provider Updated",
+            "base_url": "https://example.invalid/v2",
+            "api_key_env": "BROWSER_CUSTOM_PROVIDER_UPDATED_API_KEY",
+            "model_ids": ["browser-custom-model", "browser-custom-model-2"],
+            "class": "local",
+            "supports_tools": false
+        });
+
+        let (status, update_response) = runtime.block_on(read_json_response(
+            &app,
+            Method::POST,
+            "/api/providers",
+            Some(update_payload),
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{update_response}");
+        assert_eq!(update_response["provider_id"], json!(provider_id));
+
+        let (status, setup_after_update) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/setup/providers",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let updated_provider = setup_after_update["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|provider| provider["provider_id"] == json!(provider_id))
+            .unwrap();
+        assert_eq!(
+            updated_provider["display_name"],
+            json!("Browser Custom Provider Updated")
+        );
+        assert_eq!(
+            updated_provider["base_url"],
+            json!("https://example.invalid/v2")
+        );
+        assert_eq!(updated_provider["management_origin"], json!("custom_db"));
+        assert_eq!(updated_provider["model_count"], json!(2));
+
+        let (status, delete_response) = runtime.block_on(read_json_response(
+            &app,
+            Method::DELETE,
+            &format!("/api/providers/{provider_id}"),
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK, "{delete_response}");
+        assert_eq!(delete_response["deleted"], json!(true));
+
+        let (status, providers_after_delete) = runtime.block_on(read_json_response(
+            &app,
+            Method::GET,
+            "/api/providers",
+            None,
+        ));
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert!(
+            providers_after_delete["providers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|provider| provider["provider_id"] != json!(provider_id))
+        );
 
         unsafe {
             std::env::remove_var("CORTEX_DATA_DIR");

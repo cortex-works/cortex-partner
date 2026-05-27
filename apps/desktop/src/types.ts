@@ -59,6 +59,8 @@ export interface ProviderRecord {
   displayName: string;
   kind: string;
   className: string;
+  baseUrl?: string | null;
+  managementOrigin: string;
   enabled: boolean;
   modelCount: number;
   apiKeyEnv?: string | null;
@@ -74,6 +76,16 @@ export interface ProviderRecord {
   recommendedModel?: string | null;
   recommendationReason?: string | null;
   warnings: string[];
+}
+
+export interface ProviderDefinitionDraft {
+  providerId: string;
+  displayName: string;
+  baseUrl: string;
+  apiKeyEnv: string;
+  modelIds: string[];
+  className: string;
+  supportsTools: boolean;
 }
 
 export interface McpResourceSetting {

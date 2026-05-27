@@ -9,6 +9,7 @@ import type {
   McpResourceSetting,
   McpClient,
   McpSnippet,
+  ProviderDefinitionDraft,
   ProviderRecord,
   RuntimeMode,
   SystemSummary,
@@ -41,6 +42,8 @@ type TauriProviderSummary = {
   display_name: string;
   kind: string;
   class: string;
+  base_url?: string | null;
+  management_origin: string;
   enabled: boolean;
   model_count: number;
   api_key_env?: string | null;
@@ -53,6 +56,9 @@ type TauriSetupProvidersResponse = {
     provider_id: string;
     display_name: string;
     kind: string;
+    class: string;
+    base_url?: string | null;
+    management_origin: string;
     enabled: boolean;
     model_count: number;
     api_key_env?: string | null;
@@ -110,6 +116,7 @@ type TauriProviderModelsResponse = {
       model_id: string;
       supports_tools: boolean;
       class_name: string;
+      class: string;
       tags: string[];
     }>;
     selected_model?: string | null;
@@ -196,6 +203,9 @@ type BrowserProvidersResponse = {
     provider_id: string;
     display_name: string;
     kind: string;
+    class: string;
+    base_url?: string | null;
+    management_origin: string;
     enabled: boolean;
     model_count: number;
     api_key_env?: string | null;
@@ -247,6 +257,9 @@ type BrowserSetupProvidersResponse = {
     provider_id: string;
     display_name: string;
     kind: string;
+    class: string;
+    base_url?: string | null;
+    management_origin: string;
     model_count: number;
     enabled: boolean;
     api_key_env?: string | null;
@@ -572,7 +585,9 @@ async function loadTauriSnapshot(client: McpClient): Promise<ControlRoomSnapshot
         providerId,
         displayName: modelState?.display_name ?? setup?.display_name ?? base?.display_name ?? providerId,
         kind: setup?.kind ?? base?.kind ?? "unknown",
-        className: base?.class ?? "provider",
+        className: setup?.class ?? base?.class ?? "provider",
+        baseUrl: setup?.base_url ?? base?.base_url ?? null,
+        managementOrigin: setup?.management_origin ?? base?.management_origin ?? "builtin",
         enabled: setup?.enabled ?? base?.enabled ?? true,
         modelCount: modelState?.models.length ?? setup?.model_count ?? base?.model_count ?? 0,
         apiKeyEnv: setup?.api_key_env ?? base?.api_key_env ?? null,
@@ -671,7 +686,9 @@ async function loadBrowserSnapshot(client: McpClient): Promise<ControlRoomSnapsh
         providerId,
         displayName: modelState?.display_name ?? setup?.display_name ?? base?.display_name ?? providerId,
         kind: setup?.kind ?? base?.kind ?? "unknown",
-        className: "provider",
+        className: setup?.class ?? base?.class ?? "provider",
+        baseUrl: setup?.base_url ?? base?.base_url ?? null,
+        managementOrigin: setup?.management_origin ?? base?.management_origin ?? "builtin",
         enabled: setup?.enabled ?? base?.enabled ?? true,
         modelCount: modelState?.models.length ?? setup?.model_count ?? base?.model_count ?? 0,
         apiKeyEnv: setup?.api_key_env ?? base?.api_key_env ?? null,
@@ -838,6 +855,39 @@ export async function setDynamicToolEnabled(toolId: string, enabled: boolean): P
   await requestJson(`/api/tools/dynamic/${encodeURIComponent(toolId)}/enabled`, {
     method: "POST",
     body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function upsertProviderDefinition(definition: ProviderDefinitionDraft): Promise<void> {
+  const payload = {
+    provider_id: definition.providerId,
+    display_name: definition.displayName,
+    base_url: definition.baseUrl,
+    api_key_env: definition.apiKeyEnv,
+    model_ids: definition.modelIds,
+    class: definition.className,
+    supports_tools: definition.supportsTools,
+  };
+
+  if (detectRuntimeMode() === "tauri") {
+    await invoke("upsert_provider_definition", { definition: payload });
+    return;
+  }
+
+  await requestJson("/api/providers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteProviderDefinition(providerId: string): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke("delete_provider_definition", { provider_id: providerId });
+    return;
+  }
+
+  await requestJson(`/api/providers/${encodeURIComponent(providerId)}`, {
+    method: "DELETE",
   });
 }
 

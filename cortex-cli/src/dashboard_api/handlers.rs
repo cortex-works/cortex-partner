@@ -21,11 +21,15 @@ use cortex_core::valve::hash_input;
 use cortex_storage::{
     cache_store::CacheStore,
     config_store::{
-        bool_browser_setting_value, browser_setting as shared_browser_setting,
+        ManagedProviderDefinition, bool_browser_setting_value,
+        browser_setting as shared_browser_setting,
         browser_setting_value as shared_browser_setting_value, clear_hydrated_provider_env,
-        cli_engine_enabled_setting_key, encrypt_secret_value, hydrate_provider_env_from_vault,
-        mcp_resource_setting_key, provider_api_key_state, provider_enabled_setting_key,
+        cli_engine_enabled_setting_key,
+        delete_custom_provider_definition as shared_delete_custom_provider_definition,
+        encrypt_secret_value, hydrate_provider_env_from_vault, mcp_resource_setting_key,
+        provider_api_key_state, provider_enabled_setting_key, provider_management_origin,
         provider_secret_setting_key,
+        upsert_custom_provider_definition as shared_upsert_custom_provider_definition,
     },
     db::{ArenaStore, CliEngineValidationStore, CouncilStore, MixedModePlanStore, PartnerStore},
 };
@@ -69,6 +73,12 @@ fn state_data_dir(state: &DashboardState) -> PathBuf {
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn provider_config_path() -> PathBuf {
+    std::env::var("CORTEX_CONFIG_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("config/default-providers.json"))
 }
 
 fn invalidate_cache_entry(state: &DashboardState, namespace: &str, key: &str) {
@@ -342,6 +352,9 @@ pub async fn get_providers(
                 "provider_id": card.provider.provider_id.to_string(),
                 "display_name": card.provider.display_name,
                 "kind": format!("{:?}", card.provider.kind).to_ascii_lowercase(),
+                "class": format!("{:?}", card.provider.class),
+                "base_url": card.provider.base_url,
+                "management_origin": provider_management_origin(&card.provider),
                 "enabled": enabled,
                 "model_count": card.provider.models.len(),
                 "api_key_env": card.provider.api_key_env,
@@ -866,6 +879,9 @@ pub async fn get_setup_providers(
                 "provider_id": card.provider.provider_id.to_string(),
                 "display_name": card.provider.display_name,
                 "kind": format!("{:?}", card.provider.kind).to_ascii_lowercase(),
+                "class": format!("{:?}", card.provider.class),
+                "base_url": card.provider.base_url,
+                "management_origin": provider_management_origin(&card.provider),
                 "model_count": card.provider.models.len(),
                 "enabled": enabled,
                 "api_key_env": api_key_env,
@@ -3727,6 +3743,18 @@ pub struct ProviderSecretRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ProviderDefinitionRequest {
+    provider_id: String,
+    display_name: String,
+    base_url: String,
+    api_key_env: String,
+    model_ids: Vec<String>,
+    class: cortex_core::types::ProviderClass,
+    #[serde(default)]
+    supports_tools: bool,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct McpResourceEnabledRequest {
     resource_uri: String,
     enabled: bool,
@@ -3886,6 +3914,53 @@ pub async fn delete_provider_secret(
     ))
 }
 
+pub async fn post_provider_definition(
+    State(state): State<DashboardState>,
+    Json(body): Json<ProviderDefinitionRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = browser_settings_db(&state)?;
+    let provider = shared_upsert_custom_provider_definition(
+        &db,
+        &provider_config_path(),
+        ManagedProviderDefinition {
+            provider_id: body.provider_id,
+            display_name: body.display_name,
+            base_url: body.base_url,
+            api_key_env: body.api_key_env,
+            model_ids: body.model_ids,
+            class: body.class,
+            supports_tools: body.supports_tools,
+        },
+    )
+    .map_err(ApiError::bad_request)?;
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(json!({
+        "ok": true,
+        "provider_id": provider.provider_id.to_string(),
+        "deleted": false,
+        "management_origin": provider_management_origin(&provider)
+    })))
+}
+
+pub async fn delete_provider_definition(
+    State(state): State<DashboardState>,
+    AxumPath(provider_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db = browser_settings_db(&state)?;
+    let removed = shared_delete_custom_provider_definition(&db, &provider_id)
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::bad_request("unknown custom provider_id"))?;
+    clear_hydrated_provider_env(&removed);
+    invalidate_control_room_cache(&state);
+
+    Ok(Json(json!({
+        "ok": true,
+        "provider_id": provider_id,
+        "deleted": true
+    })))
+}
+
 pub async fn post_cli_engine_enabled(
     State(state): State<DashboardState>,
     AxumPath(engine_id): AxumPath<String>,
@@ -3978,6 +4053,7 @@ pub async fn post_mcp_resource_enabled(
         Some(&body.enabled.to_string()),
     )
     .map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
 
     Ok(Json(json!({
         "ok": true,
@@ -3998,6 +4074,7 @@ pub async fn post_models_selected(
     let db = browser_settings_db(&state)?;
     browser_setting(&db, &format!("model.{}.selected", provider_id), Some(model))
         .map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
     Ok(Json(
         serde_json::json!({"ok":true,"provider_id":provider_id,"selected_model":model}),
     ))
@@ -4010,6 +4087,7 @@ pub async fn delete_models_selected(
     let db = browser_settings_db(&state)?;
     browser_setting(&db, &format!("model.{}.selected", provider_id), None)
         .map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
     Ok(Json(
         serde_json::json!({"ok":true,"provider_id":provider_id,"selected_model":null}),
     ))
@@ -4031,6 +4109,7 @@ pub async fn post_models_auto(
         Some(&enabled.to_string()),
     )
     .map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
     Ok(Json(
         serde_json::json!({"ok":true,"provider_id":provider_id,"auto_model_enabled":enabled}),
     ))
@@ -4064,6 +4143,7 @@ pub async fn post_dynamic_tools_enabled(
         Some(enabled.to_string())
     };
     browser_setting(&db, &key, override_value.as_deref()).map_err(ApiError::internal)?;
+    invalidate_control_room_cache(&state);
 
     Ok(Json(
         serde_json::json!({"ok":true,"tool_id":tool_id,"enabled":enabled}),
