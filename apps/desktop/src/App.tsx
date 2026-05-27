@@ -8,6 +8,8 @@ import {
   refreshValidationSnapshot,
   runtimeLabel,
   setMcpResourceEnabled,
+  setCliEngineEnabled,
+  setProviderEnabled,
   setProviderApiKey,
   setProviderAutoModel,
   setProviderSelectedModel,
@@ -275,9 +277,15 @@ function collectGuardrailNotes(snapshot: ControlRoomSnapshot): string[] {
   return [...new Set(notes)].slice(0, 6);
 }
 
+function viewFromHash(): ControlRoomView {
+  const hash = window.location.hash.replace(/^#/, "");
+  const candidate = hash as ControlRoomView;
+  return VIEWS.some((view) => view.id === candidate) ? candidate : "overview";
+}
+
 function App() {
   const [snapshot, setSnapshot] = useState<ControlRoomSnapshot | null>(null);
-  const [activeView, setActiveView] = useState<ControlRoomView>("overview");
+  const [activeView, setActiveView] = useState<ControlRoomView>(() => viewFromHash());
   const [mcpClient, setMcpClient] = useState<McpClient>("claude_desktop");
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
@@ -293,6 +301,23 @@ function App() {
   const deferredEngineQuery = useDeferredValue(engineQuery.trim().toLowerCase());
 
   const currentView = VIEWS.find((view) => view.id === activeView) ?? VIEWS[0];
+
+  const navigateToView = (viewId: ControlRoomView) => {
+    window.location.hash = viewId;
+  };
+
+  useEffect(() => {
+    const syncView = () => setActiveView(viewFromHash());
+    syncView();
+    window.addEventListener("hashchange", syncView);
+    return () => window.removeEventListener("hashchange", syncView);
+  }, []);
+
+  useEffect(() => {
+    if (window.location.hash.replace(/^#/, "") !== activeView) {
+      window.history.replaceState(null, "", `#${activeView}`);
+    }
+  }, [activeView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -412,7 +437,7 @@ function App() {
       const exported = await exportDiagnostics(mcpClient, diagnostics ?? snapshot.diagnostics);
       startTransition(() => {
         setDiagnostics(exported);
-        setActiveView("diagnostics");
+        navigateToView("diagnostics");
       });
       setMessage("Diagnostics exported into the review panel.");
     } catch (caught) {
@@ -487,6 +512,25 @@ function App() {
     }
   };
 
+  const handleProviderEnabled = async (providerId: string, enabled: boolean) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await setProviderEnabled(providerId, enabled);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setMessage(`Provider ${enabled ? "enabled" : "disabled"}: ${providerId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider enablement update failed");
+      setMessage("Provider enablement update failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleProviderApiKeySave = async (providerId: string) => {
     if (!providerApiKeyInput.trim()) {
       setMessage("Enter an API key value before saving.");
@@ -546,6 +590,25 @@ function App() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "MCP resource update failed");
       setMessage("MCP resource update failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCliEngineEnabled = async (engineId: string, enabled: boolean) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await setCliEngineEnabled(engineId, enabled);
+      const next = await loadControlRoom(mcpClient);
+      startTransition(() => {
+        setSnapshot(next);
+        setDiagnostics(next.diagnostics);
+      });
+      setMessage(`CLI engine ${enabled ? "enabled" : "disabled"}: ${engineId}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "CLI engine enablement update failed");
+      setMessage("CLI engine enablement update failed.");
     } finally {
       setLoading(false);
     }
@@ -1205,6 +1268,19 @@ function App() {
             </div>
             <span className={`tone-pill tone-${providerTone(selectedProvider)}`}>{formatStatusText(selectedProvider.status)}</span>
           </div>
+          <label className="toggle-card">
+            <div>
+              <strong>Provider enabled</strong>
+              <p className="muted-copy">Disable this provider to remove it from routing and setup surfaces without deleting its config.</p>
+            </div>
+            <input
+              type="checkbox"
+              checked={selectedProvider.enabled}
+              onChange={(event) => void handleProviderEnabled(selectedProvider.providerId, event.target.checked)}
+              disabled={loading}
+              data-testid="provider-enabled-toggle"
+            />
+          </label>
           <div className="pill-row">
             <span className={`tone-pill tone-${selectedProvider.enabled ? "success" : "neutral"}`}>{selectedProvider.enabled ? "enabled" : "disabled"}</span>
             <span className={`tone-pill tone-${selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "success" : "warning" : "neutral"}`}>{selectedProvider.apiKeyEnv ? selectedProvider.apiKeyPresent ? "key present" : "key missing" : "key not required"}</span>
@@ -1365,6 +1441,19 @@ function App() {
             </div>
             <span className={`tone-pill tone-${engineTone(selectedEngine)}`}>{formatStatusText(selectedEngine.status)}</span>
           </div>
+          <label className="toggle-card">
+            <div>
+              <strong>Engine enabled</strong>
+              <p className="muted-copy">Disable this engine to hide it from workflow selection while keeping validation history.</p>
+            </div>
+            <input
+              type="checkbox"
+              checked={selectedEngine.enabled}
+              onChange={(event) => void handleCliEngineEnabled(selectedEngine.engineId, event.target.checked)}
+              disabled={loading}
+              data-testid="engine-enabled-toggle"
+            />
+          </label>
           <div className="pill-row">
             <span className={`tone-pill tone-${selectedEngine.enabled ? "success" : "neutral"}`}>{selectedEngine.enabled ? "enabled" : "disabled"}</span>
             <span className={`tone-pill tone-${selectedEngine.mutationGuard ? "success" : "warning"}`}>guard {selectedEngine.mutationGuard ? "on" : "off"}</span>
@@ -1540,11 +1629,7 @@ function App() {
                     type="button"
                     className={`sidebar-nav-button${view.id === activeView ? " is-active" : ""}`}
                     data-testid={`view-${view.id}`}
-                    onClick={() => {
-                      startTransition(() => {
-                        setActiveView(view.id);
-                      });
-                    }}
+                    onClick={() => navigateToView(view.id)}
                   >
                     <span className="nav-icon">{view.icon}</span>
                     <span className="nav-copy">

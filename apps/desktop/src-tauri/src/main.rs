@@ -23,6 +23,8 @@ fn main() {
             commands::set_mcp_resource_enabled,
             commands::set_provider_api_key,
             commands::delete_provider_api_key,
+            commands::set_provider_enabled,
+            commands::set_cli_engine_enabled,
             commands::generate_mcp_config_snippet,
             commands::validate_config,
             commands::probe_cli_engines,

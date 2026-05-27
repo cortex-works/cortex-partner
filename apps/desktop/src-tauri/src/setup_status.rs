@@ -182,6 +182,18 @@ pub struct SetupCliEngineRecord {
 }
 
 #[derive(Debug, Serialize)]
+pub struct ProviderEnabledMutation {
+    pub provider_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CliEngineEnabledMutation {
+    pub engine_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
 pub struct SetupCliEnginesSnapshot {
     pub engines: Vec<SetupCliEngineRecord>,
     pub summary: SetupCliEnginesSummary,
@@ -433,6 +445,14 @@ fn provider_secret_setting_key(provider_id: &str) -> String {
     format!("secret.provider.{provider_id}.api_key")
 }
 
+fn provider_enabled_setting_key(provider_id: &str) -> String {
+    format!("provider.{provider_id}.enabled")
+}
+
+fn cli_engine_enabled_setting_key(engine_id: &str) -> String {
+    format!("cli_engine.{engine_id}.enabled")
+}
+
 fn mcp_resource_setting_key(resource_uri: &str) -> String {
     let normalized = resource_uri
         .chars()
@@ -530,6 +550,22 @@ fn provider_secret_present(db: &Database, provider_id: &str) -> Result<bool, Str
         .and_then(|encrypted| decrypt_secret_value(encrypted).ok())
         .map(|plaintext| !plaintext.trim().is_empty())
         .unwrap_or(false))
+}
+
+fn provider_enabled_state(provider: &ProviderConfig, db: &Database) -> Result<bool, String> {
+    let key = provider_enabled_setting_key(&provider.provider_id.to_string());
+    match browser_setting_value(db, &key)? {
+        Some(value) => Ok(value.parse::<bool>().unwrap_or(provider.enabled)),
+        None => Ok(provider.enabled),
+    }
+}
+
+fn cli_engine_enabled_state(engine_id: &str, default_enabled: bool, db: &Database) -> Result<bool, String> {
+    let key = cli_engine_enabled_setting_key(engine_id);
+    match browser_setting_value(db, &key)? {
+        Some(value) => Ok(value.parse::<bool>().unwrap_or(default_enabled)),
+        None => Ok(default_enabled),
+    }
 }
 
 fn provider_secret_value(db: &Database, provider_id: &str) -> Result<Option<String>, String> {
@@ -746,6 +782,7 @@ pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
     let mut rows = Vec::new();
     for provider in configs {
         hydrate_provider_env_from_vault(&provider, &db)?;
+        let enabled = provider_enabled_state(&provider, &db)?;
         let (api_key_present, api_key_source) = provider_api_key_state(&provider, Some(&db))?;
 
         rows.push(ProviderSummary {
@@ -753,7 +790,7 @@ pub fn list_providers_impl() -> Result<Vec<ProviderSummary>, String> {
             display_name: provider.display_name,
             kind: format!("{:?}", provider.kind),
             class: format!("{:?}", provider.class),
-            enabled: provider.enabled,
+            enabled,
             model_count: provider.models.len(),
             api_key_env: provider.api_key_env,
             api_key_present,
@@ -774,7 +811,8 @@ pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
         hydrate_provider_env_from_vault(&provider, &db)?;
         let (api_key_present, api_key_source) = provider_api_key_state(&provider, Some(&db))?;
         let api_key_env = provider.api_key_env.clone();
-        let status = provider_status(&provider.kind, api_key_present, provider.enabled).to_string();
+        let enabled = provider_enabled_state(&provider, &db)?;
+        let status = provider_status(&provider.kind, api_key_present, enabled).to_string();
         if status == "ready" || status == "local_only" {
             providers_ready += 1;
         } else if status == "missing_api_key" {
@@ -785,7 +823,7 @@ pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
             provider_id: provider.provider_id.to_string(),
             display_name: provider.display_name,
             kind: format!("{:?}", provider.kind).to_ascii_lowercase(),
-            enabled: provider.enabled,
+            enabled,
             model_count: provider.models.len(),
             api_key_env: api_key_env.clone(),
             api_key_present,
@@ -810,6 +848,7 @@ pub fn list_setup_providers_impl() -> Result<SetupProvidersSnapshot, String> {
 
 pub fn list_cli_engines_impl() -> Result<Vec<CliEngineSummary>, String> {
     let registry = load_cli_registry(&cli_engine_config_path())?;
+    let db = open_db()?;
     Ok(registry
         .list()
         .iter()
@@ -817,7 +856,7 @@ pub fn list_cli_engines_impl() -> Result<Vec<CliEngineSummary>, String> {
             engine_id: engine.engine_id.clone(),
             kind: format!("{:?}", engine.kind),
             display_name: engine.display_name.clone(),
-            enabled: engine.enabled,
+            enabled: cli_engine_enabled_state(&engine.engine_id, engine.enabled, &db).unwrap_or(engine.enabled),
             executable: engine.executable.clone(),
             mutation_guard: engine.mutation_guard,
             allow_mutation: engine.allow_mutation,
@@ -850,7 +889,7 @@ pub fn list_setup_cli_engines_impl() -> Result<SetupCliEnginesSnapshot, String> 
         };
 
         let status = cli_engine_status(
-            engine.enabled,
+            cli_engine_enabled_state(&engine.engine_id, engine.enabled, &db)?,
             validation_level.as_deref(),
             probe_status,
             executable_available,
@@ -867,7 +906,7 @@ pub fn list_setup_cli_engines_impl() -> Result<SetupCliEnginesSnapshot, String> 
             engine_id: engine.engine_id.clone(),
             display_name: engine.display_name.clone(),
             kind: format!("{:?}", engine.kind).to_ascii_lowercase(),
-            enabled: engine.enabled,
+            enabled: cli_engine_enabled_state(&engine.engine_id, engine.enabled, &db)?,
             executable: engine.executable.clone(),
             executable_available,
             validation_level,
@@ -1130,6 +1169,51 @@ pub fn delete_provider_api_key_impl(provider_id: String) -> Result<ProviderSecre
         provider_id,
         stored: false,
     })
+}
+
+pub fn set_provider_enabled_impl(
+    provider_id: String,
+    enabled: bool,
+) -> Result<ProviderEnabledMutation, String> {
+    let configs = load_provider_configs(&provider_config_path())?;
+    if !configs
+        .iter()
+        .any(|provider| provider.provider_id.to_string() == provider_id)
+    {
+        return Err(format!("unknown provider_id: {provider_id}"));
+    }
+
+    let db = open_db()?;
+    browser_setting(
+        &db,
+        &provider_enabled_setting_key(&provider_id),
+        Some(&enabled.to_string()),
+    )?;
+
+    Ok(ProviderEnabledMutation { provider_id, enabled })
+}
+
+pub fn set_cli_engine_enabled_impl(
+    engine_id: String,
+    enabled: bool,
+) -> Result<CliEngineEnabledMutation, String> {
+    let registry = load_cli_registry(&cli_engine_config_path())?;
+    if !registry
+        .list()
+        .iter()
+        .any(|engine| engine.engine_id == engine_id)
+    {
+        return Err(format!("unknown engine_id: {engine_id}"));
+    }
+
+    let db = open_db()?;
+    browser_setting(
+        &db,
+        &cli_engine_enabled_setting_key(&engine_id),
+        Some(&enabled.to_string()),
+    )?;
+
+    Ok(CliEngineEnabledMutation { engine_id, enabled })
 }
 
 fn default_mcp_resource_entries(registry: &CliEngineRegistry) -> Vec<McpResourceSetting> {

@@ -143,6 +143,16 @@ type TauriMcpResourceSetting = {
   enabled: boolean;
 };
 
+type TauriProviderEnabledMutation = {
+  provider_id: string;
+  enabled: boolean;
+};
+
+type TauriCliEngineEnabledMutation = {
+  engine_id: string;
+  enabled: boolean;
+};
+
 type BrowserStatusResponse = {
   app: string;
   version: string;
@@ -728,6 +738,24 @@ export async function setProviderAutoModel(providerId: string, enabled: boolean)
     method: "POST",
     body: JSON.stringify({ enabled }),
   });
+}
+
+export async function setProviderEnabled(providerId: string, enabled: boolean): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke<TauriProviderEnabledMutation>("set_provider_enabled", { provider_id: providerId, enabled });
+    return;
+  }
+
+  throw new Error("Provider enablement management is available in Tauri desktop mode only.");
+}
+
+export async function setCliEngineEnabled(engineId: string, enabled: boolean): Promise<void> {
+  if (detectRuntimeMode() === "tauri") {
+    await invoke<TauriCliEngineEnabledMutation>("set_cli_engine_enabled", { engine_id: engineId, enabled });
+    return;
+  }
+
+  throw new Error("CLI engine enablement management is available in Tauri desktop mode only.");
 }
 
 export async function setProviderApiKey(providerId: string, apiKey: string): Promise<void> {
