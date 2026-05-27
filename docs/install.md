@@ -27,6 +27,34 @@ What this gives you:
 - a local SQLite data directory at `~/.cortex` by default
 - bundled provider config from `config/default-providers.json`
 
+## Preferred UI Path: Desktop Control Room
+
+The preferred operator UI is now the React-based Tauri desktop control room in `apps/desktop`.
+
+Install the desktop frontend:
+
+```bash
+cd apps/desktop
+npm install
+cd ../..
+```
+
+For browser-preview frontend work and Playwright validation, start the dashboard API first:
+
+```bash
+target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
+
+cd apps/desktop
+CORTEX_DASHBOARD_PROXY_TARGET=http://127.0.0.1:8787 npm run dev
+```
+
+For the full desktop shell:
+
+```bash
+cd apps/desktop
+npm run tauri:dev
+```
+
 ## Start the Local Dashboard
 
 ```bash
@@ -34,6 +62,8 @@ target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
 ```
 
 Open `http://127.0.0.1:8787` in your browser.
+
+The browser dashboard remains available as a lightweight HTTP UI and as the API/proxy backend for desktop browser-preview mode.
 
 To inspect the registered API surface without starting the browser:
 
@@ -77,7 +107,7 @@ For full config examples and troubleshooting, see [docs/mcp-server-setup.md](mcp
 
 ## Optional Browser App Build
 
-The dashboard API works without building the web app. Build [apps/web](../apps/web) only if you want the browser bundle:
+The dashboard API works without building the web app. Build [apps/web](../apps/web) only if you want the standalone browser bundle:
 
 ```bash
 cd apps/web
@@ -105,6 +135,17 @@ npm run e2e:screenshots
 ```
 
 `npm run e2e:screenshots` now regenerates the managed desktop and mobile dashboard screenshots under `artifacts/ui-overview/` and clears stale PNG artifacts from older proof layouts before writing a fresh manifest.
+
+For desktop React UI verification with Playwright:
+
+```bash
+target/debug/cortex dashboard serve --host 127.0.0.1 --port 8787
+
+cd apps/desktop
+npm run e2e
+```
+
+The desktop Playwright suite runs against the browser-preview mode so the React control room is exercised with live config and validation data.
 
 ## Provider Setup
 

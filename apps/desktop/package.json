@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "e2e": "playwright test --config playwright.config.ts",
     "static-safety": "node scripts/static-safety-check.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
@@ -16,7 +17,13 @@
     "check": "npm run typecheck && npm run test && npm run build && npm run static-safety"
   },
   "devDependencies": {
+    "@playwright/test": "^1.59.0",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.4.1",
     "@tauri-apps/cli": "^2.0.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.10",
     "vitest": "^2.1.8"

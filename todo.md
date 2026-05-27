@@ -2,6 +2,8 @@
 
 ## Closed In This Batch
 
+- `apps/desktop/package.json`, `apps/desktop/package-lock.json`, `apps/desktop/vite.config.ts`, `apps/desktop/playwright.config.ts`, `apps/desktop/index.html`, `apps/desktop/tsconfig.json`, `apps/desktop/src/App.tsx`, `apps/desktop/src/api.ts`, `apps/desktop/src/main.tsx`, `apps/desktop/src/styles.css`, `apps/desktop/src/types.ts`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/e2e/control-room.spec.ts`, `apps/desktop/README.md`, `docs/install.md`, and `todo.md`: the desktop app was replatformed from the old DOM-string prototype into a React-based Tauri control room, browser-preview mode now proxies the live dashboard API for Playwright proof, the MCP/setup/config views share one normalized data adapter across Tauri and preview mode, and the docs now treat desktop as an active path instead of a frozen artifact.
+
 - `apps/web/e2e/screenshot-overview.ts`, `docs/install.md`, and `todo.md`: the screenshot proof is now one canonical Playwright flow that clears stale `artifacts/ui-overview/*.png` files before capture, regenerates the managed desktop and mobile dashboard evidence set, and anchors the mobile screenshot to the Settings shortcut strip so the artifact is review-friendly instead of an unwieldy full-page scroll.
 
 - `apps/web/e2e/mobile-dashboard.spec.ts`, `apps/web/e2e/dashboard_helpers.ts`, `apps/web/playwright.config.ts`, `apps/web/src/dashboard_ui.ts`, `apps/web/src/styles.css`, `docs/install.md`, and `todo.md`: the dashboard now has real mobile Playwright coverage for workspace switching and Settings validation, the shared browser helper falls back to the mobile workspace selector when the sidebar is hidden, and the mobile Settings view now exposes quick-jump chips so the long config surface reads like a control workspace instead of a blind scroll.
@@ -52,6 +54,11 @@ No active backlog remains in this file. Longer-horizon items below are intention
 - Editor MCP config hygiene: local non-repo MCP client config and inline secret cleanup remain operator-owned environment work and should be tracked separately from this repository todo log.
 
 ## Review Notes
+
+- Bad practice fixed: `apps/desktop` was still documented as a frozen prototype even after it became the active React/Tauri UI path, which would have sent operators and reviewers to the wrong surface.
+- Bad practice fixed: the desktop Vite preview was binding to `localhost` while Playwright waited on `127.0.0.1`, so the browser-preview proof timed out even though the dev server was healthy; the host binding is now explicit.
+- Bad practice fixed: the desktop stylesheet still had an old prototype CSS tail appended after the new control-room layout, which produced minification warnings and kept legacy styling debris in the active bundle.
+- Bad practice fixed: the original Tauri prototype pointed `frontendDist` at source files instead of built frontend assets, which is unsafe once the desktop shell becomes a real packaged UI path.
 
 - Bad practice fixed: the screenshot artifact directory was accumulating stale PNGs from older proof layouts, which made UI evidence ambiguous and drift-prone; the proof script now rebuilds the managed screenshot set from scratch on each run.
 - Bad practice fixed: the managed mobile screenshot was initially a giant full-page capture that was hard to review; it now captures the first Settings viewport anchored to the shortcut strip so the navigation cue and top-level hierarchy are visible at a glance.

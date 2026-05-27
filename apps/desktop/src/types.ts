@@ -1,0 +1,98 @@
+export type RuntimeMode = "tauri" | "browser-preview";
+
+export type ControlRoomView = "overview" | "providers" | "engines" | "mcp" | "diagnostics";
+
+export type McpClient = "claude_desktop" | "generic_stdio";
+
+export interface SystemSummary {
+  appName: string;
+  version?: string;
+  os?: string;
+  arch?: string;
+  dataDir?: string;
+  dbPath?: string;
+  dbExists?: boolean;
+  providerConfigPath?: string;
+  cliEngineConfigPath?: string;
+  cortexBinaryPath?: string | null;
+  cortexMcpBinaryPath?: string | null;
+  uptimeSeconds?: number;
+  featureFlags?: Record<string, boolean>;
+}
+
+export interface ConfigSummary {
+  providerConfigExists: boolean;
+  providerConfigValid: boolean;
+  providerCount: number;
+  cliEngineConfigExists: boolean;
+  cliEngineConfigValid: boolean;
+  cliEngineCount: number;
+  cliEngineWarnings: string[];
+  warnings: string[];
+  actionsRequired: number;
+}
+
+export interface EngineValidation {
+  validationId: string;
+  engineId: string;
+  validationLevel: string;
+  executableAvailable: boolean;
+  version?: string | null;
+  probeStatus: string;
+  promptStatus: string;
+  mutationGuardStatus: string;
+  latencyMs: number;
+  createdAt: string;
+}
+
+export interface ProviderRecord {
+  providerId: string;
+  displayName: string;
+  kind: string;
+  className: string;
+  enabled: boolean;
+  modelCount: number;
+  apiKeyEnv?: string | null;
+  apiKeyPresent: boolean;
+  status: string;
+  setupHint?: string;
+  docsUrl?: string | null;
+  warnings: string[];
+}
+
+export interface CliEngineRecord {
+  engineId: string;
+  displayName: string;
+  kind: string;
+  enabled: boolean;
+  executable: string;
+  mutationGuard: boolean;
+  allowMutation: boolean;
+  probeRequired: boolean;
+  status: string;
+  setupHint?: string;
+  probeCommand?: string;
+  validationCommand?: string;
+  promptValidationCommand?: string;
+  warnings: string[];
+  validation?: EngineValidation | null;
+}
+
+export interface McpSnippet {
+  client: McpClient;
+  snippetJson: string;
+  commandPath: string;
+  note?: string;
+}
+
+export interface ControlRoomSnapshot {
+  runtimeMode: RuntimeMode;
+  system: SystemSummary;
+  config: ConfigSummary;
+  providers: ProviderRecord[];
+  cliEngines: CliEngineRecord[];
+  validations: EngineValidation[];
+  mcpResources: string[];
+  mcpSnippet: McpSnippet | null;
+  diagnostics: unknown;
+}
