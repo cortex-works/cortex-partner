@@ -430,6 +430,11 @@ a,
   grid-column: 1 / -1;
 }
 
+.dashboard-view[data-dashboard-view="settings"][data-settings-workspace="providers"] #providers,
+.dashboard-view[data-dashboard-view="settings"][data-settings-workspace="cli-engines"] #cli-engines {
+  grid-column: 1 / -1;
+}
+
 #partner-planner-readiness,
 #provider-models,
 #dynamic-tools-panel,

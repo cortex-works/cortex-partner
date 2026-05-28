@@ -702,6 +702,9 @@ function activateSettingsWorkspace(root: HTMLElement, sectionId: string): void {
 
   const metadata = SETTINGS_WORKSPACES[workspaceId];
   const settingsView = root.querySelector<HTMLElement>("[data-dashboard-view='settings']");
+  if (settingsView) {
+    settingsView.setAttribute("data-settings-workspace", workspaceId);
+  }
   const eyebrow = settingsView?.querySelector<HTMLElement>("[data-settings-eyebrow]");
   const title = settingsView?.querySelector<HTMLElement>("[data-settings-title]");
   const description = settingsView?.querySelector<HTMLElement>("[data-settings-description]");
