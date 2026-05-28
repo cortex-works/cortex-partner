@@ -24,7 +24,6 @@ import type {
   RoutingPlan,
   SetupActionResponse,
   SetupCliEnginesResponse,
-  SetupProvidersResponse,
   StatusResponse,
   ProviderCard,
   ProviderDefinitionInput,
@@ -92,6 +91,9 @@ export type DashboardApi = Pick<
   | "postAlphaDemoFlowCreatePlan"
   | "postAlphaDemoFlowExecuteMock"
   | "getModels"
+  | "postProviderSelectedModel"
+  | "deleteProviderSelectedModel"
+  | "postProviderAutoModel"
   | "getDynamicTools"
   | "postDynamicToolEnabled"
   | "postDynamicToolDefinition"
@@ -658,7 +660,8 @@ function buildAlphaReportMarkdown(report: AlphaReportResponse): string {
 
 export function mountDashboard(root: HTMLElement, api: DashboardApi): Promise<void> {
   const elements = renderStaticShell(root);
-  return refreshDashboard(elements, api);
+  const settingsStore = createDashboardSharedSettingsStore(emptyDashboardSharedSettingsSnapshot());
+  return refreshDashboard(elements, api, settingsStore);
 }
 
 function activateDashboardView(root: HTMLElement, viewId: DashboardViewId): void {
@@ -1310,6 +1313,121 @@ function normalizeDynamicToolInfo(tool: DynamicToolInfo): DynamicToolUiRecord {
   };
 }
 
+interface DashboardSharedSettingsSnapshot {
+  providers: Awaited<ReturnType<DashboardApi["getProviders"]>>;
+  providerModels: Awaited<ReturnType<DashboardApi["getModels"]>>;
+  dynamicTools: Awaited<ReturnType<DashboardApi["getDynamicTools"]>>;
+  setupProviders: Awaited<ReturnType<DashboardApi["getSetupProviders"]>>;
+}
+
+type DashboardSharedSettingsKey = keyof DashboardSharedSettingsSnapshot;
+type DashboardSharedSettingsListener = () => void;
+
+interface DashboardSharedSettingsStore {
+  snapshot: DashboardSharedSettingsSnapshot;
+  patch: (next: Partial<DashboardSharedSettingsSnapshot>) => DashboardSharedSettingsSnapshot;
+  subscribe: (
+    keys: DashboardSharedSettingsKey | DashboardSharedSettingsKey[],
+    listener: DashboardSharedSettingsListener,
+  ) => () => void;
+  clearListeners: () => void;
+}
+
+function emptyDashboardSharedSettingsSnapshot(): DashboardSharedSettingsSnapshot {
+  return {
+    providers: { ok: true, status: "ok", providers: [] },
+    providerModels: { ok: true, providers: [] },
+    dynamicTools: { ok: true, tools: [] },
+    setupProviders: {
+      ok: true,
+      status: "ok",
+      providers: [],
+      summary: { providers_ready: 0, providers_missing: 0, actions_required: 0 },
+    },
+  };
+}
+
+function createDashboardSharedSettingsStore(
+  initial: DashboardSharedSettingsSnapshot,
+): DashboardSharedSettingsStore {
+  const snapshot: DashboardSharedSettingsSnapshot = { ...initial };
+  const listeners: Record<DashboardSharedSettingsKey, Set<DashboardSharedSettingsListener>> = {
+    providers: new Set(),
+    providerModels: new Set(),
+    dynamicTools: new Set(),
+    setupProviders: new Set(),
+  };
+
+  const notify = (keys: DashboardSharedSettingsKey[]): void => {
+    const pending = new Set<DashboardSharedSettingsListener>();
+    for (const key of keys) {
+      for (const listener of listeners[key]) {
+        pending.add(listener);
+      }
+    }
+    for (const listener of pending) {
+      listener();
+    }
+  };
+
+  return {
+    snapshot,
+    patch(next) {
+      const changedKeys = Object.keys(next) as DashboardSharedSettingsKey[];
+      Object.assign(snapshot, next);
+      if (changedKeys.length > 0) {
+        notify(changedKeys);
+      }
+      return snapshot;
+    },
+    subscribe(keys, listener) {
+      const list = Array.isArray(keys) ? keys : [keys];
+      for (const key of list) {
+        listeners[key].add(listener);
+      }
+      listener();
+      return () => {
+        for (const key of list) {
+          listeners[key].delete(listener);
+        }
+      };
+    },
+    clearListeners() {
+      for (const set of Object.values(listeners)) {
+        set.clear();
+      }
+    },
+  };
+}
+
+async function refreshSharedProviderSettingsData(
+  store: DashboardSharedSettingsStore,
+  api: DashboardApi,
+): Promise<void> {
+  const [providers, providerModels, setupProviders] = await Promise.all([
+    api.getProviders(),
+    api.getModels(),
+    api.getSetupProviders(),
+  ]);
+  store.patch({ providers, providerModels, setupProviders });
+}
+
+async function refreshSharedProviderModelData(
+  store: DashboardSharedSettingsStore,
+  api: DashboardApi,
+): Promise<void> {
+  const providerModels = await api.getModels();
+  store.patch({ providerModels });
+}
+
+async function refreshSharedDynamicToolData(
+  store: DashboardSharedSettingsStore,
+  api: DashboardApi,
+): Promise<void> {
+  const dynamicTools = await api.getDynamicTools();
+  store.patch({ dynamicTools });
+}
+
 function parseModelIds(text: string): string[] {
   return Array.from(
     new Set(
@@ -1847,7 +1965,11 @@ function renderLocalData(
   );
 }
 
-function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
+function renderProviderModels(
+  target: HTMLElement,
+  store: DashboardSharedSettingsStore,
+  api: DashboardApi,
+): void {
   const controls = document.createElement("div");
   controls.className = "button-row";
 
@@ -1855,10 +1977,12 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
   refreshBtn.type = "button";
   refreshBtn.textContent = "Refresh Models";
   refreshBtn.setAttribute("data-testid", "refresh-models-btn");
-  refreshBtn.addEventListener("click", () => window.location.reload());
   controls.appendChild(refreshBtn);
 
-  const status = createStatusLine("Loading provider models...");
+  let statusMessage = "Provider model state loaded. Changes remain local to this browser.";
+  let statusTone: UiTone = "success";
+
+  const status = createStatusLine(statusMessage);
   const grid = document.createElement("div");
   grid.className = "review-grid";
   grid.setAttribute("data-testid", "provider-models-info");
@@ -1871,35 +1995,25 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
     grid,
   );
 
-  const updateSelection = async (providerId: string, modelId: string): Promise<void> => {
-    try {
-      if (modelId) {
-        await fetch(`/api/models/${providerId}/selected`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model_id: modelId }),
-        });
-        setStatusLine(status, `Selected model updated to ${modelId}.`, "success");
-        return;
-      }
-
-      await fetch(`/api/models/${providerId}/selected`, { method: "DELETE" });
-      setStatusLine(status, "Selected model cleared.", "success");
-    } catch {
-      setStatusLine(status, modelId ? "Selection failed." : "Selection clear failed.", "danger");
-    }
-  };
-
-  api.getModels().then((resp) => {
+  const paint = () => {
+    const responseProviders = store.snapshot.providerModels.providers ?? [];
+    const providers = responseProviders.map((provider) => ({
+      ...provider,
+      models: [...provider.models],
+    }));
     grid.replaceChildren();
-    const providers = resp.providers || [];
     const modelOverrides = loadProviderModelOverrides();
+
+    let effectiveStatusMessage = statusMessage;
+    let effectiveStatusTone = statusTone;
     if (providers.length === 0) {
-      setStatusLine(status, "No provider models available.", "warning");
+      effectiveStatusMessage = "No provider models available.";
+      effectiveStatusTone = "warning";
+      setStatusLine(status, effectiveStatusMessage, effectiveStatusTone);
       return;
     }
 
-    setStatusLine(status, "Provider model state loaded. Changes remain local to this browser.", "success");
+    setStatusLine(status, effectiveStatusMessage, effectiveStatusTone);
 
     for (const provider of providers) {
       const override = modelOverrides[provider.provider_id];
@@ -1995,8 +2109,29 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
         autoBadge.className = `badge badge-${provider.auto_model_enabled ? "accent" : "neutral"}`;
       };
       sel.addEventListener("change", async () => {
-        await updateSelection(provider.provider_id, sel.value);
+        const previousSelected = provider.selected_model ?? "";
+        const nextSelected = sel.value;
         syncProviderModelUi();
+        statusMessage = nextSelected ? `Updating selected model to ${nextSelected}...` : "Clearing selected model...";
+        statusTone = "neutral";
+        paint();
+        try {
+          if (nextSelected) {
+            await api.postProviderSelectedModel(provider.provider_id, nextSelected);
+            statusMessage = `Selected model updated to ${nextSelected}.`;
+          } else {
+            await api.deleteProviderSelectedModel(provider.provider_id);
+            statusMessage = "Selected model cleared.";
+          }
+          statusTone = "success";
+          await refreshSharedProviderModelData(store, api);
+        } catch {
+          sel.value = previousSelected;
+          syncProviderModelUi();
+          statusMessage = nextSelected ? "Selection failed." : "Selection clear failed.";
+          statusTone = "danger";
+          paint();
+        }
       });
       selectWrap.appendChild(sel);
       formRow.appendChild(selectWrap);
@@ -2006,9 +2141,24 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
       clearBtn.textContent = "Clear Selected";
       clearBtn.className = "button-secondary";
       clearBtn.addEventListener("click", async () => {
+        const previousSelected = provider.selected_model ?? "";
         sel.value = "";
-        await updateSelection(provider.provider_id, "");
         syncProviderModelUi();
+        statusMessage = "Clearing selected model...";
+        statusTone = "neutral";
+        paint();
+        try {
+          await api.deleteProviderSelectedModel(provider.provider_id);
+          statusMessage = "Selected model cleared.";
+          statusTone = "success";
+          await refreshSharedProviderModelData(store, api);
+        } catch {
+          sel.value = previousSelected;
+          syncProviderModelUi();
+          statusMessage = "Selection clear failed.";
+          statusTone = "danger";
+          paint();
+        }
       });
       formRow.appendChild(clearBtn);
 
@@ -2019,17 +2169,22 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
       autoCb.checked = provider.auto_model_enabled === true;
       autoCb.setAttribute("data-testid", `auto-toggle-${provider.provider_id}`);
       autoCb.addEventListener("change", async () => {
+        const previousChecked = !autoCb.checked;
         try {
-          await fetch(`/api/models/${provider.provider_id}/auto`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ enabled: autoCb.checked }),
-          });
           syncProviderModelUi();
-          setStatusLine(status, `Auto recommendation ${autoCb.checked ? "enabled" : "disabled"}.`, "success");
+          statusMessage = `Updating auto recommendation for ${provider.display_name}...`;
+          statusTone = "neutral";
+          paint();
+          await api.postProviderAutoModel(provider.provider_id, autoCb.checked);
+          statusMessage = `Auto recommendation ${autoCb.checked ? "enabled" : "disabled"}.`;
+          statusTone = "success";
+          await refreshSharedProviderModelData(store, api);
         } catch {
-          setStatusLine(status, "Auto toggle failed.", "danger");
-          autoCb.checked = !autoCb.checked;
+          autoCb.checked = previousChecked;
+          syncProviderModelUi();
+          statusMessage = "Auto toggle failed.";
+          statusTone = "danger";
+          paint();
         }
       });
       autoLbl.appendChild(autoCb);
@@ -2049,33 +2204,43 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
       card.appendChild(modelList);
       grid.appendChild(card);
     }
-  }).catch(() => {
-    setStatusLine(status, "Provider models unavailable. Check server.", "danger");
+  };
+
+  refreshBtn.addEventListener("click", () => {
+    refreshBtn.disabled = true;
+    statusMessage = "Refreshing provider models...";
+    statusTone = "neutral";
+    paint();
+    void refreshSharedProviderModelData(store, api)
+      .then(() => {
+        statusMessage = store.snapshot.providerModels.providers?.length
+          ? "Provider model state loaded. Changes remain local to this browser."
+          : "No provider models available.";
+        statusTone = store.snapshot.providerModels.providers?.length ? "success" : "warning";
+        paint();
+      })
+      .catch(() => {
+        statusMessage = "Provider models unavailable. Check server.";
+        statusTone = "danger";
+        paint();
+      })
+      .finally(() => {
+        refreshBtn.disabled = false;
+      });
   });
+
+  store.subscribe("providerModels", paint);
 }
 
-function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
+function renderDynamicToolsPanel(
+  target: HTMLElement,
+  store: DashboardSharedSettingsStore,
+  api: DashboardApi,
+): void {
   let toolRecords: DynamicToolUiRecord[] = [];
   let draft = emptyDynamicToolDraftState();
-  let statusMessage = "Loading dynamic tool catalog...";
-  let statusTone: UiTone = "neutral";
-
-  const loadTools = async (message?: string, tone: UiTone = "success") => {
-    try {
-      const response = await api.getDynamicTools();
-      toolRecords = (response.tools ?? []).map(normalizeDynamicToolInfo);
-      if (!draft.delegate_tool_id) {
-        draft.delegate_tool_id = toolRecords.find((tool) => tool.management_origin === "builtin")?.tool_id ?? "";
-      }
-      statusMessage = message ?? (toolRecords.length > 0 ? "Dynamic tool management ready." : "No dynamic tools returned.");
-      statusTone = toolRecords.length > 0 ? tone : "warning";
-      paint();
-    } catch (error) {
-      statusMessage = error instanceof Error ? error.message : "Dynamic tools unavailable.";
-      statusTone = "danger";
-      paint();
-    }
-  };
+  let statusMessage = "Dynamic tool management ready.";
+  let statusTone: UiTone = "success";
 
   const beginEdit = (tool: DynamicToolUiRecord) => {
     draft = {
@@ -2092,8 +2257,19 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
   };
 
   const paint = () => {
+    toolRecords = (store.snapshot.dynamicTools.tools ?? []).map(normalizeDynamicToolInfo);
+    if (!draft.delegate_tool_id) {
+      draft.delegate_tool_id = toolRecords.find((tool) => tool.management_origin === "builtin")?.tool_id ?? "";
+    }
+
     const status = createStatusLine(statusMessage);
-    setStatusLine(status, statusMessage, statusTone);
+    const effectiveStatusMessage = toolRecords.length === 0 && statusTone !== "danger"
+      ? "No dynamic tools returned."
+      : statusMessage;
+    const effectiveStatusTone = toolRecords.length === 0 && statusTone !== "danger"
+      ? "warning"
+      : statusTone;
+    setStatusLine(status, effectiveStatusMessage, effectiveStatusTone);
 
     const builtinTools = toolRecords.filter((tool) => tool.management_origin === "builtin");
     const summaryBadges = createBadgeRow([
@@ -2199,7 +2375,9 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
       void api.postDynamicToolDefinition(payload)
         .then(async () => {
           draft = emptyDynamicToolDraftState();
-          await loadTools(`Saved dynamic tool definition for ${payload.tool_id}.`);
+          statusMessage = `Saved dynamic tool definition for ${payload.tool_id}.`;
+          statusTone = "success";
+          await refreshSharedDynamicToolData(store, api);
         })
         .catch((error) => {
           draft = nextDraft;
@@ -2233,7 +2411,9 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
         .then(async () => {
           draft = emptyDynamicToolDraftState();
           draft.delegate_tool_id = builtinTools[0]?.tool_id ?? "";
-          await loadTools(`Deleted dynamic tool ${toolId}.`, "warning");
+          statusMessage = `Deleted dynamic tool ${toolId}.`;
+          statusTone = "warning";
+          await refreshSharedDynamicToolData(store, api);
         })
         .catch((error) => {
           statusMessage = error instanceof Error ? error.message : "Dynamic tool delete failed.";
@@ -2301,7 +2481,9 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
       enabledToggle.addEventListener("change", () => {
         void api.postDynamicToolEnabled(tool.tool_id, enabledToggle.checked)
           .then(async () => {
-            await loadTools(`${tool.tool_id}: ${enabledToggle.checked ? "enabled" : "disabled"}.`);
+            statusMessage = `${tool.tool_id}: ${enabledToggle.checked ? "enabled" : "disabled"}.`;
+            statusTone = "success";
+            await refreshSharedDynamicToolData(store, api);
           })
           .catch((error) => {
             statusMessage = error instanceof Error ? error.message : "Dynamic tool toggle failed.";
@@ -2332,7 +2514,9 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
                 draft = emptyDynamicToolDraftState();
                 draft.delegate_tool_id = builtinTools[0]?.tool_id ?? "";
               }
-              await loadTools(`Deleted dynamic tool ${tool.tool_id}.`, "warning");
+              statusMessage = `Deleted dynamic tool ${tool.tool_id}.`;
+              statusTone = "warning";
+              await refreshSharedDynamicToolData(store, api);
             })
             .catch((error) => {
               statusMessage = error instanceof Error ? error.message : "Dynamic tool delete failed.";
@@ -2360,7 +2544,7 @@ function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
     );
   };
 
-  void loadTools();
+  store.subscribe("dynamicTools", paint);
 }
 
 function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): void {
@@ -3582,35 +3766,26 @@ function renderConfig(
 
 function renderProviders(
   target: HTMLElement,
-  providers: Awaited<ReturnType<DashboardApi["getProviders"]>>,
+  store: DashboardSharedSettingsStore,
   api: DashboardApi,
 ): void {
-  let providerRecords = providers.providers.map(normalizeProviderCard);
+  let providerRecords = store.snapshot.providers.providers.map(normalizeProviderCard);
   let draft = emptyProviderDraftState();
   let statusMessage = providerRecords.length > 0
     ? "Provider management ready. Use this workspace to manage providers instead of editing files by hand."
     : "No providers configured yet. Add one below or verify the configured provider file and API key env var wiring.";
   let statusTone: UiTone = providerRecords.length > 0 ? "success" : "warning";
 
-  const loadProviderMetadata = async (providerId: string) => {
-    const response = await api.getModels().catch(() => ({ ok: true, providers: [] }));
-    const match = (response.providers ?? []).find((provider) => provider.provider_id === providerId);
+  const loadProviderMetadata = (providerId: string) => {
+    const match = (store.snapshot.providerModels.providers ?? []).find((provider) => provider.provider_id === providerId);
     return {
       model_ids_text: match ? match.models.map((model) => model.model).join("\n") : "",
       supports_tools: match ? match.models.some((model) => model.quality !== "unsupported_tools") : true,
     };
   };
 
-  const refreshProviders = async (message: string, tone: UiTone = "success") => {
-    const next = await api.getProviders();
-    providerRecords = next.providers.map(normalizeProviderCard);
-    statusMessage = message;
-    statusTone = tone;
-    paint();
-  };
-
-  const beginEdit = async (provider: ProviderUiRecord) => {
-    const metadata = await loadProviderMetadata(provider.provider_id);
+  const beginEdit = (provider: ProviderUiRecord) => {
+    const metadata = loadProviderMetadata(provider.provider_id);
     draft = {
       provider_id: provider.provider_id,
       display_name: provider.display_name,
@@ -3626,6 +3801,8 @@ function renderProviders(
   };
 
   const paint = () => {
+    providerRecords = store.snapshot.providers.providers.map(normalizeProviderCard);
+
     const status = createStatusLine(statusMessage);
     setStatusLine(status, statusMessage, statusTone);
 
@@ -3739,7 +3916,9 @@ function renderProviders(
       void api.postProviderDefinition(payload)
         .then(async () => {
           draft = emptyProviderDraftState();
-          await refreshProviders(`Saved provider definition for ${payload.provider_id}.`);
+          statusMessage = `Saved provider definition for ${payload.provider_id}.`;
+          statusTone = "success";
+          await refreshSharedProviderSettingsData(store, api);
         })
         .catch((error) => {
           draft = nextDraft;
@@ -3771,7 +3950,9 @@ function renderProviders(
       void api.deleteProviderDefinition(providerId)
         .then(async () => {
           draft = emptyProviderDraftState();
-          await refreshProviders(`Deleted custom provider ${providerId}.`, "warning");
+          statusMessage = `Deleted custom provider ${providerId}.`;
+          statusTone = "warning";
+          await refreshSharedProviderSettingsData(store, api);
         })
         .catch((error) => {
           statusMessage = error instanceof Error ? error.message : "Provider delete failed.";
@@ -3841,7 +4022,9 @@ function renderProviders(
       enabledToggle.addEventListener("change", () => {
         void api.postProviderEnabled(provider.provider_id, enabledToggle.checked)
           .then(async () => {
-            await refreshProviders(`Provider ${enabledToggle.checked ? "enabled" : "disabled"}: ${provider.provider_id}.`);
+            statusMessage = `Provider ${enabledToggle.checked ? "enabled" : "disabled"}: ${provider.provider_id}.`;
+            statusTone = "success";
+            await refreshSharedProviderSettingsData(store, api);
           })
           .catch((error) => {
             statusMessage = error instanceof Error ? error.message : "Provider enablement update failed.";
@@ -3874,7 +4057,9 @@ function renderProviders(
           }
           void api.postProviderSecret(provider.provider_id, value)
             .then(async () => {
-              await refreshProviders(`Saved key for ${provider.provider_id}.`);
+              statusMessage = `Saved key for ${provider.provider_id}.`;
+              statusTone = "success";
+              await refreshSharedProviderSettingsData(store, api);
             })
             .catch((error) => {
               statusMessage = error instanceof Error ? error.message : "Provider key save failed.";
@@ -3890,7 +4075,9 @@ function renderProviders(
         deleteSecret.addEventListener("click", () => {
           void api.deleteProviderSecret(provider.provider_id)
             .then(async () => {
-              await refreshProviders(`Deleted key for ${provider.provider_id}.`, "warning");
+              statusMessage = `Deleted key for ${provider.provider_id}.`;
+              statusTone = "warning";
+              await refreshSharedProviderSettingsData(store, api);
             })
             .catch((error) => {
               statusMessage = error instanceof Error ? error.message : "Provider key delete failed.";
@@ -3906,7 +4093,7 @@ function renderProviders(
         editButton.type = "button";
         editButton.textContent = "Edit";
         editButton.addEventListener("click", () => {
-          void beginEdit(provider);
+          beginEdit(provider);
         });
         actions.appendChild(editButton);
 
@@ -3919,7 +4106,9 @@ function renderProviders(
               if (draft.provider_id === provider.provider_id) {
                 draft = emptyProviderDraftState();
               }
-              await refreshProviders(`Deleted custom provider ${provider.provider_id}.`, "warning");
+              statusMessage = `Deleted custom provider ${provider.provider_id}.`;
+              statusTone = "warning";
+              await refreshSharedProviderSettingsData(store, api);
             })
             .catch((error) => {
               statusMessage = error instanceof Error ? error.message : "Provider delete failed.";
@@ -3947,7 +4136,7 @@ function renderProviders(
     );
   };
 
-  paint();
+  store.subscribe(["providers", "providerModels"], paint);
 }
 
 function renderCliEngines(
@@ -4080,55 +4269,80 @@ function setupStatusBadge(status: string): string {
 
 function renderSetupProviders(
   container: HTMLElement,
-  setup: SetupProvidersResponse,
-  onSetupRefresh: (resultEl: HTMLElement, button: HTMLButtonElement) => Promise<void>,
+  store: DashboardSharedSettingsStore,
+  onSetupRefresh: () => Promise<string>,
 ): void {
-  const summaryGrid = document.createElement("div");
-  summaryGrid.className = "grid two-col";
-  summaryGrid.appendChild(renderKeyValue("providers ready", setup.summary.providers_ready ?? 0));
-  summaryGrid.appendChild(
-    renderKeyValue("providers missing key", setup.summary.providers_missing ?? 0),
-  );
-  summaryGrid.appendChild(renderKeyValue("actions required", setup.summary.actions_required));
+  let refreshPending = false;
+  let resultMessage = "";
 
-  const grid = document.createElement("div");
-  grid.className = "grid three-col";
+  const paint = () => {
+    const setup = store.snapshot.setupProviders;
 
-  for (const p of setup.providers) {
-    const rows: HTMLElement[] = [
-      renderKeyValue("status", setupStatusBadge(p.status)),
-      renderKeyValue("enabled", formatStatus(p.enabled)),
-      renderKeyValue("api_key_env", p.api_key_env ?? "none"),
-      renderKeyValue("api_key_present", formatStatus(p.api_key_present)),
-      renderKeyValue("models", p.model_count),
-    ];
-    if (p.setup_hint) {
-      rows.push(renderKeyValue("hint", p.setup_hint));
+    const summaryGrid = document.createElement("div");
+    summaryGrid.className = "grid two-col";
+    summaryGrid.appendChild(renderKeyValue("providers ready", setup.summary.providers_ready ?? 0));
+    summaryGrid.appendChild(
+      renderKeyValue("providers missing key", setup.summary.providers_missing ?? 0),
+    );
+    summaryGrid.appendChild(renderKeyValue("actions required", setup.summary.actions_required));
+
+    const grid = document.createElement("div");
+    grid.className = "grid three-col";
+
+    for (const p of setup.providers) {
+      const rows: HTMLElement[] = [
+        renderKeyValue("status", setupStatusBadge(p.status)),
+        renderKeyValue("enabled", formatStatus(p.enabled)),
+        renderKeyValue("api_key_env", p.api_key_env ?? "none"),
+        renderKeyValue("api_key_present", formatStatus(p.api_key_present)),
+        renderKeyValue("models", p.model_count),
+      ];
+      if (p.setup_hint) {
+        rows.push(renderKeyValue("hint", p.setup_hint));
+      }
+      if (p.export_command_template) {
+        rows.push(renderKeyValue("export template", p.export_command_template));
+      }
+      grid.appendChild(renderCard(p.display_name, rows));
     }
-    if (p.export_command_template) {
-      rows.push(renderKeyValue("export template", p.export_command_template));
+
+    if (setup.providers.length === 0) {
+      grid.appendChild(createText("p", "No providers in setup config."));
     }
-    grid.appendChild(renderCard(p.display_name, rows));
-  }
 
-  if (setup.providers.length === 0) {
-    grid.appendChild(createText("p", "No providers in setup config."));
-  }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.disabled = refreshPending;
+    safeSetText(button, refreshPending ? "Refreshing setup cache..." : "Refresh Setup Cache");
+    button.addEventListener("click", () => {
+      if (refreshPending) {
+        return;
+      }
+      refreshPending = true;
+      resultMessage = "Refreshing setup cache...";
+      paint();
+      void onSetupRefresh()
+        .then((message) => {
+          resultMessage = message;
+        })
+        .catch((error) => {
+          const message = error instanceof Error ? error.message : "request failed";
+          resultMessage = `Refresh failed: ${message}`;
+        })
+        .finally(() => {
+          refreshPending = false;
+          paint();
+        });
+    });
 
-  const button = document.createElement("button");
-  button.type = "button";
-  safeSetText(button, "Refresh Setup Cache");
-  const result = document.createElement("div");
-  result.className = "muted";
-  button.addEventListener("click", () => {
-    void onSetupRefresh(result, button);
-  });
+    const result = document.createElement("div");
+    result.className = "muted";
+    safeSetText(result, resultMessage);
 
-  container.appendChild(createText("h3", "Providers"));
-  container.appendChild(summaryGrid);
-  container.appendChild(grid);
-  container.appendChild(button);
-  container.appendChild(result);
+    clearAndAppend(container, createText("h3", "Providers"), summaryGrid, grid, button, result);
+  };
+
+  store.subscribe("setupProviders", paint);
 }
 
 function renderSetupCliEngines(
@@ -4172,9 +4386,8 @@ function renderSetupCliEngines(
   container.appendChild(grid);
 }
 
-function renderSetupActionResult(result: SetupActionResponse, target: HTMLElement): void {
-  const msg = `Setup cache refreshed: status=${result.status}, namespaces=[${result.updated_cache_namespaces.join(", ")}]`;
-  safeSetText(target, msg);
+function formatSetupActionResult(result: SetupActionResponse): string {
+  return `Setup cache refreshed: status=${result.status}, namespaces=[${result.updated_cache_namespaces.join(", ")}]`;
 }
 
 function scoreText(value: number | null | undefined): string {
@@ -4799,9 +5012,10 @@ function renderMixedModePlansSection(container: HTMLElement, plansResp: MixedMod
 async function refreshDashboard(
   elements: DashboardElements,
   api: DashboardApi,
+  settingsStore: DashboardSharedSettingsStore,
 ): Promise<void> {
   try {
-    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners, mixedPlans, alphaStatus, alphaDemoData, alphaReport] =
+    const [status, config, providers, cliEngines, validations, tools, cache, setupProviders, setupCliEngines, benchmarkPartners, mixedPlans, alphaStatus, alphaDemoData, alphaReport, providerModels, dynamicTools] =
       await Promise.all([
         api.getStatus(),
         api.getConfigStatus(),
@@ -4817,7 +5031,12 @@ async function refreshDashboard(
         api.getAlphaStatus(),
         api.getAlphaDemoDataStatus(),
         api.getAlphaReport(),
+        api.getModels(),
+        api.getDynamicTools(),
       ]);
+
+    settingsStore.clearListeners();
+    settingsStore.patch({ providers, providerModels, dynamicTools, setupProviders });
 
     setNotice(elements.globalStatus, "Dashboard data loaded.");
     let progress = loadLocalProgress();
@@ -4853,12 +5072,12 @@ async function refreshDashboard(
     const refreshGettingStarted = () => {
       renderGettingStarted(
         elements.gettingStarted,
-        setupProviders.summary.actions_required,
+        settingsStore.snapshot.setupProviders.summary.actions_required,
         benchmarkPartners.partners.length > 0,
         flowState,
         () => {
           resetLocalProgressAndTimeline();
-          void refreshDashboard(elements, api);
+          void refreshDashboard(elements, api, settingsStore);
         },
       );
     };
@@ -4896,8 +5115,8 @@ async function refreshDashboard(
     renderSafety(elements.safety);
     renderExecStatus(elements.execStatus, status);
     renderLocalData(elements.localData, status, api);
-    renderProviderModels(elements.providerModels, api);
-    renderDynamicToolsPanel(elements.dynamicToolsPanel, api);
+    renderProviderModels(elements.providerModels, settingsStore, api);
+    renderDynamicToolsPanel(elements.dynamicToolsPanel, settingsStore, api);
     renderPartnerPlannerReadiness(elements.partnerPlannerReadiness, api);
     renderPartnerRouting(elements.partnerRouting, api);
     renderTokenReduction(elements.tokenReduction, api);
@@ -4917,7 +5136,7 @@ async function refreshDashboard(
       }
     });
 
-    renderProviders(elements.providers, providers, api);
+    renderProviders(elements.providers, settingsStore, api);
     renderCliEngines(elements.cliEngines, cliEngines, validations);
     renderTools(elements.tools, tools);
     renderCache(elements.cache, cache, async (resultEl, button) => {
@@ -4935,21 +5154,16 @@ async function refreshDashboard(
       }
     });
 
-    clearAndAppend(elements.setup, createText("h2", "Setup"));
-    renderSetupProviders(elements.setup, setupProviders, async (resultEl, button) => {
-      button.disabled = true;
-      safeSetText(resultEl, "Refreshing setup cache...");
-      try {
-        const result = await api.postSetupCacheRefresh();
-        renderSetupActionResult(result, resultEl);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "request failed";
-        safeSetText(resultEl, `Refresh failed: ${message}`);
-      } finally {
-        button.disabled = false;
-      }
+    const setupProvidersSection = document.createElement("div");
+    const setupCliEnginesSection = document.createElement("div");
+    clearAndAppend(elements.setup, createText("h2", "Setup"), setupProvidersSection, setupCliEnginesSection);
+    renderSetupProviders(setupProvidersSection, settingsStore, async () => {
+      const result = await api.postSetupCacheRefresh();
+      await refreshSharedProviderSettingsData(settingsStore, api);
+      return formatSetupActionResult(result);
     });
-    renderSetupCliEngines(elements.setup, setupCliEngines);
+    renderSetupCliEngines(setupCliEnginesSection, setupCliEngines);
+    settingsStore.subscribe("setupProviders", refreshGettingStarted);
     renderBenchmarkSection(elements.benchmark, benchmarkPartners, api);
     const onMockExecuted = () => {
       flowState.mockExecuted = true;

@@ -24,7 +24,9 @@ import type {
   ProviderDefinitionMutationResponse,
   ProviderEnabledMutationResponse,
   ProvidersResponse,
+  ProviderSelectedModelMutationResponse,
   ProviderSecretMutationResponse,
+  ProviderAutoModelMutationResponse,
   SetupActionResponse,
   SetupCliEnginesResponse,
   SetupProvidersResponse,
@@ -375,6 +377,42 @@ export function postAlphaDemoFlowExecuteMock(input?: {
 export function getModels(): Promise<ProviderModelsResponse> {
   return requestJson<ProviderModelsResponse>("/api/models").catch(() => ({ ok: true, providers: [] }));
 }
+
+export function postProviderSelectedModel(
+  providerId: string,
+  modelId: string,
+): Promise<ProviderSelectedModelMutationResponse> {
+  return requestJson<ProviderSelectedModelMutationResponse>(
+    `/api/models/${encodeURIComponent(providerId)}/selected`,
+    {
+      method: "POST",
+      body: JSON.stringify({ model_id: modelId }),
+    },
+  );
+}
+
+export function deleteProviderSelectedModel(
+  providerId: string,
+): Promise<ProviderSelectedModelMutationResponse> {
+  return requestJson<ProviderSelectedModelMutationResponse>(
+    `/api/models/${encodeURIComponent(providerId)}/selected`,
+    { method: "DELETE" },
+  );
+}
+
+export function postProviderAutoModel(
+  providerId: string,
+  enabled: boolean,
+): Promise<ProviderAutoModelMutationResponse> {
+  return requestJson<ProviderAutoModelMutationResponse>(
+    `/api/models/${encodeURIComponent(providerId)}/auto`,
+    {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    },
+  );
+}
+
 export function getDynamicTools(): Promise<DynamicToolsResponse> {
   return requestJson<DynamicToolsResponse>("/api/tools/dynamic").catch(() => ({ ok: true, tools: [] }));
 }

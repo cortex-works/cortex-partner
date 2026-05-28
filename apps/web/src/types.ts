@@ -618,6 +618,18 @@ export interface ProviderModelsResponse {
   }>;
 }
 
+export interface ProviderSelectedModelMutationResponse {
+  ok: boolean;
+  provider_id: string;
+  selected_model?: string | null;
+}
+
+export interface ProviderAutoModelMutationResponse {
+  ok: boolean;
+  provider_id: string;
+  auto_model_enabled: boolean;
+}
+
 export interface DynamicToolInfo {
   tool_id: string;
   display_name: string;

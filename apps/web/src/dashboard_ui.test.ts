@@ -466,6 +466,21 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
         },
       ],
     }),
+    postProviderSelectedModel: async (providerId, modelId) => ({
+      ok: true,
+      provider_id: providerId,
+      selected_model: modelId,
+    }),
+    deleteProviderSelectedModel: async (providerId) => ({
+      ok: true,
+      provider_id: providerId,
+      selected_model: null,
+    }),
+    postProviderAutoModel: async (providerId, enabled) => ({
+      ok: true,
+      provider_id: providerId,
+      auto_model_enabled: enabled,
+    }),
     getDynamicTools: async () => ({
       ok: true,
       tools: [
@@ -1061,6 +1076,167 @@ describe("dashboard render safety", () => {
       supports_tools: true,
     });
     expect(root.querySelector("#providers")?.textContent).toContain("custom-provider");
+  });
+
+  it("provider key updates rerender all provider-dependent sections from shared state", async () => {
+    const root = document.createElement("div");
+    const getProviders = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: "ok",
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            kind: "open_ai_compatible",
+            class: "free_cloud",
+            base_url: "https://openrouter.ai/api/v1",
+            management_origin: "builtin",
+            enabled: true,
+            model_count: 1,
+            api_key_env: "OPENROUTER_API_KEY",
+            api_key_present: false,
+            api_key_source: "missing",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: "ok",
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            kind: "open_ai_compatible",
+            class: "free_cloud",
+            base_url: "https://openrouter.ai/api/v1",
+            management_origin: "builtin",
+            enabled: true,
+            model_count: 1,
+            api_key_env: "OPENROUTER_API_KEY",
+            api_key_present: true,
+            api_key_source: "vault",
+          },
+        ],
+      });
+    const getModels = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            key_present: false,
+            auto_model_enabled: true,
+            recommended_model: "google/gemini-2.5-flash-lite",
+            recommendation_reason: "default recommendation",
+            models: [
+              {
+                provider: "openrouter",
+                model: "google/gemini-2.5-flash-lite",
+                status: "available",
+                quality: "good",
+                notes: "mock",
+              },
+            ],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            key_present: true,
+            auto_model_enabled: true,
+            recommended_model: "google/gemini-2.5-flash-lite",
+            recommendation_reason: "default recommendation",
+            models: [
+              {
+                provider: "openrouter",
+                model: "google/gemini-2.5-flash-lite",
+                status: "available",
+                quality: "good",
+                notes: "mock",
+              },
+            ],
+          },
+        ],
+      });
+    const getSetupProviders = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: "ok",
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            kind: "open_ai_compatible",
+            model_count: 1,
+            enabled: true,
+            api_key_env: "OPENROUTER_API_KEY",
+            api_key_present: false,
+            status: "missing_api_key",
+            setup_hint: "Set OPENROUTER_API_KEY.",
+            export_command_template: "Set OPENROUTER_API_KEY to <your_key>",
+            docs_url: "https://openrouter.ai/docs",
+            warnings: [],
+          },
+        ],
+        summary: { providers_ready: 0, providers_missing: 1, actions_required: 1 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: "ok",
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            kind: "open_ai_compatible",
+            model_count: 1,
+            enabled: true,
+            api_key_env: "OPENROUTER_API_KEY",
+            api_key_present: true,
+            status: "ready",
+            setup_hint: "Provider ready.",
+            export_command_template: "Set OPENROUTER_API_KEY to <your_key>",
+            docs_url: "https://openrouter.ai/docs",
+            warnings: [],
+          },
+        ],
+        summary: { providers_ready: 1, providers_missing: 0, actions_required: 0 },
+      });
+    const postProviderSecret = vi.fn().mockResolvedValue({
+      ok: true,
+      provider_id: "openrouter",
+      stored: true,
+    });
+
+    await mountDashboard(root, mockApi({ getProviders, getModels, getSetupProviders, postProviderSecret }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    (root.querySelector("[data-dashboard-view-trigger='settings']") as HTMLButtonElement | null)?.click();
+    (root.querySelector("[data-settings-shortcut='providers']") as HTMLAnchorElement | null)?.click();
+
+    const secretInput = root.querySelector<HTMLInputElement>("input.management-secret-input");
+    expect(secretInput).toBeTruthy();
+    if (secretInput) {
+      secretInput.value = "safe-test-value";
+    }
+
+    const saveButton = Array.from(root.querySelectorAll<HTMLButtonElement>("#providers button"))
+      .find((button) => button.textContent?.includes("Save key"));
+    saveButton?.click();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(postProviderSecret).toHaveBeenCalledWith("openrouter", "safe-test-value");
+    expect(root.querySelector("#providers")?.textContent).toContain("key present");
+    expect(root.querySelector("[data-testid='model-card-openrouter']")?.textContent).toContain("key yes");
+    expect(root.querySelector("#setup")?.textContent).toContain("✓ ready");
   });
 
   it("dynamic tools workspace renders CRUD controls and saves custom aliases", async () => {
