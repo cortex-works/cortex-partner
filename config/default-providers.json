@@ -96,7 +96,7 @@
         "model_id": "gemini-2.5-flash-lite",
         "kind": "gemini",
         "class": "free_cloud",
-        "supports_tools": false,
+        "supports_tools": true,
         "tags": ["free", "google", "gemini", "fast"],
         "limits": {
           "context_window": 1048576,
@@ -157,7 +157,7 @@
     "free_first": true,
     "requires_api_key": true,
     "safe_for_alpha_probe": true,
-    "probe_model": "gemini-2.0-flash-lite",
+    "probe_model": "gemini-2.5-flash-lite",
     "metadata": {
       "source": "docs",
       "verified_at": null,
@@ -264,6 +264,23 @@
     "api_key_env": "OPENROUTER_API_KEY",
     "models": [
       {
+        "model_id": "google/gemini-2.5-flash-lite",
+        "kind": "open_ai_compatible",
+        "class": "free_cloud",
+        "supports_tools": true,
+        "tags": ["google", "gemini", "openrouter", "tool-capable"],
+        "limits": {
+          "context_window": 1048576,
+          "max_output_tokens": 8192
+        },
+        "metadata": {
+          "source": "live_dogfood",
+          "verified_at": null,
+          "user_override_recommended": true,
+          "must_verify_model_exists": true
+        }
+      },
+      {
         "model_id": "openrouter/free",
         "kind": "open_ai_compatible",
         "class": "free_cloud",
@@ -311,7 +328,7 @@
     "free_first": true,
     "requires_api_key": true,
     "safe_for_alpha_probe": true,
-    "probe_model": "openrouter/free",
+    "probe_model": "google/gemini-2.5-flash-lite",
     "metadata": {
       "source": "docs",
       "verified_at": null,

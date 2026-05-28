@@ -612,7 +612,7 @@ fn get_default_model_for_provider(provider_id: &str) -> Option<&'static str> {
         "groq" => Some("llama-3.1-8b-instant"),
         "gemini" => Some("gemini-2.5-flash-lite"),
         "cerebras" => Some("llama3.1-8b"),
-        "openrouter" => Some("openrouter/free"),
+        "openrouter" => Some("google/gemini-2.5-flash-lite"),
         "ollama_local" | "ollama" => Some("qwen3.5:4b"),
         _ => None,
     }

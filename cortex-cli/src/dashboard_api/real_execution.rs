@@ -49,7 +49,7 @@ fn default_dashboard_model(provider_id: &str) -> &'static str {
         "ollama" | "ollama_local" => "qwen3.5:4b",
         "gemini" => "gemini-2.5-flash-lite",
         "cerebras" => "llama3.1-8b",
-        "openrouter" => "openrouter/free",
+        "openrouter" => "google/gemini-2.5-flash-lite",
         _ => DEFAULT_GROQ_MODEL,
     }
 }

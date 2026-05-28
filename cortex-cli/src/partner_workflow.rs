@@ -1955,6 +1955,7 @@ fn model_note(provider_id: &str, model: &ModelConfig) -> String {
         ("gemini", "gemini-2.5-flash") => "current free tier, tool-capable".into(),
         ("gemini", "gemini-2.5-pro") => "current free tier, long-context".into(),
         ("gemini", "gemini-2.0-flash-lite") => "no function calling".into(),
+        ("openrouter", "google/gemini-2.5-flash-lite") => "current OpenRouter default, tool-capable".into(),
         ("openrouter", "meta-llama/llama-3.2-3b-instruct:free") => {
             "named free model currently lacks tool-use endpoints".into()
         }

@@ -21,9 +21,7 @@ PROVIDER_MATRIX = [
   ("groq", "llama-3.3-70b-versatile"),
   ("cerebras", "gpt-oss-120b"),
   ("gemini", "gemini-2.5-flash-lite"),
-  ("openrouter", "meta-llama/llama-3.2-3b-instruct:free"),
-  ("gemini", "gemini-2.0-flash-lite"),
-  ("openrouter", "openrouter/free"),
+  ("openrouter", "google/gemini-2.5-flash-lite"),
 ]
 ALLOWED_LIVE_STATUSES = {
   "success",

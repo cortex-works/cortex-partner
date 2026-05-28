@@ -6212,7 +6212,10 @@ fn get_fallback_models(provider_id: &str) -> Vec<String> {
             "gpt-oss-120b".into(),
             "qwen-3-235b-a22b-instruct-2507".into(),
         ],
-        "openrouter" => vec!["openrouter/free".into()],
+        "openrouter" => vec![
+            "google/gemini-2.5-flash-lite".into(),
+            "openrouter/free".into(),
+        ],
         "ollama_local" => vec![],
         _ => vec![],
     }
