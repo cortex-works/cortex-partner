@@ -626,48 +626,46 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       <aside class="dashboard-sidebar">
         <div class="sidebar-brand">
           <p class="sidebar-eyebrow">Cortex Partner</p>
-          <h1>Co-Agent Control Room</h1>
-          <p class="sidebar-copy">The dashboard is no longer one endless stack. Switch between overview, partner workflows, settings, and ops from a dedicated workspace menu.</p>
+          <h1>Worker Layer Console</h1>
+          <p class="sidebar-copy">Local routing, provider readiness, compact context, and safety state.</p>
         </div>
         <nav class="dashboard-nav" data-testid="dashboard-nav">
           ${navMarkup}
         </nav>
         <div class="sidebar-note">
           <p class="sidebar-note-label">Web Settings</p>
-          <p>Config validation, providers, CLI engines, model selection, dynamic tools, cache, and local data now live in a dedicated Settings workspace.</p>
+          <p>Browser controls stay read-only or mock-only unless the CLI path explicitly enables real execution.</p>
         </div>
       </aside>
       <section class="dashboard-stage">
         <header class="hero hero-panel">
           <div class="hero-copy">
-            <p class="hero-eyebrow">Local operator cockpit</p>
+            <p class="hero-eyebrow">Operator console</p>
             <h1>Cortex Partner UI</h1>
-            <p class="subtitle">A clearer control surface for partner workflows, proofs, and browser-safe configuration.</p>
-            <p class="hint">Runs on your machine. API keys stay in env. Partner planning, settings, and safety boundaries are separated into focused workspaces instead of one long scroll.</p>
+            <p class="subtitle">Backend management for partner routing, providers, tools, cache, and safety proofs.</p>
           </div>
           <div class="hero-aside">
             <div class="badge-row">
-              <span class="badge badge-accent">menu-driven workspace</span>
-              <span class="badge badge-success">web settings available</span>
-              <span class="badge badge-warning">browser-safe write boundaries</span>
-              <span class="badge badge-neutral">local-first data</span>
+              <span class="badge badge-accent">workspace shell</span>
+              <span class="badge badge-success">local-first</span>
+              <span class="badge badge-warning">mock-only browser actions</span>
             </div>
             <div class="hero-stat-grid">
               <article class="hero-stat">
                 <span>Mode</span>
-                <strong>Local-first</strong>
+                <strong>Local</strong>
               </article>
               <article class="hero-stat">
-                <span>Config</span>
+                <span>Settings</span>
                 <strong>Web + CLI</strong>
               </article>
               <article class="hero-stat">
                 <span>Partner</span>
-                <strong>Workflow lab</strong>
+                <strong>Lab</strong>
               </article>
               <article class="hero-stat">
                 <span>Safety</span>
-                <strong>Proof visible</strong>
+                <strong>Visible</strong>
               </article>
             </div>
           </div>
@@ -691,17 +689,19 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
               <h2>${DASHBOARD_VIEWS[0].title}</h2>
               <p>${DASHBOARD_VIEWS[0].description}</p>
             </div>
-            <div class="dashboard-grid dashboard-grid-overview-lead">
-              <section id="home-summary" class="card card-spotlight"></section>
-              <section id="quick-actions" class="card"></section>
-              <section id="readiness" class="card"></section>
-            </div>
-            <div class="dashboard-grid dashboard-grid-overview-body">
-              <section id="getting-started" class="card card-wide"></section>
-              <section id="overview" class="card"></section>
-              <section id="timeline" class="card card-wide"></section>
-              <section id="cli-commands" class="card"></section>
-              <section id="not-implemented" class="card"></section>
+            <div class="workspace-scroll">
+              <div class="dashboard-grid dashboard-grid-overview-lead">
+                <section id="home-summary" class="card card-spotlight"></section>
+                <section id="quick-actions" class="card"></section>
+                <section id="readiness" class="card"></section>
+              </div>
+              <div class="dashboard-grid dashboard-grid-overview-body">
+                <section id="getting-started" class="card card-wide"></section>
+                <section id="overview" class="card"></section>
+                <section id="timeline" class="card card-wide"></section>
+                <section id="cli-commands" class="card"></section>
+                <section id="not-implemented" class="card"></section>
+              </div>
             </div>
           </section>
 
@@ -711,15 +711,17 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
               <h2>${DASHBOARD_VIEWS[1].title}</h2>
               <p>${DASHBOARD_VIEWS[1].description}</p>
             </div>
-            <div class="dashboard-grid dashboard-grid-partner">
-              <section id="partner-planner-readiness" class="card card-spotlight"></section>
-              <section id="partner-routing" class="card"></section>
-              <section id="benchmark" class="card"></section>
-              <section id="token-reduction" class="card"></section>
-              <section id="provider-parity" class="card"></section>
-              <section id="matchmaker" class="card"></section>
-              <section id="mixed-mode-plans" class="card"></section>
-              <section id="alpha-demo" class="card card-wide"></section>
+            <div class="workspace-scroll">
+              <div class="dashboard-grid dashboard-grid-partner">
+                <section id="partner-planner-readiness" class="card card-spotlight"></section>
+                <section id="partner-routing" class="card"></section>
+                <section id="benchmark" class="card"></section>
+                <section id="token-reduction" class="card"></section>
+                <section id="provider-parity" class="card"></section>
+                <section id="matchmaker" class="card"></section>
+                <section id="mixed-mode-plans" class="card"></section>
+                <section id="alpha-demo" class="card card-wide"></section>
+              </div>
             </div>
           </section>
 
@@ -728,30 +730,32 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
               <p class="view-eyebrow">${DASHBOARD_VIEWS[2].eyebrow}</p>
               <h2>${DASHBOARD_VIEWS[2].title}</h2>
               <p>${DASHBOARD_VIEWS[2].description}</p>
+              <div class="view-shortcuts" data-testid="settings-shortcuts">
+                <a href="#config" class="chip chip-accent">Settings Hub</a>
+                <a href="#providers" class="chip chip-neutral">Providers</a>
+                <a href="#provider-models" class="chip chip-neutral">Models</a>
+                <a href="#dynamic-tools-panel" class="chip chip-neutral">Dynamic Tools</a>
+                <a href="#local-data" class="chip chip-neutral">Local Data</a>
+              </div>
             </div>
-            <div class="view-shortcuts" data-testid="settings-shortcuts">
-              <a href="#config" class="chip chip-accent">Settings Hub</a>
-              <a href="#providers" class="chip chip-neutral">Providers</a>
-              <a href="#provider-models" class="chip chip-neutral">Models</a>
-              <a href="#dynamic-tools-panel" class="chip chip-neutral">Dynamic Tools</a>
-              <a href="#local-data" class="chip chip-neutral">Local Data</a>
-            </div>
-            <div class="dashboard-grid dashboard-grid-settings-lead">
-              <section id="config" class="card card-spotlight"></section>
-              <section id="setup" class="card"></section>
-              <section id="cache" class="card"></section>
-            </div>
-            <div class="dashboard-grid dashboard-grid-settings-core">
-              <section id="providers" class="card"></section>
-              <section id="cli-engines" class="card"></section>
-              <section id="tools" class="card"></section>
-            </div>
-            <div class="dashboard-grid dashboard-grid-settings-wide">
-              <section id="provider-models" class="card card-wide"></section>
-              <section id="dynamic-tools-panel" class="card card-wide"></section>
-            </div>
-            <div class="dashboard-grid dashboard-grid-settings-tail">
-              <section id="local-data" class="card"></section>
+            <div class="workspace-scroll">
+              <div class="dashboard-grid dashboard-grid-settings-lead">
+                <section id="config" class="card card-spotlight"></section>
+                <section id="setup" class="card"></section>
+                <section id="cache" class="card"></section>
+              </div>
+              <div class="dashboard-grid dashboard-grid-settings-core">
+                <section id="providers" class="card"></section>
+                <section id="cli-engines" class="card"></section>
+                <section id="tools" class="card"></section>
+              </div>
+              <div class="dashboard-grid dashboard-grid-settings-wide">
+                <section id="provider-models" class="card card-wide"></section>
+                <section id="dynamic-tools-panel" class="card card-wide"></section>
+              </div>
+              <div class="dashboard-grid dashboard-grid-settings-tail">
+                <section id="local-data" class="card"></section>
+              </div>
             </div>
           </section>
 
@@ -761,10 +765,12 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
               <h2>${DASHBOARD_VIEWS[3].title}</h2>
               <p>${DASHBOARD_VIEWS[3].description}</p>
             </div>
-            <div class="dashboard-grid dashboard-grid-operations">
-              <section id="safety" class="card card-spotlight"></section>
-              <section id="exec-status" class="card"></section>
-              <section id="proto-status" class="card"></section>
+            <div class="workspace-scroll">
+              <div class="dashboard-grid dashboard-grid-operations">
+                <section id="safety" class="card card-spotlight"></section>
+                <section id="exec-status" class="card"></section>
+                <section id="proto-status" class="card"></section>
+              </div>
             </div>
           </section>
         </div>
