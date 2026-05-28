@@ -571,6 +571,11 @@ li + li {
   background: var(--panel-soft);
 }
 
+.item-card h3,
+.management-entity-card h3 {
+  margin: 0;
+}
+
 .item-card,
 .model-card,
 .parity-card,
@@ -651,6 +656,26 @@ li + li {
 .routing-controls,
 .form-row {
   align-items: flex-end;
+}
+
+.management-shell {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  align-items: start;
+}
+
+.management-card,
+.management-entity-card,
+.management-list {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.management-secret-input {
+  flex: 1 1 220px;
+  min-width: min(100%, 220px);
 }
 
 .badge,
@@ -993,6 +1018,7 @@ a {
   .hero-stat-grid,
   .grid.two-col,
   .grid.three-col,
+  .management-shell,
   .dashboard-grid,
   .tool-row,
   [data-testid="mixed-mode-plan-row"] {

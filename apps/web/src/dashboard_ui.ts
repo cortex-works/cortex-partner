@@ -9,6 +9,7 @@ import type {
   CliEngineValidation,
   ConfigValidateResponse,
   DynamicToolInfo,
+  DynamicToolDefinitionInput,
   MatchmakerPlanResponse,
   ModelInfo,
   MixedModeCreatePlanResponse,
@@ -25,6 +26,8 @@ import type {
   SetupCliEnginesResponse,
   SetupProvidersResponse,
   StatusResponse,
+  ProviderCard,
+  ProviderDefinitionInput,
   TokenReportData,
   WorkflowId,
 } from "./types";
@@ -57,6 +60,11 @@ export type DashboardApi = Pick<
   | "getStatus"
   | "getConfigStatus"
   | "getProviders"
+  | "postProviderDefinition"
+  | "deleteProviderDefinition"
+  | "postProviderEnabled"
+  | "postProviderSecret"
+  | "deleteProviderSecret"
   | "getCliEngines"
   | "getCliEngineValidations"
   | "getTools"
@@ -85,6 +93,9 @@ export type DashboardApi = Pick<
   | "postAlphaDemoFlowExecuteMock"
   | "getModels"
   | "getDynamicTools"
+  | "postDynamicToolEnabled"
+  | "postDynamicToolDefinition"
+  | "deleteDynamicToolDefinition"
   | "getRoutingPlan"
   | "getPartnerPlan"
   | "getPartnerBudget"
@@ -132,6 +143,14 @@ interface DashboardElements {
 }
 
 type DashboardViewId = "overview" | "partner" | "settings" | "operations";
+
+type SettingsWorkspaceId =
+  | "config"
+  | "providers"
+  | "cli-engines"
+  | "provider-models"
+  | "dynamic-tools-panel"
+  | "local-data";
 
 const DASHBOARD_VIEWS: Array<{
   id: DashboardViewId;
@@ -199,6 +218,85 @@ const DASHBOARD_SECTION_TO_VIEW: Record<string, DashboardViewId> = {
   safety: "operations",
   "exec-status": "operations",
   "proto-status": "operations",
+};
+
+const SETTINGS_WORKSPACES: Record<
+  SettingsWorkspaceId,
+  {
+    eyebrow: string;
+    title: string;
+    description: string;
+  }
+> = {
+  config: {
+    eyebrow: "Web config workspace",
+    title: "Provider, model, tool, cache, and local data controls",
+    description:
+      "Validate config, inspect setup, and review browser-safe cache state before drilling into provider, engine, model, or dynamic tool management.",
+  },
+  providers: {
+    eyebrow: "Provider management",
+    title: "Manage providers and provider secrets",
+    description:
+      "Add, edit, enable, disable, or delete custom providers and save provider API keys directly from the browser UI.",
+  },
+  "cli-engines": {
+    eyebrow: "CLI engine workspace",
+    title: "Review configured CLI engines",
+    description:
+      "Inspect configured CLI engines and their validation state from a focused workspace instead of a mixed settings hub.",
+  },
+  "provider-models": {
+    eyebrow: "Model routing workspace",
+    title: "Tune provider model selection",
+    description:
+      "Review available models per provider and persist auto/manual model routing choices in browser settings.",
+  },
+  "dynamic-tools-panel": {
+    eyebrow: "Tool management",
+    title: "Manage dynamic tool exposure and aliases",
+    description:
+      "Enable readonly tools, review built-in catalog details, and add, edit, or delete custom safe aliases that delegate to built-in handlers.",
+  },
+  "local-data": {
+    eyebrow: "Local data workspace",
+    title: "Inspect browser-local data and snapshots",
+    description:
+      "Review browser-local state, cached settings, and snapshot metadata without leaving the management workspace.",
+  },
+};
+
+const SETTINGS_WORKSPACE_SECTIONS: Record<SettingsWorkspaceId, string[]> = {
+  config: ["config", "setup", "cache"],
+  providers: ["providers"],
+  "cli-engines": ["cli-engines"],
+  "provider-models": ["provider-models"],
+  "dynamic-tools-panel": ["tools", "dynamic-tools-panel"],
+  "local-data": ["local-data"],
+};
+
+const SETTINGS_SECTION_IDS = [
+  "config",
+  "setup",
+  "cache",
+  "providers",
+  "cli-engines",
+  "tools",
+  "provider-models",
+  "dynamic-tools-panel",
+  "local-data",
+] as const;
+
+const SETTINGS_SECTION_TO_WORKSPACE: Record<string, SettingsWorkspaceId> = {
+  config: "config",
+  setup: "config",
+  cache: "config",
+  providers: "providers",
+  "cli-engines": "cli-engines",
+  tools: "dynamic-tools-panel",
+  "provider-models": "provider-models",
+  "dynamic-tools-panel": "dynamic-tools-panel",
+  "local-data": "local-data",
 };
 
 interface FlowState {
@@ -586,13 +684,55 @@ function viewForDashboardSection(sectionId: string): DashboardViewId {
   return DASHBOARD_SECTION_TO_VIEW[sectionId] ?? "overview";
 }
 
+function settingsWorkspaceForSection(sectionId: string): SettingsWorkspaceId {
+  return SETTINGS_SECTION_TO_WORKSPACE[sectionId] ?? "config";
+}
+
+function activateSettingsWorkspace(root: HTMLElement, sectionId: string): void {
+  const workspaceId = settingsWorkspaceForSection(sectionId);
+  const visibleSections = new Set(SETTINGS_WORKSPACE_SECTIONS[workspaceId]);
+
+  for (const currentSectionId of SETTINGS_SECTION_IDS) {
+    const section = root.querySelector<HTMLElement>(`#${currentSectionId}`);
+    if (!section) {
+      continue;
+    }
+    section.hidden = !visibleSections.has(currentSectionId);
+  }
+
+  const metadata = SETTINGS_WORKSPACES[workspaceId];
+  const settingsView = root.querySelector<HTMLElement>("[data-dashboard-view='settings']");
+  const eyebrow = settingsView?.querySelector<HTMLElement>("[data-settings-eyebrow]");
+  const title = settingsView?.querySelector<HTMLElement>("[data-settings-title]");
+  const description = settingsView?.querySelector<HTMLElement>("[data-settings-description]");
+  if (eyebrow) {
+    safeSetText(eyebrow, metadata.eyebrow);
+  }
+  if (title) {
+    safeSetText(title, metadata.title);
+  }
+  if (description) {
+    safeSetText(description, metadata.description);
+  }
+
+  for (const shortcut of root.querySelectorAll<HTMLAnchorElement>("[data-settings-shortcut]")) {
+    const active = shortcut.dataset.settingsShortcut === workspaceId;
+    shortcut.className = `chip ${active ? "chip-accent" : "chip-neutral"}`;
+    shortcut.setAttribute("aria-current", active ? "page" : "false");
+  }
+}
+
 function navigateToDashboardSection(root: HTMLElement, sectionId: string): void {
   const target = root.querySelector<HTMLElement>(`#${sectionId}`);
   if (!target) {
     return;
   }
 
-  activateDashboardView(root, viewForDashboardSection(sectionId));
+  const viewId = viewForDashboardSection(sectionId);
+  activateDashboardView(root, viewId);
+  if (viewId === "settings") {
+    activateSettingsWorkspace(root, sectionId);
+  }
 
   if (typeof window !== "undefined" && window.history?.replaceState) {
     window.history.replaceState(null, "", `#${sectionId}`);
@@ -727,15 +867,16 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
 
           <section class="dashboard-view" data-dashboard-view="settings" hidden>
             <div class="view-header">
-              <p class="view-eyebrow">${DASHBOARD_VIEWS[2].eyebrow}</p>
-              <h2>${DASHBOARD_VIEWS[2].title}</h2>
-              <p>${DASHBOARD_VIEWS[2].description}</p>
+              <p class="view-eyebrow" data-settings-eyebrow>${SETTINGS_WORKSPACES.config.eyebrow}</p>
+              <h2 data-settings-title>${SETTINGS_WORKSPACES.config.title}</h2>
+              <p data-settings-description>${SETTINGS_WORKSPACES.config.description}</p>
               <div class="view-shortcuts" data-testid="settings-shortcuts">
-                <a href="#config" class="chip chip-accent">Settings Hub</a>
-                <a href="#providers" class="chip chip-neutral">Providers</a>
-                <a href="#provider-models" class="chip chip-neutral">Models</a>
-                <a href="#dynamic-tools-panel" class="chip chip-neutral">Dynamic Tools</a>
-                <a href="#local-data" class="chip chip-neutral">Local Data</a>
+                <a href="#config" class="chip chip-accent" data-settings-shortcut="config">Settings Hub</a>
+                <a href="#providers" class="chip chip-neutral" data-settings-shortcut="providers">Providers</a>
+                <a href="#cli-engines" class="chip chip-neutral" data-settings-shortcut="cli-engines">CLI Engines</a>
+                <a href="#provider-models" class="chip chip-neutral" data-settings-shortcut="provider-models">Models</a>
+                <a href="#dynamic-tools-panel" class="chip chip-neutral" data-settings-shortcut="dynamic-tools-panel">Dynamic Tools</a>
+                <a href="#local-data" class="chip chip-neutral" data-settings-shortcut="local-data">Local Data</a>
               </div>
             </div>
             <div class="workspace-scroll">
@@ -783,13 +924,24 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
       const viewId = trigger.dataset.dashboardViewTrigger as DashboardViewId | undefined;
       if (viewId) {
         activateDashboardView(root, viewId);
+        if (viewId === "settings") {
+          const hash = typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") : "";
+          const sectionId = viewForDashboardSection(hash) === "settings" ? hash : "config";
+          navigateToDashboardSection(root, sectionId || "config");
+        }
       }
     });
   }
 
   const mobileSelect = root.querySelector<HTMLSelectElement>("[data-testid='dashboard-view-select']");
   mobileSelect?.addEventListener("change", () => {
-    activateDashboardView(root, mobileSelect.value as DashboardViewId);
+    const viewId = mobileSelect.value as DashboardViewId;
+    activateDashboardView(root, viewId);
+    if (viewId === "settings") {
+      const hash = typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") : "";
+      const sectionId = viewForDashboardSection(hash) === "settings" ? hash : "config";
+      navigateToDashboardSection(root, sectionId || "config");
+    }
   });
 
   root.addEventListener("click", (event) => {
@@ -818,6 +970,7 @@ function renderStaticShell(root: HTMLElement): DashboardElements {
     navigateToDashboardSection(root, initialHash);
   } else {
     activateDashboardView(root, "overview");
+    activateSettingsWorkspace(root, "config");
   }
 
   const get = (id: string): HTMLElement => {
@@ -923,6 +1076,14 @@ function createInfoGrid(pairs: Array<[string, string]>): HTMLElement {
     grid.appendChild(createInfoPair(label, value));
   }
   return grid;
+}
+
+function createControlField(label: string, control: HTMLElement): HTMLLabelElement {
+  const field = document.createElement("label");
+  field.className = "control-field";
+  field.appendChild(createText("span", label, "info-label"));
+  field.appendChild(control);
+  return field;
 }
 
 function createChipRow(items: Array<{ label: string; tone?: UiTone }>): HTMLElement {
@@ -1034,6 +1195,150 @@ function toolSourceSummary(tool: DynamicToolInfo): string {
     sources.push("native schema");
   }
   return sources.length > 0 ? sources.join(" + ") : "local catalog";
+}
+
+interface ProviderDraftState {
+  provider_id: string;
+  display_name: string;
+  base_url: string;
+  api_key_env: string;
+  model_ids_text: string;
+  class_name: string;
+  supports_tools: boolean;
+}
+
+interface ProviderUiRecord {
+  provider_id: string;
+  display_name: string;
+  kind: string;
+  class_name: string;
+  base_url: string;
+  management_origin: string;
+  enabled: boolean;
+  model_count: number;
+  api_key_env: string;
+  api_key_present: boolean;
+  api_key_source: string;
+}
+
+interface DynamicToolDraftState {
+  tool_id: string;
+  display_name: string;
+  description: string;
+  category: string;
+  delegate_tool_id: string;
+  enabled_by_default: boolean;
+}
+
+interface DynamicToolUiRecord {
+  tool_id: string;
+  display_name: string;
+  description: string;
+  category: string;
+  safety_level: string;
+  enabled_by_default: boolean;
+  enabled: boolean;
+  mcp_exposed: boolean;
+  provider_native_compatible: boolean;
+  management_origin: string;
+  delegate_tool_id: string;
+}
+
+const PROVIDER_CLASS_OPTIONS = [
+  "free_cloud",
+  "cheap_cloud",
+  "local",
+  "cli",
+  "premium",
+] as const;
+
+function emptyProviderDraftState(): ProviderDraftState {
+  return {
+    provider_id: "",
+    display_name: "",
+    base_url: "",
+    api_key_env: "",
+    model_ids_text: "",
+    class_name: "free_cloud",
+    supports_tools: true,
+  };
+}
+
+function emptyDynamicToolDraftState(): DynamicToolDraftState {
+  return {
+    tool_id: "",
+    display_name: "",
+    description: "",
+    category: "custom_readonly",
+    delegate_tool_id: "",
+    enabled_by_default: true,
+  };
+}
+
+function normalizeProviderCard(provider: ProviderCard): ProviderUiRecord {
+  return {
+    provider_id: provider.provider_id,
+    display_name: provider.display_name,
+    kind: provider.kind,
+    class_name: provider.class ?? "free_cloud",
+    base_url: provider.base_url ?? "",
+    management_origin: provider.management_origin ?? "builtin",
+    enabled: provider.enabled ?? true,
+    model_count: provider.model_count,
+    api_key_env: provider.api_key_env ?? "",
+    api_key_present: provider.api_key_present,
+    api_key_source: provider.api_key_source ?? (provider.api_key_present ? "configured" : "missing"),
+  };
+}
+
+function normalizeDynamicToolInfo(tool: DynamicToolInfo): DynamicToolUiRecord {
+  return {
+    tool_id: tool.tool_id,
+    display_name: tool.display_name,
+    description: tool.description ?? "Dynamic tool",
+    category: tool.category ?? "readonly",
+    safety_level: tool.safety_level,
+    enabled_by_default: tool.enabled_by_default ?? tool.enabled,
+    enabled: tool.enabled,
+    mcp_exposed: tool.mcp_exposed,
+    provider_native_compatible: tool.provider_native_compatible,
+    management_origin: tool.management_origin ?? "builtin",
+    delegate_tool_id: tool.delegate_tool_id ?? tool.tool_id,
+  };
+}
+
+function parseModelIds(text: string): string[] {
+  return Array.from(
+    new Set(
+      text
+        .split(/\r?\n|,/)
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0),
+    ),
+  );
+}
+
+function providerDraftInput(draft: ProviderDraftState): ProviderDefinitionInput {
+  return {
+    provider_id: draft.provider_id.trim(),
+    display_name: draft.display_name.trim(),
+    base_url: draft.base_url.trim(),
+    api_key_env: draft.api_key_env.trim(),
+    model_ids: parseModelIds(draft.model_ids_text),
+    class: draft.class_name.trim(),
+    supports_tools: draft.supports_tools,
+  };
+}
+
+function dynamicToolDraftInput(draft: DynamicToolDraftState): DynamicToolDefinitionInput {
+  return {
+    tool_id: draft.tool_id.trim(),
+    display_name: draft.display_name.trim(),
+    description: draft.description.trim(),
+    category: draft.category.trim(),
+    delegate_tool_id: draft.delegate_tool_id.trim(),
+    enabled_by_default: draft.enabled_by_default,
+  };
 }
 
 function parityIssueBadges(entry: ParityEntry): Array<{ label: string; tone: UiTone }> {
@@ -1747,100 +2052,312 @@ function renderProviderModels(target: HTMLElement, api: DashboardApi): void {
 }
 
 function renderDynamicToolsPanel(target: HTMLElement, api: DashboardApi): void {
-  const status = createStatusLine("Loading dynamic tool catalog...");
-  const table = document.createElement("div");
-  table.className = "tool-table";
-  table.setAttribute("data-testid", "dynamic-tools-info");
+  let toolRecords: DynamicToolUiRecord[] = [];
+  let draft = emptyDynamicToolDraftState();
+  let statusMessage = "Loading dynamic tool catalog...";
+  let statusTone: UiTone = "neutral";
 
-  clearAndAppend(
-    target,
-    createSectionHeader("Dynamic Tools", "Review tool exposure, safety, and native-schema compatibility without enabling mutating browser actions."),
-    createText("p", "Read-only and processing tools can be toggled here. Write-preview and fixture-only tools stay locked and browser-safe.", "panel-note"),
-    status,
-    table,
-  );
-
-  api.getDynamicTools().then((resp) => {
-    table.replaceChildren();
-    const tools = resp.tools || [];
-    if (tools.length === 0) {
-      setStatusLine(status, "No dynamic tools.", "warning");
-      return;
-    }
-
-    setStatusLine(status, "Dynamic tool catalog loaded.", "success");
-
-    const header = document.createElement("div");
-    header.className = "tool-row tool-header";
-    for (const label of ["Tool", "Safety", "Enabled", "MCP", "Native schema", "Cap / source"]) {
-      header.appendChild(createText("span", label, "tool-cell"));
-    }
-    table.appendChild(header);
-
-    for (const tool of tools) {
-      const row = document.createElement("div");
-      row.className = `tool-row${tool.safety_level !== "readonly" ? " tool-row-locked" : ""}`;
-
-      const nameCell = document.createElement("div");
-      nameCell.className = "tool-cell";
-      nameCell.appendChild(createText("strong", tool.display_name || tool.tool_id, "tool-title"));
-      nameCell.appendChild(createText("p", tool.tool_id, "tool-subtitle"));
-      row.appendChild(nameCell);
-
-      row.appendChild(createBadge(tool.safety_level.replace(/_/g, " "), toneFromQuality(tool.safety_level)));
-
-      const toggleCell = document.createElement("label");
-      toggleCell.className = "tool-cell tool-toggle-wrap";
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = tool.enabled;
-      cb.setAttribute("data-testid", `tool-toggle-${tool.tool_id.replace(/\./g, "-")}`);
-      const locked = tool.safety_level !== "readonly";
-      if (locked) {
-        cb.disabled = true;
+  const loadTools = async (message?: string, tone: UiTone = "success") => {
+    try {
+      const response = await api.getDynamicTools();
+      toolRecords = (response.tools ?? []).map(normalizeDynamicToolInfo);
+      if (!draft.delegate_tool_id) {
+        draft.delegate_tool_id = toolRecords.find((tool) => tool.management_origin === "builtin")?.tool_id ?? "";
       }
-      const enabledBadge = createBadge(cb.checked ? "on" : "off", cb.checked ? "success" : "warning");
-      const syncEnabledBadge = (): void => {
-        safeSetText(enabledBadge, cb.checked ? "on" : "off");
-        enabledBadge.className = `badge badge-${cb.checked ? "success" : "warning"}`;
+      statusMessage = message ?? (toolRecords.length > 0 ? "Dynamic tool management ready." : "No dynamic tools returned.");
+      statusTone = toolRecords.length > 0 ? tone : "warning";
+      paint();
+    } catch (error) {
+      statusMessage = error instanceof Error ? error.message : "Dynamic tools unavailable.";
+      statusTone = "danger";
+      paint();
+    }
+  };
+
+  const beginEdit = (tool: DynamicToolUiRecord) => {
+    draft = {
+      tool_id: tool.tool_id,
+      display_name: tool.display_name,
+      description: tool.description,
+      category: tool.category,
+      delegate_tool_id: tool.delegate_tool_id,
+      enabled_by_default: tool.enabled_by_default,
+    };
+    statusMessage = `Editing custom tool ${tool.tool_id}.`;
+    statusTone = "neutral";
+    paint();
+  };
+
+  const paint = () => {
+    const status = createStatusLine(statusMessage);
+    setStatusLine(status, statusMessage, statusTone);
+
+    const builtinTools = toolRecords.filter((tool) => tool.management_origin === "builtin");
+    const summaryBadges = createBadgeRow([
+      { label: `${toolRecords.length} tools`, tone: "accent" },
+      { label: `${toolRecords.filter((tool) => tool.enabled).length} enabled`, tone: "success" },
+      { label: `${toolRecords.filter((tool) => tool.management_origin === "custom_db").length} custom aliases`, tone: "neutral" },
+      { label: toolRecords.some((tool) => tool.safety_level !== "readonly") ? "locked write-adjacent tools present" : "readonly catalog only", tone: toolRecords.some((tool) => tool.safety_level !== "readonly") ? "warning" : "success" },
+    ]);
+
+    const shell = document.createElement("div");
+    shell.className = "management-shell";
+
+    const formCard = document.createElement("article");
+    formCard.className = "item-card management-card";
+    formCard.appendChild(createText("h3", draft.tool_id ? `Edit ${draft.tool_id}` : "Add custom dynamic tool"));
+    formCard.appendChild(
+      createText(
+        "p",
+        "Custom dynamic tools are safe aliases backed by built-in handlers, so the browser can manage add/edit/delete without unlocking arbitrary execution.",
+        "muted",
+      ),
+    );
+
+    const toolIdInput = document.createElement("input");
+    toolIdInput.type = "text";
+    toolIdInput.value = draft.tool_id;
+    toolIdInput.placeholder = "custom.read.alias";
+    toolIdInput.setAttribute("data-testid", "web-tool-id-input");
+
+    const displayNameInput = document.createElement("input");
+    displayNameInput.type = "text";
+    displayNameInput.value = draft.display_name;
+    displayNameInput.placeholder = "Custom Read Alias";
+    displayNameInput.setAttribute("data-testid", "web-tool-display-name-input");
+
+    const categoryInput = document.createElement("input");
+    categoryInput.type = "text";
+    categoryInput.value = draft.category;
+    categoryInput.placeholder = "custom_readonly";
+    categoryInput.setAttribute("data-testid", "web-tool-category-input");
+
+    const delegateSelect = document.createElement("select");
+    for (const builtinTool of builtinTools) {
+      const option = document.createElement("option");
+      option.value = builtinTool.tool_id;
+      safeSetText(option, `${builtinTool.display_name} (${builtinTool.tool_id})`);
+      if (builtinTool.tool_id === draft.delegate_tool_id) {
+        option.selected = true;
+      }
+      delegateSelect.appendChild(option);
+    }
+
+    const enabledByDefault = document.createElement("input");
+    enabledByDefault.type = "checkbox";
+    enabledByDefault.checked = draft.enabled_by_default;
+    enabledByDefault.setAttribute("data-testid", "web-tool-enabled-default-input");
+
+    const descriptionInput = document.createElement("textarea");
+    descriptionInput.value = draft.description;
+    descriptionInput.placeholder = "Alias around a built-in readonly tool";
+    descriptionInput.setAttribute("data-testid", "web-tool-description-input");
+
+    const formGrid = document.createElement("div");
+    formGrid.className = "grid two-col";
+    formGrid.appendChild(createControlField("Tool ID", toolIdInput));
+    formGrid.appendChild(createControlField("Display name", displayNameInput));
+    formGrid.appendChild(createControlField("Category", categoryInput));
+    formGrid.appendChild(createControlField("Delegate handler", delegateSelect));
+
+    const enabledLabel = document.createElement("label");
+    enabledLabel.className = "toggle-row";
+    enabledLabel.appendChild(enabledByDefault);
+    enabledLabel.appendChild(createText("span", "Enabled by default"));
+    formGrid.appendChild(createControlField("Default state", enabledLabel));
+
+    formCard.appendChild(formGrid);
+    formCard.appendChild(createControlField("Description", descriptionInput));
+
+    const formActions = document.createElement("div");
+    formActions.className = "button-row";
+
+    const saveButton = document.createElement("button");
+    saveButton.type = "button";
+    saveButton.textContent = "Save tool";
+    saveButton.setAttribute("data-testid", "web-tool-save");
+    saveButton.addEventListener("click", () => {
+      const nextDraft: DynamicToolDraftState = {
+        tool_id: toolIdInput.value,
+        display_name: displayNameInput.value,
+        description: descriptionInput.value,
+        category: categoryInput.value,
+        delegate_tool_id: delegateSelect.value,
+        enabled_by_default: enabledByDefault.checked,
       };
-      cb.addEventListener("change", async () => {
-        const previous = !cb.checked;
-        cb.disabled = true;
-        try {
-          const response = await fetch(`/api/tools/dynamic/${tool.tool_id}/enabled`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ enabled: cb.checked }),
-          });
-          if (!response.ok) {
-            throw new Error("toggle failed");
-          }
-          syncEnabledBadge();
-          setStatusLine(status, `${tool.tool_id}: ${cb.checked ? "enabled" : "disabled"}`, "success");
-        } catch {
-          cb.checked = previous;
-          syncEnabledBadge();
-          setStatusLine(status, "Toggle failed.", "danger");
-        } finally {
-          cb.disabled = locked;
-        }
-      });
-      toggleCell.appendChild(cb);
-      toggleCell.appendChild(enabledBadge);
-      if (cb.disabled) {
-        toggleCell.appendChild(createBadge("locked", "warning"));
+      const payload = dynamicToolDraftInput(nextDraft);
+      if (!payload.tool_id || !payload.display_name || !payload.description || !payload.category || !payload.delegate_tool_id) {
+        draft = nextDraft;
+        statusMessage = "Tool ID, display name, description, category, and delegate handler are required.";
+        statusTone = "warning";
+        paint();
+        return;
       }
-      row.appendChild(toggleCell);
+      void api.postDynamicToolDefinition(payload)
+        .then(async () => {
+          draft = emptyDynamicToolDraftState();
+          await loadTools(`Saved dynamic tool definition for ${payload.tool_id}.`);
+        })
+        .catch((error) => {
+          draft = nextDraft;
+          statusMessage = error instanceof Error ? error.message : "Dynamic tool save failed.";
+          statusTone = "danger";
+          paint();
+        });
+    });
 
-      row.appendChild(createBadge(yesNo(tool.mcp_exposed), toneFromBoolean(tool.mcp_exposed)));
-      row.appendChild(createBadge(yesNo(tool.provider_native_compatible), toneFromBoolean(tool.provider_native_compatible)));
-      row.appendChild(createText("span", `${tool.safety_level === "readonly" ? "read-only cap" : "locked cap"} · ${toolSourceSummary(tool)}`, "tool-cell tool-subtitle"));
-      table.appendChild(row);
+    const resetButton = document.createElement("button");
+    resetButton.type = "button";
+    resetButton.textContent = "Reset";
+    resetButton.addEventListener("click", () => {
+      draft = emptyDynamicToolDraftState();
+      draft.delegate_tool_id = builtinTools[0]?.tool_id ?? "";
+      statusMessage = "Dynamic tool form reset.";
+      statusTone = "neutral";
+      paint();
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.textContent = "Delete custom tool";
+    deleteButton.disabled = draft.tool_id.trim().length === 0;
+    deleteButton.addEventListener("click", () => {
+      const toolId = toolIdInput.value.trim();
+      if (!toolId) {
+        return;
+      }
+      void api.deleteDynamicToolDefinition(toolId)
+        .then(async () => {
+          draft = emptyDynamicToolDraftState();
+          draft.delegate_tool_id = builtinTools[0]?.tool_id ?? "";
+          await loadTools(`Deleted dynamic tool ${toolId}.`, "warning");
+        })
+        .catch((error) => {
+          statusMessage = error instanceof Error ? error.message : "Dynamic tool delete failed.";
+          statusTone = "danger";
+          paint();
+        });
+    });
+
+    formActions.appendChild(saveButton);
+    formActions.appendChild(resetButton);
+    formActions.appendChild(deleteButton);
+    formCard.appendChild(formActions);
+
+    const listCard = document.createElement("article");
+    listCard.className = "item-card management-card";
+    listCard.appendChild(createText("h3", "Dynamic tool catalog"));
+    listCard.appendChild(createText("p", "Toggle readonly tool exposure here and use Edit/Delete on custom aliases to keep the browser UI as the control plane.", "muted"));
+
+    const listGrid = document.createElement("div");
+    listGrid.className = "grid two-col management-list";
+    if (toolRecords.length === 0) {
+      listGrid.appendChild(createText("p", "No dynamic tools returned by the backend."));
     }
-  }).catch(() => {
-    setStatusLine(status, "Dynamic tools unavailable.", "danger");
-  });
+
+    for (const tool of toolRecords) {
+      const card = document.createElement("article");
+      card.className = "item-card management-entity-card";
+
+      const header = document.createElement("div");
+      header.className = "card-header";
+      const titleWrap = document.createElement("div");
+      titleWrap.appendChild(createText("h3", tool.display_name));
+      titleWrap.appendChild(createText("p", tool.tool_id, "muted"));
+      header.appendChild(titleWrap);
+      header.appendChild(createBadge(tool.enabled ? "enabled" : "disabled", tool.enabled ? "success" : "warning"));
+      card.appendChild(header);
+      card.appendChild(
+        createChipRow([
+          { label: tool.management_origin === "custom_db" ? "custom alias" : "built-in", tone: tool.management_origin === "custom_db" ? "accent" : "neutral" },
+          { label: tool.safety_level.replace(/_/g, " "), tone: toneFromQuality(tool.safety_level) },
+          { label: tool.mcp_exposed ? "mcp exposed" : "local only", tone: tool.mcp_exposed ? "success" : "neutral" },
+          { label: tool.delegate_tool_id, tone: "neutral" },
+        ]),
+      );
+      card.appendChild(
+        createInfoGrid([
+          ["Category", tool.category],
+          ["Enabled by default", yesNo(tool.enabled_by_default)],
+          ["Native schema", yesNo(tool.provider_native_compatible)],
+          ["Source", toolSourceSummary(tool)],
+        ]),
+      );
+      card.appendChild(createText("p", tool.description, "muted"));
+
+      const actions = document.createElement("div");
+      actions.className = "button-row";
+
+      const toggleWrap = document.createElement("label");
+      toggleWrap.className = "toggle-row";
+      const enabledToggle = document.createElement("input");
+      enabledToggle.type = "checkbox";
+      enabledToggle.checked = tool.enabled;
+      enabledToggle.disabled = tool.safety_level !== "readonly";
+      enabledToggle.setAttribute("data-testid", `tool-toggle-${tool.tool_id.replace(/\./g, "-")}`);
+      enabledToggle.addEventListener("change", () => {
+        void api.postDynamicToolEnabled(tool.tool_id, enabledToggle.checked)
+          .then(async () => {
+            await loadTools(`${tool.tool_id}: ${enabledToggle.checked ? "enabled" : "disabled"}.`);
+          })
+          .catch((error) => {
+            statusMessage = error instanceof Error ? error.message : "Dynamic tool toggle failed.";
+            statusTone = "danger";
+            paint();
+          });
+      });
+      toggleWrap.appendChild(enabledToggle);
+      toggleWrap.appendChild(createText("span", tool.safety_level === "readonly" ? "Enabled" : "Locked"));
+      actions.appendChild(toggleWrap);
+
+      if (tool.management_origin === "custom_db") {
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.textContent = "Edit";
+        editButton.addEventListener("click", () => {
+          beginEdit(tool);
+        });
+        actions.appendChild(editButton);
+
+        const deleteCustom = document.createElement("button");
+        deleteCustom.type = "button";
+        deleteCustom.textContent = "Delete";
+        deleteCustom.addEventListener("click", () => {
+          void api.deleteDynamicToolDefinition(tool.tool_id)
+            .then(async () => {
+              if (draft.tool_id === tool.tool_id) {
+                draft = emptyDynamicToolDraftState();
+                draft.delegate_tool_id = builtinTools[0]?.tool_id ?? "";
+              }
+              await loadTools(`Deleted dynamic tool ${tool.tool_id}.`, "warning");
+            })
+            .catch((error) => {
+              statusMessage = error instanceof Error ? error.message : "Dynamic tool delete failed.";
+              statusTone = "danger";
+              paint();
+            });
+        });
+        actions.appendChild(deleteCustom);
+      }
+
+      card.appendChild(actions);
+      listGrid.appendChild(card);
+    }
+
+    listCard.appendChild(listGrid);
+    shell.appendChild(formCard);
+    shell.appendChild(listCard);
+
+    clearAndAppend(
+      target,
+      createSectionHeader("Dynamic Tools", "Manage live readonly tool exposure and CRUD custom safe aliases from the browser instead of treating this page as a static catalog."),
+      summaryBadges,
+      status,
+      shell,
+    );
+  };
+
+  void loadTools();
 }
 
 function renderPartnerPlannerReadiness(target: HTMLElement, api: DashboardApi): void {
@@ -3063,26 +3580,371 @@ function renderConfig(
 function renderProviders(
   target: HTMLElement,
   providers: Awaited<ReturnType<DashboardApi["getProviders"]>>,
+  api: DashboardApi,
 ): void {
-  const grid = document.createElement("div");
-  grid.className = "grid three-col";
+  let providerRecords = providers.providers.map(normalizeProviderCard);
+  let draft = emptyProviderDraftState();
+  let statusMessage = providerRecords.length > 0
+    ? "Provider management ready. Use this workspace to manage providers instead of editing files by hand."
+    : "No providers configured yet. Add one below or verify the configured provider file and API key env var wiring.";
+  let statusTone: UiTone = providerRecords.length > 0 ? "success" : "warning";
 
-  for (const provider of providers.providers) {
-    grid.appendChild(
-      renderCard(provider.display_name, [
-        renderKeyValue("ID", provider.provider_id),
-        renderKeyValue("api_key_env", provider.api_key_env ?? "none"),
-        renderKeyValue("api_key_present", formatStatus(provider.api_key_present)),
-        renderKeyValue("model_count", provider.model_count),
-      ]),
+  const loadProviderMetadata = async (providerId: string) => {
+    const response = await api.getModels().catch(() => ({ ok: true, providers: [] }));
+    const match = (response.providers ?? []).find((provider) => provider.provider_id === providerId);
+    return {
+      model_ids_text: match ? match.models.map((model) => model.model).join("\n") : "",
+      supports_tools: match ? match.models.some((model) => model.quality !== "unsupported_tools") : true,
+    };
+  };
+
+  const refreshProviders = async (message: string, tone: UiTone = "success") => {
+    const next = await api.getProviders();
+    providerRecords = next.providers.map(normalizeProviderCard);
+    statusMessage = message;
+    statusTone = tone;
+    paint();
+  };
+
+  const beginEdit = async (provider: ProviderUiRecord) => {
+    const metadata = await loadProviderMetadata(provider.provider_id);
+    draft = {
+      provider_id: provider.provider_id,
+      display_name: provider.display_name,
+      base_url: provider.base_url,
+      api_key_env: provider.api_key_env,
+      model_ids_text: metadata.model_ids_text,
+      class_name: provider.class_name,
+      supports_tools: metadata.supports_tools,
+    };
+    statusMessage = `Editing custom provider ${provider.provider_id}.`;
+    statusTone = "neutral";
+    paint();
+  };
+
+  const paint = () => {
+    const status = createStatusLine(statusMessage);
+    setStatusLine(status, statusMessage, statusTone);
+
+    const summaryBadges = createBadgeRow([
+      { label: `${providerRecords.length} providers`, tone: "accent" },
+      { label: `${providerRecords.filter((provider) => provider.enabled).length} enabled`, tone: "success" },
+      { label: `${providerRecords.filter((provider) => provider.management_origin === "custom_db").length} custom`, tone: "neutral" },
+      { label: `${providerRecords.filter((provider) => provider.api_key_env && !provider.api_key_present).length} keys missing`, tone: providerRecords.some((provider) => provider.api_key_env && !provider.api_key_present) ? "warning" : "success" },
+    ]);
+
+    const shell = document.createElement("div");
+    shell.className = "management-shell";
+
+    const formCard = document.createElement("article");
+    formCard.className = "item-card management-card";
+    formCard.appendChild(createText("h3", draft.provider_id ? `Edit ${draft.provider_id}` : "Add custom provider"));
+    formCard.appendChild(
+      createText(
+        "p",
+        "Custom providers persist in the browser settings DB and are merged into the live runtime catalog immediately.",
+        "muted",
+      ),
     );
-  }
 
-  if (providers.providers.length === 0) {
-    grid.appendChild(createText("p", "No providers configured. Check your provider config file or set an API key env var (e.g. GROQ_API_KEY or OPENROUTER_API_KEY) and restart the dashboard."));
-  }
+    const providerIdInput = document.createElement("input");
+    providerIdInput.type = "text";
+    providerIdInput.value = draft.provider_id;
+    providerIdInput.placeholder = "custom-provider";
+    providerIdInput.setAttribute("data-testid", "web-provider-id-input");
 
-  clearAndAppend(target, createText("h2", "Providers"), grid);
+    const displayNameInput = document.createElement("input");
+    displayNameInput.type = "text";
+    displayNameInput.value = draft.display_name;
+    displayNameInput.placeholder = "Custom Provider";
+    displayNameInput.setAttribute("data-testid", "web-provider-display-name-input");
+
+    const baseUrlInput = document.createElement("input");
+    baseUrlInput.type = "url";
+    baseUrlInput.value = draft.base_url;
+    baseUrlInput.placeholder = "https://api.example.com/v1";
+    baseUrlInput.setAttribute("data-testid", "web-provider-base-url-input");
+
+    const apiKeyEnvInput = document.createElement("input");
+    apiKeyEnvInput.type = "text";
+    apiKeyEnvInput.value = draft.api_key_env;
+    apiKeyEnvInput.placeholder = "CUSTOM_PROVIDER_API_KEY";
+    apiKeyEnvInput.setAttribute("data-testid", "web-provider-api-key-env-input");
+
+    const classSelect = document.createElement("select");
+    for (const option of PROVIDER_CLASS_OPTIONS) {
+      const element = document.createElement("option");
+      element.value = option;
+      safeSetText(element, option);
+      if (option === draft.class_name) {
+        element.selected = true;
+      }
+      classSelect.appendChild(element);
+    }
+
+    const supportsTools = document.createElement("input");
+    supportsTools.type = "checkbox";
+    supportsTools.checked = draft.supports_tools;
+
+    const modelIdsInput = document.createElement("textarea");
+    modelIdsInput.value = draft.model_ids_text;
+    modelIdsInput.placeholder = "model-one\nmodel-two";
+    modelIdsInput.setAttribute("data-testid", "web-provider-model-ids-input");
+
+    const formGrid = document.createElement("div");
+    formGrid.className = "grid two-col";
+    formGrid.appendChild(createControlField("Provider ID", providerIdInput));
+    formGrid.appendChild(createControlField("Display name", displayNameInput));
+    formGrid.appendChild(createControlField("Base URL", baseUrlInput));
+    formGrid.appendChild(createControlField("API key env", apiKeyEnvInput));
+    formGrid.appendChild(createControlField("Provider class", classSelect));
+
+    const supportsToolsLabel = document.createElement("label");
+    supportsToolsLabel.className = "toggle-row";
+    supportsToolsLabel.appendChild(supportsTools);
+    supportsToolsLabel.appendChild(createText("span", "Supports tools"));
+    formGrid.appendChild(createControlField("Capability", supportsToolsLabel));
+
+    formCard.appendChild(formGrid);
+    formCard.appendChild(createControlField("Model IDs", modelIdsInput));
+
+    const formActions = document.createElement("div");
+    formActions.className = "button-row";
+
+    const saveButton = document.createElement("button");
+    saveButton.type = "button";
+    saveButton.textContent = "Save provider";
+    saveButton.setAttribute("data-testid", "web-provider-save");
+    saveButton.addEventListener("click", () => {
+      const nextDraft: ProviderDraftState = {
+        provider_id: providerIdInput.value,
+        display_name: displayNameInput.value,
+        base_url: baseUrlInput.value,
+        api_key_env: apiKeyEnvInput.value,
+        model_ids_text: modelIdsInput.value,
+        class_name: classSelect.value,
+        supports_tools: supportsTools.checked,
+      };
+      const payload = providerDraftInput(nextDraft);
+      if (!payload.provider_id || !payload.display_name || !payload.base_url || payload.model_ids.length === 0) {
+        draft = nextDraft;
+        statusMessage = "Provider ID, display name, base URL, and at least one model ID are required.";
+        statusTone = "warning";
+        paint();
+        return;
+      }
+      void api.postProviderDefinition(payload)
+        .then(async () => {
+          draft = emptyProviderDraftState();
+          await refreshProviders(`Saved provider definition for ${payload.provider_id}.`);
+        })
+        .catch((error) => {
+          draft = nextDraft;
+          statusMessage = error instanceof Error ? error.message : "Provider save failed.";
+          statusTone = "danger";
+          paint();
+        });
+    });
+
+    const resetButton = document.createElement("button");
+    resetButton.type = "button";
+    resetButton.textContent = "Reset";
+    resetButton.addEventListener("click", () => {
+      draft = emptyProviderDraftState();
+      statusMessage = "Provider form reset.";
+      statusTone = "neutral";
+      paint();
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.textContent = "Delete custom provider";
+    deleteButton.disabled = draft.provider_id.trim().length === 0;
+    deleteButton.addEventListener("click", () => {
+      const providerId = providerIdInput.value.trim();
+      if (!providerId) {
+        return;
+      }
+      void api.deleteProviderDefinition(providerId)
+        .then(async () => {
+          draft = emptyProviderDraftState();
+          await refreshProviders(`Deleted custom provider ${providerId}.`, "warning");
+        })
+        .catch((error) => {
+          statusMessage = error instanceof Error ? error.message : "Provider delete failed.";
+          statusTone = "danger";
+          paint();
+        });
+    });
+
+    formActions.appendChild(saveButton);
+    formActions.appendChild(resetButton);
+    formActions.appendChild(deleteButton);
+    formCard.appendChild(formActions);
+
+    const listCard = document.createElement("article");
+    listCard.className = "item-card management-card";
+    listCard.appendChild(createText("h3", "Configured providers"));
+    listCard.appendChild(createText("p", "Each provider card can toggle enablement, manage its key, and open custom definitions for editing.", "muted"));
+
+    const listGrid = document.createElement("div");
+    listGrid.className = "grid two-col management-list";
+    if (providerRecords.length === 0) {
+      listGrid.appendChild(createText("p", "No providers configured. Add one with the form on the left or verify the provider config file and API key env var setup."));
+    }
+
+    for (const provider of providerRecords) {
+      const card = document.createElement("article");
+      card.className = "item-card management-entity-card";
+
+      const header = document.createElement("div");
+      header.className = "card-header";
+      const titleWrap = document.createElement("div");
+      titleWrap.appendChild(createText("h3", provider.display_name));
+      titleWrap.appendChild(createText("p", provider.provider_id, "muted"));
+      header.appendChild(titleWrap);
+      header.appendChild(
+        createBadge(
+          provider.enabled ? "enabled" : "disabled",
+          provider.enabled ? "success" : "warning",
+        ),
+      );
+      card.appendChild(header);
+      card.appendChild(
+        createChipRow([
+          { label: provider.management_origin === "custom_db" ? "custom provider" : "built-in", tone: provider.management_origin === "custom_db" ? "accent" : "neutral" },
+          { label: provider.kind.replace(/_/g, " "), tone: "neutral" },
+          { label: provider.api_key_present ? "key present" : "key missing", tone: provider.api_key_present ? "success" : "warning" },
+          { label: provider.api_key_source.replace(/_/g, " "), tone: "neutral" },
+        ]),
+      );
+      card.appendChild(
+        createInfoGrid([
+          ["Class", provider.class_name.replace(/_/g, " ")],
+          ["Models", String(provider.model_count)],
+          ["Base URL", provider.base_url || "n/a"],
+          ["API key env", provider.api_key_env || "none"],
+        ]),
+      );
+
+      const actions = document.createElement("div");
+      actions.className = "button-row";
+
+      const enableWrap = document.createElement("label");
+      enableWrap.className = "toggle-row";
+      const enabledToggle = document.createElement("input");
+      enabledToggle.type = "checkbox";
+      enabledToggle.checked = provider.enabled;
+      enabledToggle.addEventListener("change", () => {
+        void api.postProviderEnabled(provider.provider_id, enabledToggle.checked)
+          .then(async () => {
+            await refreshProviders(`Provider ${enabledToggle.checked ? "enabled" : "disabled"}: ${provider.provider_id}.`);
+          })
+          .catch((error) => {
+            statusMessage = error instanceof Error ? error.message : "Provider enablement update failed.";
+            statusTone = "danger";
+            paint();
+          });
+      });
+      enableWrap.appendChild(enabledToggle);
+      enableWrap.appendChild(createText("span", "Enabled"));
+      actions.appendChild(enableWrap);
+
+      if (provider.api_key_env) {
+        const secretInput = document.createElement("input");
+        secretInput.type = "password";
+        secretInput.placeholder = `Save ${provider.api_key_env}`;
+        secretInput.autocomplete = "off";
+        secretInput.className = "management-secret-input";
+        actions.appendChild(secretInput);
+
+        const saveSecret = document.createElement("button");
+        saveSecret.type = "button";
+        saveSecret.textContent = provider.api_key_present ? "Update key" : "Save key";
+        saveSecret.addEventListener("click", () => {
+          const value = secretInput.value.trim();
+          if (!value) {
+            statusMessage = `Enter a value before saving ${provider.api_key_env}.`;
+            statusTone = "warning";
+            paint();
+            return;
+          }
+          void api.postProviderSecret(provider.provider_id, value)
+            .then(async () => {
+              await refreshProviders(`Saved key for ${provider.provider_id}.`);
+            })
+            .catch((error) => {
+              statusMessage = error instanceof Error ? error.message : "Provider key save failed.";
+              statusTone = "danger";
+              paint();
+            });
+        });
+        actions.appendChild(saveSecret);
+
+        const deleteSecret = document.createElement("button");
+        deleteSecret.type = "button";
+        deleteSecret.textContent = "Delete key";
+        deleteSecret.addEventListener("click", () => {
+          void api.deleteProviderSecret(provider.provider_id)
+            .then(async () => {
+              await refreshProviders(`Deleted key for ${provider.provider_id}.`, "warning");
+            })
+            .catch((error) => {
+              statusMessage = error instanceof Error ? error.message : "Provider key delete failed.";
+              statusTone = "danger";
+              paint();
+            });
+        });
+        actions.appendChild(deleteSecret);
+      }
+
+      if (provider.management_origin === "custom_db") {
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.textContent = "Edit";
+        editButton.addEventListener("click", () => {
+          void beginEdit(provider);
+        });
+        actions.appendChild(editButton);
+
+        const deleteCustom = document.createElement("button");
+        deleteCustom.type = "button";
+        deleteCustom.textContent = "Delete";
+        deleteCustom.addEventListener("click", () => {
+          void api.deleteProviderDefinition(provider.provider_id)
+            .then(async () => {
+              if (draft.provider_id === provider.provider_id) {
+                draft = emptyProviderDraftState();
+              }
+              await refreshProviders(`Deleted custom provider ${provider.provider_id}.`, "warning");
+            })
+            .catch((error) => {
+              statusMessage = error instanceof Error ? error.message : "Provider delete failed.";
+              statusTone = "danger";
+              paint();
+            });
+        });
+        actions.appendChild(deleteCustom);
+      }
+
+      card.appendChild(actions);
+      listGrid.appendChild(card);
+    }
+
+    listCard.appendChild(listGrid);
+    shell.appendChild(formCard);
+    shell.appendChild(listCard);
+
+    clearAndAppend(
+      target,
+      createSectionHeader("Providers", "Use the browser as a real provider management surface: add/edit/delete custom providers, toggle them, and manage encrypted provider keys."),
+      summaryBadges,
+      status,
+      shell,
+    );
+  };
+
+  paint();
 }
 
 function renderCliEngines(
@@ -4052,7 +4914,7 @@ async function refreshDashboard(
       }
     });
 
-    renderProviders(elements.providers, providers);
+    renderProviders(elements.providers, providers, api);
     renderCliEngines(elements.cliEngines, cliEngines, validations);
     renderTools(elements.tools, tools);
     renderCache(elements.cache, cache, async (resultEl, button) => {

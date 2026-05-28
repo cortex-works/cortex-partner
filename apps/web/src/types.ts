@@ -63,15 +63,49 @@ export interface ProviderCard {
   provider_id: string;
   display_name: string;
   kind: string;
+  class?: string;
+  base_url?: string | null;
+  management_origin?: string;
+  enabled?: boolean;
   model_count: number;
   api_key_env?: string | null;
   api_key_present: boolean;
+  api_key_source?: string;
 }
 
 export interface ProvidersResponse {
   ok: boolean;
   status: string;
   providers: ProviderCard[];
+}
+
+export interface ProviderDefinitionInput {
+  provider_id: string;
+  display_name: string;
+  base_url: string;
+  api_key_env: string;
+  model_ids: string[];
+  class: string;
+  supports_tools: boolean;
+}
+
+export interface ProviderDefinitionMutationResponse {
+  ok: boolean;
+  provider_id: string;
+  deleted: boolean;
+  management_origin?: string;
+}
+
+export interface ProviderEnabledMutationResponse {
+  ok: boolean;
+  provider_id: string;
+  enabled: boolean;
+}
+
+export interface ProviderSecretMutationResponse {
+  ok: boolean;
+  provider_id: string;
+  stored: boolean;
 }
 
 export interface CliEngineCard {
@@ -587,16 +621,44 @@ export interface ProviderModelsResponse {
 export interface DynamicToolInfo {
   tool_id: string;
   display_name: string;
+  description?: string;
+  category?: string;
   safety_level: string;
+  enabled_by_default?: boolean;
   enabled: boolean;
   mcp_exposed: boolean;
   provider_native_compatible: boolean;
+  management_origin?: string;
+  delegate_tool_id?: string;
 }
 
 export interface DynamicToolsResponse {
   ok: boolean;
   tools?: DynamicToolInfo[];
   groups?: Array<{ group_id: string; enabled: boolean; tools: string[] }>;
+}
+
+export interface DynamicToolDefinitionInput {
+  tool_id: string;
+  display_name: string;
+  description: string;
+  category: string;
+  delegate_tool_id: string;
+  enabled_by_default: boolean;
+}
+
+export interface DynamicToolDefinitionMutationResponse {
+  ok: boolean;
+  tool_id: string;
+  deleted: boolean;
+  management_origin?: string;
+  delegate_tool_id?: string;
+}
+
+export interface DynamicToolEnabledMutationResponse {
+  ok: boolean;
+  tool_id: string;
+  enabled: boolean;
 }
 
 export interface RoutingPlan {

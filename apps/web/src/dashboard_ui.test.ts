@@ -48,11 +48,42 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
           provider_id: "openrouter",
           display_name: "OpenRouter",
           kind: "open_ai_compatible",
+          class: "free_cloud",
+          base_url: "https://openrouter.ai/api/v1",
+          management_origin: "builtin",
+          enabled: true,
           model_count: 1,
           api_key_env: "OPENROUTER_API_KEY",
           api_key_present: false,
+          api_key_source: "missing",
         },
       ],
+    }),
+    postProviderDefinition: async (input) => ({
+      ok: true,
+      provider_id: input.provider_id,
+      deleted: false,
+      management_origin: "custom_db",
+    }),
+    deleteProviderDefinition: async (providerId) => ({
+      ok: true,
+      provider_id: providerId,
+      deleted: true,
+    }),
+    postProviderEnabled: async (providerId, enabled) => ({
+      ok: true,
+      provider_id: providerId,
+      enabled,
+    }),
+    postProviderSecret: async (providerId) => ({
+      ok: true,
+      provider_id: providerId,
+      stored: true,
+    }),
+    deleteProviderSecret: async (providerId) => ({
+      ok: true,
+      provider_id: providerId,
+      stored: false,
     }),
     getCliEngines: async () => ({
       ok: true,
@@ -441,12 +472,34 @@ function mockApi(overrides?: Partial<DashboardApi>): DashboardApi {
         {
           tool_id: "project.git.status",
           display_name: "Git Status",
+          description: "Return compact git status output",
+          category: "readonly",
           safety_level: "readonly",
+          enabled_by_default: true,
           enabled: true,
           mcp_exposed: true,
           provider_native_compatible: true,
+          management_origin: "builtin",
+          delegate_tool_id: "project.git.status",
         },
       ],
+    }),
+    postDynamicToolEnabled: async (toolId, enabled) => ({
+      ok: true,
+      tool_id: toolId,
+      enabled,
+    }),
+    postDynamicToolDefinition: async (input) => ({
+      ok: true,
+      tool_id: input.tool_id,
+      deleted: false,
+      management_origin: "custom_db",
+      delegate_tool_id: input.delegate_tool_id,
+    }),
+    deleteDynamicToolDefinition: async (toolId) => ({
+      ok: true,
+      tool_id: toolId,
+      deleted: true,
     }),
     getRoutingPlan: async () => ({
       ok: true,
@@ -893,6 +946,208 @@ describe("dashboard render safety", () => {
     expect(settingsPanel?.hidden).toBe(false);
     expect(mobileSelect?.value).toBe("settings");
     expect(settingsPanel?.textContent).toContain("Provider, model, tool, cache, and local data controls");
+  });
+
+  it("providers shortcut focuses the provider workspace instead of leaving settings hub visible", async () => {
+    const root = document.createElement("div");
+
+    await mountDashboard(root, mockApi());
+
+    (root.querySelector("[data-dashboard-view-trigger='settings']") as HTMLButtonElement | null)?.click();
+    (root.querySelector("[data-settings-shortcut='providers']") as HTMLAnchorElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(root.querySelector("[data-settings-title]")?.textContent).toContain("Manage providers and provider secrets");
+    expect((root.querySelector("#providers") as HTMLElement | null)?.hidden).toBe(false);
+    expect((root.querySelector("#config") as HTMLElement | null)?.hidden).toBe(true);
+  });
+
+  it("providers workspace renders real management controls", async () => {
+    const root = document.createElement("div");
+
+    await mountDashboard(root, mockApi());
+
+    (root.querySelector("[data-dashboard-view-trigger='settings']") as HTMLButtonElement | null)?.click();
+    (root.querySelector("[data-settings-shortcut='providers']") as HTMLAnchorElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(root.querySelector("[data-testid='web-provider-id-input']")).toBeTruthy();
+    expect(root.querySelector("[data-testid='web-provider-save']")).toBeTruthy();
+    expect(root.querySelector("#providers")?.textContent).toContain("Save key");
+  });
+
+  it("saving a custom provider calls the provider definition API", async () => {
+    const root = document.createElement("div");
+    const getProviders = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: "ok",
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            kind: "open_ai_compatible",
+            class: "free_cloud",
+            base_url: "https://openrouter.ai/api/v1",
+            management_origin: "builtin",
+            enabled: true,
+            model_count: 1,
+            api_key_env: "OPENROUTER_API_KEY",
+            api_key_present: false,
+            api_key_source: "missing",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: "ok",
+        providers: [
+          {
+            provider_id: "openrouter",
+            display_name: "OpenRouter",
+            kind: "open_ai_compatible",
+            class: "free_cloud",
+            base_url: "https://openrouter.ai/api/v1",
+            management_origin: "builtin",
+            enabled: true,
+            model_count: 1,
+            api_key_env: "OPENROUTER_API_KEY",
+            api_key_present: false,
+            api_key_source: "missing",
+          },
+          {
+            provider_id: "custom-provider",
+            display_name: "Custom Provider",
+            kind: "open_ai_compatible",
+            class: "cheap_cloud",
+            base_url: "https://api.example.com/v1",
+            management_origin: "custom_db",
+            enabled: true,
+            model_count: 2,
+            api_key_env: "CUSTOM_PROVIDER_API_KEY",
+            api_key_present: false,
+            api_key_source: "missing",
+          },
+        ],
+      });
+    const postProviderDefinition = vi.fn().mockResolvedValue({
+      ok: true,
+      provider_id: "custom-provider",
+      deleted: false,
+      management_origin: "custom_db",
+    });
+
+    await mountDashboard(root, mockApi({ getProviders, postProviderDefinition }));
+
+    (root.querySelector("[data-dashboard-view-trigger='settings']") as HTMLButtonElement | null)?.click();
+    (root.querySelector("[data-settings-shortcut='providers']") as HTMLAnchorElement | null)?.click();
+
+    (root.querySelector("[data-testid='web-provider-id-input']") as HTMLInputElement | null)!.value = "custom-provider";
+    (root.querySelector("[data-testid='web-provider-display-name-input']") as HTMLInputElement | null)!.value = "Custom Provider";
+    (root.querySelector("[data-testid='web-provider-base-url-input']") as HTMLInputElement | null)!.value = "https://api.example.com/v1";
+    (root.querySelector("[data-testid='web-provider-api-key-env-input']") as HTMLInputElement | null)!.value = "CUSTOM_PROVIDER_API_KEY";
+    (root.querySelector("[data-testid='web-provider-model-ids-input']") as HTMLTextAreaElement | null)!.value = "model-one\nmodel-two";
+    (root.querySelector("[data-testid='web-provider-save']") as HTMLButtonElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(postProviderDefinition).toHaveBeenCalledWith({
+      provider_id: "custom-provider",
+      display_name: "Custom Provider",
+      base_url: "https://api.example.com/v1",
+      api_key_env: "CUSTOM_PROVIDER_API_KEY",
+      model_ids: ["model-one", "model-two"],
+      class: "free_cloud",
+      supports_tools: true,
+    });
+    expect(root.querySelector("#providers")?.textContent).toContain("custom-provider");
+  });
+
+  it("dynamic tools workspace renders CRUD controls and saves custom aliases", async () => {
+    const root = document.createElement("div");
+    const getDynamicTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        tools: [
+          {
+            tool_id: "project.git.status",
+            display_name: "Git Status",
+            description: "Return compact git status output",
+            category: "readonly",
+            safety_level: "readonly",
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+            provider_native_compatible: true,
+            management_origin: "builtin",
+            delegate_tool_id: "project.git.status",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        tools: [
+          {
+            tool_id: "project.git.status",
+            display_name: "Git Status",
+            description: "Return compact git status output",
+            category: "readonly",
+            safety_level: "readonly",
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+            provider_native_compatible: true,
+            management_origin: "builtin",
+            delegate_tool_id: "project.git.status",
+          },
+          {
+            tool_id: "custom.read.alias",
+            display_name: "Custom Read Alias",
+            description: "Alias around git status",
+            category: "custom_readonly",
+            safety_level: "readonly",
+            enabled_by_default: true,
+            enabled: true,
+            mcp_exposed: true,
+            provider_native_compatible: true,
+            management_origin: "custom_db",
+            delegate_tool_id: "project.git.status",
+          },
+        ],
+      });
+    const postDynamicToolDefinition = vi.fn().mockResolvedValue({
+      ok: true,
+      tool_id: "custom.read.alias",
+      deleted: false,
+      management_origin: "custom_db",
+      delegate_tool_id: "project.git.status",
+    });
+
+    await mountDashboard(root, mockApi({ getDynamicTools, postDynamicToolDefinition }));
+
+    (root.querySelector("[data-dashboard-view-trigger='settings']") as HTMLButtonElement | null)?.click();
+    (root.querySelector("[data-settings-shortcut='dynamic-tools-panel']") as HTMLAnchorElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(root.querySelector("[data-testid='web-tool-id-input']")).toBeTruthy();
+
+    (root.querySelector("[data-testid='web-tool-id-input']") as HTMLInputElement | null)!.value = "custom.read.alias";
+    (root.querySelector("[data-testid='web-tool-display-name-input']") as HTMLInputElement | null)!.value = "Custom Read Alias";
+    (root.querySelector("[data-testid='web-tool-category-input']") as HTMLInputElement | null)!.value = "custom_readonly";
+    (root.querySelector("[data-testid='web-tool-description-input']") as HTMLTextAreaElement | null)!.value = "Alias around git status";
+    (root.querySelector("[data-testid='web-tool-save']") as HTMLButtonElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(postDynamicToolDefinition).toHaveBeenCalledWith({
+      tool_id: "custom.read.alias",
+      display_name: "Custom Read Alias",
+      description: "Alias around git status",
+      category: "custom_readonly",
+      delegate_tool_id: "project.git.status",
+      enabled_by_default: true,
+    });
+    expect(root.querySelector("#dynamic-tools-panel")?.textContent).toContain("custom.read.alias");
   });
 
   it("provider card with malicious display_name does not create script/img nodes", async () => {

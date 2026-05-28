@@ -20,7 +20,11 @@ import type {
   MixedModePlansResponse,
   PlanExecuteRequest,
   PlanExecuteResponse,
+  ProviderDefinitionInput,
+  ProviderDefinitionMutationResponse,
+  ProviderEnabledMutationResponse,
   ProvidersResponse,
+  ProviderSecretMutationResponse,
   SetupActionResponse,
   SetupCliEnginesResponse,
   SetupProvidersResponse,
@@ -34,6 +38,9 @@ import type {
   AlphaReportResponse,
   AlphaStatusResponse,
   ToolsResponse,
+  DynamicToolDefinitionInput,
+  DynamicToolDefinitionMutationResponse,
+  DynamicToolEnabledMutationResponse,
   DynamicToolsResponse,
   PartnerPlannerGuardrails,
   PartnerBudgetResponse,
@@ -143,6 +150,59 @@ export function getConfigStatus(): Promise<ConfigStatusResponse> {
 
 export function getProviders(): Promise<ProvidersResponse> {
   return requestJson<ProvidersResponse>("/api/providers");
+}
+
+export function postProviderDefinition(
+  input: ProviderDefinitionInput,
+): Promise<ProviderDefinitionMutationResponse> {
+  return requestJson<ProviderDefinitionMutationResponse>("/api/providers", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteProviderDefinition(
+  providerId: string,
+): Promise<ProviderDefinitionMutationResponse> {
+  return requestJson<ProviderDefinitionMutationResponse>(
+    `/api/providers/${encodeURIComponent(providerId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function postProviderEnabled(
+  providerId: string,
+  enabled: boolean,
+): Promise<ProviderEnabledMutationResponse> {
+  return requestJson<ProviderEnabledMutationResponse>(
+    `/api/providers/${encodeURIComponent(providerId)}/enabled`,
+    {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    },
+  );
+}
+
+export function postProviderSecret(
+  providerId: string,
+  apiKey: string,
+): Promise<ProviderSecretMutationResponse> {
+  return requestJson<ProviderSecretMutationResponse>(
+    `/api/providers/${encodeURIComponent(providerId)}/secret`,
+    {
+      method: "POST",
+      body: JSON.stringify({ api_key: apiKey }),
+    },
+  );
+}
+
+export function deleteProviderSecret(
+  providerId: string,
+): Promise<ProviderSecretMutationResponse> {
+  return requestJson<ProviderSecretMutationResponse>(
+    `/api/providers/${encodeURIComponent(providerId)}/secret`,
+    { method: "DELETE" },
+  );
 }
 
 export function getCliEngines(): Promise<CliEnginesResponse> {
@@ -318,6 +378,38 @@ export function getModels(): Promise<ProviderModelsResponse> {
 export function getDynamicTools(): Promise<DynamicToolsResponse> {
   return requestJson<DynamicToolsResponse>("/api/tools/dynamic").catch(() => ({ ok: true, tools: [] }));
 }
+
+export function postDynamicToolEnabled(
+  toolId: string,
+  enabled: boolean,
+): Promise<DynamicToolEnabledMutationResponse> {
+  return requestJson<DynamicToolEnabledMutationResponse>(
+    `/api/tools/dynamic/${encodeURIComponent(toolId)}/enabled`,
+    {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    },
+  );
+}
+
+export function postDynamicToolDefinition(
+  input: DynamicToolDefinitionInput,
+): Promise<DynamicToolDefinitionMutationResponse> {
+  return requestJson<DynamicToolDefinitionMutationResponse>("/api/tools/dynamic", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteDynamicToolDefinition(
+  toolId: string,
+): Promise<DynamicToolDefinitionMutationResponse> {
+  return requestJson<DynamicToolDefinitionMutationResponse>(
+    `/api/tools/dynamic/${encodeURIComponent(toolId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export function getRoutingPlan(params: string): Promise<RoutingPlanResponse> {
   return requestJson<RoutingPlanResponse>(`/api/partner/${params}`).catch(() => ({ ok: true }));
 }
